@@ -363,7 +363,10 @@
     "max_images": "Maksimal 3 gambar",
     "thinking": "Sedang berpikir...",
     "clear_history": "Hapus Riwayat",
-    "clear_confirm": "Hapus riwayat obrolan dengan asisten AI?"
+    "clear_confirm": "Hapus riwayat obrolan dengan asisten AI?",
+    "failed": "Maaf, saya tidak bisa mendapatkan jawaban. Silakan coba lagi.",
+    "timeout": "Ini memakan waktu lebih lama dari biasanya. Silakan coba lagi nanti.",
+    "rate_limited": "Terlalu banyak pertanyaan. Tunggu {{seconds}} detik dan coba lagi."
   },
   "official_borrow": {
     "title": "Bot Resmi",

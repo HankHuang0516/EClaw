@@ -363,7 +363,10 @@
     "max_images": "Maximal 3 Bilder",
     "thinking": "Denken...",
     "clear_history": "Verlauf löschen",
-    "clear_confirm": "Chat-Verlauf mit KI-Assistent löschen?"
+    "clear_confirm": "Chat-Verlauf mit KI-Assistent löschen?",
+    "failed": "Entschuldigung, ich habe keine Antwort erhalten. Bitte versuchen Sie es erneut.",
+    "timeout": "Das dauert länger als gewöhnlich. Bitte versuchen Sie es später erneut.",
+    "rate_limited": "Zu viele Fragen. Bitte warten Sie {{seconds}} Sekunden und versuchen Sie es erneut."
   },
   "official_borrow": {
     "title": "Offizielle Bots",

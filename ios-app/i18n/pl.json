@@ -301,7 +301,10 @@
     "max_images": "Maksymalnie 3 obrazy",
     "thinking": "Myślenie...",
     "clear_history": "Wyczyść historię",
-    "clear_confirm": "Wyczyścić historię czatu z asystentem AI?"
+    "clear_confirm": "Wyczyścić historię czatu z asystentem AI?",
+    "failed": "Przepraszam, nie udało się uzyskać odpowiedzi. Spróbuj ponownie.",
+    "timeout": "To trwa dłużej niż zwykle. Spróbuj ponownie później.",
+    "rate_limited": "Za dużo pytań. Poczekaj {{seconds}} sekund i spróbuj ponownie."
   },
   "official_borrow": {
     "title": "Oficjalne boty",

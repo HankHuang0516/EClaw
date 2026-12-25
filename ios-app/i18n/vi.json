@@ -363,7 +363,10 @@
     "max_images": "Tối đa 3 hình",
     "thinking": "Đang suy nghĩ...",
     "clear_history": "Xóa lịch sử",
-    "clear_confirm": "Xóa lịch sử trò chuyện với trợ lý AI?"
+    "clear_confirm": "Xóa lịch sử trò chuyện với trợ lý AI?",
+    "failed": "Xin lỗi, tôi không nhận được câu trả lời. Vui lòng thử lại.",
+    "timeout": "Việc này lâu hơn bình thường. Vui lòng thử lại sau.",
+    "rate_limited": "Quá nhiều câu hỏi. Vui lòng đợi {{seconds}} giây và thử lại."
   },
   "official_borrow": {
     "title": "Bot chính thức",

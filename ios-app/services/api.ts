@@ -61,7 +61,10 @@ apiClient.interceptors.response.use(
       }
     }
     const message = error.response?.data?.error || error.message || 'Unknown error';
-    return Promise.reject(new Error(message));
+    const err = new Error(message) as Error & { status?: number; retryAfterMs?: number };
+    err.status = error.response?.status;
+    err.retryAfterMs = error.response?.data?.retry_after_ms;
+    return Promise.reject(err);
   }
 );
 
@@ -388,10 +391,11 @@ export const officialBorrowApi = {
 // ── AI Support APIs ──────────────────────────────────────────
 
 export const aiSupportApi = {
-  chat: (message: string, history: object[], images?: string[]) =>
-    apiClient.post('/api/ai-support/admin-chat', { message, history, images }),
-  submitAsync: (message: string, history: object[]) =>
-    apiClient.post('/api/ai-support/chat/submit', { message, history }),
+  submitAsync: (payload: {
+    requestId: string; message: string;
+    history: { role: string; content: string }[];
+    page: 'ios_app'; images: { data: string; mimeType: string }[];
+  }) => apiClient.post('/api/ai-support/chat/submit', payload),
   pollResult: (requestId: string) =>
     apiClient.get(`/api/ai-support/chat/poll/${requestId}`),
 };

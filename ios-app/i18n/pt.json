@@ -301,7 +301,10 @@
     "max_images": "Máximo 3 imagens",
     "thinking": "Pensando...",
     "clear_history": "Limpar histórico",
-    "clear_confirm": "Limpar histórico do chat com o assistente de IA?"
+    "clear_confirm": "Limpar histórico do chat com o assistente de IA?",
+    "failed": "Desculpe, não consegui obter uma resposta. Tente novamente.",
+    "timeout": "Isso está demorando mais que o normal. Tente novamente mais tarde.",
+    "rate_limited": "Muitas perguntas. Aguarde {{seconds}} segundos e tente novamente."
   },
   "official_borrow": {
     "title": "Bots oficiais",

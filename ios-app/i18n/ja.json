@@ -365,7 +365,10 @@
     "max_images": "最大3枚",
     "thinking": "考え中...",
     "clear_history": "履歴をクリア",
-    "clear_confirm": "AI アシスタントとのチャット履歴をクリアしますか？"
+    "clear_confirm": "AI アシスタントとのチャット履歴をクリアしますか？",
+    "failed": "すみません、回答を取得できませんでした。もう一度お試しください。",
+    "timeout": "いつもより時間がかかっています。後でもう一度お試しください。",
+    "rate_limited": "質問が多すぎます。{{seconds}}秒待ってからもう一度お試しください。"
   },
   "official_borrow": {
     "title": "公式ボット",

@@ -388,7 +388,10 @@
     "max_images": "最多 3 張圖片",
     "thinking": "思考中...",
     "clear_history": "清除記錄",
-    "clear_confirm": "清除與 AI 助手的聊天記錄？"
+    "clear_confirm": "清除與 AI 助手的聊天記錄？",
+    "failed": "抱歉，這次沒有拿到回答，請再試一次。",
+    "timeout": "等太久了，請稍後再試一次。",
+    "rate_limited": "問太快了，請等 {{seconds}} 秒後再試。"
   },
   "official_borrow": {
     "title": "官方機器人",

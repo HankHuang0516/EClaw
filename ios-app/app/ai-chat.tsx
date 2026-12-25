@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   FlatList,
@@ -8,6 +8,8 @@ import {
   Image,
   TouchableOpacity,
   Alert,
+  Linking,
+  AppState,
 } from 'react-native';
 import {
   Text,
@@ -22,7 +24,13 @@ import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import * as SecureStore from 'expo-secure-store';
 import { aiSupportApi } from '../services/api';
+import {
+  buildSubmitPayload, newRequestId, parseAnswerSegments, pollUntilDone,
+} from '../services/aiChatFlow';
+
+const PENDING_KEY = 'ai_chat_pending_request';
 import { useAuthStore } from '../store/authStore';
 
 interface AiMessage {
@@ -44,7 +52,10 @@ export default function AiChatScreen() {
   const [inputText, setInputText] = useState('');
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [isThinking, setIsThinking] = useState(false);
+  const [progressText, setProgressText] = useState('');
   const [snack, setSnack] = useState('');
+  const cancelledRef = useRef(false);
+  const pendingRef = useRef<string | null>(null);
 
   React.useLayoutEffect(() => {
     navigation.setOptions({
@@ -61,6 +72,24 @@ export default function AiChatScreen() {
       ),
     });
   }, [navigation, t]);
+
+  useEffect(() => {
+    cancelledRef.current = false;
+    const resume = async () => {
+      const saved = await SecureStore.getItemAsync(PENDING_KEY).catch(() => null);
+      if (saved && pendingRef.current !== saved) {
+        pendingRef.current = saved;
+        setIsThinking(true);
+        await poll(saved, async () => undefined);
+      }
+    };
+    void resume();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void resume();
+    });
+    return () => { cancelledRef.current = true; sub.remove(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleAttachImage = async () => {
     if (attachedImages.length >= 3) {
@@ -119,21 +148,57 @@ export default function AiChatScreen() {
       messageForApi = `[Auto-injected device context]\nDevice ID: ${deviceId}\n\n${text}`;
     }
 
+    await ask(messageForApi, history, userMsg.images ?? []);
+  };
+
+  const finishWith = (content: string) => {
+    setMessages((prev) => [...prev, {
+      id: (Date.now() + 1).toString(), role: 'assistant', content, timestamp: Date.now(),
+    }]);
+  };
+
+  const poll = async (requestId: string, retry: () => Promise<void>) => {
+    const result = await pollUntilDone(requestId, {
+      poll: async (id) => (await aiSupportApi.pollResult(id)).data,
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      now: () => Date.now(),
+      isCancelled: () => cancelledRef.current,
+      onProgress: setProgressText,
+    });
+    if (result.kind === 'cancelled') return;
+    pendingRef.current = null;
+    await SecureStore.deleteItemAsync(PENDING_KEY).catch(() => undefined);
+    setIsThinking(false);
+    setProgressText('');
+    if (result.kind === 'completed') finishWith(result.response || t('ai_chat.failed'));
+    else if (result.kind === 'busy') { await new Promise((r) => setTimeout(r, 3000)); await retry(); }
+    else if (result.kind === 'timeout') finishWith(t('ai_chat.timeout'));
+    else finishWith(t('ai_chat.failed'));
+    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+  };
+
+  const ask = async (
+    messageForApi: string,
+    history: { role: string; content: string }[],
+    imageUris: string[],
+  ) => {
+    setIsThinking(true);
+    const requestId = newRequestId();
     try {
-      const res = await aiSupportApi.chat(messageForApi, history, userMsg.images);
-      const reply: AiMessage = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: res.data.reply ?? res.data.message ?? '(no response)',
-        timestamp: Date.now(),
-      };
-      setMessages((prev) => [...prev, reply]);
-    } catch {
-      setSnack(t('errors.server'));
-    } finally {
+      await aiSupportApi.submitAsync(buildSubmitPayload(requestId, messageForApi, history, imageUris));
+    } catch (e: any) {
       setIsThinking(false);
-      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+      if (e?.status === 429) {
+        const secs = Math.max(1, Math.ceil((e.retryAfterMs ?? 30000) / 1000));
+        setSnack(t('ai_chat.rate_limited', { seconds: secs }));
+      } else {
+        setSnack(t('errors.server'));
+      }
+      return;
     }
+    pendingRef.current = requestId;
+    await SecureStore.setItemAsync(PENDING_KEY, requestId).catch(() => undefined);
+    await poll(requestId, () => ask(messageForApi, history, imageUris));
   };
 
   const renderItem = ({ item }: { item: AiMessage }) => {
@@ -152,7 +217,16 @@ export default function AiChatScreen() {
             <Image key={idx} source={{ uri: img }} style={styles.attachedImage} />
           ))}
           <Text style={{ color: isUser ? 'white' : theme.colors.onSurface }}>
-            {item.content}
+            {isUser ? item.content : parseAnswerSegments(item.content).map((seg, i) => (
+              seg.kind === 'link' ? (
+                <Text key={i} style={{ textDecorationLine: 'underline' }}
+                  onPress={() => Linking.openURL(seg.url)}>{seg.text}</Text>
+              ) : seg.kind === 'bold' ? (
+                <Text key={i} style={{ fontWeight: 'bold' }}>{seg.text}</Text>
+              ) : (
+                <Text key={i}>{seg.text}</Text>
+              )
+            ))}
           </Text>
         </View>
       </View>
@@ -185,7 +259,7 @@ export default function AiChatScreen() {
               <View style={styles.thinking}>
                 <ActivityIndicator size="small" />
                 <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, marginLeft: 8 }}>
-                  {t('ai_chat.thinking')}
+                  {progressText || t('ai_chat.thinking')}
                 </Text>
               </View>
             ) : null
