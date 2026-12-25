@@ -89,6 +89,14 @@ describe('GET /api/link-preview', () => {
         expect(res.body.image).toBe('');
     });
 
+    test('200 returns empty fields when the page refuses with a status of its own, or sends nothing', async () => {
+        for (const status of [999, 204]) {
+            answer = (req, res) => { res.writeHead(status, { 'content-type': 'text/html' }); res.end(status === 999 ? '<title>Go away</title>' : ''); };
+            const url = at('refuses', '/' + status), res = await preview(url);
+            expect([res.status, res.body]).toEqual([200, { url, title: '', description: '', image: '' }]);
+        }
+    });
+
     // ── Error handling ──────────────────────────────────────
 
     test('504 when the page has not arrived after 5 seconds, headers or not', async () => {

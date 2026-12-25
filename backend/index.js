@@ -9321,7 +9321,7 @@ app.get('/api/link-preview', async (req, res) => {
         });
 
         const contentType = response.headers.get('content-type') || '';
-        if (!contentType.includes('text/html')) {
+        if (!response.body || !contentType.includes('text/html')) {
             response.body?.cancel();
             return res.json({ url, title: '', description: '', image: '' });
         }
@@ -22330,6 +22330,9 @@ app.post('/api/feedback/:id/photos', receiveFeedbackPhotos, async (req, res) => 
                 saved.push({ id: result.id, fileName: result.file_name });
             }
         }
+
+        // Not one could be stored: say so. The clients show how many arrived, and the report itself is there already.
+        if (saved.length === 0) return res.status(503).json({ success: false, message: "Could not save the photos, please try again" });
 
         console.log(`[Feedback] ${saved.length} photo(s) uploaded for feedback #${feedbackId}`);
         res.json({ success: true, photos: saved, count: saved.length });

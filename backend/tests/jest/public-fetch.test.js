@@ -18,18 +18,11 @@ let names, pages, opened, server, port, inside, insideOpened = 0, sentBytes;
 const at = (host, where = '/') => `http://${host}:${port}${where}`;
 const page = (text, type = 'text/html', status = 200) => (req, res) => { res.writeHead(status, { 'content-type': type }); res.end(text); };
 const to = (location, status = 302) => (req, res) => { res.writeHead(status, { location }); res.end('moved'); };
-// fetch() looks names up out of reach of the mock above, so it is handed the address and the name goes in a header.
-const realFetch = global.fetch;
 beforeAll(async () => {
-    global.fetch = (href, options) => {
-        const url = new URL(href), { host } = url;
-        url.hostname = '127.0.0.1';
-        return realFetch(url, { ...options, headers: { ...options.headers, 'x-test-host': host } });
-    };
     server = http.createServer((req, res) => {
         const chunks = [];
         req.on('data', c => chunks.push(c)).on('end', () => {
-            opened.push({ url: 'http://' + (req.headers['x-test-host'] || req.headers.host) + req.url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString() });
+            opened.push({ url: 'http://' + req.headers.host + req.url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString() });
             (pages[req.url] || page('nothing here', 'text/html', 404))(req, res);
         });
     });
@@ -38,7 +31,7 @@ beforeAll(async () => {
     await Promise.all([server, inside].map(s => new Promise(resolve => s.listen(0, s === server ? '127.0.0.1' : '::1', resolve))));
     port = server.address().port;
 });
-afterAll(() => { global.fetch = realFetch; server.closeAllConnections(); expect(insideOpened).toBe(0); return Promise.all([server, inside].map(s => new Promise(resolve => s.close(resolve)))); });
+afterAll(() => { server.closeAllConnections(); expect(insideOpened).toBe(0); return Promise.all([server, inside].map(s => new Promise(resolve => s.close(resolve)))); });
 beforeEach(() => {
     opened = []; sentBytes = 0; names = { ...HOSTS };
     pages = { '/': page('<title>T</title><body>hello</body>') };
@@ -91,6 +84,7 @@ describe.each([['publicFetch', publicFetch], ['publicSend', (url, options) => pu
         pages['/'] = to('file:///x');
         await expect(go(at('a.test'))).rejects.toMatchObject({ code: 'UNSUPPORTED_URL' });
         await expect(go('https://unknown.test/')).rejects.toMatchObject({ code: 'UNKNOWN_HOST' });
+        await expect(go('http://a.test:25/')).rejects.toMatchObject({ code: 'UNSUPPORTED_URL' });
     });
     test('stops after the last allowed redirect', async () => {
         const chain = n => { for (let i = 0; i < n; i++) pages['/' + i] = to(`/${i + 1}`); pages['/' + n] = page('end'); };
@@ -103,6 +97,23 @@ describe.each([['publicFetch', publicFetch], ['publicSend', (url, options) => pu
         pages['/'] = (req, res) => { res.writeHead(304); res.end(); };
         expect((await go(at('a.test'))).status).toBe(304);
     });
+    test('from the address that was checked: the name is asked once per hop', async () => {
+        let asked = 0;
+        names['turns.test'] = () => (++asked === 1 ? ['127.0.0.1'] : ['::1']);
+        pages['/'] = to(`http://b.test:${port}/end`);
+        pages['/end'] = page('done');
+        expect(await (await go(at('turns.test'))).text()).toBe('done');
+        expect(asked).toBe(1);
+        expect(dns.lookup).toHaveBeenCalledTimes(2);
+    });
+    test('a status of the site\'s own is handed on as it is, without a page', async () => {
+        pages['/'] = page('go away', 'text/html', 999);
+        const response = await go(at('a.test'));
+        expect([response.status, response.ok, response.body, await response.text()]).toEqual([999, false, null, '']);
+    });
+    test('nobody there: the error looks like that of fetch', async () => {
+        await expect(go('http://a.test:1/')).rejects.toMatchObject({ name: 'TypeError', message: 'fetch failed', cause: { code: 'ECONNREFUSED' } });
+    });
     test('a name that takes too long to look up counts towards the time', async () => {
         dns.lookup.mockImplementation(() => {});
         await expect(go(at('a.test'), { timeoutMs: 50, signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ name: 'TimeoutError' });
@@ -110,15 +121,6 @@ describe.each([['publicFetch', publicFetch], ['publicSend', (url, options) => pu
 });
 
 describe('publicFetch reads a page', () => {
-    test('from the address that was checked: the name is asked once per hop', async () => {
-        let asked = 0;
-        names['turns.test'] = () => (++asked === 1 ? ['127.0.0.1'] : ['::1']);
-        pages['/'] = to(`http://b.test:${port}/end`);
-        pages['/end'] = page('done');
-        expect(await (await publicFetch(at('turns.test'))).text()).toBe('done');
-        expect(asked).toBe(1);
-        expect(dns.lookup).toHaveBeenCalledTimes(2);
-    });
     test('150 MB: only the first part is taken', async () => {
         pages['/'] = large(150 * 1024 * 1024);
         expect(await (await publicFetch(at('a.test'))).text()).toHaveLength(PAGE_BYTES);
@@ -148,7 +150,6 @@ describe('publicFetch reads a page', () => {
     test('a connection that breaks off is an error', async () => {
         pages['/'] = (req, res) => { res.writeHead(200, { 'content-length': '100' }); res.write('part'); setTimeout(() => res.destroy(), 20); };
         await expect((await publicFetch(at('a.test'))).text()).rejects.toThrow();
-        await expect(publicFetch('http://a.test:1/')).rejects.toMatchObject({ message: 'fetch failed', cause: { code: 'ECONNREFUSED' } });
     });
 });
 
@@ -173,6 +174,26 @@ describe('publicSend to a bot', () => {
         pages['/exec'] = to('/result', 302);
         pages['/result'] = (req, res) => page(req.method, 'text/plain', req.method === 'GET' ? 200 : 405)(req, res);
         expect((await send(at('a.test', '/exec'))).status).toBe(200);
+    });
+    test('the text arrives whole and with its length; values are tidied up as fetch does', async () => {
+        pages['/hook'] = page('{"ok":true}', 'application/json');
+        const body = JSON.stringify({ text: '你好 🦞' });
+        const response = await send(at('a.test', '/hook'), { body, headers: { ...credentials, Authorization: 'Bearer synthetic\n' } });
+        expect(await response.json()).toEqual({ ok: true });
+        expect(opened[0]).toMatchObject({ body, headers: { authorization: 'Bearer synthetic', 'content-length': String(Buffer.byteLength(body)), accept: '*/*', 'user-agent': 'node' } });
+        expect(opened[0].headers['transfer-encoding']).toBeUndefined();
+    });
+    test('an answer that does not end, or never comes: over when the time is, and without a time limit it still works', async () => {
+        pages['/drip'] = drip();
+        pages['/silent'] = () => {};
+        const response = await send(at('a.test', '/drip'), { signal: AbortSignal.timeout(200) });
+        await expect(response.text()).rejects.toMatchObject({ name: 'TimeoutError' });
+        await expect(send(at('a.test', '/silent'), { signal: AbortSignal.timeout(200) })).rejects.toMatchObject({ name: 'TimeoutError' });
+        expect(await (await send(at('a.test'), { signal: undefined })).text()).toContain('hello');
+    });
+    test('150 MB back: at most 10 MB are taken', async () => {
+        pages['/'] = large(150 * 1024 * 1024);
+        expect((await (await send(at('a.test'))).arrayBuffer()).byteLength).toBe(10 * PAGE_BYTES);
     });
     test('who asks for what', () => {
         const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
@@ -221,6 +242,7 @@ describe('GET /web-fetch', () => {
 
 test('typed-in addresses are opened with these two, not with fetch', () => {
     const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
+    expect(read('lib/public-fetch.js')).not.toMatch(/\bfetch\(/);
     for (const file of ['bot-tools.js', 'index.js']) expect(read(file)).not.toMatch(/redirect: *'follow'/);
     for (const file of ['channel-api.js', 'index.js', 'passive-health.js']) expect(read(file)).not.toMatch(/\bfetch\((?:url|location|restartUrl|selfRepairUrl|account\.callback_url)\b/);
 });

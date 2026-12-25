@@ -1,5 +1,5 @@
-// The bots' names do not exist; fetch is replaced below.
-jest.mock('dns', () => ({ ...jest.requireActual('dns'), lookup: jest.fn((host, options, done) => done(null, [{ address: '93.184.216.34', family: 4 }])) }));
+// The bots' servers do not exist; what is sent to them goes to the fetch that is replaced below.
+jest.mock('../../lib/public-fetch', () => ({ ...jest.requireActual('../../lib/public-fetch'), publicSend: (url, options) => global.fetch(url, options) }));
 jest.mock('../../db', () => ({
     getChannelAccountById: jest.fn(),
     getChannelAccountByDevice: jest.fn()
