@@ -129,7 +129,12 @@ function whenReady(getPool) {
     return async (req, res, next) => {
         if (!pending) return next();
         const bearer = /^Bearer\s+(.+)$/i.exec(String((req.headers && req.headers.authorization) || '').trim());
-        const session = jwt.decode((req.cookies && req.cookies.eclaw_session) || (bearer && bearer[1]) || '');
+        let session;
+        try {
+            session = jwt.decode((req.cookies && req.cookies.eclaw_session) || (bearer && bearer[1]) || '');
+        } catch (_) {
+            return next(); // unreadable token: not a session, the routes treat it as signed out
+        }
         if (!session || typeof session !== 'object' || !(session.userId || session.deviceId) || known(session)) return next();
         try {
             if (session.userId) await readCutoffs(getPool(), TABLES[0], session.userId);

@@ -1353,6 +1353,8 @@ const DEFAULT_INITIAL_SLOTS = 1; // new devices start with 1 slot (entity #0)
 // PLATFORM SLASH COMMANDS
 // ============================================
 const PLATFORM_COMMANDS = new Set(['help', 'status', 'reset', 'auto_approve']);
+// Commands that change or delete something.
+const OWNER_COMMANDS = new Set(['reset', 'auto_approve']);
 
 function parsePlatformCommand(text) {
     if (!text || !text.startsWith('/')) return null;
@@ -13628,6 +13630,9 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     if (!safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         return res.status(403).json({ success: false, message: "Invalid deviceSecret for this device" });
     }
+    // The previous secret may still send plain messages during a grace period.
+    // Anything done in the owner's name below needs the current identity.
+    const isOwner = isDeviceOwnerRequest(req, deviceId);
 
     // Older Dream Buddy clients send to /client/speak and poll chat history.
     // Preserve that wire contract while routing only their marked slot-0 text
@@ -13786,17 +13791,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     // Fetch vault once per request; per-target form is picked inside the
     // fan-out loop below via resolveVaultTokensForEntity().
     const pushTextHasVaultTokens = /\{\{(\w+)\}\}/.test(pushText);
-    let vaultVarsForInterp = null;
-    if (pushTextHasVaultTokens) {
-        try {
-            const varsRow = await db.getDeviceVars(deviceId);
-            if (varsRow && !varsRow.is_locked) {
-                vaultVarsForInterp = decryptVars(varsRow.encrypted_vars, varsRow.iv, varsRow.auth_tag);
-            }
-        } catch (varsErr) {
-            console.warn(`[VaultInterp] Failed to resolve vars for ${deviceId}:`, varsErr.message);
-        }
-    }
+    const vaultVarsForInterp = pushTextHasVaultTokens ? await loadVarsForMessage(req, deviceId) : null;
     function resolveVaultTokensForEntity(text, entity) {
         if (!pushTextHasVaultTokens) return text;
         return resolveVaultTokens(text, vaultVarsForInterp, entity);
@@ -13829,6 +13824,9 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     // ── Platform Slash Commands ──
     const parsedCmd = parsePlatformCommand(text);
     if (parsedCmd) {
+        if (!isOwner && OWNER_COMMANDS.has(parsedCmd.command)) {
+            return res.status(403).json({ success: false, message: "Current deviceSecret required for this command" });
+        }
         // Save user's command as a user message for each target
         for (const eId of targetIds) {
             await saveChatMessage(deviceId, eId, text, source, true, false);
@@ -14118,7 +14116,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     // user's reply text as the answer. Device-scoped + pending-only inside the
     // helper. Best-effort: a failure here must NEVER break the speak response.
     try {
-        const ar = req.body && req.body.actionRequest;
+        const ar = isOwner && req.body && req.body.actionRequest;
         const arReqId = ar && ar.requestId;
         // Ambiguity guard (需要你 inbox independence): one human reply must
         // auto-resolve EXACTLY one inbox item. When the reply bundles MULTIPLE
@@ -14141,7 +14139,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
         if (arReqId && ambiguousTarget) {
             serverLog('info', 'agent_action_requests', 'speak auto-resolve skipped: reply targets multiple/mismatched requests (ambiguous)', { deviceId });
         } else if (arReqId && agentActionRequestsModule && typeof agentActionRequestsModule.resolveActionRequest === 'function') {
-            // /api/client/speak requires deviceSecret (the HUMAN owner), so a
+            // isOwner above established the HUMAN owner, so a
             // smart-quote reply that auto-resolves a consent counts as human approval
             // (dual-consent gate, security review HIGH #1) → pass isUserResolve=true.
             const row = await agentActionRequestsModule.resolveActionRequest(deviceId, arReqId, { text: text || '' }, device, null, true);
@@ -15699,6 +15697,56 @@ const PLATFORM_PROMPT_POLICY_SECTION = [
 ].join('\n');
 
 /**
+ * True when the request comes from the owner of `deviceId`: it carries that
+ * device's deviceSecret, or a signed-in session that belongs to that device.
+ */
+function isDeviceOwnerRequest(req, deviceId) {
+    if (typeof deviceId !== 'string' || !deviceId) return false;
+    const device = devices[deviceId];
+    if (!device) return false;
+    const deviceSecret = (req.body && req.body.deviceSecret) || req.headers['x-device-secret'];
+    if (safeEqual(device.deviceSecret, deviceSecret)) return true;
+    return !!(req.user && req.user.deviceId && String(req.user.deviceId) === deviceId);
+}
+
+/**
+ * Identify the caller of a client route that acts for `deviceId`.
+ * Returns { kind: 'owner' } | { kind: 'bot', entityId } | { status, message }.
+ */
+function identifyClientCaller(req, deviceId) {
+    if (isDeviceOwnerRequest(req, deviceId)) return { kind: 'owner' };
+    const body = req.body || {};
+    const botSecret = body.botSecret || req.headers['x-bot-secret'];
+    const device = devices[deviceId];
+    if (device && botSecret) {
+        const eId = Object.keys(device.entities || {})
+            .find(id => device.entities[id].isBound && safeEqual(device.entities[id].botSecret, botSecret));
+        if (eId !== undefined) return { kind: 'bot', entityId: Number(eId) };
+    }
+    const presented = body.deviceSecret || req.headers['x-device-secret'] || botSecret || req.user;
+    return presented
+        ? { status: 403, message: 'Invalid credentials for this device' }
+        : { status: 401, message: 'Authentication required' };
+}
+
+/**
+ * Load the variables used to fill `{{VAR}}` in an outgoing message. This is the
+ * only loader for message text, and it checks the owner itself instead of
+ * relying on the route to have done so. Null means "leave the text as typed".
+ */
+async function loadVarsForMessage(req, deviceId) {
+    if (!isDeviceOwnerRequest(req, deviceId)) return null;
+    try {
+        const row = await db.getDeviceVars(deviceId);
+        if (!row || row.is_locked) return null;
+        return decryptVars(row.encrypted_vars, row.iv, row.auth_tag);
+    } catch (err) {
+        console.warn(`[VaultInterp] Failed to resolve vars for ${deviceId}:`, err.message);
+        return null;
+    }
+}
+
+/**
  * resolveVaultTokens — per-entity `{{VAR}}` interpolation.
  * Channel-bound (keyref-first) agents get `[[VAULT_KEYREF name=VAR]]`.
  * Legacy webhook agents get the expanded value inline (back-compat).
@@ -17009,8 +17057,9 @@ app.delete('/api/contacts/:publicCode/unfriend', async (req, res) => {
 
 /**
  * POST /api/client/cross-speak
- * Web portal user sends cross-device message (authenticates via session, not botSecret).
- * Body: { deviceId, fromEntityId, targetCode, text, mediaType?, mediaUrl? }
+ * Sends a cross-device message. Requires the device's deviceSecret, a signed-in
+ * session of that device, or the sending entity's own botSecret.
+ * Body: { deviceId, deviceSecret?, botSecret?, fromEntityId, targetCode, text, mediaType?, mediaUrl? }
  */
 app.post('/api/client/cross-speak', async (req, res) => {
     let { deviceId, fromEntityId, targetCode, text, mediaType, mediaUrl, attachments } = req.body;
@@ -17032,22 +17081,8 @@ app.post('/api/client/cross-speak', async (req, res) => {
 
     console.log(`[ClientCrossSpeak:DEBUG] Received request: deviceId=${deviceId}, fromEntityId=${fromEntityId}, targetCode=${targetCode}, text="${(text||'').slice(0,30)}", hasUser=${!!req.user}, hasCookie=${!!(req.cookies && req.cookies.eclaw_session)}`);
 
-    // Cookie-based auth fallback
-    if (!deviceId && req.user) {
-        deviceId = req.user.deviceId;
-        console.log(`[ClientCrossSpeak:DEBUG] Resolved deviceId from req.user: ${deviceId}`);
-    }
-    if (!deviceId && req.cookies && req.cookies.eclaw_session) {
-        try {
-            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
-            if (decoded && decoded.deviceId) {
-                deviceId = decoded.deviceId;
-                console.log(`[ClientCrossSpeak:DEBUG] Resolved deviceId from cookie: ${deviceId}`);
-            }
-        } catch (e) {
-            console.log(`[ClientCrossSpeak:DEBUG] Cookie auth failed: ${e.message}`);
-        }
-    }
+    // Signed-in callers may omit deviceId (softAuthMiddleware fills req.user).
+    if (!deviceId && req.user) deviceId = req.user.deviceId;
 
     // Message requires at least text OR a structured attachment — attachment-only
     // sends are valid (user drops a file from cloud library with no typed text).
@@ -17066,9 +17101,18 @@ app.post('/api/client/cross-speak', async (req, res) => {
         return res.status(400).json({ success: false, message: "Invalid fromEntityId" });
     }
 
+    // Same identity rule as /api/client/speak, plus the session used by the web
+    // portal and a bot's own botSecret. A bot can only speak as itself.
+    const caller = identifyClientCaller(req, deviceId);
+    if (caller.status === 401) {
+        return res.status(401).json({ success: false, message: caller.message });
+    }
     const senderDevice = devices[deviceId];
     if (!senderDevice) {
         return res.status(404).json({ success: false, message: "Sender device not found" });
+    }
+    if (caller.status || (caller.kind === 'bot' && caller.entityId !== fromId)) {
+        return res.status(403).json({ success: false, message: caller.message || 'Invalid credentials for this entity' });
     }
 
     // Owner mode: fromEntityId=-1 means device owner sending as themselves (no entity intermediary)
@@ -17151,7 +17195,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
     }
 
     // Reset b2b counter on human message (same as /api/client/speak)
-    resetBotToBotCounter(deviceId);
+    if (caller.kind === 'owner') resetBotToBotCounter(deviceId);
 
     // ── Vault variable interpolation for cross-speak ──
     // Same rules as /api/client/speak: channel-bound (keyref-first) receivers
@@ -17166,19 +17210,9 @@ app.post('/api/client/cross-speak', async (req, res) => {
         pushText = pushText ? `${pushText}\n${hints}` : hints;
     }
     if (/\{\{(\w+)\}\}/.test(pushText)) {
-        let varsMap = null;
         // Only pay the DB fetch when the receiver actually needs the value
         // (channel-bound receivers get the hint form and don't need it).
-        if (!(toEntity && toEntity.bindingType === 'channel')) {
-            try {
-                const varsRow = await db.getDeviceVars(deviceId);
-                if (varsRow && !varsRow.is_locked) {
-                    varsMap = decryptVars(varsRow.encrypted_vars, varsRow.iv, varsRow.auth_tag);
-                }
-            } catch (varsErr) {
-                console.warn(`[VaultInterp:CrossSpeak] Failed to resolve vars for ${deviceId}:`, varsErr.message);
-            }
-        }
+        const varsMap = toEntity.bindingType === 'channel' ? null : await loadVarsForMessage(req, deviceId);
         pushText = resolveVaultTokens(pushText, varsMap, toEntity);
     }
 

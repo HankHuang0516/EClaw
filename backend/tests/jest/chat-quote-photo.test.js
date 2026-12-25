@@ -88,6 +88,7 @@ describe('client/cross-speak with media', () => {
 
         const res = await post('/api/client/cross-speak').send({
             deviceId: 'test-cross-media-1',
+            deviceSecret: 'secret-test-cross-media-1',
             fromEntityId: -1,
             targetCode: 'NONEXIST',
             text: '↩ 📌 Note: summary',
@@ -105,6 +106,7 @@ describe('client/cross-speak with media', () => {
 
         const res = await post('/api/client/cross-speak').send({
             deviceId: 'test-cross-media-2',
+            deviceSecret: 'secret-test-cross-media-2',
             fromEntityId: -1,
             targetCode: 'NONEXIST',
             text: 'Hello cross device',

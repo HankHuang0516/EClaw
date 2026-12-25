@@ -265,6 +265,16 @@ describe('earlier sign-ins end when the secret changes', () => {
             return next.mock.calls.length ? 'continues' : res.status.mock.calls[0][0];
         }
 
+        test('an unreadable token is passed on as signed out', async () => {
+            const encode = (text) => Buffer.from(text).toString('base64url');
+            const unreadable = `${encode('{"alg":"HS256","typ":"JWT"}')}.${encode('{not json')}.x`;
+            expect(() => require('jsonwebtoken').decode(unreadable)).toThrow();
+            fresh.begin();
+            expect(await request503(down, unreadable)).toBe('continues');
+            expect(await request503(down, 'x')).toBe('continues');
+            expect(() => verify(unreadable)).toThrow();
+        });
+
         test('stored cutoffs are read back', async () => {
             const old = await setup('cut-h');
             const before = signedIn('cut-h');
