@@ -70,6 +70,7 @@
     TASK_LIMIT:'這位 Muse 這條線已有一件正在動手的任務（已接或自己寫程式中）。', CODER_BUSY:'Dot 正在寫另一件任務。',
     TASK_TRANSITION:'這一步現在不能做，請重新整理看最新狀態', TASK_SECRET:'內容看起來有金鑰或密碼，請拿掉再送',
     TASK_TAKEN:'這件任務已有人接手。', TASK_NOT_FOUND:'找不到這件任務。', TASK_SHAPE:'有欄位缺漏或格式不符。',
+    TASK_ASSIGNEE:'指定的人現在接不了（分頁凍住或用量快用完），換一個人再送。',
     TASK_TEXT_LIMIT:'文字超出可輸入的長度。', TASK_FORBIDDEN:'這個帳號沒有執行這項操作的權限。',
     TASK_ATTACHMENT_TYPE:'只收 png、jpg、webp 圖片，而且內容要是真的圖片。',
     TASK_ATTACHMENT_SIZE:'圖片太大，單張最多 2 MB。', TASK_ATTACHMENT_LIMIT:'這張卡的附件已經滿了，舊圖片滿 3 天搬走後會再空出來。'
@@ -126,7 +127,7 @@
     for (const member of members) people.append(node('span','task-member',member));
     el.append(people,node('p','task-board-meta','上次更新：' + age + (age === '時間未確認' ? '' : '前')));
     if (t.stale === true) el.append(node('span','task-board-badge','超過 6 小時沒動'));
-    if (t.status === 'blocked') el.append(node('p','task-reason','卡住：' + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
+    if (t.status === 'blocked') el.append(node('p','task-reason',(t.waitingOn && t.waitingLabel ? '卡住，在等 ' + t.waitingLabel + '：' : '卡住：') + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
     const progress = node('ol','task-progress');
     progress.setAttribute('aria-label','任務進度');
     for (const [j,s] of statuses.entries()) {
@@ -141,7 +142,7 @@
     if (pr.childElementCount) el.append(pr);
     if (t.waitingFor && !['accepted', 'cancelled'].includes(t.status)) {
       const waiting = node('div', 'task-card-footer');
-      waiting.append(node('span','task-wait', t.waitingLabel ? '等 ' + t.waitingLabel : '等 ' + person(t.waitingFor,'未確認')));
+      waiting.append(node('span','task-wait' + (t.waitingOn ? ' is-outside' : ''), t.waitingLabel ? '等 ' + t.waitingLabel : '等 ' + person(t.waitingFor,'未確認')));
       el.append(waiting);
     }
     return el;
@@ -513,18 +514,20 @@
       photo.bindPaste(req); photo.bindPaste(acc);
       form.append(photo.el);
       let createdId=createCreatedId; // photo retry must not create a second card
+      let assignNotice='';
       formAction(form,'建立任務',async()=>{
         if(!createdId){
           const payload={title:title.value.trim(),requirements:req.value.trim(),acceptance:acc.value.trim(),repo:repo.value.trim()||undefined,kind:kind.value,priority:priority.value};
           if(!payload.title||!payload.requirements||!payload.acceptance) throw new Error('請填標題、需求和完成條件。');
           const data=await api('',payload);
-          createdId=data.task?.id; createCreatedId=createdId;
+          createdId=data.task?.id; createCreatedId=createdId; assignNotice=data.task?.assignNotice||'';
           if(photo.ready().length && !Number.isSafeInteger(createdId)) throw new Error('任務已建立，但讀不到卡號，照片還在上面，請到卡片裡加照片。');
         }
         if(photo.ready().length) await uploadPhotos(createdId,photo);
         photo.clear(); createCreatedId=null;
         for(const key of ['title','requirements','acceptance']) drafts.set('task-create-'+key,'');
         dialog.close(); await reload().catch(error=>{status.textContent=error.message;});
+        if(assignNotice) status.textContent='任務已建立。提醒：'+assignNotice;
       });
       body.append(form);
       title.focus();

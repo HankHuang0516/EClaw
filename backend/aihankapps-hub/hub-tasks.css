@@ -35,6 +35,7 @@
 .task-priority{color:var(--p);font-weight:700}
 .task-members{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 4px;font-size:11px}
 .task-wait,.task-board-badge{display:inline-block;margin:5px 3px 0 0;font-size:11px}
+.task-wait.is-outside{border-color:#c52f3a;color:var(--ink);font-weight:600}
 .task-board-badge{border-radius:6px;background:#ffdf7a;color:#442c00;padding:1px 5px;font-weight:700}
 .task-reason{margin:6px 0 0;color:var(--ink);font-size:12px;line-height:1.45}
 .task-progress{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;padding:0;margin:8px 0 2px;list-style:none}

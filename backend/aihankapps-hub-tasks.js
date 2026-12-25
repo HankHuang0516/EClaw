@@ -6,6 +6,7 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
+const AVAILABILITY_TABLE = 'aihankapps_hub_muse_availability';
 const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 const video = require('./hub-task-video');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
@@ -68,6 +69,14 @@ const SCHEMA = [
     // 12/18 急件 938: a long-running routine card (例行：每 2 小時巡社團、每天 10:05 排程) stays claimed
     // forever, so it must not hold the Muse's lane slot; the seat holder marks it with PATCH { routine }.
     `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS routine BOOLEAN NOT NULL DEFAULT false`,
+    // 12/25 急件 5076: a blocked card may wait on the Mac or on Hank instead of the person who holds it.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS waiting_on TEXT
+        CHECK (waiting_on IS NULL OR waiting_on IN ('mac', 'hank'))`,
+    // 12/25 急件 5077: who cannot take a card right now (one row, replaced by the work console every few minutes).
+    `CREATE TABLE IF NOT EXISTS ${AVAILABILITY_TABLE} (
+        id SMALLINT PRIMARY KEY CHECK (id = 1), unavailable JSONB NOT NULL,
+        reported_by TEXT NOT NULL, reported_at TIMESTAMPTZ NOT NULL
+    )`,
     `ALTER TABLE ${TASK_TABLE} DROP CONSTRAINT IF EXISTS ${TASK_TABLE}_coder_check`,
     `DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${TASK_TABLE}_coder_roles_check') THEN
@@ -119,7 +128,7 @@ function looksLikeSecret(value) {
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const taskErrors = new Map(Object.entries({
     TASK_UNAUTHORIZED: 401, TASK_FORBIDDEN: 403, TASK_NOT_FOUND: 404, TASK_METHOD: 405,
-    TASK_TAKEN: 409, TASK_LIMIT: 409, CODER_BUSY: 409, TASK_TRANSITION: 409,
+    TASK_TAKEN: 409, TASK_LIMIT: 409, CODER_BUSY: 409, TASK_TRANSITION: 409, TASK_ASSIGNEE: 409,
     TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
     TASK_ATTACHMENT_TYPE: 400, TASK_ATTACHMENT_SIZE: 413, TASK_ATTACHMENT_LIMIT: 409,
     TASK_ATTACHMENT_EXPIRED: 410, TASK_ATTACHMENT_UNAVAILABLE: 502,
@@ -223,6 +232,13 @@ function namedExecutor(requirements) {
     for (const line of String(requirements || '').split('\n', ROLE_LINES)) { const m = EXECUTOR_RE.exec(line); if (m) return m[2]; }
     return null;
 }
+// Who a card names to do it: a muse coder on a code card, otherwise 「執行／指定」 in the first lines or 【指定 muse-N】 in the title.
+function designated(task) {
+    return (task.kind === 'code' && isMuse(task.coder) ? task.coder : null) ||
+        namedExecutor(task.requirements) || assignedOf(task.title);
+}
+// 附件載體卡只放附件、不用人接（工作總站自動開），不查指定的人。
+const isCarrier = task => /載體/.test(String(task.title || ''));
 function syncRoleLines(requirements, { coder, reviewer, executor }) {
     const lines = String(requirements || '').split('\n');
     const n = Math.min(ROLE_LINES, lines.length);
@@ -246,7 +262,7 @@ function withNamedRoles(task) {
 }
 function newTask(actor, body, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
-    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority', 'coder', 'reviewer']);
+    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority', 'coder', 'reviewer', 'assignAnyway']);
     const priority = body.priority === undefined ? DEFAULT_PRIORITY : body.priority;
     if (!KINDS.includes(body.kind) || !PRIORITIES.includes(priority)) fail('TASK_SHAPE');
     const requirements = safeText(body.requirements, { required: true });
@@ -268,10 +284,20 @@ function newTask(actor, body, holder = null) {
         kind: body.kind, priority,
         repo: safeText(body.repo, { max: 300 }),
         coder: coder || null, reviewer: reviewer || null,
+        assignAnyway: assignReason(body.assignAnyway),
     };
 }
+const assignReason = value => safeText(value, { field: 'assignAnyway', max: 1024 });
+const WAITING_ON = { mac: 'Mac', hank: 'Hank' };
+function safeWaitingOn(value) {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string' || !Object.hasOwn(WAITING_ON, value)) {
+        fail('TASK_SHAPE', { reason: 'unknown_waiting_on', field: 'waitingOn', allowed: Object.keys(WAITING_ON), example: { waitingOn: 'mac' } });
+    }
+    return value;
+}
 function transitionInput(body) {
-    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence']);
+    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence', 'waitingOn']);
     if (!STATUSES.includes(body.to) && body.to !== 'reopened') {
         fail('TASK_TRANSITION', { reason: 'unknown_status',
             targetStatus: typeof body.to === 'string' && /^[a-z_]{1,30}$/.test(body.to) ? body.to : null,
@@ -282,7 +308,12 @@ function transitionInput(body) {
         prUrl = safePrUrl(body.prUrl);
     const mergeSha = body.mergeSha == null ? null : body.mergeSha;
     if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) fail('TASK_SHAPE');
-    return { to: body.to, note, evidence, prUrl, mergeSha };
+    const waitingOn = safeWaitingOn(body.waitingOn);
+    if (waitingOn && body.to !== 'blocked') {
+        fail('TASK_SHAPE', { reason: 'waiting_on_requires_blocked', field: 'waitingOn',
+            example: { to: 'blocked', waitingOn, note: '等 Mac 錄完音' } });
+    }
+    return { to: body.to, note, evidence, prUrl, mergeSha, waitingOn };
 }
 
 // Decide without side effects; persistence below owns the concurrency and audit trail.
@@ -341,6 +372,7 @@ function decideTransition(task, actor, input, holder = null) {
         // doing it, who can put it back without asking.
         next.blocked_by = owner || actor === task.coder || (isReviewer && task.reviewer === actor)
             ? actor : task.claimed_by || task.coder || actor;
+        next.waiting_on = input.waitingOn ?? null;
     } else if (from === 'claimed' && to === 'coding' && task.kind === 'code' &&
         ((museCoder ? isCoder : owner) || maySupervise)) {
         next.coder = coder;
@@ -531,6 +563,7 @@ function decideTransition(task, actor, input, holder = null) {
     if (next.status !== 'blocked') {
         next.blocked_from = null;
         next.blocked_by = null;
+        next.waiting_on = null;
     }
     if (next.status === 'awaiting_acceptance' && from !== 'awaiting_acceptance' && from !== 'blocked') {
         // Record this round's submitter identity (the assignee/coder the guard checks), apart from
@@ -565,7 +598,7 @@ function waitingFor(task, holder = null) {
     if (task.status === 'reviewing') return holder || 'commander';
     if (task.status === 'verifying') return task.reviewer && task.reviewer !== museCoder ? task.reviewer : museCoder || task.claimed_by;
     if (task.status === 'claimed') return museCoder || task.claimed_by;
-    if (task.status === 'blocked') return task.blocked_by;
+    if (task.status === 'blocked') return task.waiting_on || task.blocked_by;
     return task.claimed_by;
 }
 function present(task, now, holder = null) {
@@ -581,7 +614,9 @@ function present(task, now, holder = null) {
         createdBy: task.created_by, createdAt: isoMs(task.created_at), updatedAt: isoMs(task.updated_at),
         lastEventAt, stale: !TERMINAL.includes(task.status) && lastEventAt !== null && now - lastEventAt > STALE_MS,
         waitingFor: waitingFor(task, holder),
-        waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮 Muse ' + holder.replace('muse-', '') + ' 號' : '總指揮') : null,
+        waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮 Muse ' + holder.replace('muse-', '') + ' 號' : '總指揮')
+            : (task.status === 'blocked' && WAITING_ON[task.waiting_on]) || null,
+        waitingOn: task.status === 'blocked' ? task.waiting_on ?? null : null,
         blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
         submittedBy: task.submitted_by ?? null, submittedCoder: task.submitted_coder ?? null,
         routine: task.routine === true,
@@ -656,20 +691,71 @@ async function create(pool, actor, body, now, holder = null) {
             AND created_at > clock_timestamp() - interval '${DUPLICATE_WINDOW}' ORDER BY id DESC LIMIT 1`,
         [actor, input.title, input.requirements])).rows[0];
         if (same) return { ...present(same, now(), holder), duplicate: true };
+        const assigned = await checkAssignee(client, input, designated(input), { actor, holder, now, anyway: input.assignAnyway });
         const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority, coder, reviewer)
             VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9) RETURNING *`,
         [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority,
             input.coder, input.reviewer])).rows[0];
-        task.last_event_at = await record(client, task.id, actor, null, 'open', null);
-        return present(task, now(), holder);
+        task.last_event_at = await record(client, task.id, actor, null, 'open', assigned?.note ?? null);
+        return withNotice(present(task, now(), holder), assigned);
     });
 }
+
+// 12/25 急件 5077：開卡、改派時指定的人分頁凍住或用量用完，要等下一輪巡檢才發現，卡白等一段。只有工作總站看得到分頁和用量，
+//   所以由它每輪把「現在不能接的人」整份送上來（POST /tasks/availability），開卡、改派、改卡面換人時當場查：
+//   30 分鐘內的回報 → 擋下並附可以接的人；更舊（總站停了）→ 只提醒，不擋。一定要那個人做就帶 assignAnyway 寫原因。
+//   網站管理者（Hank 本人）指定的一律照做，只提醒。核對的人不能接自己要核對的卡（claim 本來就會回 403），寫原因也一樣擋。
+const AVAILABILITY_FRESH_MS = 30 * 60 * 1000;
+const UNAVAILABLE = { frozen: 'assignee_frozen', quota: 'assignee_out_of_quota' };
+async function readAvailability(client, now) {
+    const row = (await client.query(`SELECT unavailable, reported_at FROM ${AVAILABILITY_TABLE} WHERE id = 1`)).rows[0];
+    const reportedAt = row ? isoMs(row.reported_at) : null;
+    return { reportedAt, fresh: reportedAt !== null && now() - reportedAt <= AVAILABILITY_FRESH_MS, unavailable: row ? row.unavailable : [] };
+}
+async function reportAvailability(pool, actor, body, now) {
+    if (!['console', 'commander', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    shape(body, ['unavailable']);
+    const example = { unavailable: [{ who: 'muse-26', reason: 'frozen', why: '分頁凍住' }] };
+    if (!Array.isArray(body.unavailable) || body.unavailable.length > mailbox.MUSE_IDS.length) fail('TASK_SHAPE', { reason: 'wrong_type', field: 'unavailable', example });
+    const seen = new Set();
+    const unavailable = body.unavailable.map(entry => {
+        shape(entry, ['who', 'reason', 'why']);
+        if (!isMuse(entry.who) || seen.has(entry.who) || !Object.hasOwn(UNAVAILABLE, String(entry.reason))) fail('TASK_SHAPE', { reason: 'unavailable_entry', example });
+        seen.add(entry.who);
+        return { who: entry.who, reason: entry.reason, why: safeText(entry.why, { required: true, field: 'why', max: 400 }) };
+    });
+    await prepare(pool);
+    await pool.query(`INSERT INTO ${AVAILABILITY_TABLE} (id, unavailable, reported_by, reported_at) VALUES (1, $1::jsonb, $2, $3)
+        ON CONFLICT (id) DO UPDATE SET unavailable = EXCLUDED.unavailable, reported_by = EXCLUDED.reported_by, reported_at = EXCLUDED.reported_at`,
+    [JSON.stringify(unavailable), actor, new Date(now())]);
+    return { reportedAt: now(), unavailable };
+}
+async function checkAssignee(client, card, who, { actor, holder = null, now, anyway = null, skip = [] }) {
+    if (!isMuse(who) || isCarrier(card)) return null;
+    if (card.reviewer === who) {
+        fail('TASK_SHAPE', { reason: 'assignee_is_reviewer', who,
+            hint: who + ' 是這張的核對人，不能接自己要核對的卡（claim 會被擋）。換一個人做，或先換核對人' });
+    }
+    const state = await readAvailability(client, now);
+    const hit = state.unavailable.find(entry => entry.who === who);
+    if (!hit) return null;
+    const ago = Math.max(0, Math.round((now() - state.reportedAt) / 60000));
+    const status = who + ' 現在可能接不了：' + hit.why + '（工作總站 ' + ago + ' 分鐘前回報）';
+    if (state.fresh && !anyway && actor !== 'admin') {
+        const alternatives = alternativesOf(await slotBoard(client, card.kind, holder, now), [who, holder, card.reviewer, ...skip]);
+        fail('TASK_ASSIGNEE', { reason: UNAVAILABLE[hit.reason], who, why: hit.why, reportedAt: state.reportedAt, alternatives,
+            hint: status + '，沒有寫入。改指定 alternatives 裡的人；一定要 ' + who + ' 做，就加 assignAnyway 寫原因再送一次' });
+    }
+    return { notice: status + (state.fresh ? '' : '，回報已經過期，先不擋'),
+        note: '照樣指定 ' + who + (anyway ? '，原因：' + anyway : actor === 'admin' ? '（管理者指定）' : '（回報過期，先不擋）') + '｜' + status };
+}
+const withNotice = (task, assigned) => (assigned ? { ...task, assignNotice: assigned.notice } : task);
 
 // One card in hand per lane (code, ops/other, verify); the seat holder is exempt from the verify cap.
 // In hand = claimed by this Muse, or coding with this Muse as the coder (a card Dot is coding waits on Dot).
 // Being reviewer never counts, and neither does a routine (例行) card. The advisory lock serializes
 // one Muse's claims so the count cannot race.
-async function assertSlot(client, actor, kind, holder, excludeId = null, skip = []) {
+async function assertSlot(client, actor, kind, holder, excludeId = null, skip = [], now = Date.now) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
     if (kind === 'verify' && actor === holder) return;
     const rows = (await client.query(`SELECT id, title, kind, status FROM ${TASK_TABLE}
@@ -679,7 +765,7 @@ async function assertSlot(client, actor, kind, holder, excludeId = null, skip = 
     [actor, excludeId])).rows;
     const occupying = rows.filter(row => laneOf(row.kind) === laneOf(kind));
     if (occupying.length) {
-        const board = await slotBoard(client, kind, holder);
+        const board = await slotBoard(client, kind, holder, now);
         fail('TASK_LIMIT', { reason: 'slot_occupied', actor, kind,
             occupyingTasks: occupying.map(row => ({ id: Number(row.id), title: row.title, status: row.status })),
             alternatives: alternativesOf(board, [actor, holder, ...skip]),
@@ -693,7 +779,9 @@ async function assertSlot(client, actor, kind, holder, excludeId = null, skip = 
 // 有一次訊息已經先送給新的人（#683 muse.send #3153 作廢）。手冊寫了「改派前查名額」照樣再犯：要查得先讀整個看板自己算。
 // → 中樞直接算：每個 Muse 這條線有沒有正在動手的卡（claimed，或 coding 而 coder 是自己）、手上共幾張、最近 24 小時有沒有動靜；
 //   GET /tasks/slots 改派前先查，409 TASK_LIMIT 也直接附替代人選（這條線有空、手上卡最少、最近有動靜的排前面）。
-async function slotBoard(client, kind, holder = null) {
+async function slotBoard(client, kind, holder = null, now = Date.now) {
+    const state = await readAvailability(client, now);
+    const down = new Map(state.fresh ? state.unavailable.map(entry => [entry.who, { reason: entry.reason, why: entry.why }]) : []);
     const lane = laneOf(kind);
     const hands = (await client.query(`SELECT id, title, kind, status, claimed_by, coder FROM ${TASK_TABLE}
         WHERE status IN (${sqlList(HANDS_ON)}) AND NOT COALESCE(routine, false)`)).rows;
@@ -707,27 +795,27 @@ async function slotBoard(client, kind, holder = null) {
         const occupying = all.filter(row => laneOf(row.kind) === lane);
         return { who, free: !occupying.length || (lane === 'verify' && who === holder), inHand: all.length,
             occupying: occupying.map(row => ({ id: Number(row.id), title: row.title, status: row.status })),
-            lastActiveAt: lastAt.get(who) || null };
+            lastActiveAt: lastAt.get(who) || null, unavailable: down.get(who) || null };
     });
     return { lane, muses };
 }
 function alternativesOf(board, exclude = []) {
-    return board.muses.filter(m => m.free && m.lastActiveAt && !exclude.includes(m.who))
+    return board.muses.filter(m => m.free && !m.unavailable && m.lastActiveAt && !exclude.includes(m.who))
         .sort((a, b) => a.inHand - b.inHand || Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt))
         .slice(0, 6).map(m => ({ who: m.who, inHand: m.inHand, lastActiveAt: m.lastActiveAt }));
 }
-async function slots(pool, query, holder = null) {
+async function slots(pool, query, holder = null, now = Date.now) {
     const kind = query && query.kind;
     const who = query && query.who;
     if (!KINDS.includes(kind) || (who !== undefined && !isMuse(who))) {
         fail('TASK_SHAPE', { reason: 'slots_query', allowedFields: ['kind', 'who'], example: { kind: 'code', who: 'muse-12' } });
     }
     await prepare(pool);
-    const board = await slotBoard(pool, kind, holder);
+    const board = await slotBoard(pool, kind, holder, now);
     const mine = who ? board.muses.find(m => m.who === who) : null;
     return { lane: board.lane, ...(mine ? { who: mine } : {}),
         alternatives: alternativesOf(board, [who, holder].filter(Boolean)),
-        muses: board.muses.filter(m => m.lastActiveAt || m.inHand) };
+        muses: board.muses.filter(m => m.lastActiveAt || m.inHand || m.unavailable) };
 }
 
 async function claim(pool, id, actor, now, holder = null) {
@@ -750,7 +838,7 @@ async function claim(pool, id, actor, now, holder = null) {
                 { whoCanTransition: open.coder }));
         }
         // A routine card never occupies a slot, so claiming one needs no free slot either.
-        if (!open.routine) await assertSlot(client, actor, open.kind, holder);
+        if (!open.routine) await assertSlot(client, actor, open.kind, holder, null, [], now);
         // The conditional UPDATE is the claim. PostgreSQL rechecks the predicate after acquiring the row lock.
         const task = (await client.query(`UPDATE ${TASK_TABLE} SET status = 'claimed', claimed_by = $2, updated_at = clock_timestamp()
             WHERE id = $1 AND status = 'open' RETURNING *`, [id, actor])).rows[0];
@@ -798,10 +886,10 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         // refusing it would strand the card. Only claiming new work checks the slot.
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
             merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9,
-            submitted_by = $10, submitted_coder = $11, updated_at = clock_timestamp()
+            submitted_by = $10, submitted_coder = $11, waiting_on = $12, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
             next.blocked_from, next.blocked_by, next.reviewer ?? null,
-            next.submitted_by ?? null, next.submitted_coder ?? null])).rows[0];
+            next.submitted_by ?? null, next.submitted_coder ?? null, next.waiting_on ?? null])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (updated.status === 'blocked') updated.blocked_reason = input.note;
         for (const message of messages) {
@@ -887,7 +975,7 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
 //   程式卡照舊用 coder。待接的卡帶 assignee 只改需求第一行的「指定：」（急件 1557），由指定的人自己 claim。
 function roleUpdateInput(task, actor, body, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
-    shape(body, ['coder', 'reviewer', 'assignee', 'reason']);
+    shape(body, ['coder', 'reviewer', 'assignee', 'reason', 'assignAnyway']);
     if (body.coder === undefined && body.reviewer === undefined && body.assignee === undefined) fail('TASK_SHAPE');
     if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
     let assignee;
@@ -908,7 +996,7 @@ function roleUpdateInput(task, actor, body, holder = null) {
     if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
     if (reviewer && (assignee || task.claimed_by) && reviewer === (assignee || task.claimed_by)) fail('TASK_SHAPE');
     if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
-    return { coder, reviewer, assignee, reason: safeText(body.reason) };
+    return { coder, reviewer, assignee, reason: safeText(body.reason), assignAnyway: assignReason(body.assignAnyway) };
 }
 
 async function updateRoles(pool, id, actor, body, now, holder = null) {
@@ -925,13 +1013,24 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
             requirements === task.requirements) {
             return present(task, now(), holder);
         }
+        // Only a person this request puts on the card is checked: re-sending the same names, or changing the reviewer alone,
+        // is never refused over the state of whoever already has it.
+        const wasOn = task.status === 'open' ? designated(task) : task.claimed_by;
+        const putOn = input.assignee || (input.coder !== task.coder ? input.coder : null);
+        const assigned = putOn && putOn !== wasOn
+            ? await checkAssignee(client, { ...task, reviewer: input.reviewer }, putOn, { actor, holder, now, anyway: input.assignAnyway,
+                skip: [task.claimed_by, task.coder].filter(Boolean) }) : null;
+        if (!putOn && task.status === 'open' && input.reviewer !== task.reviewer && input.reviewer && !isCarrier(task) && designated(task) === input.reviewer) {
+            fail('TASK_SHAPE', { reason: 'assignee_is_reviewer', who: input.reviewer,
+                hint: input.reviewer + ' 是這張指定要做的人，不能同時當核對人' });
+        }
         let claimedBy = task.claimed_by;
         const takeover = input.assignee || (input.coder !== 'dot' ? input.coder : null);
         if (task.status !== 'open' && takeover && claimedBy !== takeover) {
             // Only an ACTIVE card occupies the new coder's slot; awaiting_acceptance (and any other
             // non-active state) hands claimedBy over without the TASK_LIMIT check.
             // 替代人選不列這張卡現在的人（改派就是要換掉它）
-            if (ACTIVE.includes(task.status) && !task.routine) await assertSlot(client, takeover, task.kind, holder, id, [task.claimed_by, task.coder].filter(Boolean));
+            if (ACTIVE.includes(task.status) && !task.routine) await assertSlot(client, takeover, task.kind, holder, id, [task.claimed_by, task.coder].filter(Boolean), now);
             claimedBy = takeover;
         }
         // blocked_by follows the handover when it pointed at the old owner — the old claimed_by
@@ -960,9 +1059,9 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         const note = '欄位同步 coder: ' + (task.coder || '無') + '→' + (input.coder || '無') +
             ' reviewer: ' + (task.reviewer || '無') + '→' + (input.reviewer || '無') + who +
             (requirements !== task.requirements ? '（需求前三行的寫／驗／指定已同步）' : '') +
-            (input.reason ? ' 原因：' + input.reason : '');
+            (input.reason ? ' 原因：' + input.reason : '') + (assigned ? '\n' + assigned.note : '');
         updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
-        return present(updated, now(), holder);
+        return withNotice(present(updated, now(), holder), assigned);
     }).catch(constraintError);
 }
 
@@ -972,7 +1071,8 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
 const TEXT_FIELDS = { title: '標題', requirements: '需求', acceptance: '完成條件' };
 async function updateText(pool, id, actor, body, now, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
-    shape(body, [...Object.keys(TEXT_FIELDS), 'reason']);
+    shape(body, [...Object.keys(TEXT_FIELDS), 'reason', 'assignAnyway']);
+    const anyway = assignReason(body.assignAnyway);
     const reason = safeText(body.reason, { required: true, field: 'reason', max: 1024 });
     const next = {};
     for (const field of Object.keys(TEXT_FIELDS)) {
@@ -989,12 +1089,40 @@ async function updateText(pool, id, actor, body, now, holder = null) {
         const after = { title, requirements, acceptance };
         const changed = Object.keys(TEXT_FIELDS).filter(field => after[field] !== task[field]);
         if (!changed.length) return present(task, now(), holder);
+        // New wording can name someone on a card that named nobody (an existing name is written back above).
+        const putOn = designated({ ...task, ...after });
+        const assigned = task.status === 'open' && putOn !== designated(task)
+            ? await checkAssignee(client, { ...task, ...after }, putOn, { actor, holder, now, anyway }) : null;
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET title = $2, requirements = $3, acceptance = $4, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, title, requirements, acceptance])).rows[0];
         const note = '改卡面（' + changed.map(field => TEXT_FIELDS[field]).join('、') + '） 原因：' + reason + '\n以下是改之前的內容，已作廢：' +
-            changed.map(field => '\n【改前' + TEXT_FIELDS[field] + '】\n' + task[field]).join('');
+            changed.map(field => '\n【改前' + TEXT_FIELDS[field] + '】\n' + task[field]).join('') + (assigned ? '\n' + assigned.note : '');
         updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
-        return present(updated, now(), holder);
+        return withNotice(present(updated, now(), holder), assigned);
+    });
+}
+
+// 12/25 急件 5076：#809 在等 Mac 錄音，「等」欄卻固定是接卡的人，巡檢就算那個人閒置。轉卡住時帶 waitingOn 就寫對；
+//   已經卡住的卡用這支改（null＝改回等接卡的人）。只改「等誰」，狀態、接手人、解除卡住的權限都不變；解除卡住時自動清掉。
+async function setWaitingOn(pool, id, actor, body, now, holder = null) {
+    shape(body, ['waitingOn', 'reason']);
+    const waitingOn = safeWaitingOn(body.waitingOn);
+    const reason = safeText(body.reason, { required: true, field: 'reason', max: 1024 });
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        if (!['commander', 'console', 'admin', holder, task.claimed_by, task.coder, task.blocked_by].filter(Boolean).includes(actor)) fail('TASK_FORBIDDEN');
+        if (task.status !== 'blocked') {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'waiting_on_requires_blocked', holder,
+                { hint: '只有「卡住」的卡能設在等 Mac 或 Hank：轉 blocked 時一起帶 waitingOn 和原因' }));
+        }
+        const changed = (task.waiting_on ?? null) !== waitingOn;
+        const at = changed ? await record(client, id, actor, 'blocked', 'blocked', '在等的人：' +
+            (WAITING_ON[task.waiting_on] || task.blocked_by || '無') + '→' + (WAITING_ON[waitingOn] || task.blocked_by || '無') + ' 原因：' + reason) : task.updated_at;
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} t SET waiting_on = $2, updated_at = $3
+            WHERE t.id = $1 RETURNING t.*, ${BLOCKED_REASON}`, [id, waitingOn, at])).rows[0];
+        return present({ ...updated, last_event_at: at }, now(), holder);
     });
 }
 
@@ -1245,7 +1373,7 @@ const READ_BASE = `SELECT t.*, ${READ_EXTRAS}`;
 // and ?full=1 lists every card whole. Cards still in progress are always whole.
 const LONG_TEXT = ['requirements', 'acceptance', 'evidence'];
 const LIST_COLUMNS = ['id', 'title', 'kind', 'repo', 'status', 'claimed_by', 'coder', 'reviewer', 'pr_urls', 'merge_sha',
-    'blocked_from', 'blocked_by', 'submitted_by', 'submitted_coder', 'created_by', 'created_at', 'updated_at', 'priority', 'routine'];
+    'blocked_from', 'blocked_by', 'waiting_on', 'submitted_by', 'submitted_coder', 'created_by', 'created_at', 'updated_at', 'priority', 'routine'];
 const LIGHT_BASE = `SELECT ${LIST_COLUMNS.map(column => 't.' + column).join(', ')},
     ${LONG_TEXT.map(column => `CASE WHEN t.status IN (${sqlList(TERMINAL)}) THEN NULL ELSE t.${column} END AS ${column}`).join(', ')},
     ${READ_EXTRAS}`;
@@ -1389,7 +1517,10 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     }));
     api.get('/', guard(async (req, res) => res.json({ success: true, me: req.taskActor === 'admin' ? 'hank' : req.taskActor, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
     // 12/21 急件 3436：改派前先查名額（放在 /:id 前面）
-    api.get('/slots', guard(async (req, res) => res.json({ success: true, ...await slots(getPool(), req.query, await getHolder()) })));
+    api.get('/slots', guard(async (req, res) => res.json({ success: true, ...await slots(getPool(), req.query, await getHolder(), now) })));
+    // 12/25 急件 5077：工作總站定時送「現在不能接的人」；開卡、改派時照這份擋。
+    api.post('/availability', guard(async (req, res) => res.json({ success: true, ...await reportAvailability(getPool(), req.taskActor, req.body, now) })));
+    api.get('/availability', guard(async (_req, res) => { await prepare(getPool()); res.json({ success: true, ...await readAvailability(getPool(), now) }); }));
     api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
     api.get('/:id/events/:eventId', guard(async (req, res) => res.json({ success: true,
         event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));
@@ -1431,7 +1562,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         req.body, now, sendMessage, await getHolder()) })));
     api.patch('/:id', guard(async (req, res) => {
         const has = field => !!req.body && typeof req.body === 'object' && Object.prototype.hasOwnProperty.call(req.body, field);
-        const run = has('routine') ? setRoutine : Object.keys(TEXT_FIELDS).some(has) ? updateText : updateRoles;
+        const run = has('waitingOn') ? setWaitingOn : has('routine') ? setRoutine : Object.keys(TEXT_FIELDS).some(has) ? updateText : updateRoles;
         return res.json({ success: true, task: await run(getPool(), taskId(req.params.id),
             req.taskActor, req.body, now, await getHolder()) });
     }));

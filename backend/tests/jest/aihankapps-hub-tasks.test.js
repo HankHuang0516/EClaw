@@ -32,6 +32,13 @@ function fakePool(initial = {}) {
         sql = sql.replace(/\s+/g, ' ').trim();
         if (/^(CREATE|DROP TRIGGER|DROP INDEX|SELECT pg_advisory_xact_lock|DO \$\$|ALTER TABLE aihankapps_hub_tasks DROP CONSTRAINT|ALTER TABLE aihankapps_hub_task_attachments ADD COLUMN)/.test(sql)) return empty();
         const { tasks: board, events, mail, attachments } = state;
+        if (sql.startsWith('ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS waiting_on')) return empty();
+        if (sql.startsWith('SELECT unavailable, reported_at FROM aihankapps_hub_muse_availability')) return rows(state.availability ? [state.availability] : []);
+        if (sql.startsWith('INSERT INTO aihankapps_hub_muse_availability')) {
+            if (!sql.includes('ON CONFLICT (id) DO UPDATE')) throw new Error('Expected one replaced row');
+            state.availability = { unavailable: JSON.parse(args[0]), reported_by: args[1], reported_at: args[2] };
+            return empty();
+        }
         if (sql.startsWith('ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS submitted_')) {
             for (const task of board) {
                 if (task.submitted_by === undefined) task.submitted_by = null;
@@ -181,6 +188,10 @@ function fakePool(initial = {}) {
                 const reason = item.status === 'blocked' ? events.filter(event => event.task_id === item.id &&
                     event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note : null;
                 return rows([{ ...item, blocked_reason: reason }]);
+            } else if (sql.startsWith('UPDATE aihankapps_hub_tasks t SET waiting_on = $2')) {
+                Object.assign(item, { waiting_on: args[1], updated_at: args[2] });
+                return rows([{ ...item, blocked_reason: events.filter(event => event.task_id === item.id &&
+                    event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note }]);
             } else if (sql.includes('SET title = $2, requirements = $3, acceptance = $4')) {
                 [next.title, next.requirements, next.acceptance] = args.slice(1);
             } else if (sql.includes('SET routine = $2')) {
@@ -192,7 +203,7 @@ function fakePool(initial = {}) {
                 if (args.length > 7) next.requirements = args[7];
             } else {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer,
-                    next.submitted_by, next.submitted_coder] = args.slice(1);
+                    next.submitted_by, next.submitted_coder, next.waiting_on] = args.slice(1);
             }
             const conflicting = board.filter(other => other.id !== next.id);
             // 12/17: only Dot keeps a database-enforced single coding card; Muse slots are checked at claim.
@@ -2441,5 +2452,154 @@ describe('12/25 (cost): the list leaves the long text of finished cards out', ()
         await client.get(API).set({ 'If-None-Match': first.headers.etag }).expect(401);
         await claim(client, 3).expect(200);
         await client.get(API).set(again).expect(200);
+    });
+});
+
+// 12/25 急件 5077（值班）：開卡、改派指定到分頁凍住的人，要等下一輪巡檢才發現。工作總站定時送「現在不能接的人」，中樞當場擋。
+describe('急件 5077：指定的人現在接不了，開卡和改派當場擋', () => {
+    const HOLDER = 'muse-11', MIN = 60000;
+    const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+    const FROZEN = { who: 'muse-26', reason: 'frozen', why: '分頁凍住，總站重開幾次都沒用' };
+    const NOQUOTA = { who: 'muse-27', reason: 'quota', why: '每週剩 0%、額外符元沒有' };
+    const report = (client, unavailable, actor = 'console') => client.post(API + '/availability').set(auth(actor)).send({ unavailable });
+    const ops = (who, extra = {}) => ({ ...BODY, kind: 'ops', title: '營運卡 ' + who, requirements: '執行：' + who + '｜核對：muse-5\n做事', ...extra });
+    const code = (coder, extra = {}) => ({ ...BODY, title: '程式卡 ' + coder, coder, reviewer: 'muse-5', ...extra });
+    async function board() {
+        const clock = { at: EPOCH }, ctx = await setup({ holder: HOLDER, now: () => clock.at });
+        await create(ctx.client, HOLDER, ops('muse-4')).expect(201);
+        for (const who of ['muse-4', 'muse-26', 'muse-5']) await ctx.client.post(API + '/1/note').set(auth(who)).send({ note: who + ' 在' }).expect(200);
+        await report(ctx.client, [FROZEN, NOQUOTA]).expect(200);
+        return { ...ctx, clock };
+    }
+
+    test('開卡指定給凍住、或兩種用量都快用完的人：409，沒有建卡，附可以接的人', async () => {
+        const { client, pool } = await board();
+        for (const [body, who, reason] of [[ops('muse-26'), 'muse-26', 'assignee_frozen'], [code('muse-26'), 'muse-26', 'assignee_frozen'],
+            [ops('muse-27'), 'muse-27', 'assignee_out_of_quota'], [{ ...ops('muse-4'), title: '【指定 muse-26】標題指定', requirements: '沒有寫誰做' }, 'muse-26', 'assignee_frozen']]) {
+            const res = await create(client, HOLDER, body).expect(409);
+            expect(res.body.error).toBe('TASK_ASSIGNEE');
+            expect(res.body.detail).toMatchObject({ reason, who });
+            expect(res.body.detail.hint).toContain('assignAnyway');
+            const alt = res.body.detail.alternatives.map(a => a.who);
+            expect(alt).toContain('muse-4');
+            for (const no of ['muse-26', HOLDER]) expect(alt).not.toContain(no);   // 凍住的、值班不列
+            expect(alt.includes('muse-5')).toBe(!body.requirements.includes('核對：muse-5') && body.reviewer !== 'muse-5');   // 核對人不列
+        }
+        expect(pool.data.tasks).toHaveLength(1);
+        await create(client, HOLDER, ops('muse-4', { title: '指定給能接的人' })).expect(201);
+        await create(client, HOLDER, { ...BODY, title: '沒有指定人' }).expect(201);
+    });
+
+    test('寫 assignAnyway 就照樣指定，原因留在事件；Hank 本人（管理者）不擋、只提醒', async () => {
+        const { client, pool } = await board();
+        const res = await create(client, HOLDER, ops('muse-26', { assignAnyway: 'Hank 指定要它做' })).expect(201);
+        expect(res.body.task.assignNotice).toContain('分頁凍住');
+        expect(pool.data.events.at(-1).note).toContain('照樣指定 muse-26，原因：Hank 指定要它做');
+        const own = await create(client, 'admin', ops('muse-27')).expect(201);
+        expect(own.body.task.assignNotice).toContain('每週剩 0%');
+        expect((await create(client, HOLDER, ops('muse-4', { title: '正常', assignAnyway: '順手寫' })).expect(201)).body.task).not.toHaveProperty('assignNotice');
+    });
+
+    test('改派、改卡面換人一樣擋；寫原因就過；沒換人不擋', async () => {
+        const { client, pool } = await board();
+        expect((await patch(client, 1, HOLDER, { assignee: 'muse-26', reason: '改派' }).expect(409)).body.detail.who).toBe('muse-26');
+        await create(client, HOLDER, code('muse-4')).expect(201);
+        expect((await patch(client, 2, HOLDER, { coder: 'muse-27', reason: '改派' }).expect(409)).body.error).toBe('TASK_ASSIGNEE');
+        await create(client, HOLDER, { ...BODY, kind: 'ops', title: '沒指定' }).expect(201);
+        expect((await patch(client, 3, HOLDER, { requirements: '執行：muse-26\n做', reason: '補指定' }).expect(409)).body.error).toBe('TASK_ASSIGNEE');
+        expect(pool.data.tasks[2].requirements).toBe(BODY.requirements);
+        expect((await patch(client, 1, HOLDER, { assignee: 'muse-26', reason: '改派', assignAnyway: '它等一下就回來' }).expect(200)).body.task.waitingFor).toBe('muse-26');
+        expect(pool.data.events.at(-1).note).toContain('原因：它等一下就回來');
+        await patch(client, 1, HOLDER, { reviewer: 'muse-9', reason: '只換核對人' }).expect(200);
+        await patch(client, 1, HOLDER, { acceptance: '改完成條件', reason: '只改字' }).expect(200);
+        // 已接的卡換人
+        await claim(client, 2, 'muse-4').expect(200);
+        await patch(client, 2, HOLDER, { coder: 'muse-26', reason: '換人' }).expect(409);
+        expect(pool.data.tasks[1].claimed_by).toBe('muse-4');
+    });
+
+    test('指定的人就是核對人：擋，寫原因也一樣；附件載體卡不查', async () => {
+        const { client } = await board();
+        const res = await create(client, HOLDER, ops('muse-5', { assignAnyway: '就是要它' })).expect(400);
+        expect(res.body.detail).toMatchObject({ reason: 'assignee_is_reviewer', who: 'muse-5' });
+        await create(client, 'console', ops('muse-26', { title: '【#181載體】附件續傳' })).expect(201);
+        expect((await patch(client, 1, HOLDER, { reviewer: 'muse-4', reason: '換核對人' }).expect(400)).body.detail.reason).toBe('assignee_is_reviewer');
+    });
+
+    test('總站 30 分鐘沒回報：不擋，只提醒；從來沒回報過也照常開卡', async () => {
+        const { client, clock, pool } = await board();
+        clock.at += 30 * MIN;
+        await create(client, HOLDER, ops('muse-26')).expect(409);
+        clock.at += 1;
+        const res = await create(client, HOLDER, ops('muse-26')).expect(201);
+        expect(res.body.task.assignNotice).toMatch(/30 分鐘前回報.*已經過期，先不擋/);
+        expect(pool.data.events.at(-1).note).toContain('回報過期');
+        const fresh = await setup({ holder: HOLDER });
+        await create(fresh.client, HOLDER, ops('muse-26')).expect(201);
+    });
+
+    test('回報：每次整份換掉；只有總站、總指揮、管理者能送；格式不對不收', async () => {
+        const { client } = await board();
+        await report(client, []).expect(200);
+        await create(client, HOLDER, ops('muse-26')).expect(201);
+        for (const actor of ['muse-4', HOLDER, 'dot', 'duet-ro']) await report(client, [], actor).expect(403);
+        for (const bad of [[{ who: 'muse-26', reason: 'x', why: 'y' }], [{ who: 'nobody', reason: 'frozen', why: 'y' }], [FROZEN, FROZEN], [{ who: 'muse-26', reason: 'frozen' }], 'x', [null]]) {
+            expect((await report(client, bad).expect(400)).body.error).toBe('TASK_SHAPE');
+        }
+        expect((await client.get(API + '/availability').set(auth(OWN)).expect(200)).body).toMatchObject({ fresh: true, unavailable: [] });
+    });
+
+    test('GET /tasks/slots 標出現在不能接的人，替代人選不列他們', async () => {
+        const { client } = await board();
+        const res = await client.get(API + '/slots?kind=ops&who=muse-26').set(auth(HOLDER)).expect(200);
+        expect(res.body.who).toMatchObject({ who: 'muse-26', unavailable: { reason: 'frozen' } });
+        expect(res.body.alternatives.map(a => a.who)).toEqual(['muse-5', 'muse-4']);
+    });
+});
+
+// 12/25 急件 5076（值班）：#809 在等 Mac 錄音，「等」欄固定是接卡的人，巡檢就算 muse-21 閒置。
+describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
+    const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+    const board = async () => {
+        const ctx = await setup({ holder: 'muse-11' });
+        await create(ctx.client, 'commander', { ...BODY, kind: 'ops' }).expect(201);
+        await claim(ctx.client, 1).expect(200);
+        return ctx;
+    };
+
+    test('轉卡住時帶 waitingOn：「等」變成 Mac，名額空出來；解除卡住後回到接卡的人', async () => {
+        const { client } = await board();
+        const blocked = (await move(client, 1, OWN, 'blocked', { note: '等 Mac 錄完音', waitingOn: 'mac' }).expect(200)).body.task;
+        expect(blocked).toMatchObject({ waitingFor: 'mac', waitingLabel: 'Mac', waitingOn: 'mac', blockedBy: OWN, claimedBy: OWN, blockedReason: '等 Mac 錄完音' });
+        for (const query of ['', '?full=1']) expect((await client.get(API + query).set(auth(OWN)).expect(200)).body.tasks[0].waitingFor).toBe('mac');
+        await create(client, 'commander', { ...BODY, kind: 'ops', title: '下一張' }).expect(201);
+        await claim(client, 2).expect(200);
+        const back = (await move(client, 1, OWN, 'claimed').expect(200)).body.task;
+        expect(back).toMatchObject({ waitingFor: OWN, waitingLabel: null, waitingOn: null });
+        expect((await move(client, 1, OWN, 'blocked', { note: '又卡住' }).expect(200)).body.task).toMatchObject({ waitingFor: OWN, waitingOn: null });
+    });
+
+    test('已經卡住的卡用 PATCH 改成等 Mac／Hank／改回接卡的人；卡住原因不變，事件寫清楚', async () => {
+        const { client, pool } = await board();
+        await move(client, 1, OWN, 'blocked', { note: '等錄音' }).expect(200);
+        const mac = (await patch(client, 1, 'commander', { waitingOn: 'mac', reason: 'Mac 在錄' }).expect(200)).body.task;
+        expect(mac).toMatchObject({ status: 'blocked', waitingFor: 'mac', blockedReason: '等錄音', claimedBy: OWN, blockedBy: OWN });
+        expect(pool.data.events.at(-1).note).toBe('在等的人：' + OWN + '→Mac 原因：Mac 在錄');
+        const count = pool.data.events.length;
+        await patch(client, 1, OWN, { waitingOn: 'mac', reason: '重送' }).expect(200);
+        expect(pool.data.events).toHaveLength(count);
+        expect((await patch(client, 1, 'muse-11', { waitingOn: 'hank', reason: '要 Hank 選' }).expect(200)).body.task).toMatchObject({ waitingFor: 'hank', waitingLabel: 'Hank' });
+        expect((await patch(client, 1, OWN, { waitingOn: null, reason: '選好了' }).expect(200)).body.task).toMatchObject({ waitingFor: OWN, waitingLabel: null });
+    });
+
+    test('不是卡住的卡、不相干的人、沒寫原因、別的值都不收', async () => {
+        const { client } = await board();
+        expect((await patch(client, 1, 'commander', { waitingOn: 'mac', reason: 'x' }).expect(409)).body.detail.reason).toBe('waiting_on_requires_blocked');
+        expect((await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '好了', waitingOn: 'mac' }).expect(400)).body.detail.reason).toBe('waiting_on_requires_blocked');
+        expect((await move(client, 1, OWN, 'blocked', { note: 'x', waitingOn: 'muse-3' }).expect(400)).body.detail.reason).toBe('unknown_waiting_on');
+        await move(client, 1, OWN, 'blocked', { note: 'x' }).expect(200);
+        await patch(client, 1, OTHER, { waitingOn: 'mac', reason: 'x' }).expect(403);
+        await patch(client, 1, OWN, { waitingOn: 'mac' }).expect(400);
+        await patch(client, 1, OWN, { waitingOn: 'mac', reason: 'x', coder: 'dot' }).expect(400);
     });
 });
