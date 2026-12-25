@@ -40,18 +40,21 @@ describe('Muse 共好圈網站外觀', () => {
       expect(html.slice(html.indexOf('class="foot"'))).toContain(link + '私訊主辦粉專</a>');
     }
   });
-  test('臉書分享電子郵件：第 2 步、放心加入、規章個資段都照實寫', () => {
-    const mail = /訂閱時臉書會把你的主要電子郵件分享給主辦粉專(?:「兩隻小豬」)?[，。]我們只用來核對訂閱，不公開。/;
+  // 12/25 需求方：「受邀的永久免費」→ 創始期不用訂閱，就沒有「訂閱時臉書分享電子郵件、核對訂閱」這件事
+  test('創始期不用訂閱：兩頁不再寫訂閱時分享電子郵件、核對訂閱', () => {
     const part = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
-    expect(part(home, '訂閱兩隻小豬', '去訂閱')).toMatch(mail);
-    expect(part(home, '資料公開得很少', '</li>')).toMatch(mail);
-    expect(part(rules, 'id="privacy"', '</section>')).toMatch(mail);
+    for (const html of [home, rules]) {
+      expect(html).not.toMatch(/主要電子郵件|核對訂閱|訂閱兩隻小豬|去訂閱/);
+      expect(html).toContain('受邀加入的創始成員永久免費，不用訂閱');
+    }
+    expect(part(home, '資料公開得很少', '</li>')).toContain('不收你的臉書密碼。總榜只放名稱和點數，不放臉書連結。</p>');
+    expect(part(rules, 'id="privacy"', '</section>')).toContain('加入共好圈不用訂閱，我們不收卡號、收據這類付款資料。');
   });
   test('兩頁讀同一版規章設定檔，頁面版本和設定檔一致（舊快取不會蓋回舊版本號）', () => {
     const v = html => /rules-config\.js\?v=(\w+)/.exec(html)[1];
     expect(v(home)).toBe(v(rules));
     const version = /version: '(v\d+)'/.exec(read('rules/rules-config.js'))[1];
     expect(rules).toContain(`<span data-rule="version">${version}</span>`);
-    expect(Number(version.slice(1))).toBeGreaterThanOrEqual(13);
+    expect(Number(version.slice(1))).toBeGreaterThanOrEqual(14);
   });
 });

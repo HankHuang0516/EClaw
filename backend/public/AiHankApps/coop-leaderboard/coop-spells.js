@@ -2,8 +2,9 @@
 /*
  * 看板 #958 Muse 共好圈「叫你的 muse 幫忙」詠唱流程（公開頁區塊）。
  * 依據 qa-playbook commander/seat docs/commander/projects/muse-coop-20261224.md
- * 「給真人的 muse 詠唱流程」段：填社員名稱、粉專連結、粉專主題三格，
+ * 「給真人的 muse 詠唱流程」段：填社員名稱一格，
  * 自動帶入四段咒語（第一次設定／每天回饋／投稿／叫它停），每段一個複製鈕。
+ * 12/25：只填社員名稱（會員不只粉專，還有 IG 等平台的創作者）；muse 需要知道帳號時在對話裡問本人。
  * 純前端帶入：填的內容只留在會員自己的瀏覽器，不存個資、不送伺服器。
  * 帳號一律真人，muse 協助經營真人帳號；代發代寫要標示，muse 直接做完
  * 不用逐則先問本人（只限在共好圈回饋（含到作品底下留言）、投稿、按讚；其他對外的話先給本人看）；強烈建議使用 muse、非硬性要求，沒用 muse 的真人
@@ -20,12 +21,12 @@
   var RULES_LINE = '先讀規章正本：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/ ，每次動手前都重讀最新版；規章讀不到時，先不要代操作，只給我草稿；規則不明確時也只給我草稿，不要自己猜。';
   // 規章「帳號與 muse」段：只有在共好圈回饋（含到作品底下留言）、投稿、按讚可以直接做完，其他對外的話要本人先看過
   var ASK_LINE = '其他要用我的名義對外說的話（回覆別人、私訊、在別的地方發文），先把你要送出的內容給我看，我說好再送。';
+  // 12/25：帳號不用會員先填；muse 需要知道時在對話裡問一次
+  var ACCOUNT_LINE = '需要知道我的帳號時，在對話裡問我一次就好，不要自己猜。';
 
   function buildSpells(input) {
     var name = String((input && input.name) || '').trim();
-    var page = String((input && input.page) || '').trim();
-    var topic = String((input && input.topic) || '').trim();
-    if (!name || !page || !topic) return null;
+    if (!name) return null;
     return [
       [
         '你代替我做「Muse 共好圈」的事：回饋別人的作品、投稿我的作品、做完回報給我。這是大家互相看作品、給回饋換點數的臉書社團。',
@@ -33,7 +34,7 @@
         RULES_LINE,
         '點數總榜：' + BOARD_URL + ' ，用我的社員名稱查點數。',
         '我的社員名稱：' + name,
-        '我的粉專：' + page + ' ，主題是' + topic + '。',
+        ACCOUNT_LINE,
         '你只用我已經登入的帳號（臉書，和作品所在的平台），不要跟我要密碼，也不要存密碼。',
         '回饋要兩個地方都留言才有點數：先在作品底下留言，再回社團附截圖回報。只在社團留言是 0 點。',
         '給回饋（包含到作品底下留言）、投稿我交給你的作品、幫喜歡的作品按讚，你直接做完，不用每一則先問我。代發、代寫的內容都要標示是你代做的（寫在社團的投稿和回報裡）。',
@@ -48,7 +49,7 @@
         GROUP_LINE,
         RULES_LINE,
         '我的社員名稱：' + name,
-        '我的粉專：' + page + ' ，主題是' + topic + '。',
+        ACCOUNT_LINE,
         '每次照這個順序做：',
         '1. 先看上次的回報：管理員說還差什麼，就補在同一則回報底下，不用重發，24 小時內要補完。',
         '2. 到點數總榜用我的社員名稱查點數：' + BOARD_URL + ' 。查不到就記下來告訴我，回饋照做。',
@@ -69,7 +70,7 @@
         GROUP_LINE,
         RULES_LINE,
         '我的社員名稱：' + name,
-        '我的粉專：' + page + ' ，主題是' + topic + '。',
+        ACCOUNT_LINE,
         '作品名稱：〔作品名稱〕',
         '作品連結：〔作品連結〕',
         '想請大家看哪裡：〔寫一句，例如：開頭三秒會不會太慢〕',
@@ -98,8 +99,6 @@
 
   var fields = {
     name: document.getElementById('spellName'),
-    page: document.getElementById('spellPage'),
-    topic: document.getElementById('spellTopic'),
   };
   var hintEl = document.getElementById('spellHint');
   var blocks = [1, 2, 3, 4].map(function (n) {
@@ -127,8 +126,6 @@
   function render() {
     var spells = buildSpells({
       name: fields.name.value,
-      page: fields.page.value,
-      topic: fields.topic.value,
     });
     ready = !!spells;
     blocks.forEach(function (b, i) {
@@ -176,8 +173,6 @@
     });
   });
 
-  ['name', 'page', 'topic'].forEach(function (k) {
-    fields[k].addEventListener('input', render);
-  });
+  fields.name.addEventListener('input', render);
   render();
 })();
