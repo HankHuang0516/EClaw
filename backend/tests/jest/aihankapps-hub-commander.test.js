@@ -365,6 +365,14 @@ describe('command queue', () => {
         for (const prefix of ['backend/', 'backend/public/shared/', 'backend/public/AiHankApps/../../secrets/']) {
             await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, repo: 'HankHuang0516/EClaw', prefix }).expect(400);
         }
+        // 12/25 急件 4750：Wishlist 只收 client/public/ 底下，別的 repo 不因此多收，合併照舊不收
+        const wl = { ...ok, repo: 'HankHuang0516/wishlist-app', number: 583, prefix: 'client/public/features/' };
+        await sendCmd(client, 'muse-5', 'assets.decode', wl).expect(201);
+        for (const prefix of ['public/features/', 'client/src/', 'client/public/../src/']) {
+            await sendCmd(client, 'muse-5', 'assets.decode', { ...wl, prefix }).expect(400);
+        }
+        await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, prefix: 'client/public/features/' }).expect(400);
+        await sendCmd(client, 'muse-5', 'pr.merge', { repo: wl.repo, number: 583, head: 'abc123def' }).expect(400);
         for (const prefix of ['src/app/', '../public/', 'public/../src/', '/public/art/', undefined]) {
             await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, prefix }).expect(400);
         }
