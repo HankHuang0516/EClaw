@@ -8,6 +8,7 @@ const path = require('path');
 const vm = require('vm');
 const request = require('supertest');
 const { LOCALES, PAGES, normalizeLang, readDictionary, localizeHead } = require('../../aihankapps-lang-head');
+const SHARE_TEXT = require('../../aihankapps-share-text');
 
 const root = path.join(__dirname, '../../public/AiHankApps');
 const source = page => fs.readFileSync(path.join(root, page, 'index.html'), 'utf8');
@@ -59,6 +60,7 @@ describe.each(PAGES)('%s', page => {
     test.each(CODES)('?lang=%s 的原始 HTML 就是那種語言', async code => {
         const res = await get(`/AiHankApps${page}?lang=${code}`).expect(200);
         const translated = zh => (code === 'zh-Hant' ? zh : dictionary(code)[zh] || zh);
+        const shared = zh => (SHARE_TEXT[zh] && SHARE_TEXT[zh][code]) || translated(zh);
         const zh = head(source(page));
         const zhTitle = zh.one(/<title>([^<]*)<\/title>/g);
         const zhDescription = zh.meta('description');
@@ -70,8 +72,8 @@ describe.each(PAGES)('%s', page => {
         expect(now.one(/<html [^>]*dir="([^"]+)"/g)).toBe(code === 'ar' ? 'rtl' : 'ltr');
         expect(now.one(/<title[^>]*>([^<]*)<\/title>/g)).toBe(translated(zhTitle));
         expect(now.meta('description')).toBe(translated(zhDescription));
-        expect(now.meta('og:title')).toBe(translated(zh.meta('og:title')));
-        expect(now.meta('og:description')).toBe(translated(zhOgDescription));
+        expect(now.meta('og:title')).toBe(shared(zh.meta('og:title')));
+        expect(now.meta('og:description')).toBe(shared(zhOgDescription));
         expect(now.meta('og:url')).toBe(`${url}?lang=${code}`);
         expect(now.meta('og:locale')).toBe(LOCALES.find(locale => locale.code === code).ogLocale);
         expect(now.all(/<meta property="og:locale:alternate" content="([^"]+)"/g)).toHaveLength(14);
@@ -100,6 +102,31 @@ describe.each(PAGES)('%s', page => {
             expect([query, other.text === res.text]).toEqual([query, true]);
         }
     });
+});
+
+// 半形字寬：中日韓全形字算 2，疊在前一個字上的符號不算。
+const width = text => [...text.replace(/\p{M}/gu, '')].reduce((sum, ch) => sum + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(ch) ? 2 : 1), 0);
+const UNOFFICIAL = { en: 'unofficial', 'zh-Hant': '非官方', 'zh-CN': '非官方', ja: '非公式', ko: '비공식', th: 'ไม่เป็นทางการ', vi: 'không chính thức', id: 'nonresmi',
+    ms: 'tidak rasmi', es: 'no oficial', fr: 'non officielle', de: 'inoffizielle', pt: 'não oficial', hi: 'गैर-आधिकारिक', ar: 'غير رسمي' };
+
+test.each(CODES)('分享卡 %s：標題不超過 60 個半形字寬，說明寫明非官方', async code => {
+    for (const page of PAGES) {
+        const now = head((await get(`/AiHankApps${page}?lang=${code}`).expect(200)).text);
+        const title = now.meta('og:title');
+        expect([page, title, width(title) <= 60]).toEqual([page, title, true]);
+        if (page === '/') continue;
+        const description = now.meta('og:description');
+        expect([page, description.toLowerCase().includes(UNOFFICIAL[code])]).toEqual([page, true]);
+        // 譯文版放在最前面，說明被截短也看得到。
+        if (code !== 'zh-Hant' && page === '/coop-leaderboard/') expect(description.toLowerCase().indexOf(UNOFFICIAL[code])).toBeLessThan(30);
+        expect(title + description).not.toMatch(/(?:NT|US)?\$\s*\d|€|£|¥/);
+    }
+});
+
+test('短版譯文的鍵就是頁面現在的原文，14 種語言都有', () => {
+    const coop = head(source('/coop-leaderboard/')), rules = head(source('/coop-leaderboard/rules/'));
+    expect(Object.keys(SHARE_TEXT)).toEqual([coop.meta('og:title'), coop.meta('og:description'), rules.meta('og:title')]);
+    for (const translations of Object.values(SHARE_TEXT)) expect(Object.keys(translations)).toEqual(CODES.filter(code => code !== 'zh-Hant'));
 });
 
 test('網址上的值不會出現在回應裡，常見寫法對到同一種語言', async () => {
