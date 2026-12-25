@@ -15,7 +15,11 @@
 #hub293-nav{display:none}
 @media(max-width:760px){
  #hub293-nav{display:flex;flex-direction:row;flex-wrap:nowrap;position:fixed;left:0;right:0;bottom:0;z-index:9997;background:Canvas;border-top:1px solid #8884;padding-bottom:env(safe-area-inset-bottom)}
- #hub293-nav a,#hub293-nav button{flex:1 1 0;min-width:0;min-height:56px;display:flex;align-items:center;justify-content:center;font-size:14px;color:inherit;background:none;border:0;text-decoration:none;white-space:nowrap;writing-mode:horizontal-tb;overflow:hidden}
+ #hub293-nav a,#hub293-nav button{flex:1 1 auto;min-width:0;padding:0;min-height:56px;display:flex;align-items:center;justify-content:center;font-size:14px;color:inherit;background:none;border:0;text-decoration:none;white-space:nowrap;writing-mode:horizontal-tb;overflow:hidden}
+ /* 每格多出來的寬度平分，字離螢幕邊、離隔壁的字才平均（以前五格等寬，「搜尋/收件匣」貼到右緣，360 寬還被切掉）。
+    「動態」往右多接 12px，照舊位置點不會點到搜尋 */
+ #hub293-nav a:last-of-type{position:relative;overflow:visible}
+ #hub293-nav a:last-of-type::after{content:'';position:absolute;inset:0 -12px 0 0}
  body{padding-bottom:64px}
 }
 .hub293-skeleton{height:18px;margin:8px 0;border-radius:8px;background:linear-gradient(90deg,#8882,#8885,#8882);background-size:200% 100%;animation:hub293slide 1.2s linear infinite}
