@@ -272,6 +272,15 @@ app.use(cors({
     },
     credentials: true
 }));
+// Shared check for the whole /api/debug namespace: disabled in production and on
+// every Railway environment (Issue #1595). Express runs handlers in registration
+// order, so keep this above every route and router (debug-routes-gate.test.js).
+app.use('/api/debug', (req, res, next) => {
+    if (process.env.RAILWAY_ENVIRONMENT || process.env.NODE_ENV === 'production') {
+        return res.status(404).json({ error: 'Not found' });
+    }
+    next();
+});
 app.use('/api/ai-support/chat', express.json({ limit: '10mb' }));
 app.use('/api/mission/dashboard', express.json({ limit: '5mb' }));
 // Capability paths terminate before analytics/static. Late-bound existing
@@ -17706,13 +17715,8 @@ app.get('/api/client/pending', (req, res) => {
 
 // ============================================
 // DEBUG ENDPOINTS — disabled in production (Issue #1595)
+// The shared /api/debug check is registered once, near the top of this file.
 // ============================================
-app.use('/api/debug', (req, res, next) => {
-    if (process.env.RAILWAY_ENVIRONMENT || process.env.NODE_ENV === 'production') {
-        return res.status(404).json({ error: 'Not found' });
-    }
-    next();
-});
 app.use('/api/debug/dot-progress', require('./dot-progress').createDebugRouter(() => chatPool, authModule));
 app.use('/api/debug/paper-beta-feedback', require('./paper-beta-admin').createDebugRouter(
     () => chatPool, authModule.authMiddleware, authModule.adminMiddleware));
