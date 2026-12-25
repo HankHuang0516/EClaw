@@ -124,50 +124,10 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         return fields;
     }
 
-    // ── Auto-create GitHub issue (for AI-initiated actions) ──
-    async function autoCreateIssue(action, user) {
-        const token = process.env.GITHUB_TOKEN;
-        const repo = process.env.GITHUB_REPO || 'HankHuang0516/EClaw';
-        if (!token) return null;
-
-        try {
-            const userInfo = user.email ? `User: ${user.email}` : `Device: ${(user.deviceId || '').slice(0, 8)}...`;
-            const deviceState = feedbackModule ? feedbackModule.captureDeviceState(devices, user.deviceId) : null;
-            const appVersion = deviceState?.appVersion || devices[user.deviceId]?.appVersion || null;
-            const platformLabel = devices[user.deviceId]?.lastPlatform || 'unknown';
-            const versionSuffix = appVersion ? ` (Platform: ${platformLabel}, App v${appVersion})` : '';
-            const body = (action.body || action.title)
-                + `\n\n---\n_Reported by ${userInfo} via E-Claw AI Assistant${versionSuffix}_`;
-
-            const ghRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
-                method: 'POST',
-                headers: {
-                    'Authorization': `token ${token}`,
-                    'Accept': 'application/vnd.github.v3+json',
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    title: action.title,
-                    body,
-                    labels: Array.isArray(action.labels) ? action.labels : ['ai-assistant']
-                })
-            });
-
-            if (!ghRes.ok) {
-                console.error(`[AI Chat] Auto-issue failed (${ghRes.status})`);
-                return null;
-            }
-
-            const data = await ghRes.json();
-            serverLog('info', 'ai_chat', `Auto-created GitHub issue #${data.number} for user`, { userId: user.userId });
-            return { url: data.html_url, number: data.number };
-        } catch (err) {
-            console.error('[AI Chat] Auto-issue error:', err.message);
-            return null;
-        }
-    }
-
     // ── Close GitHub issue (for AI-initiated actions) ──
+    // The comment is always this sentence, never text written during the chat.
+    const CLOSE_COMMENT = 'Closed by E-Claw AI assistant per user request.';
+
     async function closeIssue(issueNumber, comment) {
         const token = process.env.GITHUB_TOKEN;
         const repo = process.env.GITHUB_REPO || 'HankHuang0516/EClaw';
@@ -220,18 +180,19 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
         for (const action of actions) {
             if (action.type === 'create_issue' && action.title) {
-                const issueResult = await autoCreateIssue(action, user);
-                if (issueResult) {
-                    const feedback = await createFeedbackFromAiIssue(issueResult, action, user);
+                const feedback = await recordAiReport(action, user);
+                if (feedback) {
+                    const issue = feedback.issue;
                     results.push({
                         type: 'create_issue',
-                        text: `\n\n---\n📋 GitHub issue [#${issueResult.number}](${issueResult.url}) created` +
-                            (feedback ? `\n📝 Feedback #${feedback.feedbackId} recorded` : ''),
-                        feedbackId: feedback ? feedback.feedbackId : null
+                        text: '\n\n---' +
+                            (issue ? `\n📋 GitHub issue [#${issue.number}](${issue.url}) created` : '') +
+                            `\n📝 Feedback #${feedback.feedbackId} recorded`,
+                        feedbackId: feedback.feedbackId
                     });
                 }
             } else if (action.type === 'close_issue' && action.issue_number) {
-                const closeResult = await closeIssue(action.issue_number, action.comment);
+                const closeResult = await closeIssue(action.issue_number, CLOSE_COMMENT);
                 if (closeResult.success) {
                     results.push({
                         type: 'close_issue',
@@ -248,41 +209,40 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         return results;
     }
 
-    // ── Dual-track: create feedback record alongside GitHub issue ──
-    async function createFeedbackFromAiIssue(issueResult, action, user) {
-        if (!feedbackModule || !issueResult) return null;
-        const deviceId = user.deviceId;
-        if (!deviceId) return null;
+    // ── A report filed from the chat: the feedback record holds the text, the GitHub issue only points at it ──
+    async function recordAiReport(action, user) {
+        if (!feedbackModule) return null;
+        const deviceId = user.deviceId || 'unknown';
 
         try {
             const device = devices[deviceId];
             const deviceSecret = device ? device.deviceSecret : null;
             const logSnapshot = await feedbackModule.captureLogSnapshot(chatPool, deviceId);
             const deviceState = feedbackModule.captureDeviceState(devices, deviceId);
+            const isFeature = Array.isArray(action.labels) && action.labels.includes('enhancement');
 
             const saved = await feedbackModule.saveFeedback(chatPool, {
                 deviceId,
                 deviceSecret,
-                message: action.body || action.title,
-                category: 'bug',
+                message: action.body ? `${action.title}\n\n${action.body}` : action.title,
+                category: isFeature ? 'feature' : 'bug',
                 appVersion: deviceState?.appVersion || device?.appVersion || '',
                 source: 'ai_chat',
                 logSnapshot,
                 deviceState,
                 markTs: null
             });
+            if (!saved) return null;
 
-            if (saved) {
-                await feedbackModule.updateFeedback(chatPool, saved.id, {
-                    github_issue_url: issueResult.url
-                });
-                serverLog('info', 'ai_chat', `Feedback #${saved.id} created from AI issue #${issueResult.number}`, {
-                    userId: user.userId, deviceId
-                });
-                return { feedbackId: saved.id, severity: saved.severity, tags: saved.tags };
-            }
+            const full = await feedbackModule.getFeedbackById(chatPool, saved.id);
+            const issue = full ? await feedbackModule.createGithubIssue(full) : null;
+            if (issue) await feedbackModule.updateFeedback(chatPool, saved.id, { github_issue_url: issue.url });
+            serverLog('info', 'ai_chat', `Feedback #${saved.id} recorded from AI chat${issue ? ` (issue #${issue.number})` : ''}`, {
+                userId: user.userId, deviceId: user.deviceId
+            });
+            return { feedbackId: saved.id, severity: saved.severity, tags: saved.tags, issue };
         } catch (err) {
-            console.error('[AI Chat] createFeedbackFromAiIssue error:', err.message);
+            console.error('[AI Chat] recordAiReport error:', err.message);
         }
         return null;
     }
@@ -1170,7 +1130,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         if (closeMatch) {
             const issueNum = parseInt(closeMatch[1]);
             if (issueNum > 0) {
-                const closeResult = await closeIssue(issueNum, 'Closed by E-Claw AI assistant per user request.');
+                const closeResult = await closeIssue(issueNum, CLOSE_COMMENT);
                 preExecutedCloseResult = closeResult.success
                     ? { success: true, number: issueNum, url: closeResult.url }
                     : { success: false, number: issueNum, error: closeResult.error };
