@@ -12,7 +12,7 @@
 //            in front of the next answer in the same chat
 //
 // The agent has three calls and nothing else: is there a question, take one, hand in one. It never learns who asked.
-//   GET  /api/ai-helper/muse/pending              → { pending }    public, no content, for its wake-up check
+//   GET  /api/ai-helper/muse/pending              → { pending, trouble }  public, yes or no only, for its wake-up check
 //   POST /api/ai-helper/muse/next                 → 204 or { jobId, lease, answerBySeconds, prompt }
 //   POST /api/ai-helper/muse/jobs/:jobId/answer   { lease, status: 'answered'|'cannot', reply?, feedback? }
 //   GET  /api/ai-helper/muse/stats?days=7         administrator session only; counts and waiting times, no text
@@ -22,6 +22,8 @@
 //   is no other credential. An agent taken off this list or put on AIHANKAPPS_HUB_MAILBOX_DISABLED, and any passcode of
 //   an earlier AIHANKAPPS_HUB_MAILBOX_VERSION, is refused from the moment the server runs with the new value.
 //   AI_HELPER_FALLBACK = off to stop using the proxy; AI_HELPER_DAILY_PER_USER (20); AI_HELPER_DAILY_TOTAL (200)
+//   AI_HELPER_TEST_DEVICES = devices of ours, besides administrators', whose questions may be marked as a test
+//   (acceptance: true; ai-support.js); AI_HELPER_DAILY_TESTS (40) of those a day
 const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
@@ -31,6 +33,7 @@ const { say } = require('./ai-support-say');
 const FALLBACK_AFTER_MS = 60_000, LIVE_MS = 130_000, LEASE_MS = 100_000, FALLBACK_STUCK_MS = 180_000;
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, KEEP_DAYS = 40, UNREAD_DAYS = 7, MAX_TRIES = 3, PENDING_CACHE_MS = 2_000, EXCERPT = 40;
 const FEW_LEFT = 3, TROUBLE_MS = 600_000;
+const FAILED = ['no_answer', 'late', 'queue_failed', 'save_failed', 'everybody_limit'];
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const sha = value => crypto.createHash('sha256').update(String(value)).digest();
 const same = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
@@ -62,7 +65,6 @@ const SCHEMA = `
         created_at TIMESTAMPTZ NOT NULL,
         answered_at TIMESTAMPTZ
     );
-    ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS lang TEXT;
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS leased_by TEXT;
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS test BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS counted BOOLEAN NOT NULL DEFAULT TRUE;
@@ -123,10 +125,15 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         const frees = mine[Math.max(0, mine.length - most)];
         return { left: Math.max(0, most - mine.length), retryAfterMs: frees ? Math.max(1000, new Date(frees.created_at).getTime() + DAY_MS - now()) : 1000 };
     }
+    /** Whose questions may be marked as a test: an administrator's, and those of the devices kept for it. */
+    const mayTest = who => unlimited(who) || (!!who.deviceId && String(env.AI_HELPER_TEST_DEVICES || '').split(',').map(id => id.trim()).includes(who.deviceId));
     /** → null when it may go in, otherwise { retryAfterMs } for this person or { full: true } for everybody. */
-    async function refuse({ userId, deviceId, isAdmin }) {
+    async function refuse({ userId, deviceId, isAdmin, test = false }) {
         await init();
-        if (!unlimited({ deviceId, isAdmin })) {
+        if (test) { // they count towards the total for everybody, so they get a small part of it at most
+            const tests = (await pool.query('SELECT created_at FROM ai_helper_muse_jobs WHERE test = TRUE AND created_at > $1 ORDER BY created_at', [at(-DAY_MS)])).rows;
+            if (tests.length >= limit(env.AI_HELPER_DAILY_TESTS, 40)) return { retryAfterMs: Math.max(1000, new Date(tests[0].created_at).getTime() + DAY_MS - now()) };
+        } else if (!unlimited({ deviceId, isAdmin })) {
             const { left, retryAfterMs } = await allowance(userId);
             if (left === 0) return { retryAfterMs };
         }
@@ -165,10 +172,13 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     const noted = new Map();
     /** A question that was turned away, late or lost: when, why and a fingerprint of the device. Never a word of the question. */
     async function trouble(reason, deviceId) {
+        if (/^(?:person|hour)_limit$/.test(reason) && unlimited({ deviceId })) reason = 'admin_limit';
         const device = deviceId ? sha(deviceId).toString('hex').slice(0, 8) : null, key = `${reason} ${device}`;
-        if (now() - (noted.get(key) ?? -Infinity) < 60_000) return; // pressing "send" ten times is one entry
-        if (noted.size > 1000) noted.clear();
-        noted.set(key, now());
+        if (reason.endsWith('_limit')) {
+            if (now() - (noted.get(key) ?? -Infinity) < 60_000) return; // pressing "send" ten times is one entry
+            if (noted.size > 1000) noted.clear();
+            noted.set(key, now());
+        }
         log('warn', `question not answered (${reason})`);
         if (!active()) return;
         try {
@@ -177,13 +187,24 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         } catch (error) { report(error); }
     }
 
+    /** Worth somebody's attention: two answers that failed within ten minutes, or an administrator who was turned away.
+     *  A person who used up the day's questions is only counted. */
+    async function troubled() {
+        try {
+            const rows = (await pool.query('SELECT reason FROM ai_helper_troubles WHERE at > $1', [at(-TROUBLE_MS)])).rows;
+            return rows.filter(r => FAILED.includes(r.reason)).length >= 2 || rows.some(r => r.reason === 'admin_limit');
+        } catch (error) { report(error); return false; }
+    }
+
     // ---- answers ---------------------------------------------------------------------------------------------------------
     /** With few questions left the answer says so, before the next one is turned away. */
     async function leftLine(job) {
         if (!job.counted) return '';
-        const { left, retryAfterMs } = await allowance(job.user_id);
-        const lang = job.lang || (texts(job.question) === TEXT.zh ? 'zh-TW' : 'en');
-        return left > FEW_LEFT ? '' : `\n\n${left ? say(lang, 'left').replace('{n}', left) : say(lang, 'last', retryAfterMs)}`;
+        try {
+            const { left, retryAfterMs } = await allowance(job.user_id);
+            const lang = job.lang || (texts(job.question) === TEXT.zh ? 'zh-TW' : 'en');
+            return left > FEW_LEFT ? '' : `\n\n${left ? say(lang, 'left').replace('{n}', left) : say(lang, 'last', retryAfterMs)}`;
+        } catch (error) { report(error); return ''; } // the answer itself never waits for this
     }
     async function deliver(job) {
         const words = texts(job.question, job.lang);
@@ -335,7 +356,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     };
 
     // No credential needed (a wake-up check cannot hold one), so it says yes or no and nothing else:
-    // is a question waiting, and was one turned away, late or lost in the last ten minutes. "Last checked" on the
+    // is a question waiting, and does the assistant need looking after (troubled). "Last checked" on the
     // administrator's page is only moved by a call that carries the agent's.
     router.get('/pending', async (req, res) => {
         if (!active()) return res.json({ pending: false, trouble: false });
@@ -346,11 +367,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
                 const rows = (await pool.query(`SELECT status, lease_until FROM ai_helper_muse_jobs
                     WHERE status = 'leased' OR (status = 'queued' AND tries < ${MAX_TRIES})`)).rows;
                 // Not while the agent is busy with one: it asks for the next itself. An expired lease counts as waiting.
-                const lost = (await pool.query('SELECT reason FROM ai_helper_troubles WHERE at > $1 LIMIT 1', [at(-TROUBLE_MS)])).rows;
-                pendingCache = { at: now(), trouble: lost.length > 0, value: rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now()) };
+                pendingCache = { at: now(), trouble: await troubled(), value: rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now()) };
             } catch (error) { return broken(res, error); }
         }
-        res.json({ pending: pendingCache.value, trouble: pendingCache.trouble === true });
+        res.json({ pending: pendingCache.value, trouble: pendingCache.trouble });
     });
 
     router.post('/next', agentOnly, async (req, res) => {
@@ -437,6 +457,6 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         } catch (error) { broken(res, error); }
     }
 
-    return { router, stats, eligible, refuse, enqueue, waiting, seen, nudge, tick, start, mode, unlimited, trouble };
+    return { router, stats, eligible, refuse, enqueue, waiting, seen, nudge, tick, start, mode, unlimited, mayTest, trouble };
 };
 Object.assign(module.exports, { modeOf, isActive, agentsOf, agentFor, FALLBACK_AFTER_MS, LIVE_MS, LEASE_MS, MAX_TRIES });

@@ -1680,11 +1680,11 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const isAdmin = await resolveIsAdmin(req.user.userId);
 
         // Rate limit
-        // A question of ours that checks the assistant: only an administrator can say so, from anybody else it is an ordinary one.
+        // A question of ours that checks the assistant: only an administrator or a device kept for it can say so, from anybody else it is an ordinary one.
         // It uses up nobody's allowance, sends no notification and leaves the person's own answers alone.
         const unlimited = museLane.unlimited({ deviceId: req.user.deviceId, isAdmin });
-        const test = req.body.acceptance === true && unlimited;
-        const rateCheck = checkChatRateLimit(test ? 'test ' + req.user.userId : req.user.userId, unlimited);
+        const test = req.body.acceptance === true && museLane.mayTest({ deviceId: req.user.deviceId, isAdmin });
+        const rateCheck = checkChatRateLimit(test ? 'test ' + req.user.userId : req.user.userId, unlimited || test);
         if (!rateCheck.allowed) {
             await museLane.trouble('hour_limit', req.user.deviceId);
             return usedUp(res, lang, rateCheck.retryAfterMs);
@@ -1705,7 +1705,8 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         let toMuse = museLane.eligible({ deviceId, isAdmin });
         if (toMuse) {
             try {
-                const refused = await museLane.refuse({ userId: req.user.userId, deviceId, isAdmin });
+                const refused = await museLane.refuse({ userId: req.user.userId, deviceId, isAdmin, test });
+                if (refused && test) return usedUp(res, lang, refused.retryAfterMs || 3_600_000); // not into anybody's chat by the other way
                 if (refused?.retryAfterMs) {
                     await museLane.trouble('person_limit', deviceId);
                     return usedUp(res, lang, refused.retryAfterMs);

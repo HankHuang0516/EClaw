@@ -14,7 +14,7 @@ const JWT = 'synthetic-jwt-secret-for-tests-only-0123456789';
 const pass_ = (agent, version = '1') => mailbox.passcode(JWT, agent, version);
 const KEY = pass_('muse-7');
 const SECRET = 'synthetic-device-secret-1', BOT_SECRET = 'plainbotword';
-const ENV = ['AI_HELPER_MUSE', 'AI_HELPER_MUSE_AGENTS', 'AI_HELPER_FALLBACK', 'AI_HELPER_DAILY_PER_USER',
+const ENV = ['AI_HELPER_MUSE', 'AI_HELPER_TEST_DEVICES', 'AI_HELPER_DAILY_TESTS', 'AI_HELPER_MUSE_AGENTS', 'AI_HELPER_FALLBACK', 'AI_HELPER_DAILY_PER_USER',
     'AI_HELPER_DAILY_TOTAL', 'JWT_SECRET', 'CLAUDE_CLI_PROXY_URL', 'SUPPORT_API_KEY', 'ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AIHANKAPPS_HUB_MAILBOX_DISABLED',
     'AIHANKAPPS_HUB_MAILBOX_VERSION'];
 const saved = Object.fromEntries(ENV.map(k => [k, process.env[k]]));
@@ -27,7 +27,7 @@ async function newPool() {
     if (process.env.AI_HELPER_TEST_DATABASE_URL) {
         const { Pool } = jest.requireActual('pg');
         const p = new Pool({ connectionString: process.env.AI_HELPER_TEST_DATABASE_URL });
-        await p.query('DROP TABLE IF EXISTS ai_helper_muse_jobs, ai_chat_requests, ai_chat_queries, ai_support_queries, user_accounts');
+        await p.query('DROP TABLE IF EXISTS ai_helper_troubles, ai_helper_muse_jobs, ai_chat_requests, ai_chat_queries, ai_support_queries, user_accounts');
         return p;
     }
     const { newDb } = require('pg-mem');
@@ -540,6 +540,29 @@ describe('limits', () => {
         // The mark is only taken from an administrator; from anybody else it is an ordinary question.
         await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '2' });
         for (const status of [200, 200, 403]) expect((await submit({ acceptance: true })).status).toBe(status);
+        // A device kept for it may as well, up to a number of its own.
+        await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '1', AI_HELPER_TEST_DEVICES: 'x, other', AI_HELPER_DAILY_TESTS: '23' });
+        for (const status of [200, 200, 200, 403]) expect((await submit({ acceptance: true }, 'other')).status).toBe(status);
+        for (const status of [200, 403]) expect((await submit({}, 'other')).status).toBe(status);
+    });
+    test('with the total used up, a test question ends there instead of coming back as an ordinary one', async () => {
+        await boot({ ...ON, AI_HELPER_DAILY_TOTAL: '1' });
+        await submit();
+        expect((await submit({ acceptance: true }, 'admin-device')).status).toBe(403);
+        await settle();
+        expect((await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows).toHaveLength(1);
+        expect((await pool.query('SELECT id FROM ai_chat_requests')).rows).toHaveLength(1);
+    });
+    test('answers and the late notice go out even when the count of questions left cannot be read', async () => {
+        await boot({ ...ON, AI_HELPER_FALLBACK: 'off', AI_HELPER_DAILY_PER_USER: '2' });
+        const real = pool.query.bind(pool), late = await submit();
+        await pass(131_000);
+        const quick = await submit({}, 'other');
+        jest.spyOn(pool, 'query').mockImplementation((sql, ...rest) => (/counted = TRUE ORDER/.test(sql) ? Promise.reject(new Error('broken')) : real(sql, ...rest)));
+        expect((await poll(late.requestId)).response).toMatch(/需要多一點時間/);
+        const job = (await next()).body;
+        expect((await answer(job, { reply: '好的。' })).status).toBe(200);
+        expect(await poll(quick.requestId, 'other')).toMatchObject({ status: 'completed', response: '好的。' });
     });
     test('an administrator has no allowance to use up, but counts towards the total for everybody', async () => {
         await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '1', AI_HELPER_DAILY_TOTAL: '25' });
@@ -584,11 +607,19 @@ describe('limits', () => {
         await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '1' });
         const seen = async () => { await new Promise(r => setTimeout(r, 2100)); return (await request(app).get('/api/ai-helper/muse/pending')).body.trouble; };
         await submit({ message: '只有我知道的問題' });
-        expect(await seen()).toBe(false);
         for (let i = 0; i < 3; i++) await submit({ message: '只有我知道的問題' });
         const rows = (await pool.query('SELECT * FROM ai_helper_troubles')).rows;
         expect(rows).toEqual([{ at: expect.any(Date), reason: 'person_limit', device: crypto.createHash('sha256').update('phone').digest('hex').slice(0, 8) }]);
+        expect(await seen()).toBe(false); // used up the day's questions: counted, nothing is wrong
+        const lane = module_.museLane;
+        await lane.trouble('late', 'phone');
+        expect(await seen()).toBe(false);
+        await lane.trouble('no_answer', 'phone');
         expect(await seen()).toBe(true);
+        await pool.query('DELETE FROM ai_helper_troubles');
+        await lane.trouble('hour_limit', 'admin-device');
+        expect(await seen()).toBe(true);
+        expect((await pool.query('SELECT reason FROM ai_helper_troubles')).rows).toEqual([{ reason: 'admin_limit' }]);
         admin = true;
         const { body } = await request(app).get('/api/ai-helper/muse/stats');
         expect(body.turnedAway).toHaveLength(1);
