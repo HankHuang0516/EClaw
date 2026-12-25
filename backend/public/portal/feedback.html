@@ -1076,6 +1076,10 @@
                         return;
                     }
                     statusEl.textContent = t('feedback_photo_uploaded', '%d photo(s) uploaded').replace('%d', photosUploaded);
+                    if (photosUploaded < selectedPhotos.length) {
+                        statusEl.textContent += ' · ' + t('feedback_photo_missing', '%d photo(s) could not be sent').replace('%d', selectedPhotos.length - photosUploaded);
+                        statusEl.style.color = 'var(--danger)';
+                    }
                 }
                 const photosMissing = selectedPhotos.length - photosUploaded;
                 sentWithoutPhotos = null;
