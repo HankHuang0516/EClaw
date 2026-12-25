@@ -5,6 +5,7 @@
 
 const { Pool } = require('pg');
 const { isProductionRuntime } = require('./lib/runtime-env');
+const deviceSecretRotation = require('./device-secret-rotation');
 
 // Database connection pool
 let pool = null;
@@ -114,6 +115,8 @@ async function createTables() {
                 updated_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW()) * 1000
             )
         `);
+
+        await deviceSecretRotation.createTable(client);
 
         // Create entities table
         await client.query(`

@@ -62,11 +62,13 @@ object NetworkModule {
     val okHttpClient: OkHttpClient = if (BuildConfig.DEBUG) {
         // Emulator may have outdated CA store; trust-all in debug only
         buildDebugOkHttpClient(readTimeoutSec = 60).newBuilder()
+            .addInterceptor(DeviceSecretRefresher)
             .addInterceptor(telemetryInterceptor)
             .addInterceptor(loggingInterceptor)
             .build()
     } else {
         OkHttpClient.Builder()
+            .addInterceptor(DeviceSecretRefresher)
             .addInterceptor(telemetryInterceptor)
             .addInterceptor(loggingInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)

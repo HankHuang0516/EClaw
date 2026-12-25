@@ -44,6 +44,12 @@ async function apiCall(method, path, body = null, opts = {}) {
         throw netErr;
     }
 
+    // The server accepted the previous device secret for now: pick up the current one.
+    if (response.headers.get('x-device-secret-stale') === '1'
+        && typeof window !== 'undefined' && typeof window._refreshDeviceSecret === 'function') {
+        window._refreshDeviceSecret();
+    }
+
     // Guard against non-JSON responses (e.g. HTML error pages)
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {

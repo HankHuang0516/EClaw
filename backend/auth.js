@@ -23,7 +23,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { OAuth2Client } = require('google-auth-library');
-const safeEqual = require('./safe-equal');
+const safeEqual = require('./safe-equal').strict;
 const { apiError, requireFields } = require('./lib/api-errors');
 
 const pool = new Pool({

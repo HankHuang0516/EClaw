@@ -50,6 +50,7 @@ const sanitizeHtml = require('sanitize-html');
 const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
+const deviceSecretRotation = require('./device-secret-rotation');
 const personalBorrowFlag = require('./official-personal-borrow-flag');
 const { safeUpdatedAtToISO } = require('./safe-date');
 const { mergeDeviceVars } = require('./lib/device-vars-merge');
@@ -1283,6 +1284,18 @@ app.use('/api/aihankapps/stray-map/app', require('./aihankapps-stray-map-app').c
 app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);
 
+// Tell a client that it still uses the previous device secret, so it can fetch the
+// current one through its signed-in session. The value itself is never sent here.
+app.use('/api', (req, res, next) => {
+    const from = (key) => (req.body && req.body[key]) || (req.query && req.query[key]);
+    const device = devices[from('deviceId') || req.headers['x-device-id']];
+    const provided = from('deviceSecret') || req.headers['x-device-secret'];
+    if (device && deviceSecretRotation.inGrace(device.deviceSecret, provided)) {
+        res.setHeader('X-Device-Secret-Stale', '1');
+    }
+    next();
+});
+
 const authLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: 10,
@@ -1673,6 +1686,11 @@ async function loadData() {
         // Load from PostgreSQL
         const loadedDevices = await db.loadAllDevices();
         Object.assign(devices, loadedDevices);
+        try {
+            await deviceSecretRotation.loadGrace(db._getPool());
+        } catch (err) {
+            console.error('[rotate-secret] Could not load grace periods:', err.message);
+        }
         return Object.keys(loadedDevices).length > 0;
     } else {
         // Fallback to file storage
@@ -4921,7 +4939,7 @@ const walletModule = require('./wallet')({
     adminMiddleware: authModule.adminMiddleware,
     serverLog,
     devices,
-    safeEqual,
+    safeEqual: safeEqual.strict,
 });
 app.use('/api/wallet', walletModule.router);
 // Inject wallet into subscription for monthly e-coin grants (deferred DI)
@@ -9491,8 +9509,11 @@ app.post('/api/device/status', (req, res) => {
  *   - botSecret / webhook / entity state stays untouched (those are
  *     independent tokens — a deviceSecret rotate must not invalidate bot
  *     rentals, webhooks, or running sessions).
+ *   - The linked account row changes in the same transaction, so signing in
+ *     again returns the new secret.
  *   - After rotation the old secret is immediately invalid on this process
- *     AND on any future process (DB is source of truth).
+ *     AND on any future process (DB is source of truth), unless the operator
+ *     gave this device a grace period (device-secret-rotation.js).
  *
  * Rate-limited via deviceRegisterRateLimit (10/15min/IP) so a leaked secret
  * can't be rotated-spammed to DoS ourselves.
@@ -9506,31 +9527,28 @@ app.post('/api/device/rotate-secret', deviceRegisterRateLimit, async (req, res) 
     }
 
     const device = devices[deviceId];
-    if (!device || !device.deviceSecret || !safeEqual(device.deviceSecret, providedSecret)) {
+    if (!device || !device.deviceSecret || !safeEqual.strict(device.deviceSecret, providedSecret)) {
         return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 
     const newSecret = crypto.randomUUID();
     const rotatedAt = Date.now();
 
-    // Persist to DB. The in-memory `devices` map is the auth source of truth
-    // (we already validated providedSecret against it above), so a mismatched
-    // rowCount here just means the DB row either doesn't exist yet (ephemeral
-    // test device) or was already rotated by another process. Log + continue
-    // — the next saveDeviceData() cycle will upsert in either case.
+    const graceUntil = deviceSecretRotation.graceUntilFor(deviceId, rotatedAt);
+
+    // devices and user_accounts change together, so the next sign-in returns the
+    // new secret. Nothing in memory changes unless the transaction commits.
     const pg = authModule && authModule.pool;
     if (pg) {
         try {
-            const result = await pg.query(
-                `UPDATE devices SET device_secret = $1, updated_at = $2
-                 WHERE device_id = $3 AND device_secret = $4`,
-                [newSecret, rotatedAt, deviceId, providedSecret]
-            );
-            if (result.rowCount !== 1) {
-                console.warn(`[rotate-secret] DB UPDATE rowCount=${result.rowCount} for ${deviceId} (row missing or stale; continuing)`);
+            const { deviceRows } = await deviceSecretRotation.rotate(pg, {
+                deviceId, currentSecret: device.deviceSecret, newSecret, rotatedAt, graceUntil,
+            });
+            if (deviceRows !== 1) {
+                console.warn(`[rotate-secret] DB UPDATE rowCount=${deviceRows} for ${deviceId} (row not saved yet; continuing)`);
             }
         } catch (err) {
-            console.error('[rotate-secret] DB UPDATE failed:', err.message);
+            console.error('[rotate-secret] DB update failed:', err.message);
             return res.status(500).json({ success: false, error: 'Rotation persist failed' });
         }
     }
@@ -9546,6 +9564,7 @@ app.post('/api/device/rotate-secret', deviceRegisterRateLimit, async (req, res) 
         deviceId,
         newDeviceSecret: newSecret,
         rotatedAt: new Date(rotatedAt).toISOString(),
+        ...(graceUntil ? { previousSecretValidUntil: new Date(graceUntil).toISOString() } : {}),
     });
 });
 

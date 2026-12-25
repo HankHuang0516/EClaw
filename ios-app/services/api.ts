@@ -46,9 +46,48 @@ apiClient.interceptors.request.use(async (config) => {
   return config;
 });
 
+// The server marks a response when this device used its previous secret. The
+// signed-in session returns the current one; without a session nothing changes.
+let onDeviceSecretChanged: ((deviceId: string, deviceSecret: string) => void) | null = null;
+export const setDeviceSecretListener = (listener: typeof onDeviceSecretChanged) => {
+  onDeviceSecretChanged = listener;
+};
+
+let deviceSecretRefresh: Promise<void> | null = null;
+
+export function refreshDeviceSecret(): Promise<void> {
+  if (!deviceSecretRefresh) {
+    deviceSecretRefresh = (async () => {
+      try {
+        const [authToken, deviceId, deviceSecret] = await Promise.all([
+          SecureStore.getItemAsync(STORAGE_KEYS.AUTH_TOKEN),
+          SecureStore.getItemAsync(STORAGE_KEYS.DEVICE_ID),
+          SecureStore.getItemAsync(STORAGE_KEYS.DEVICE_SECRET),
+        ]);
+        if (!authToken || !deviceId) return;
+        const res = await apiClient.get('/api/auth/me');
+        const user = res.data?.user;
+        if (user?.deviceId !== deviceId || !user.deviceSecret || user.deviceSecret === deviceSecret) return;
+        await SecureStore.setItemAsync(STORAGE_KEYS.DEVICE_SECRET, user.deviceSecret);
+        onDeviceSecretChanged?.(deviceId, user.deviceSecret);
+      } catch {
+        // Next marked response tries again.
+      } finally {
+        deviceSecretRefresh = null;
+      }
+    })();
+  }
+  return deviceSecretRefresh;
+}
+
 // Response interceptor: unified error handling + 401 token refresh hint
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response.headers?.['x-device-secret-stale'] === '1' && !response.config?.url?.includes('/api/auth/me')) {
+      void refreshDeviceSecret();
+    }
+    return response;
+  },
   async (error) => {
     // 401 with authToken → token expired, clear it so app re-auths
     if (error.response?.status === 401) {

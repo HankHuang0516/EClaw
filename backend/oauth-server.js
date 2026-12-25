@@ -1,6 +1,6 @@
 'use strict';
 
-const safeEqual = require('./safe-equal');
+const safeEqual = require('./safe-equal').strict;
 
 /**
  * OAuth 2.0 Authorization Server

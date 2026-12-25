@@ -35,6 +35,46 @@ function _scheduleSessionRefresh(expiresAtMs) {
     _refreshTimer && _refreshTimer.unref && _refreshTimer.unref();
 }
 
+// ── Device secret keeper ──
+// The device secret can change while this browser still holds the previous one.
+// The signed-in session always returns the current value, so copy it over any
+// stored copy of the same device. Never creates a copy that was not there.
+function _syncStoredDeviceSecret(user) {
+    if (!user || !user.deviceId || !user.deviceSecret) return;
+    try {
+        [['deviceId', 'deviceSecret'], ['eclaw_device_id', 'eclaw_device_secret']].forEach(([idKey, secretKey]) => {
+            const stored = localStorage.getItem(secretKey);
+            if (stored && stored !== user.deviceSecret && localStorage.getItem(idKey) === user.deviceId) {
+                localStorage.setItem(secretKey, user.deviceSecret);
+            }
+        });
+        const saved = JSON.parse(localStorage.getItem('user') || 'null');
+        if (saved && saved.deviceId === user.deviceId && saved.deviceSecret && saved.deviceSecret !== user.deviceSecret) {
+            saved.deviceSecret = user.deviceSecret;
+            localStorage.setItem('user', JSON.stringify(saved));
+        }
+    } catch (_) { /* storage unavailable */ }
+}
+
+let _deviceSecretInflight = null;
+
+// Called by api.js when the server says this page used the previous secret.
+function _refreshDeviceSecret() {
+    if (_deviceSecretInflight) return _deviceSecretInflight;
+    _deviceSecretInflight = apiCall('GET', '/api/auth/me', null, { skip401Redirect: true })
+        .then((data) => {
+            const user = data && data.user;
+            if (user && currentUser && user.deviceId === currentUser.deviceId && user.deviceSecret) {
+                currentUser.deviceSecret = user.deviceSecret;
+            }
+            _syncStoredDeviceSecret(user);
+        })
+        .catch((err) => { console.warn('[Auth] device secret refresh failed:', err && err.message); })
+        .finally(() => { _deviceSecretInflight = null; });
+    return _deviceSecretInflight;
+}
+window._refreshDeviceSecret = _refreshDeviceSecret;
+
 async function checkAuth() {
     // If WebView host passed an authToken in the URL (iOS shell), stash it as a cookie
     // so apiCall's default credentials include it on /me. Also mirror to localStorage
@@ -69,6 +109,7 @@ async function checkAuth() {
         const data = await apiCall('GET', '/api/auth/me', null, { skip401Redirect: true });
         currentUser = data.user;
         window.currentUser = currentUser;
+        _syncStoredDeviceSecret(currentUser);
 
         // Pain 4 fix: proactive sliding-session renewal. /me now returns
         // session.expiresAt; refresh shortly before expiry so a long-lived
