@@ -69,6 +69,11 @@ describe('what the form kept in its own fields', () => {
         ['ＦＡＫＥ人甲 想問', ['FAKE人甲'], '人甲'], ['FAKE人甲 想問', ['ＦＡＫＥ人甲'], '人甲'], ['這是 假 人 甲 問的', ['假人甲'], '甲'], ['Fakey here', ['Fakey Person'], 'Fakey'],
         ['wangda 上線', ['wangda@example.com'], 'wangda'], ['fakey person', ['Fakey Person'], 'person'],
     ])('%j without %j', (text, known, gone) => expect(mask(text, known)).not.toContain(gone));
+    test.each([
+        ['問 other.person@fakecompany.example 比較快', ['me@fakecompany.example'], 'other'], ['問 bob.me@fakecompany.com', ['me@fakecompany.com'], 'bob'], ['問 bob @ fake company . example', ['me@fakecompany.example'], 'bob'],
+        ['問 smith.jane@else.com', ['Jane Fake'], 'smith'], ['問 bob@acme.com', ['Acme'], 'bob'], ['看 bob.acme.com/secret/path', ['Acme'], 'secret'], ['看 https://bob.acme.com/secret', ['Acme'], 'secret'],
+        ['問 假人乙@fakecompany.com', ['me@fakecompany.com'], '假人乙'], ["問 o'brien@fakecompany.com", ['me@fakecompany.com'], 'brien'], ['我們是 fakecompany.example', ['me@fakecompany.example'], 'fakecompany'], ['寄到 m e @ fakecompany . com', ['me@fakecompany.com'], 'm'],
+    ])('whole pieces go before known ones: %j with %j', (text, known, gone) => expect(mask(text, known)).not.toContain(gone));
     test('a short or odd field does not break the text', () => expect(mask('打不開 (test', ['', ' ', 'a', null, 7, '(test', '.*'])).toBe('打不開 [已遮蔽]'));
 });
 
