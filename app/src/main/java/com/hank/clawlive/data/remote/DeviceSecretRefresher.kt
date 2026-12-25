@@ -29,6 +29,9 @@ object DeviceSecretRefresher : Interceptor {
     private var appContext: Context? = null
     private val running = AtomicBoolean(false)
 
+    // Cookies the server refused; asking again helps only after a new sign-in.
+    @Volatile private var endedCookies: String? = null
+
     // Own client: the shared one logs response bodies, and this body holds the secret.
     private val client by lazy { OkHttpClient() }
 
@@ -55,7 +58,7 @@ object DeviceSecretRefresher : Interceptor {
         if (!running.compareAndSet(false, true)) return
         try {
             val cookies = CookieManager.getInstance().getCookie(BASE_URL)
-            if (cookies == null || !cookies.contains(SESSION_COOKIE)) {
+            if (cookies == null || !cookies.contains(SESSION_COOKIE) || cookies == endedCookies) {
                 running.set(false)
                 return
             }
@@ -68,6 +71,7 @@ object DeviceSecretRefresher : Interceptor {
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         response.use {
+                            if (it.code == 401) endedCookies = cookies
                             if (!it.isSuccessful) return
                             val manager = DeviceManager.getInstance(context)
                             val secret = secretFrom(it.body?.string().orEmpty(), manager.deviceId) ?: return

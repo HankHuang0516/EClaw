@@ -2,11 +2,12 @@
 
 /**
  * Device secret rotation: one transaction for every table that stores the
- * secret, plus an optional, time-limited grace period for the previous one.
+ * secret and for ending earlier sessions of that device and account, plus an
+ * optional, time-limited grace period for the previous secret.
  *
  * Grace is off unless the operator lists the device in
  * DEVICE_SECRET_GRACE_DEVICES (comma separated device ids). While it lasts
- * (DEVICE_SECRET_GRACE_HOURS, default 24, at most 72) the previous secret keeps
+ * (DEVICE_SECRET_GRACE_MINUTES, default 30, at most 120) the previous secret keeps
  * working for ordinary device calls. It cannot sign in, link an account, issue
  * tokens, touch the wallet or rotate again: those use safeEqual.strict, so
  * holding the previous secret never leads to the new one.
@@ -16,10 +17,11 @@
  */
 
 const crypto = require('crypto');
+const sessionCutoff = require('./session-cutoff');
 
-const HOUR_MS = 60 * 60 * 1000;
-const DEFAULT_GRACE_HOURS = 24;
-const MAX_GRACE_HOURS = 72;
+const MINUTE_MS = 60 * 1000;
+const DEFAULT_GRACE_MINUTES = 30;
+const MAX_GRACE_MINUTES = 120;
 
 // sha256(current secret) -> { deviceId, previousHash, expiresAt }
 const graceByCurrentHash = new Map();
@@ -49,9 +51,9 @@ function inGrace(current, provided, now = Date.now()) {
 function graceUntilFor(deviceId, now = Date.now(), env = process.env) {
     const allowed = String(env.DEVICE_SECRET_GRACE_DEVICES || '').split(',').map((id) => id.trim()).filter(Boolean);
     if (!allowed.includes(deviceId)) return null;
-    const hours = Number(env.DEVICE_SECRET_GRACE_HOURS);
-    const wanted = Number.isFinite(hours) && hours > 0 ? hours : DEFAULT_GRACE_HOURS;
-    return now + Math.min(wanted, MAX_GRACE_HOURS) * HOUR_MS;
+    const minutes = Number(env.DEVICE_SECRET_GRACE_MINUTES);
+    const wanted = Number.isFinite(minutes) && minutes > 0 ? minutes : DEFAULT_GRACE_MINUTES;
+    return now + Math.min(wanted, MAX_GRACE_MINUTES) * MINUTE_MS;
 }
 
 /**
@@ -61,18 +63,23 @@ function graceUntilFor(deviceId, now = Date.now(), env = process.env) {
  */
 async function rotate(pool, { deviceId, currentSecret, newSecret, rotatedAt, graceUntil = null }) {
     const client = await pool.connect();
+    const validAfter = rotatedAt + sessionCutoff.MARGIN_MS;
     let deviceRows;
+    let userIds;
     try {
         await client.query('BEGIN');
+        // Keeps the whole transaction inside the cutoff margin.
+        await client.query("SET LOCAL statement_timeout = '5s'");
         const updated = await client.query(
-            'UPDATE devices SET device_secret = $1, updated_at = $2 WHERE device_id = $3',
-            [newSecret, rotatedAt, deviceId]
+            'UPDATE devices SET device_secret = $1, updated_at = $2, sessions_valid_after = $3 WHERE device_id = $4',
+            [newSecret, rotatedAt, validAfter, deviceId]
         );
         deviceRows = updated.rowCount;
-        await client.query(
-            'UPDATE user_accounts SET device_secret = $1 WHERE device_id = $2',
-            [newSecret, deviceId]
+        const accounts = await client.query(
+            'UPDATE user_accounts SET device_secret = $1, sessions_valid_after = $2 WHERE device_id = $3 RETURNING id',
+            [newSecret, validAfter, deviceId]
         );
+        userIds = accounts.rows.map((row) => row.id);
         if (graceUntil) {
             await client.query(
                 `INSERT INTO device_secret_grace (device_id, current_sha256, previous_sha256, expires_at)
@@ -91,6 +98,7 @@ async function rotate(pool, { deviceId, currentSecret, newSecret, rotatedAt, gra
     } finally {
         client.release();
     }
+    sessionCutoff.set({ userIds, deviceId, validAfter });
     forgetGrace(deviceId);
     if (graceUntil) {
         graceByCurrentHash.set(sha256(newSecret), {
@@ -100,7 +108,8 @@ async function rotate(pool, { deviceId, currentSecret, newSecret, rotatedAt, gra
     return { deviceRows };
 }
 
-async function createTable(client) {
+async function prepareSchema(client) {
+    await client.query('ALTER TABLE devices ADD COLUMN IF NOT EXISTS sessions_valid_after BIGINT');
     await client.query(`
         CREATE TABLE IF NOT EXISTS device_secret_grace (
             device_id TEXT PRIMARY KEY,
@@ -128,4 +137,4 @@ async function loadGrace(pool, now = Date.now()) {
     return graceByCurrentHash.size;
 }
 
-module.exports = { inGrace, graceUntilFor, rotate, createTable, loadGrace, MAX_GRACE_HOURS };
+module.exports = { inGrace, graceUntilFor, rotate, prepareSchema, loadGrace, MAX_GRACE_MINUTES };

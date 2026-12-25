@@ -57,9 +57,12 @@ function _syncStoredDeviceSecret(user) {
 }
 
 let _deviceSecretInflight = null;
+let _deviceSecretSignedOut = false;
 
 // Called by api.js when the server says this page used the previous secret.
 function _refreshDeviceSecret() {
+    // This session has ended: asking again cannot help until the person signs in.
+    if (_deviceSecretSignedOut) return Promise.resolve();
     if (_deviceSecretInflight) return _deviceSecretInflight;
     _deviceSecretInflight = apiCall('GET', '/api/auth/me', null, { skip401Redirect: true })
         .then((data) => {
@@ -69,7 +72,10 @@ function _refreshDeviceSecret() {
             }
             _syncStoredDeviceSecret(user);
         })
-        .catch((err) => { console.warn('[Auth] device secret refresh failed:', err && err.message); })
+        .catch((err) => {
+            if (err && err.status === 401) _deviceSecretSignedOut = true;
+            console.warn('[Auth] device secret refresh failed:', err && err.message);
+        })
         .finally(() => { _deviceSecretInflight = null; });
     return _deviceSecretInflight;
 }

@@ -16,6 +16,7 @@
 const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const { verifySession, issuedAt } = require('./session-cutoff');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 const { Resend } = require('resend');
@@ -145,7 +146,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
     function signToken(user) {
         return jwt.sign(
-            { userId: user.id, deviceId: user.device_id },
+            { userId: user.id, deviceId: user.device_id, iat: issuedAt(user.id, user.device_id) },
             JWT_SECRET,
             { expiresIn: JWT_EXPIRY }
         );
@@ -159,7 +160,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
     // session (user-fixable: re-login / refresh) from a tampered token.
     function verifyTokenDetailed(token) {
         try {
-            const decoded = jwt.verify(token, JWT_SECRET, {
+            const decoded = verifySession(token, JWT_SECRET, {
                 algorithms: ['HS256'],
                 clockTolerance: JWT_CLOCK_TOLERANCE_S,
             });
@@ -182,6 +183,13 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             maxAge: 7 * 24 * 60 * 60 * 1000,
             path: '/'
         });
+    }
+
+    // New session for a caller whose current one was just verified (device secret rotation).
+    function issueSession(res, { userId, deviceId }) {
+        const token = signToken({ id: userId, device_id: deviceId });
+        setSessionCookie(res, token);
+        return token;
     }
 
     // Extract bearer token from Authorization header (mobile clients can't carry httpOnly cookies)
@@ -526,7 +534,12 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 };
             }
 
-            const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: JWT_EXPIRY });
+            // The secret may have been rotated while the account was being read.
+            if (!safeEqual(device.deviceSecret, deviceSecret)) {
+                return res.status(401).json({ success: false, error: 'Invalid device credentials' });
+            }
+
+            const token = signToken({ id: tokenPayload.userId, device_id: tokenPayload.deviceId });
             res.cookie('eclaw_session', token, {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
@@ -1007,7 +1020,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 try {
                     const token = req.cookies?.eclaw_session;
                     if (token) {
-                        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+                        const decoded = verifySession(token, JWT_SECRET, { algorithms: ['HS256'] });
                         userId = decoded.userId;
                     }
                 } catch (_) { /* ignore */ }
@@ -2359,5 +2372,5 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
     function setOnEmailVerified(cb) { _onEmailVerified = cb; }
 
-    return { router, authMiddleware, softAuthMiddleware, adminMiddleware, requirePermission, initAuthDatabase, pool: pool, setOnEmailVerified };
+    return { router, issueSession, authMiddleware, softAuthMiddleware, adminMiddleware, requirePermission, initAuthDatabase, pool: pool, setOnEmailVerified };
 };

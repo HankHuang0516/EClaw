@@ -116,7 +116,7 @@ async function createTables() {
             )
         `);
 
-        await deviceSecretRotation.createTable(client);
+        await deviceSecretRotation.prepareSchema(client);
 
         // Create entities table
         await client.query(`

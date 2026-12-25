@@ -51,6 +51,7 @@ const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
 const deviceSecretRotation = require('./device-secret-rotation');
+const sessionCutoff = require('./session-cutoff');
 const personalBorrowFlag = require('./official-personal-borrow-flag');
 const { safeUpdatedAtToISO } = require('./safe-date');
 const { mergeDeviceVars } = require('./lib/device-vars-merge');
@@ -172,11 +173,10 @@ io.use((socket, next) => {
     // JWT cookie path for web portal
     const cookies = socket.handshake.headers.cookie;
     if (cookies) {
-        const jwt = require('jsonwebtoken');
         const tokenMatch = cookies.match(/token=([^;]+)/);
         if (tokenMatch) {
             try {
-                const decoded = jwt.verify(tokenMatch[1], JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(tokenMatch[1], JWT_SECRET_FALLBACK);
                 socket.deviceId = decoded.deviceId;
                 socket.userId = decoded.userId;
                 return next();
@@ -1687,6 +1687,7 @@ async function loadData() {
         const loadedDevices = await db.loadAllDevices();
         Object.assign(devices, loadedDevices);
         try {
+            await sessionCutoff.load(db._getPool());
             await deviceSecretRotation.loadGrace(db._getPool());
         } catch (err) {
             console.error('[rotate-secret] Could not load grace periods:', err.message);
@@ -8014,8 +8015,7 @@ function resolveInviteAuth(req) {
     const token = req.cookies && req.cookies.eclaw_session;
     if (token) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId && devices[decoded.deviceId]) {
                 return { deviceId: decoded.deviceId };
             }
@@ -9511,6 +9511,8 @@ app.post('/api/device/status', (req, res) => {
  *     rentals, webhooks, or running sessions).
  *   - The linked account row changes in the same transaction, so signing in
  *     again returns the new secret.
+ *   - Earlier sign-ins of this account end in the same transaction (session-cutoff.js),
+ *     except the session that made this call, which gets a new token.
  *   - After rotation the old secret is immediately invalid on this process
  *     AND on any future process (DB is source of truth), unless the operator
  *     gave this device a grace period (device-secret-rotation.js).
@@ -9555,6 +9557,10 @@ app.post('/api/device/rotate-secret', deviceRegisterRateLimit, async (req, res) 
 
     device.deviceSecret = newSecret;
 
+    // Other phones and browsers sign in again; the session that asked for this goes on.
+    const authToken = req.user && req.user.deviceId === deviceId && authModule.issueSession
+        ? authModule.issueSession(res, req.user) : null;
+
     const callerIp = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'unknown';
     const ipHash = crypto.createHash('sha256').update(callerIp).digest('hex').slice(0, 16);
     console.log(`[rotate-secret] device=${deviceId} ip_hash=${ipHash} rotated_at=${new Date(rotatedAt).toISOString()}`);
@@ -9564,6 +9570,7 @@ app.post('/api/device/rotate-secret', deviceRegisterRateLimit, async (req, res) 
         deviceId,
         newDeviceSecret: newSecret,
         rotatedAt: new Date(rotatedAt).toISOString(),
+        ...(authToken ? { authToken } : {}),
         ...(graceUntil ? { previousSecretValidUntil: new Date(graceUntil).toISOString() } : {}),
     });
 });
@@ -12243,8 +12250,7 @@ app.delete('/api/device/entity', async (req, res) => {
     // Also try parsing cookie if req.user not set (no auth middleware on this route)
     if ((!deviceId || !deviceSecret) && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 const dev = devices[decoded.deviceId];
@@ -13293,8 +13299,7 @@ app.put('/api/device/entity/name', async (req, res) => {
     // Fallback: use cookie-based auth (web portal)
     if ((!deviceId || !deviceSecret) && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 const dev = devices[decoded.deviceId];
@@ -13407,8 +13412,7 @@ app.put('/api/device/entity/avatar', async (req, res) => {
     // Fallback: use cookie-based auth (web portal)
     if ((!deviceId || !deviceSecret) && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 const dev = devices[decoded.deviceId];
@@ -13485,8 +13489,7 @@ app.post('/api/device/entity/avatar/upload', avatarUpload.single('file'), async 
     // Fallback: use cookie-based auth (web portal)
     if ((!deviceId || !deviceSecret) && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 const dev = devices[decoded.deviceId];
@@ -17010,8 +17013,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
     }
     if (!deviceId && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 console.log(`[ClientCrossSpeak:DEBUG] Resolved deviceId from cookie: ${deviceId}`);
@@ -25160,11 +25162,10 @@ app.get('/api/chat/history', async (req, res) => {
 
     if (!authed) {
         // Fallback: JWT cookie
-        const jwt = require('jsonwebtoken');
         const token = req.cookies && req.cookies.eclaw_session;
         if (token) {
             try {
-                const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
                 if (decoded.deviceId === deviceId) {
                     authed = true;
                 }
@@ -25658,11 +25659,10 @@ app.get('/api/device/files', async (req, res) => {
     // Auth: deviceSecret or JWT cookie
     const device = devices[deviceId];
     if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        const jwt = require('jsonwebtoken');
         const token = req.cookies && req.cookies.eclaw_session;
         if (token) {
             try {
-                const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
                 if (decoded.deviceId !== deviceId) {
                     return res.status(401).json({ success: false, error: 'Invalid credentials' });
                 }
@@ -25776,11 +25776,10 @@ app.delete('/api/device/files/:fileId', async (req, res) => {
 
     const device = devices[deviceId];
     if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        const jwt = require('jsonwebtoken');
         const token = req.cookies && req.cookies.eclaw_session;
         if (token) {
             try {
-                const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
                 if (decoded.deviceId !== deviceId) {
                     return res.status(401).json({ success: false, error: 'Invalid credentials' });
                 }
@@ -25936,8 +25935,7 @@ app.get('/api/media/:id', (req, res) => {
     const token = req.cookies && req.cookies.eclaw_session;
     if (token) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
             authedDeviceId = decoded.deviceId;
         } catch { /* invalid token */ }
     }
@@ -25997,8 +25995,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
         const token = req.cookies && req.cookies.eclaw_session;
         if (token) {
             try {
-                const jwt = require('jsonwebtoken');
-                const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
                 authedDeviceId = decoded.deviceId;
             } catch { /* invalid token */ }
         }
