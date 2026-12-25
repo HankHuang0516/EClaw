@@ -12,7 +12,7 @@ const safeEqual = require('./safe-equal');
  * Architecture:
  * - Uses @grpc/grpc-js (pure JS, no native deps)
  * - Loads proto via @grpc/proto-loader
- * - Runs on PORT+1 (or GRPC_PORT env var)
+ * - Off unless GRPC_ENABLED=true; then runs on PORT+1 (or GRPC_PORT env var)
  * - All handlers are thin adapters that call existing REST logic
  */
 

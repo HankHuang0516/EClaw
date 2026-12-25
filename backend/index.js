@@ -26588,8 +26588,8 @@ if (require.main === module) {
         // (asked on every round: the database is usually still connecting at this point)
         require('./hub-attachment-archive').startArchiver(chatPool, flickr, { ready: () => usePostgreSQL });
 
-        // Start gRPC server on PORT+1
-        try {
+        // gRPC server on PORT+1 (or GRPC_PORT): nothing uses it yet, so it starts only when asked to
+        if (process.env.GRPC_ENABLED === 'true') try {
             const grpcModule = require('./grpc-server')(devices, { serverLog });
             // `port` is `process.env.PORT || 3000` — a STRING in prod (Railway), so
             // `port + 1` would string-concat ("8080"+1="80801" > 65535) and crash

@@ -5,6 +5,14 @@ const path = require('path');
 
 const indexSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
 
+describe('gRPC server', () => {
+    test('starts only when GRPC_ENABLED is true', () => {
+        const start = indexSrc.indexOf("require('./grpc-server')");
+        expect(indexSrc.slice(start - 200, start)).toContain("if (process.env.GRPC_ENABLED === 'true') try {");
+        expect(indexSrc.split("require('./grpc-server')")).toHaveLength(2);
+    });
+});
+
 describe('gRPC port validation — guard against bad GRPC_PORT env (card_e0a7e1ca)', () => {
     test('grpcPort fallback is port+1 with PORT coerced to int (prod sends PORT as string)', () => {
         // Must parseInt(port) before +1, else "8080"+1 string-concats to "80801" (>65535)
