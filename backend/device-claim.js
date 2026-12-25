@@ -15,12 +15,27 @@ const CONTENT_TABLES = [
 // Every device gets a mission_dashboard row, so only a filled one counts.
 const DASHBOARD_LISTS = ['todo_list', 'mission_list', 'done_list', 'notes', 'rules'];
 
-const OWNER_SQL = `
+const ownerSql = (tables) => `
     SELECT (SELECT device_secret FROM user_accounts WHERE device_id = $1) AS account_secret,
            EXISTS (SELECT 1 FROM user_accounts WHERE device_id = $1) AS has_account,
-           (${CONTENT_TABLES.map(t => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1)`).join('\n            OR ')}
-            OR EXISTS (SELECT 1 FROM mission_dashboard WHERE device_id = $1
-                       AND (${DASHBOARD_LISTS.map(c => `jsonb_path_exists(${c}, '$[*]')`).join(' OR ')}))) AS has_data`;
+           (${tables.map(t => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1${t === 'mission_dashboard'
+        ? ` AND (${DASHBOARD_LISTS.map(c => `jsonb_path_exists(${c}, '$[*]')`).join(' OR ')})` : ''})`)
+        .concat('FALSE').join('\n            OR ')}) AS has_data`;
+const OWNER_SQL = ownerSql([...CONTENT_TABLES, 'mission_dashboard']);
+
+async function queryOwner(pool, deviceId) {
+    try {
+        return await pool.query(OWNER_SQL, [deviceId]);
+    } catch (err) {
+        if (err.code !== '42P01') throw err;
+        // First start on an empty database: a table that is not there yet holds no content.
+        const present = await pool.query(
+            'SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NOT NULL',
+            [[...CONTENT_TABLES, 'mission_dashboard']]
+        );
+        return pool.query(ownerSql(present.rows.map(r => r.name)), [deviceId]);
+    }
+}
 
 /**
  * @param {object} deps
@@ -32,7 +47,7 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
     async function findOwner(deviceId) {
         const pool = getPool();
         if (!pool) return null;
-        const row = (await pool.query(OWNER_SQL, [deviceId])).rows[0];
+        const row = (await queryOwner(pool, deviceId)).rows[0];
         return row.has_account || row.has_data ? row : null;
     }
 

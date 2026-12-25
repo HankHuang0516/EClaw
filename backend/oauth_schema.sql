@@ -35,5 +35,6 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_access ON oauth_tokens(access_token) WHERE revoked = FALSE;
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_device ON oauth_tokens(device_id);
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_refresh ON oauth_tokens(refresh_token) WHERE revoked = FALSE;
 CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires ON oauth_authorization_codes(expires_at) WHERE used = FALSE;
