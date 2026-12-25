@@ -50,6 +50,7 @@ const sanitizeHtml = require('sanitize-html');
 const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
+const systemAccounts = require('./system-accounts');
 const personalBorrowFlag = require('./official-personal-borrow-flag');
 const { safeUpdatedAtToISO } = require('./safe-date');
 const { mergeDeviceVars } = require('./lib/device-vars-merge');
@@ -176,6 +177,7 @@ io.use((socket, next) => {
         if (tokenMatch) {
             try {
                 const decoded = jwt.verify(tokenMatch[1], JWT_SECRET_FALLBACK);
+                if (systemAccounts.isSystemIdentity(decoded.userId, decoded.deviceId)) throw new Error('system account');
                 socket.deviceId = decoded.deviceId;
                 socket.userId = decoded.userId;
                 return next();
@@ -340,6 +342,7 @@ app.use(express.json({
     }
 }));
 app.use(cookieParser());
+app.use(systemAccounts.rejectSystemIdentity);
 
 // Private runtimes must never reach public static serving or anonymous traffic tracking.
 const privateDemoRuntime = require('./admin-demo-runtime');

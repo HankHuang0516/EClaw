@@ -1,6 +1,7 @@
 'use strict';
 
 const safeEqual = require('./safe-equal');
+const { isSystemIdentity } = require('./system-accounts');
 
 // `devices` holds only the devices that are currently loaded. An account (or
 // stored settings, channel keys, app authorizations) can outlive that entry, so
@@ -31,7 +32,8 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
      * Returns { device }, or { status } when the caller may not use that id.
      */
     async function claimDevice(deviceId, deviceSecret, opts = {}) {
-        if (typeof deviceId !== 'string' || typeof deviceSecret !== 'string' || !deviceId || !deviceSecret) {
+        if (typeof deviceId !== 'string' || typeof deviceSecret !== 'string' || !deviceId || !deviceSecret
+            || isSystemIdentity(deviceId)) {
             return { status: 403 };
         }
         if (!devices[deviceId]) {
