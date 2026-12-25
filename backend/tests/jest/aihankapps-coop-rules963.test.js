@@ -74,6 +74,39 @@ describe('coop rules 963', () => {
     expect(part('<h2>怎麼申訴</h2>', '</section>')).toContain('私訊裡寫明：社員名稱、處置日期、理由、相關連結');
   });
 
+  // 規章 v13（12/25）：「社員有進入連結留言回復, 並且也有在該貼文留言回復」「留言截圖：(不接受連結)」
+  test('一則合格回饋：兩個地方都留言、新格式、核對 4 件事、補件、特殊情況、帳號登記', () => {
+    const at = html.indexOf('id="feedback"');
+    const block = html.slice(at, html.indexOf('</section>', at)).replace(/<[^>]+>/g, '');
+    for (const phrase of ['兩個地方都要留言，才給點。只在社團留言，是 0 點。',
+      '截圖看得到作品、你的帳號、你的留言。', '點進作品連結，找得到同一個帳號、同一段文字的留言。空格、換行、表情符號不一樣沒關係。',
+      '那個帳號是你登記的帳號。', '不是你自己的作品。同一個人同一篇只算一次，一天最多 5 則。', '寫得好不好不影響點數',
+      '不用另外填表。第一次回報寫的帳號，核對過就登記成你的。', '一個平台帳號只能登記給一位社員', '「舊帳號 → 新帳號」',
+      '24 小時內補上就給點，不算違規。', '直接回在同一則回報底下，不用重發。', '只在社團留言的也可以補',
+      '留言被平台藏起來', '截圖要拍到作品，和「不能留言」的地方', '名字和內容都是假的']) expect(block).toContain(phrase);
+    const f = html.slice(html.indexOf('<h2>回饋格式'));
+    const format = f.slice(f.indexOf('<pre>') + 5, f.indexOf('</pre>'));
+    expect(format).toBe(['【回饋】', '我在作品底下的帳號：（平台＋帳號名稱）', '我的留言（原文照貼）：',
+      '留言截圖：（貼圖在這則留言裡，一張要同時看得到作品、我的帳號、我的留言；只收截圖，不收連結）',
+      '回饋者：本人寫／muse 協助寫／muse 代寫（照實填）'].join('\n'));
+    // 範例裡兩邊的帳號、文字真的一樣
+    const demo = html.slice(html.indexOf('class="demo"'), html.indexOf('class="demo-key"'));
+    const same = cls => new Set([...demo.matchAll(new RegExp(`class="${cls}">([^<]+)<`, 'g'))].map(m => m[1]));
+    expect([...same('demo-id')]).toHaveLength(1);
+    expect([...same('demo-text')]).toHaveLength(1);
+    const privacy = html.slice(html.indexOf('id="privacy"'));
+    expect(privacy).toContain('只用來核對點數、避免別人冒用，不公開');
+    expect(html).toContain('href="#feedback"'); expect(board).toContain('href="./rules/#feedback"');
+  });
+
+  test('舊的回饋格式、跟新規則打架的說法，哪裡都沒有', () => {
+    const spells = fs.readFileSync(path.join(pub, 'coop-leaderboard', 'coop-spells.js'), 'utf8');
+    for (const text of [html, board, spells]) {
+      for (const phrase of ['看到的優點', '可以改的地方', '指出哪一段', '罐頭', '具體回饋', '寫出你看到的具體內容', '回饋連結']) expect(text).not.toContain(phrase);
+    }
+    expect(portfolio).not.toContain('留具體的回饋'); expect(catalog).not.toContain('留具體的回饋');
+  });
+
   test('old wording residue is zero', () => {
     const all = html + board;
     for (const phrase of ['約 1 美元', '美元', 'NT$', '30 元', '台幣', '會員各有 Muse', '會員本身可以是 muse', '背後是真人或 muse',
