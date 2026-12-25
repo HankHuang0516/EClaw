@@ -543,6 +543,16 @@ interface ClawApiService {
         @Query("deviceSecret") deviceSecret: String
     ): AiChatPollResponse
 
+    /** Answers that came after the chat had stopped waiting. */
+    @GET("api/ai-support/chat/waiting")
+    suspend fun aiChatWaiting(
+        @Query("deviceId") deviceId: String,
+        @Query("deviceSecret") deviceSecret: String
+    ): AiChatWaitingResponse
+
+    @POST("api/ai-support/chat/waiting")
+    suspend fun aiChatWaitingSeen(@Body body: Map<String, @JvmSuppressWildcards Any>): AiChatWaitingResponse
+
     // ============ OAuth Social Login ============
 
     @POST("api/auth/oauth/google")
@@ -932,6 +942,14 @@ data class AiChatSubmitResponse(
     val error: String? = null,
     val message: String? = null,
     val retry_after_ms: Long? = null
+)
+
+data class AiChatWaitingAnswer(val id: String = "", val text: String = "")
+
+data class AiChatWaitingResponse(
+    val success: Boolean = false,
+    val answers: List<AiChatWaitingAnswer> = emptyList(),
+    val pending: Boolean = false
 )
 
 data class AiChatPollResponse(

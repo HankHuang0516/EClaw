@@ -3,12 +3,14 @@
 // Two-tier diagnosis: rule engine (free) + Claude CLI proxy (Max subscription)
 // Universal chat: Sonnet with repo access for users & admins
 // ============================================
+const crypto = require('crypto');
 const express = require('express');
 const safeEqual = require('./safe-equal');
 const { credentialsOf, withoutCredentials } = require('./ai-support-request');
-const { sanitizeProxyResponse } = require('./ai-support-sanitize');
+const { usableAnswer, isUpstreamErrorText } = require('./ai-support-sanitize');
+const { REFUSED, langOf, say } = require('./ai-support-say');
 const createMuseLane = require('./ai-helper-muse');
-const { REPLY_MAX } = require('./ai-helper-muse-text');
+const { REPLY_MAX, lateNotice } = require('./ai-helper-muse-text');
 
 // Lazy-load Anthropic client (only when ANTHROPIC_API_KEY is set)
 let _anthropicClient = null;
@@ -574,6 +576,8 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             }
 
             const result = await response.json();
+            const said = [result.diagnosis, ...(Array.isArray(result.suggested_steps) ? result.suggested_steps : [])];
+            if (result.is_error || said.some(isUpstreamErrorText)) throw new Error('error text instead of a diagnosis');
             return {
                 success: true,
                 source: 'claude_proxy',
@@ -590,7 +594,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             return {
                 success: true,
                 source: 'fallback',
-                diagnosis: 'AI analysis timed out or is unavailable. Please try the standard troubleshooting steps.',
+                diagnosis: opts.lang ? say(opts.lang, 'down') : 'AI analysis timed out or is unavailable. Please try the standard troubleshooting steps.',
                 suggested_steps: [
                     'Check your webhook URL is reachable from the internet.',
                     'Verify your gateway token with: exec: echo $OPENCLAW_GATEWAY_TOKEN',
@@ -598,7 +602,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                     'Retry POST /api/bot/register with openclaw_version included.'
                 ],
                 confidence: 0,
-                debug: { reason: 'proxy_error', error: errDetail, latency_ms: latencyMs, target_url: targetUrl }
+                debug: { reason: 'proxy_error' }
             };
         }
     }
@@ -1126,20 +1130,47 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             msgs,
             recentLogs,
             recentFailures,
-            { role: 'admin' }
+            { role: 'admin', lang: langOf(req) }
         );
 
         return res.json(proxyResult);
     });
 
+    /** The person's own allowance is used up. Not 429: installed apps answer that with an English sentence of their own. */
+    const usedUp = (res, lang, ms) => res.status(REFUSED).json({ success: false, error: 'rate_limited', message: say(lang, 'limit', ms), retry_after_ms: ms });
+
+    /**
+     * The older assistant had no answer: the question goes to the queue of the outside agent instead, for the people it is
+     * open to. since: when the person asked. later: nobody is waiting on this request, so the answer comes as a notification.
+     * → false when it cannot, and then the person is told so.
+     */
+    async function handOver({ requestId, userId, deviceId, email, isAdmin, message, history, page, images, lang, later, since }) {
+        if (!museLane.eligible({ deviceId, isAdmin })) return false;
+        try {
+            // The daily total is what sent the question the other way in the first place; past twice of it, this ends too.
+            const refused = await museLane.refuse(userId);
+            if (refused && !refused.spare) return false;
+            const device = devices[deviceId];
+            await museLane.enqueue({
+                requestId, userId, deviceId, message, history, known: [...ownSecrets(device, deviceId), email],
+                platform: device?.lastPlatform, appVersion: device?.appVersion, page, images, lang, later, since
+            });
+            return true;
+        } catch (err) {
+            console.error('[AI Chat] Assistant queue error:', err.message);
+            return false;
+        }
+    }
+
     // ── Universal AI Chat Endpoint ─────────────
     router.post('/chat', async (req, res) => {
+        const lang = langOf(req);
         // Guard: if body parsing failed (e.g. payload too large), req.body may be empty
         if (!req.body || typeof req.body !== 'object') {
             return res.status(400).json({
                 success: false,
                 error: 'invalid_request',
-                message: 'Request body could not be parsed. If you attached images, they may be too large.'
+                message: say(lang, 'again')
             });
         }
 
@@ -1151,16 +1182,16 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 if (dev && safeEqual(dev.deviceSecret, deviceSecret)) {
                     req.user = { userId: `device_${deviceId}`, deviceId, email: null };
                 } else {
-                    return res.status(401).json({ success: false, error: 'invalid_credentials', message: 'Invalid device credentials. Please restart the app to re-register.' });
+                    return res.status(401).json({ success: false, error: 'invalid_credentials', message: say(lang, 'signin') });
                 }
             } else {
-                return res.status(401).json({ success: false, error: 'not_authenticated', message: 'Authentication required. Please restart the app.' });
+                return res.status(401).json({ success: false, error: 'not_authenticated', message: say(lang, 'signin') });
             }
         }
 
         const { message, history, page, images } = req.body;
         if (!message || typeof message !== 'string' || !message.trim()) {
-            return res.status(400).json({ success: false, error: 'message is required' });
+            return res.status(400).json({ success: false, error: 'message is required', message: say(lang, 'again') });
         }
 
         // Validate images (max 3, must have data + mimeType)
@@ -1174,12 +1205,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         // Rate limit
         const rateCheck = checkChatRateLimit(req.user.userId, isAdmin);
         if (!rateCheck.allowed) {
-            return res.status(429).json({
-                success: false,
-                error: 'rate_limited',
-                message: 'Maximum messages per hour reached. Try again later.',
-                retry_after_ms: rateCheck.retryAfterMs
-            });
+            return usedUp(res, lang, rateCheck.retryAfterMs);
         }
 
         // ── Pre-execute an administrator's close_issue intent before calling AI ──
@@ -1269,11 +1295,17 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             }
         }
 
+        const noAnswer = async () => {
+            const handed = await handOver({ requestId: crypto.randomUUID(), userId: req.user.userId, deviceId: req.user.deviceId, email: req.user.email,
+                isAdmin, message: messageForAI, history: historyForAI, page, images: validImages.length, lang, later: true });
+            return { success: true, response: handed ? lateNotice('', page, lang) : say(lang, 'down'), remaining: rateCheck.remaining };
+        };
+
         // Proxy path
         const proxyUrl = process.env.CLAUDE_CLI_PROXY_URL;
         const proxyKey = process.env.SUPPORT_API_KEY;
         if (!proxyUrl || !proxyKey) {
-            return res.status(503).json({ success: false, response: 'AI assistant is not available at this time.' });
+            return res.json(await noAnswer());
         }
 
         const startTime = Date.now();
@@ -1329,7 +1361,8 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 [req.user.userId, isAdmin, page || null, latencyMs]
             ).catch(() => {});
 
-            let responseText = sanitizeProxyResponse(result.response);
+            let responseText = usableAnswer(result.response, result.is_error);
+            if (responseText === null) return res.json(await noAnswer());
 
             // Auto-execute GitHub actions (create_issue, close_issue)
             let feedbackId = null;
@@ -1350,12 +1383,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         } catch (err) {
             const latencyMs = Date.now() - startTime;
             console.error(`[AI Chat] Error (${latencyMs}ms): ${err.message}`);
-            return res.json({
-                success: true,
-                response: 'Sorry, the AI assistant is temporarily unavailable. Please try again shortly.',
-                remaining: rateCheck.remaining,
-                latency_ms: latencyMs
-            });
+            return res.json(await noAnswer());
         }
     });
 
@@ -1432,6 +1460,18 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             ? await fetchDeviceContext(ctx.deviceId, devices[ctx.deviceId])
             : null;
 
+        const lang = ctx.lang || langOf({ body: { message, history } });
+        const noAnswer = async () => {
+            const handed = await handOver({ requestId: id, userId: row.user_id, deviceId: ctx.deviceId, email: ctx.email,
+                isAdmin: row.is_admin === true, message, history, page: row.page, images: images.length, lang,
+                since: startTime }); // the client has been waiting since then, and stops after 150 seconds
+            await chatPool.query(handed
+                // The queue keeps its own, cleaned copy.
+                ? `UPDATE ai_chat_requests SET message = $2, history = NULL, images = NULL, device_context = NULL WHERE id = $1`
+                : `UPDATE ai_chat_requests SET status = 'failed', error = $2, completed_at = NOW(), images = NULL, progress = NULL WHERE id = $1`,
+            [id, handed ? '(assistant queue)' : say(lang, 'down')]);
+        };
+
         // Priority: Anthropic direct API > CLI proxy > fallback
         const anthropic = getAnthropicClient();
         if (anthropic) {
@@ -1474,12 +1514,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const proxyKey = process.env.SUPPORT_API_KEY;
 
         if (!proxyUrl || !proxyKey) {
-            const latencyMs = Date.now() - startTime;
-            await chatPool.query(
-                `UPDATE ai_chat_requests SET status = 'failed', error = $2, latency_ms = $3, completed_at = NOW(), images = NULL WHERE id = $1`,
-                [id, 'AI assistant is not available at this time.', latencyMs]
-            );
-            return;
+            return noAnswer();
         }
 
         try {
@@ -1563,7 +1598,8 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             if (!finalEvent) throw new Error('Stream ended without complete event');
 
             const latencyMs = Date.now() - startTime;
-            let responseText = sanitizeProxyResponse(finalEvent.response);
+            let responseText = usableAnswer(finalEvent.response, finalEvent.is_error);
+            if (responseText === null) return await noAnswer();
 
             // Auto-execute GitHub actions (create_issue, close_issue)
             const user = { userId: row.user_id, email: ctx.email, deviceId: ctx.deviceId, isAdmin: row.is_admin === true };
@@ -1589,21 +1625,19 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         } catch (err) {
             const latencyMs = Date.now() - startTime;
             console.error(`[AI Chat] processRequest error (${latencyMs}ms): ${err.message}`);
-            await chatPool.query(
-                `UPDATE ai_chat_requests SET status = 'failed', error = $2, latency_ms = $3, completed_at = NOW(), images = NULL, progress = NULL WHERE id = $1`,
-                [id, 'AI assistant temporarily unavailable. Please try again.', latencyMs]
-            ).catch(() => {});
+            await noAnswer().catch(() => {});
         }
     }
 
     // ── Async Chat: Submit Endpoint ──────────────
     router.post('/chat/submit', async (req, res) => {
+        const lang = langOf(req);
         // Guard: if body parsing failed (e.g. payload too large), req.body may be empty
         if (!req.body || typeof req.body !== 'object') {
             return res.status(400).json({
                 success: false,
                 error: 'invalid_request',
-                message: 'Request body could not be parsed. If you attached images, they may be too large.'
+                message: say(lang, 'again')
             });
         }
 
@@ -1615,20 +1649,20 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 if (dev && safeEqual(dev.deviceSecret, deviceSecret)) {
                     req.user = { userId: `device_${deviceId}`, deviceId, email: null };
                 } else {
-                    return res.status(401).json({ success: false, error: 'invalid_credentials', message: 'Invalid device credentials. Please restart the app to re-register.' });
+                    return res.status(401).json({ success: false, error: 'invalid_credentials', message: say(lang, 'signin') });
                 }
             } else {
-                return res.status(401).json({ success: false, error: 'not_authenticated', message: 'Authentication required. Please restart the app.' });
+                return res.status(401).json({ success: false, error: 'not_authenticated', message: say(lang, 'signin') });
             }
         }
 
         const { requestId, message, history, page, images } = req.body;
 
         if (!requestId || !/^[0-9a-f-]{36}$/i.test(requestId)) {
-            return res.status(400).json({ success: false, error: 'Invalid requestId (must be UUID)' });
+            return res.status(400).json({ success: false, error: 'Invalid requestId (must be UUID)', message: say(lang, 'again') });
         }
         if (!message || typeof message !== 'string' || !message.trim()) {
-            return res.status(400).json({ success: false, error: 'message is required' });
+            return res.status(400).json({ success: false, error: 'message is required', message: say(lang, 'again') });
         }
 
         const validImages = (images || []).filter(img =>
@@ -1641,12 +1675,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         // Rate limit
         const rateCheck = checkChatRateLimit(req.user.userId, isAdmin);
         if (!rateCheck.allowed) {
-            return res.status(429).json({
-                success: false,
-                error: 'rate_limited',
-                message: 'Maximum messages per hour reached. Try again later.',
-                retry_after_ms: rateCheck.retryAfterMs
-            });
+            return usedUp(res, lang, rateCheck.retryAfterMs);
         }
 
         // Idempotency: if requestId already exists, return existing status
@@ -1666,12 +1695,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             try {
                 const refused = await museLane.refuse(req.user.userId);
                 if (refused?.retryAfterMs) {
-                    return res.status(429).json({
-                        success: false,
-                        error: 'rate_limited',
-                        message: 'Maximum messages per day reached. Try again later.',
-                        retry_after_ms: refused.retryAfterMs
-                    });
+                    return usedUp(res, lang, refused.retryAfterMs);
                 }
                 if (refused) toMuse = false;
             } catch (err) {
@@ -1687,19 +1711,19 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 );
             } catch (err) {
                 console.error('[AI Chat] Submit insert error:', err.message);
-                return res.status(500).json({ success: false, error: 'Failed to save request' });
+                return res.status(500).json({ success: false, error: 'save_failed', message: say(lang, 'again') });
             }
             const device = devices[deviceId];
             try {
                 await museLane.enqueue({
                     requestId, userId: req.user.userId, deviceId, message, history,
                     known: [...ownSecrets(device, deviceId), req.user.email],
-                    platform: device?.lastPlatform, appVersion: device?.appVersion, page, images: validImages.length
+                    platform: device?.lastPlatform, appVersion: device?.appVersion, page, images: validImages.length, lang
                 });
             } catch (err) {
                 console.error('[AI Chat] Assistant queue error:', err.message);
                 await chatPool.query(`UPDATE ai_chat_requests SET status = 'failed', error = $2, completed_at = NOW() WHERE id = $1`,
-                    [requestId, 'AI assistant temporarily unavailable. Please try again.']).catch(() => {});
+                    [requestId, say(lang, 'down')]).catch(() => {});
             }
             return res.json({ success: true, requestId });
         }
@@ -1713,11 +1737,11 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 [requestId, req.user.userId, isAdmin, page || null, withoutCredentials(message.trim(), credentials),
                  JSON.stringify(withoutCredentials((history || []).slice(-20), credentials)),
                  validImages.length > 0 ? JSON.stringify(validImages) : null,
-                 JSON.stringify({ deviceId: req.user.deviceId, page, role: isAdmin ? 'admin' : 'user', email: req.user.email })]
+                 JSON.stringify({ deviceId: req.user.deviceId, page, role: isAdmin ? 'admin' : 'user', email: req.user.email, lang })]
             );
         } catch (err) {
             console.error('[AI Chat] Submit insert error:', err.message);
-            return res.status(500).json({ success: false, error: 'Failed to save request' });
+            return res.status(500).json({ success: false, error: 'save_failed', message: say(lang, 'again') });
         }
 
         // Respond immediately
@@ -1777,14 +1801,37 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         }
     });
 
+    // ── Answers that came after the chat had stopped waiting: GET shows them, POST { seen: [ids] } marks them as shown ──
+    router.all('/chat/waiting', async (req, res) => {
+        if (!['GET', 'POST'].includes(req.method)) return res.status(405).end();
+        const { deviceId, deviceSecret, seen } = { ...req.query, ...req.body };
+        const proven = !!deviceId && !!deviceSecret && !!devices[deviceId] && safeEqual(devices[deviceId].deviceSecret, deviceSecret);
+        const userId = req.user?.userId || (proven ? `device_${deviceId}` : null);
+        if (!userId) return res.status(401).json({ success: false, error: 'Not authenticated' });
+        try {
+            await museLane.nudge();
+            if (req.method === 'POST') await museLane.seen(userId, Array.isArray(seen) ? seen : []);
+            return res.json({ success: true, ...await museLane.waiting(userId) });
+        } catch (err) {
+            console.error('[AI Chat] Waiting answers:', err.message);
+            return res.status(500).json({ success: false, error: 'Internal error' });
+        }
+    });
+
     // ── Async Chat: Cleanup Job ──────────────────
     setInterval(async () => {
         await museLane.nudge(); // its late notice goes out before the 10-minute expiry below
         try {
-            await chatPool.query(
-                `UPDATE ai_chat_requests SET status = 'expired', error = 'Request timed out', images = NULL, completed_at = NOW()
-                 WHERE status IN ('pending', 'processing') AND created_at < NOW() - INTERVAL '10 minutes'`
+            // 'failed', not 'expired': the installed apps show the text of the first and an English one of their own for the second.
+            const { rows } = await chatPool.query(
+                `SELECT id, message, device_context FROM ai_chat_requests WHERE status IN ('pending', 'processing') AND created_at < NOW() - INTERVAL '10 minutes'`
             );
+            for (const row of rows) {
+                await chatPool.query(
+                    `UPDATE ai_chat_requests SET status = 'failed', error = $2, images = NULL, completed_at = NOW() WHERE id = $1 AND status IN ('pending', 'processing')`,
+                    [row.id, say(row.device_context?.lang || langOf({ body: { message: row.message } }), 'down')]
+                );
+            }
             await chatPool.query(
                 `DELETE FROM ai_chat_requests WHERE status IN ('completed', 'failed', 'expired') AND created_at < NOW() - INTERVAL '24 hours'`
             );

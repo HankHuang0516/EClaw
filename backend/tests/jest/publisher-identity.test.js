@@ -154,6 +154,7 @@ describe('Blogger account linking', () => {
         const r = call('get', `/blogger/oauth/callback?code=c&state=${encodeURIComponent(state)}`);
         return cookie ? r.set('Cookie', cookie) : r;
     };
+    const signedIn = (cookie, deviceId = mine.deviceId) => `${cookie.split(';')[0]}; ${cookieFor(deviceId)}`;
     async function begin() {
         const res = await start(mine.deviceId, cookieFor(mine.deviceId));
         expect(res.status).toBe(302);
@@ -197,12 +198,25 @@ describe('Blogger account linking', () => {
         const { state, cookie } = await begin();
         expect(cookie).toMatch(/HttpOnly/i);
         expect(cookie).toMatch(/SameSite=Lax/i);
-        const res = await callback(state, cookie.split(';')[0]);
+        const res = await callback(state, signedIn(cookie));
         expect(res.status).toBe(200);
         expect(res.text).not.toContain('<b>Blog</b>');
         expect(await linked(mine)).toBe(true);
         expect(await linked(other)).toBe(false);
-        expect((await callback(state, cookie.split(';')[0])).status).toBe(400);
+        expect((await callback(state, signedIn(cookie))).status).toBe(400);
+    });
+
+    it('does not link after the browser signed in to another device, or signed out', async () => {
+        const first = await begin();
+        const switched = await callback(first.state, signedIn(first.cookie, other.deviceId));
+        const second = await begin();
+        const signedOut = await callback(second.state, second.cookie.split(';')[0]);
+        for (const res of [switched, signedOut]) {
+            expect(res.status).toBe(400);
+            expect(res.text).toMatch(/start again/);
+        }
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(await linked(other)).toBe(false);
     });
 
     it('shows a provider error as plain text', async () => {
@@ -230,11 +244,25 @@ describe('WordPress account linking', () => {
         expect(new URL(res.headers.location).searchParams.get('state')).toContain('.');
     });
 
+    it('finishes only for a site admin', async () => {
+        for (const pool of pools) pool.query = jest.fn().mockResolvedValue({ rows: [{ is_admin: true }], rowCount: 1 });
+        const begun = await start(cookieFor(mine.deviceId));
+        const state = new URL(begun.headers.location).searchParams.get('state');
+        const nonce = begun.headers['set-cookie'].find(c => c.startsWith('eclaw_pub_oauth_wordpress=')).split(';')[0];
+        for (const pool of pools) pool.query = jest.fn().mockResolvedValue({ rows: [{ is_admin: false }], rowCount: 1 });
+        const finish = (cookie) => call('get', `/wordpress/oauth/callback?code=c&state=${state}`).set('Cookie', cookie);
+        expect((await finish(nonce)).status).toBe(401);
+        expect((await finish(`${nonce}; ${cookieFor(other.deviceId)}`)).status).toBe(403);
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
     it('needs a state this browser started', async () => {
-        expect((await call('get', '/wordpress/oauth/callback?code=c')).status).toBe(400);
+        for (const pool of pools) pool.query = jest.fn().mockResolvedValue({ rows: [{ is_admin: true }], rowCount: 1 });
+        const admin = cookieFor(mine.deviceId);
+        expect((await call('get', '/wordpress/oauth/callback?code=c').set('Cookie', admin)).status).toBe(400);
         const forged = Buffer.from(JSON.stringify({ p: 'wordpress', d: null, n: 'n', e: Date.now() + 60000 })).toString('base64url');
         const signature = crypto.createHmac('sha256', 'guess').update(forged).digest('base64url');
-        const res = await call('get', `/wordpress/oauth/callback?code=c&state=${forged}.${signature}`).set('Cookie', 'eclaw_pub_oauth_wordpress=n');
+        const res = await call('get', `/wordpress/oauth/callback?code=c&state=${forged}.${signature}`).set('Cookie', `eclaw_pub_oauth_wordpress=n; ${admin}`);
         expect(res.status).toBe(400);
         expect(fetchSpy).not.toHaveBeenCalled();
     });

@@ -91,7 +91,19 @@ const RULES = [
     { name: 'public-text', run: text => maskPublicText(text) },     // what the public issue tracker masks: UUIDs and long keys
 ];
 
+// These run before the known values: a known name taken out of the middle of an address or a link would leave the rest of it
+// in a form no rule recognises.
+const WHOLE = new Set(['private-key', 'email', 'scheme-link', 'host-with-path', 'bare-host']);
+
 const escaped = word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const loosely = word => [...word.replace(/\s+/g, '')].map(escaped).join('\\s{0,2}');
+// Known addresses, however they are spaced, and every other address at the same domain, also with a name before the @ that
+// the email rule does not take.
+function knownAddresses(known) {
+    const addresses = known.map(value => (typeof value === 'string' ? plain(value).trim() : '')).filter(word => /^[^@]+@[^@]{3,}$/.test(word));
+    const before = "(?<![A-Za-z0-9._%+'’-])", others = "(?:[A-Za-z0-9._%+'’-]{1,64}|[" + CJK + ']{1,4})\\s{0,3}@\\s{0,3}';
+    return [...addresses.map(word => before + loosely(word)), ...new Set(addresses.map(word => others + loosely(word.split('@')[1])))].map(source => new RegExp(source, 'gi'));
+}
 // What the form kept in its own fields. Each is looked for however it is spaced, and a name's or address's parts too.
 function knownPatterns(known) {
     const words = new Set();
@@ -103,7 +115,7 @@ function knownPatterns(known) {
     }
     return [...words].sort((a, b) => b.length - a.length).map(word => {
         const latin = /^[A-Za-z0-9]/.test(word) && /[A-Za-z0-9]$/.test(word);
-        const body = [...word.replace(/\s+/g, '')].map(escaped).join('\\s{0,2}');
+        const body = loosely(word);
         return new RegExp(latin ? '(?<![A-Za-z0-9])' + body + '(?![A-Za-z0-9])' : body, 'gi');
     });
 }
@@ -114,8 +126,11 @@ function mask(value, known = [], { cut = false, rules = RULES } = {}) {
     let text = plain(source.slice(0, RAW_MAX));
     const short = cut || source.length > RAW_MAX || text.length > RAW_MAX;    // the plain form of a character can be longer
     text = text.slice(0, RAW_MAX);
+    const run = list => { for (const rule of list) text = rule.run ? rule.run(text) : text.replace(rule.find, rule.put); };
+    for (const pattern of knownAddresses(known)) text = text.replace(pattern, MAIL);
+    run(rules.filter(rule => WHOLE.has(rule.name)));
     for (const pattern of knownPatterns(known)) text = text.replace(pattern, ANY);
-    for (const rule of rules) text = rule.run ? rule.run(text) : text.replace(rule.find, rule.put);
+    run(rules.filter(rule => !WHOLE.has(rule.name)));
     if (short) text = text.slice(0, -CUT_TAIL);
     text = text.replace(/\ue003([^\ue003\s]*\ue0ff[^\ue003\s]*)\ue003/g, (_all, host) => '[連結 ' + host.replace(/\ue0ff/g, '.') + ']')
         .replace(/[\ue000-\ue00a]/g, c => LABELS[c.charCodeAt(0) - 0xe000]).trim();

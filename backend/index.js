@@ -1239,11 +1239,16 @@ app.get(['/privacy-policy.html', '/privacy-policy'], (req, res) => {
 // Startup gate: reject device-scoped API requests while persistence is loading.
 // Without this, getOrCreateDevice() creates a blank device that shadows the
 // real DB-loaded one, silently wiping all entities (2026-04-20 incident).
+const aiSay = require('./ai-support-say');
 if (process.env.NODE_ENV !== 'test') {
     app.use('/api', (req, res, next) => {
         if (persistenceReady) return next();
         // Allow health/version probes even during startup
         if (req.path === '/health' || req.path === '/version') return next();
+        // The installed apps answer a 503 with an English sentence of their own; see ai-support-say.js.
+        if (req.method === 'POST' && req.path.startsWith('/ai-support/chat')) {
+            return res.status(aiSay.REFUSED).json({ success: false, error: 'starting', message: aiSay.say(aiSay.langOf(req), 'again') });
+        }
         res.status(503).json({ success: false, message: 'Server starting up — please retry in a few seconds' });
     });
 }
@@ -1252,7 +1257,7 @@ if (process.env.NODE_ENV !== 'test') {
 // GLOBAL RATE LIMITING (issue #1948)
 // ============================================
 // Three tiers:
-//   1. Global /api/* — 100 req/min per IP
+//   1. Global /api/* — 100 req/min per proven device, session or hub agent, else per IP (lib/api-allowance.js)
 //   2. Auth endpoints — 10 req/min per IP (login/register brute-force)
 //   3. Message endpoints — 30 req/min per device (transform / client/speak)
 //
@@ -1265,22 +1270,27 @@ if (process.env.NODE_ENV !== 'test') {
 // Per-route limiters already exist in bot-tools.js, growth.js, channel-api.js;
 // the limits below are additive and not intended to override them.
 const rateLimit = require('express-rate-limit');
-const { ipKeyGenerator } = rateLimit;
 const rateLimitDisabled = () =>
     process.env.NODE_ENV === 'test' && process.env.ENABLE_RATE_LIMIT_IN_TEST !== '1';
 
-const globalApiLimiter = rateLimit({
-    windowMs: 60 * 1000,
-    max: 100,
-    standardHeaders: true,
-    legacyHeaders: false,
-    skip: (req) => {
-        if (rateLimitDisabled()) return true;
-        // Health + version probes are unconditionally exempt.
-        if (req.path === '/health' || req.path === '/version') return true;
-        return false;
+const hubMailbox = require('./aihankapps-hub-mailbox');
+const { bearerToken } = require('./extract-creds');
+const createAllowance = require('./lib/api-allowance');
+const globalApiLimiter = createAllowance({
+    devices: () => devices,
+    // The session as softAuthMiddleware reads it further down, without signing the request in this early.
+    sessionOf: (req) => {
+        const probe = { cookies: req.cookies, headers: req.headers };
+        authModule.softAuthMiddleware(probe, null, () => {});
+        return probe.user;
     },
-    message: { success: false, error: 'Too many requests — try again shortly' },
+    // An agent's hub passcode. A session token has dots in it and is no passcode.
+    agentOf: (req) => {
+        const token = bearerToken(req);
+        return token && !token.includes('.') ? hubMailbox.identify(process.env.JWT_SECRET, token) : null;
+    },
+    // Health + version probes are unconditionally exempt.
+    skip: (req) => rateLimitDisabled() || req.path === '/health' || req.path === '/version',
 });
 // Anonymous, fixed-origin read-only Stray Map cards; no intake or admin routes. Mounted ahead of the shared /api
 // limit and counted on its own: behind the CDN one connecting address stands for many visitors, so a busy public
@@ -1327,6 +1337,7 @@ const authLimiter = rateLimit({
     max: 10,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: createAllowance.visitorOf,
     skip: () => rateLimitDisabled(),
     message: { success: false, error: 'Too many auth attempts — try again in a minute' },
 });
@@ -1343,7 +1354,7 @@ const messageLimiter = rateLimit({
     // before it reaches route validation).
     keyGenerator: (req) => {
         const deviceId = (req.body && req.body.deviceId) || null;
-        return deviceId ? `dev:${deviceId}` : `ip:${ipKeyGenerator(req.ip)}`;
+        return deviceId ? `dev:${deviceId}` : `ip:${createAllowance.visitorOf(req)}`;
     },
     skip: () => rateLimitDisabled(),
     message: { success: false, error: 'Too many messages — slow down' },
@@ -3026,7 +3037,26 @@ const idempotencyMiddleware = (req, res, next) => _idempotencyInner(req, res, ne
 // Catches client-side auto-retries where Idempotency-Key is missing or
 // regenerated per attempt. 10s rolling window keyed on payload sha256.
 const clientSpeakPayloadDedupe = require('./client-speak-payload-dedupe');
-const clientSpeakDedupeMiddleware = clientSpeakPayloadDedupe.makeMiddleware({ windowMs: 10_000 });
+const clientSpeakDedupeMiddleware = clientSpeakPayloadDedupe.makeMiddleware({
+    windowMs: 10_000,
+    mayReplay: (req) => maySpeakForDevice(req),
+    // Only the owner's current identity answers a request; the previous secret sends the text alone.
+    callerScope: (req) => (req.body.actionRequest && isDeviceOwnerRequest(req, req.body.deviceId) ? 'owner' : ''),
+});
+
+// Who may be answered from a stored reply: the same callers /api/client/speak and
+// /api/transform accept.
+async function mayReplayAnswer(req) {
+    if (req.path === '/api/client/speak') return maySpeakForDevice(req);
+    const { deviceId, entityId, botSecret, actAs } = req.body || {};
+    const channelKey = req.headers['x-channel-key'];
+    if (channelKey && actAs === 'channel') {
+        return channelModule.verifyChannelKey({ channelKey, deviceId, entityId: parseInt(entityId, 10) }).then(() => true, () => false);
+    }
+    const device = typeof deviceId === 'string' ? devices[deviceId] : null;
+    return !!device && !!botSecret && Object.values(device.entities || {})
+        .some((e) => e && e.isBound && e.botSecret && safeEqual(e.botSecret, botSecret));
+}
 
 // ============================================
 // API DOCS — OpenAPI / Swagger UI
@@ -11076,7 +11106,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
         if (attachments.length > 10) {
             return res.status(400).json({ success: false, message: "attachments max 10 items" });
         }
-        validatedAttachments = attachments.map(a => ({
+        validatedAttachments = attachments.filter(Boolean).map(a => ({
             fileId: String(a.fileId || '').slice(0, 128),
             filename: String(a.filename || '').slice(0, 255),
             size: typeof a.size === 'number' ? a.size : 0,
@@ -13609,6 +13639,9 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     if (!deviceId) {
         return res.status(400).json({ success: false, message: "deviceId required" });
     }
+    if (text !== undefined && text !== null && typeof text !== 'string') {
+        return res.status(400).json({ success: false, message: "text must be a string" });
+    }
 
     // Validate optional attachments[] — structured fileId-based payload so the
     // raw R2 signed URL stays out of message.text (security: 1-hour presigned
@@ -13620,7 +13653,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
         if (attachments.length > 10) {
             return res.status(400).json({ success: false, message: "attachments max 10 items" });
         }
-        validatedAttachments = attachments.map(a => ({
+        validatedAttachments = attachments.filter(Boolean).map(a => ({
             fileId: String(a.fileId || '').slice(0, 128),
             filename: String(a.filename || '').slice(0, 255),
             size: typeof a.size === 'number' ? a.size : 0,
@@ -13629,18 +13662,15 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
         if (validatedAttachments.length === 0) validatedAttachments = null;
     }
 
-    const device = devices[deviceId];
-    if (!device) {
-        return res.status(404).json({ success: false, message: "Device not found" });
-    }
-
     // deviceId alone is NOT a credential — it appears in URLs, screenshots and
     // logs. Without this gate anyone holding a deviceId could impersonate the
     // device owner and push commands to its bots (card_b0fbccf25252518e7044c47c).
+    // An unknown device gets the same answer as a wrong secret.
     if (!deviceSecret) {
         return res.status(401).json({ success: false, message: "deviceSecret required" });
     }
-    if (!safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
+    const device = devices[deviceId];
+    if (!maySpeakForDevice(req)) {
         return res.status(403).json({ success: false, message: "Invalid deviceSecret for this device" });
     }
     // The previous secret may still send plain messages during a grace period.
@@ -14167,6 +14197,13 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
 
     res.json(clientSpeakResponse);
 });
+
+// Who may send a message as the device owner (also decides who may see a stored reply).
+function maySpeakForDevice(req) {
+    const { deviceId, deviceSecret } = req.body || {};
+    const device = typeof deviceId === 'string' ? devices[deviceId] : null;
+    return !!device && safeEqual.orPrevious(device.deviceSecret, deviceSecret);
+}
 
 /**
  * POST /api/entity/speak-to
@@ -17083,7 +17120,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
         if (attachments.length > 10) {
             return res.status(400).json({ success: false, message: "attachments max 10 items" });
         }
-        validatedAttachments = attachments.map(a => ({
+        validatedAttachments = attachments.filter(Boolean).map(a => ({
             fileId: String(a.fileId || '').slice(0, 128),
             filename: String(a.filename || '').slice(0, 255),
             size: typeof a.size === 'number' ? a.size : 0,
@@ -17092,7 +17129,9 @@ app.post('/api/client/cross-speak', async (req, res) => {
         if (validatedAttachments.length === 0) validatedAttachments = null;
     }
 
-    console.log(`[ClientCrossSpeak:DEBUG] Received request: deviceId=${deviceId}, fromEntityId=${fromEntityId}, targetCode=${targetCode}, text="${(text||'').slice(0,30)}", hasUser=${!!req.user}, hasCookie=${!!(req.cookies && req.cookies.eclaw_session)}`);
+    if (text !== undefined && text !== null && typeof text !== 'string') {
+        return res.status(400).json({ success: false, message: "text must be a string" });
+    }
 
     // Signed-in callers may omit deviceId (softAuthMiddleware fills req.user).
     if (!deviceId && req.user) deviceId = req.user.deviceId;
@@ -17117,16 +17156,13 @@ app.post('/api/client/cross-speak', async (req, res) => {
     // Same identity rule as /api/client/speak, plus the session used by the web
     // portal and a bot's own botSecret. A bot can only speak as itself.
     const caller = identifyClientCaller(req, deviceId);
-    if (caller.status === 401) {
-        return res.status(401).json({ success: false, message: caller.message });
+    if (caller.status) {
+        return res.status(caller.status).json({ success: false, message: caller.message });
+    }
+    if (caller.kind === 'bot' && caller.entityId !== fromId) {
+        return res.status(403).json({ success: false, message: 'Invalid credentials for this entity' });
     }
     const senderDevice = devices[deviceId];
-    if (!senderDevice) {
-        return res.status(404).json({ success: false, message: "Sender device not found" });
-    }
-    if (caller.status || (caller.kind === 'bot' && caller.entityId !== fromId)) {
-        return res.status(403).json({ success: false, message: caller.message || 'Invalid credentials for this entity' });
-    }
 
     // Owner mode: fromEntityId=-1 means device owner sending as themselves (no entity intermediary)
     const isOwnerMode = fromId === -1;
@@ -17278,7 +17314,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
     }
 
     const senderLabel = isOwnerMode ? `owner:${deviceId}` : fromEntity.publicCode;
-    console.log(`[ClientCrossSpeak] ${deviceId}:${fromId} (${senderLabel}) -> ${target.deviceId}:${target.entityId} (${targetCode}): "${text}"`);
+    console.log(`[ClientCrossSpeak] ${deviceId}:${fromId} (${senderLabel}) -> ${target.deviceId}:${target.entityId} (${targetCode}): ${text.length} chars`);
     serverLog('info', 'cross_speak', `[DEBUG] ClientCrossSpeak ${senderLabel} -> ${targetCode}: queued=${!!messageObj}, chatMsgId=${chatMsgId}`, { deviceId, entityId: fromId, metadata: { targetCode, targetDeviceId: target.deviceId, isOwnerMode, hasWebhook: !!toEntity.webhook, isChannelBound: toEntity.bindingType === 'channel' } });
 
     // Push to target bot — channel callback or traditional webhook
@@ -22425,7 +22461,7 @@ if (mindmapModule && typeof mindmapModule.initMindmapTables === 'function') {
 
 // Wire idempotency-keys middleware to the real pool now that chatPool exists.
 // Spec: docs/offline-delivery-queue-spec.md, card: card_47ed9a0c.
-_idempotencyInner = idempotencyKeys.makeMiddleware(chatPool);
+_idempotencyInner = idempotencyKeys.makeMiddleware(chatPool, { mayReplay: mayReplayAnswer });
 idempotencyKeys.ensureTable(chatPool).then(() => {
     // Run sweeper every 5 minutes so expired (>24h) rows are deleted instead of
     // growing the table unbounded. Found 02:36 TW 2026-06-10 via Run 1 of the
@@ -25116,7 +25152,7 @@ const beaconLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => rateLimitDisabled(),
-    keyGenerator: (req) => (req.ip ? ipKeyGenerator(req.ip) : 'unknown'),
+    keyGenerator: createAllowance.visitorOf,
     message: { success: false, error: 'Too many beacon events — try again shortly' },
 });
 app.post('/api/portal/beacons', express.json({ limit: '64kb' }), beaconLimiter, async (req, res) => {

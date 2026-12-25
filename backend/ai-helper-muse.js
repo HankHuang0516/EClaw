@@ -25,10 +25,10 @@
 const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
-const { prepareQuestion, buildPrompt, checkReply, shorten, texts, feedbackLine } = require('./ai-helper-muse-text');
+const { prepareQuestion, buildPrompt, checkReply, shorten, texts, feedbackLine, lateNotice } = require('./ai-helper-muse-text');
 
 const FALLBACK_AFTER_MS = 60_000, LIVE_MS = 130_000, LEASE_MS = 100_000, FALLBACK_STUCK_MS = 180_000;
-const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, KEEP_DAYS = 40, MAX_TRIES = 3, PENDING_CACHE_MS = 2_000, EXCERPT = 40;
+const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, KEEP_DAYS = 40, UNREAD_DAYS = 7, MAX_TRIES = 3, PENDING_CACHE_MS = 2_000, EXCERPT = 40;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const sha = value => crypto.createHash('sha256').update(String(value)).digest();
 const same = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
@@ -61,6 +61,7 @@ const SCHEMA = `
         answered_at TIMESTAMPTZ
     );
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS leased_by TEXT;
+    ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS lang TEXT;
     CREATE INDEX IF NOT EXISTS idx_ahmj_status ON ai_helper_muse_jobs(status);
     CREATE INDEX IF NOT EXISTS idx_ahmj_user ON ai_helper_muse_jobs(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_ahmj_created ON ai_helper_muse_jobs(created_at);`;
@@ -113,7 +114,9 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             return { retryAfterMs: Math.max(1000, new Date(mine[0].created_at).getTime() + DAY_MS - now()) };
         }
         const all = (await pool.query('SELECT COUNT(*) AS n FROM ai_helper_muse_jobs WHERE created_at > $1', [since])).rows[0];
-        return Number(all.n) >= limit(env.AI_HELPER_DAILY_TOTAL, 200) ? { full: true } : null;
+        const most = limit(env.AI_HELPER_DAILY_TOTAL, 200);
+        // spare: what the other way could not answer may still come back here, up to the same number again.
+        return Number(all.n) >= most ? { full: true, spare: Number(all.n) < 2 * most } : null;
     }
 
     const progress = (requestId, text) => pool.query(
@@ -121,16 +124,16 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         // Installed clients print an unknown tool name as it is, which is how this sentence reaches the waiting screen.
         [requestId, JSON.stringify({ type: 'status', event: 'tool_use', tool: text, updated_at: now() })]);
 
-    async function enqueue({ requestId, userId, deviceId, message, history, known, platform, appVersion, page, images }) {
+    async function enqueue({ requestId, userId, deviceId, message, history, known, platform, appVersion, page, images, lang, later = false, since = now() }) {
         await init();
         const q = prepareQuestion({ message, history, known });
         await pool.query(`INSERT INTO ai_helper_muse_jobs
-            (job_id, request_id, user_id, device_id, page, platform, app_version, images, question, history, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            (job_id, request_id, user_id, device_id, page, platform, app_version, images, question, history, created_at, lang, late)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [crypto.randomUUID(), requestId, userId, deviceId || null, String(page || '').slice(0, 32) || null, String(platform || '').slice(0, 32) || null,
-            String(appVersion || '').slice(0, 32) || null, images || 0, q.question, JSON.stringify(q.history), at()]);
+            String(appVersion || '').slice(0, 32) || null, images || 0, q.question, JSON.stringify(q.history), new Date(since), lang || null, later]);
         pendingCache = { at: 0, value: false };
-        await progress(requestId, texts(q.question).queued);
+        await progress(requestId, texts(q.question, lang).queued);
         // Polls move the clock along. These two cover a person who closed the chat before the answer came.
         for (const ms of [FALLBACK_AFTER_MS, LIVE_MS]) setTimeout(() => tick().catch(report), ms + 1000).unref();
     }
@@ -143,12 +146,12 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
 
     // ---- answers ---------------------------------------------------------------------------------------------------------
     async function deliver(job) {
-        const words = texts(job.question);
+        const words = texts(job.question, job.lang);
         if (!job.late) {
-            const earlier = (await pool.query(`SELECT job_id, question, reply FROM ai_helper_muse_jobs
+            const earlier = (await pool.query(`SELECT job_id, question, reply, lang FROM ai_helper_muse_jobs
                 WHERE user_id = $1 AND delivered = 'waiting' ORDER BY created_at`, [job.user_id])).rows;
             const response = earlier.length === 0 ? job.reply
-                : earlier.map(e => `${texts(e.question).earlier(e.question)}\n${e.reply}\n\n`).join('') + `${words.now}\n${job.reply}`;
+                : earlier.map(e => `${texts(e.question, e.lang).earlier(e.question)}\n${e.reply}\n\n`).join('') + `${words.now}\n${job.reply}`;
             const took = new Date(job.answered_at).getTime() - new Date(job.created_at).getTime();
             const shown = await pool.query(`UPDATE ai_chat_requests SET status = 'completed', response = $2, latency_ms = $3,
                 completed_at = NOW(), images = NULL, progress = NULL WHERE id = $1 AND status IN ('pending', 'processing')`,
@@ -179,7 +182,24 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         await deliver(done.rows[0]);
         return done.rows[0];
     }
-    const apology = job => `${texts(job.question).cannot}\n${feedbackLine(job.question, job.page)}`;
+    /** The late answers a person has not seen yet, and whether more are on the way. A client shows them, then says so with seen(). */
+    async function waiting(userId) {
+        if (!active()) return { answers: [], pending: false };
+        await init();
+        const rows = (await pool.query(`SELECT job_id, question, reply, lang, delivered FROM ai_helper_muse_jobs
+            WHERE user_id = $1 AND late = TRUE AND (delivered = 'waiting' OR status IN ('queued', 'leased', 'fallback')) ORDER BY created_at`, [userId])).rows;
+        const ready = rows.filter(r => r.delivered === 'waiting');
+        return { answers: ready.map(r => ({ id: r.job_id, text: `${texts(r.question, r.lang).earlier(r.question)}\n${r.reply}` })), pending: ready.length < rows.length };
+    }
+    async function seen(userId, ids) {
+        if (!active()) return;
+        await init();
+        for (const id of ids.filter(id => UUID.test(id)).slice(0, 50)) {
+            await pool.query(`UPDATE ai_helper_muse_jobs SET delivered = 'later', reply = NULL, question = NULL
+                WHERE job_id = $1 AND user_id = $2 AND delivered = 'waiting'`, [id, userId]);
+        }
+    }
+    const apology = job => `${texts(job.question, job.lang).cannot}\n${feedbackLine(job.question, job.page, job.lang)}`;
 
     // The fallback only talks: it gets the same cleaned question, no account, no device, no logs, and nothing it
     // proposes is carried out. Its answer passes the same check.
@@ -188,7 +208,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         try {
             const answer = await askFallback({ question: job.question, history: JSON.parse(job.history || '[]'), page: job.page });
             const text = typeof answer === 'string' ? shorten(answer) : answer;
-            const reason = checkReply(text);
+            const reason = checkReply(text, job.lang);
             if (reason) log('warn', `fallback answer not used (${reason})`); else reply = text;
         } catch (error) { log('warn', `fallback failed: ${String(error && error.message).slice(0, 120)}`); }
         await finish(job.job_id, reply ? 'fallback' : 'none', reply || apology(job), `status = 'fallback'`);
@@ -213,10 +233,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         for (const job of stuck) await finish(job.job_id, 'none', apology(job), `status = 'fallback'`);
 
         const late = (await pool.query(`UPDATE ai_helper_muse_jobs SET late = TRUE
-            WHERE late = FALSE AND status IN ('queued', 'leased', 'fallback') AND created_at <= $1 RETURNING request_id, question`, [at(-LIVE_MS)])).rows;
+            WHERE late = FALSE AND status IN ('queued', 'leased', 'fallback') AND created_at <= $1 RETURNING request_id, question, page, lang`, [at(-LIVE_MS)])).rows;
         for (const job of late) {
             await pool.query(`UPDATE ai_chat_requests SET status = 'completed', response = $2, completed_at = NOW(), images = NULL, progress = NULL
-                WHERE id = $1 AND status IN ('pending', 'processing')`, [job.request_id, texts(job.question).late]);
+                WHERE id = $1 AND status IN ('pending', 'processing')`, [job.request_id, lateNotice(job.question, job.page, job.lang)]);
         }
         // A process that stopped between settling and showing the answer.
         const unshown = (await pool.query(`SELECT * FROM ai_helper_muse_jobs WHERE status = 'answered' AND delivered IS NULL AND answered_at <= $1`, [at(-10_000)])).rows;
@@ -225,7 +245,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         if (now() - lastSweep < 300_000) return;
         lastSweep = now();
         await pool.query(`UPDATE ai_helper_muse_jobs SET delivered = 'unseen', reply = NULL, question = NULL
-            WHERE delivered = 'waiting' AND answered_at <= $1`, [at(-DAY_MS)]);
+            WHERE delivered = 'waiting' AND answered_at <= $1`, [at(-UNREAD_DAYS * DAY_MS)]);
         await pool.query('DELETE FROM ai_helper_muse_jobs WHERE created_at <= $1', [at(-KEEP_DAYS * DAY_MS)]);
     }
     const report = error => log('error', `ai helper queue: ${String(error && error.message).slice(0, 160)}`);
@@ -293,12 +313,12 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             [sha(lease).toString('hex'), at(LEASE_MS), req.helperAgent])).rows[0];
             pendingCache = { at: 0, value: false };
             if (!job) return res.status(204).end();
-            if (!job.late) await progress(job.request_id, texts(job.question).writing);
+            if (!job.late) await progress(job.request_id, texts(job.question, job.lang).writing);
             const left = new Date(job.created_at).getTime() + LIVE_MS - now();
             res.json({ success: true, jobId: job.job_id, lease,
                 answerBySeconds: Math.floor(Math.min(LEASE_MS, job.late || left <= 0 ? LEASE_MS : left) / 1000),
                 prompt: buildPrompt({ question: job.question, history: JSON.parse(job.history || '[]'), platform: job.platform,
-                    appVersion: job.app_version, page: job.page, images: job.images }) });
+                    appVersion: job.app_version, page: job.page, images: job.images, lang: job.lang }) });
         } catch (error) { broken(res, error); }
     });
 
@@ -317,7 +337,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             if (!job) return gone();
             if (job.status === 'answered' && job.answered_by === 'muse') return res.json({ success: true, status: 'answered', duplicate: true });
             const held = `status = 'leased' AND lease_hash = $5 AND lease_until > $4`;
-            const reason = status === 'answered' ? checkReply(reply) : null;
+            const reason = status === 'answered' ? checkReply(reply, job.lang) : null;
             if (status === 'cannot' || (reason && job.rejected + 1 >= MAX_TRIES)) {
                 const given = await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'queued', tries = ${MAX_TRIES}, lease_until = NULL
                     WHERE job_id = $1 AND status = 'leased' AND lease_hash = $2 AND lease_until > $3`, [job.job_id, hash, at()]);
@@ -330,7 +350,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
                     WHERE job_id = $1 AND status = 'leased' AND lease_hash = $2 AND lease_until > $3`, [job.job_id, hash, at()]);
                 return kept.rowCount === 1 ? fail(res, 422, 'reply_rejected', { reason }) : gone();
             }
-            const text = reply.trim() + (feedback ? `\n\n${feedbackLine(job.question, job.page)}` : '');
+            const text = reply.trim() + (feedback ? `\n\n${feedbackLine(job.question, job.page, job.lang)}` : '');
             if (!await finish(job.job_id, 'muse', text, held, [hash])) return gone();
             res.json({ success: true, status: 'answered' });
         } catch (error) { broken(res, error); }
@@ -365,6 +385,6 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         } catch (error) { broken(res, error); }
     }
 
-    return { router, stats, eligible, refuse, enqueue, nudge, tick, start, mode };
+    return { router, stats, eligible, refuse, enqueue, waiting, seen, nudge, tick, start, mode };
 };
 Object.assign(module.exports, { modeOf, isActive, agentsOf, agentFor, FALLBACK_AFTER_MS, LIVE_MS, LEASE_MS, MAX_TRIES });
