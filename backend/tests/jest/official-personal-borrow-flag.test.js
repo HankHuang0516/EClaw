@@ -70,9 +70,11 @@ describe('entry points check the switch', () => {
         expect(body.indexOf('fetch(TAPPAY_API_URL')).toBeGreaterThan(guard);
     });
 
-    test('web portal hides the monthly plan when closed', () => {
+    test('web portal no longer offers the monthly plan (#1049)', () => {
         const html = read('public/portal/dashboard.html');
-        expect(html).toMatch(/id="borrowPersonalOption"/);
-        expect(html).toMatch(/borrowStatus\.personal\.enabled === false/);
+        expect(html).not.toMatch(/id="borrowPersonalOption"/);
+        expect(html).not.toMatch(/id="tappayDialog"/);
+        // Free borrow stays.
+        expect(html).toMatch(/id="btnBindFree"/);
     });
 });
