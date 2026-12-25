@@ -113,14 +113,14 @@ function written(text) {
 const COUNTRY = { TW: 'zh-TW', HK: 'zh-TW', MO: 'zh-TW', CN: 'zh-CN', JP: 'ja', KR: 'ko', TH: 'th', VN: 'vi', ID: 'id' };
 const text = value => (typeof value === 'string' ? value : '');
 /**
- * The language of the person behind a chat request: how the question is written, then what the client says it is set to,
- * then what the person wrote before, then (for a question as short as "hi") the country the CDN reports.
+ * The language of the person behind a chat request: how the question is written, then the one the portal or app is shown
+ * in, then the one their system asks for, then what the person wrote before, then (for a question as short as "hi") the country the CDN reports.
  */
 function langOf(req) {
     const body = (req.body && typeof req.body === 'object') ? req.body : {};
     // The block the clients put in front of a first message says nothing about the person.
     const message = text(body.message).replace(/^\[Auto-injected device context\][\s\S]*?\n\n/, '');
-    const set = known(req.headers?.['accept-language']);
+    const set = known(text(body.language)) || known(req.headers?.['accept-language']);
     const own = written(message);
     if (own) return own === 'zh-TW' && set === 'zh-CN' ? set : own;
     if (set) return set;
@@ -138,7 +138,7 @@ function wait(ms, lang) {
 }
 const say = (lang, key, ms) => {
     const words = SAY[lang] || SAY.en;
-    return ms === undefined ? words[key] : words[key].replace('{wait}', wait(ms, SAY[lang] ? lang : 'en')).trim();
+    return ms === undefined ? words[key] : words[key].replace('{wait}', wait(ms, SAY[lang] ? lang : 'en')).replace(/([，。、]) /g, '$1').trim();
 };
 
 module.exports = { SAY, REFUSED, known, langOf, say };

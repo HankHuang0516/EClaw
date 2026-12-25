@@ -24,11 +24,14 @@ const SETTINGS_PAGES = [
   'portal/settings.html',
 ];
 
+// Labels that say it all: the choices under them are named, so there is nothing to explain.
+const PLAIN = new Set(['feedback_category']);
+
 function extractLabelKeys(htmlPath) {
   const full = path.join(ROOT, htmlPath);
   if (!fs.existsSync(full)) return [];
   const html = fs.readFileSync(full, 'utf8');
-  const matches = [...html.matchAll(/data-i18n="([^"]+)_label"/g)];
+  const matches = [...html.matchAll(/data-i18n="([^"]+)_label"/g)].filter((m) => !PLAIN.has(m[1]));
   return matches.map((m) => ({
     field_key: m[1],
     label_key: `${m[1]}_label`,

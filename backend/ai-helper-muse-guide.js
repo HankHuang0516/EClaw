@@ -18,6 +18,15 @@ module.exports = `
 # Renaming a bot
 - Dashboard (the first page of the web portal and of the Android app) -> tap the bot's name on its card -> type the new name (up to 20 characters) -> Save. The iPhone app has no rename button yet; do it on eclawbot.com with the same account.
 
+# Changing a bot's picture
+- Dashboard (the first page of the web portal and of the Android app) -> tap the bot's picture on its card -> choose an emoji or upload a photo.
+
+# Removing a bot
+- Dashboard (the first page of the web portal and of the Android app) -> tap the pencil button at the top of the page -> on that bot's card tap Delete ("刪除" in Chinese) -> confirm. This removes the whole slot, not only the binding. The iPhone app has no delete button yet; do it on eclawbot.com with the same account.
+
+# Forgotten password
+- On the sign-in page of eclawbot.com, or in the iPhone app, tap "Forgot password?" ("忘記密碼？" in Chinese) -> type the account's email -> open the link in the mail and set a new password. The new password then works in the Android app too. This works only for an account that has an email.
+
 # Turning notifications on or off
 - Web portal: Settings -> open the Notifications section ("通知偏好設定" in Chinese). There is one switch for this browser's notifications and one switch for each kind of message.
 - Android app: Settings -> open the Notifications section ("通知" in Chinese) -> one switch for each kind of message. If nothing arrives at all, also check that the phone's own system settings allow notifications for EClawbot.

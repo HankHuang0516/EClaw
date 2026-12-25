@@ -146,6 +146,9 @@ async function pruneIfNeeded(pool, deviceId, incomingBytes = 0, incomingEntries 
 // WRITE
 // ============================================
 
+// What is written to the AI assistant is not logged, here or by the installed apps: it is deleted within days (see the privacy page).
+const ASSISTANT = /\/api\/ai-support\/chat(?:\/|$)/;
+
 // Sensitive keys to strip from logged data
 const SENSITIVE_KEYS = ['deviceSecret', 'botSecret', 'password', 'secret', 'token', 'jwt', 'cookie'];
 
@@ -190,7 +193,7 @@ async function appendEntries(pool, deviceId, entries) {
         const type     = (entry.type || 'unknown').substring(0, 32);
         const action   = entry.action ? entry.action.substring(0, 128) : null;
         const page     = entry.page ? entry.page.substring(0, 64) : null;
-        const input    = entry.input ? sanitize(entry.input) : null;
+        const input    = entry.input && !ASSISTANT.test(action) ? sanitize(entry.input) : null;
         const output   = entry.output ? sanitize(entry.output) : null;
         const duration = typeof entry.duration === 'number' ? Math.round(entry.duration) : null;
         const meta     = entry.meta ? sanitize(entry.meta) : null;

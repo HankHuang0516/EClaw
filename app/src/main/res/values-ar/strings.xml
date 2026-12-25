@@ -111,7 +111,7 @@
 
     <!-- AI Chat -->
     <string name="ai_chat_title">مساعد الذكاء الاصطناعي</string>
-    <string name="ai_chat_welcome">مرحبًا! أنا E-Claw AI.\nاسألني أي شيء عن المنصة.</string>
+    <string name="ai_chat_welcome">مرحبًا! أنا EClawbot AI.\nاسألني أي شيء عن المنصة.</string>
     <string name="ai_chat_hint">اطرح سؤالاً…</string>
     <string name="ai_chat_attach_image">إرفاق صورة</string>
     <string name="ai_chat_clear_title">مسح السجل</string>
@@ -936,6 +936,7 @@ GPS: عند الطلب فقط، بلا تتبع في الخلفية، تُفقد
     <string name="card_chat_history_failed">فشل تحميل سجل الدردشة</string>
     <string name="feedback_photo_upload_failed">وصلتنا ملاحظاتك، لكن لم يتم إرسال الصور. اضغط على إرسال مرة أخرى لإعادة إرسال الصور.</string>
     <string name="feedback_photo_missing">لم يتم إرسال %d صورة</string>
+    <string name="feedback_photo_refused">إحدى الصور كبيرة جدًا أو بتنسيق غير مدعوم. أزلها ثم أرسل مرة أخرى.</string>
     <string name="wallpaper_load_entities_failed">فشل تحميل الكيانات: %s</string>    <string name="close">إغلاق</string>
     <string name="developer_section_title">المطور</string>
     <string name="ecoin_unit">عملات e</string>

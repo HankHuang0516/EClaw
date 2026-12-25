@@ -67,7 +67,7 @@
     <string name="ai_chat_tool_status_read">กำลังอ่านไฟล์</string>
     <string name="ai_chat_tool_status_write">กำลังเขียนไฟล์</string>
 
-    <string name="ai_chat_welcome">สวัสดี! ฉันคือ E-Claw AI\nถามอะไรเกี่ยวกับแพลตฟอร์มได้เลย</string>
+    <string name="ai_chat_welcome">สวัสดี! ฉันคือ EClawbot AI\nถามอะไรเกี่ยวกับแพลตฟอร์มได้เลย</string>
     <string name="already_bound_free">ผูกแล้ว (ฟรี)</string>
     <string name="already_bound_personal">ผูกแล้ว (รายเดือน)</string>
     <string name="app_name">EClawbot</string>
@@ -817,6 +817,7 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="search_external_results">ผลลัพธ์ภายนอก</string>
     <string name="feedback_photo_upload_failed">เราได้รับความคิดเห็นของคุณแล้ว แต่ส่งรูปภาพไม่สำเร็จ กดส่งอีกครั้งเพื่อส่งรูปภาพใหม่</string>
     <string name="feedback_photo_missing">ส่งรูปภาพไม่สำเร็จ %d รูป</string>
+    <string name="feedback_photo_refused">มีรูปที่ใหญ่เกินไปหรือเป็นรูปแบบที่ไม่รองรับ โปรดเอารูปนั้นออกแล้วส่งอีกครั้ง</string>
     <string name="billing_google_play_loading">กำลังโหลด Google Play...</string>
     <string name="dialog_unblock_message">ปลดบล็อก %s หรือไม่？</string>
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">เพิ่ม %s ไปยังรายชื่อติดต่อของคุณ?</string>

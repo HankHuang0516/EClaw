@@ -51,18 +51,6 @@
             margin-bottom: 10px;
         }
 
-        .category-helper {
-            margin-top: -6px;
-            margin-bottom: 14px;
-            padding: 10px 12px;
-            border-radius: var(--radius-sm);
-            border: 1px solid var(--card-border);
-            background: var(--input-bg);
-            color: var(--text-secondary);
-            font-size: 12px;
-            line-height: 1.45;
-        }
-
         /* Category cards */
         .category-cards {
             display: flex;
@@ -789,19 +777,17 @@
                     <span class="cat-label" data-i18n="feedback_cat_question">Question</span>
                 </button>
             </div>
-            <div class="category-helper" id="feedbackCategoryHelp" data-i18n="feedback_category_help">Pick the category that best matches your report. AI assist runs different triage flows per category.</div>
 
-            <textarea id="submitText" class="submit-textarea" maxlength="2000" placeholder="Describe the issue or suggestion..." data-i18n-placeholder="feedback_hint" aria-describedby="feedbackCategoryHelp feedbackComposerState feedbackTextCount"></textarea>
+            <textarea id="submitText" class="submit-textarea" maxlength="2000" placeholder="Describe the issue or suggestion..." data-i18n-placeholder="feedback_hint" aria-describedby="feedbackComposerState feedbackTextCount"></textarea>
             <div class="composer-meta">
-                <span id="feedbackComposerState" data-i18n="feedback_hint">Describe the issue or suggestion...</span>
+                <span id="feedbackComposerState" data-i18n="feedback_auto_log_hint">Logs from the last 5 minutes will be automatically captured to help diagnose the issue.</span>
                 <span class="text-count" id="feedbackTextCount">0/2000</span>
             </div>
 
             <!-- Photo upload -->
             <div class="photo-section">
                 <div class="photo-label" data-i18n="feedback_photo_label">Attach Photos (Optional)</div>
-                <div class="photo-hint" id="feedbackPhotoHint" data-i18n="feedback_photo_hint">Add up to 5 photos to help illustrate the issue</div>
-                <div class="photo-hint photo-safety" data-i18n="feedback_photo_help">Attach screenshots showing the problem in context. Maximum 5 photos; web upload supports drag-and-drop. EXIF/GPS metadata is removed before storage.</div>
+                <div class="photo-hint photo-safety" id="feedbackPhotoHint" data-i18n="feedback_photo_help">Attach screenshots that show the problem, up to 5 photos; on the web you can drag them in. Before saving, we remove the location and camera details stored in the photos.</div>
                 <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="display:none" onchange="onPhotosSelected(event)" aria-label="Attach photos">
                 <button type="button" class="photo-add-btn" id="photoAddBtn" onclick="document.getElementById('photoInput').click()">
                     📷 <span data-i18n="feedback_photo_add">Add Photos</span>
@@ -874,6 +860,7 @@
     <script src="shared/footer.js"></script>
     <script>if (typeof AndroidBridge !== 'undefined' || /EClawAndroid|EClawIOS/i.test(navigator.userAgent)) window.__blockAiChatWidget = true;</script>
     <script src="shared/ai-chat.js"></script>
+    <script src="shared/feedback-photos.js"></script>
 
     <script>
         let allFeedback = [];
@@ -926,7 +913,6 @@
             const textEl = document.getElementById('submitText');
             const btn = document.getElementById('submitBtn');
             const countEl = document.getElementById('feedbackTextCount');
-            const stateEl = document.getElementById('feedbackComposerState');
             if (!textEl || !btn) return;
 
             const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
@@ -939,11 +925,6 @@
                 btn.style.color = '';
             }
             if (countEl) countEl.textContent = `${rawLength}/${MAX_FEEDBACK_TEXT_LENGTH}`;
-            if (stateEl) {
-                stateEl.textContent = ready
-                    ? t('feedback_auto_log_hint', 'Logs from the last 5 minutes will be automatically captured to help diagnose the issue.')
-                    : t('feedback_hint', 'Describe the issue or suggestion...');
-            }
         }
 
         // ============================================
@@ -951,16 +932,9 @@
         // ============================================
 
         function onPhotosSelected(event) {
-            const files = Array.from(event.target.files);
-            const maxPhotos = 5;
-            const maxSize = 5 * 1024 * 1024;
-
-            for (const file of files) {
-                if (selectedPhotos.length >= maxPhotos) break;
-                if (file.size > maxSize) continue;
-                if (!file.type.startsWith('image/')) continue;
-                selectedPhotos.push(file);
-            }
+            const statusEl = document.getElementById('photoStatus');
+            statusEl.textContent = FeedbackPhotos.add(event.target.files, selectedPhotos);
+            statusEl.style.color = 'var(--danger)';
 
             // Reset input so same file can be re-selected
             event.target.value = '';
@@ -995,25 +969,6 @@
 
             // Hide add button if at max
             addBtn.style.display = selectedPhotos.length >= 5 ? 'none' : '';
-        }
-
-        async function uploadPhotos(feedbackId) {
-            if (selectedPhotos.length === 0) return 0;
-
-            const formData = new FormData();
-            formData.append('deviceId', currentUser.deviceId);
-            formData.append('deviceSecret', currentUser.deviceSecret);
-            selectedPhotos.forEach(file => {
-                formData.append('photos', file);
-            });
-
-            const resp = await fetch(`${API_BASE}/api/feedback/${feedbackId}/photos`, {
-                method: 'POST',
-                body: formData
-            });
-            const data = await resp.json();
-            if (!data.success) throw new Error(data.message || 'Photo upload failed');
-            return data.count || 0;
         }
 
         function openLightbox(url) {
@@ -1055,33 +1010,25 @@
                 });
 
                 // Upload photos if any
-                let photosUploaded = 0;
+                let photosUploaded = 0, photosMissing = 0;
                 if (selectedPhotos.length > 0 && result.feedbackId) {
                     const statusEl = document.getElementById('photoStatus');
                     statusEl.style.color = '';
                     statusEl.textContent = t('feedback_photo_uploading', 'Uploading photos...');
-                    try {
-                        photosUploaded = await uploadPhotos(result.feedbackId);
-                    } catch (photoErr) {
-                        console.warn('[Feedback] photos:', photoErr.message);
-                    }
-                    if (photosUploaded === 0) {
+                    const photos = await FeedbackPhotos.send(result.feedbackId, currentUser, selectedPhotos);
+                    statusEl.textContent = photos.text;
+                    if (photos.missing > 0) statusEl.style.color = 'var(--danger)';
+                    if (photos.sent === 0) {
                         // The photos stay where they are, and so does the text.
                         sentWithoutPhotos = { key, result };
-                        statusEl.textContent = t('feedback_photo_failed', 'We have your feedback, but the photos were not sent. Press Send again to retry the photos.');
-                        statusEl.style.color = 'var(--danger)';
                         feedbackSubmitting = false;
                         updateSubmitReadiness();
                         loadFeedback(currentUser);
                         return;
                     }
-                    statusEl.textContent = t('feedback_photo_uploaded', '%d photo(s) uploaded').replace('%d', photosUploaded);
-                    if (photosUploaded < selectedPhotos.length) {
-                        statusEl.textContent += ' · ' + t('feedback_photo_missing', '%d photo(s) could not be sent').replace('%d', selectedPhotos.length - photosUploaded);
-                        statusEl.style.color = 'var(--danger)';
-                    }
+                    photosUploaded = photos.sent;
+                    photosMissing = photos.missing;
                 }
-                const photosMissing = selectedPhotos.length - photosUploaded;
                 sentWithoutPhotos = null;
 
                 // Clear photo selection

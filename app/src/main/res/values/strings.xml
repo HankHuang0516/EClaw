@@ -192,7 +192,7 @@
 
     <!-- AI Chat -->
     <string name="ai_chat_title">AI Assistant</string>
-    <string name="ai_chat_welcome">Hi! I\'m E-Claw AI.\nAsk me anything about the platform.</string>
+    <string name="ai_chat_welcome">Hi! I\'m EClawbot AI.\nAsk me anything about the platform.</string>
     <string name="ai_chat_hint">Ask a question…</string>
     <string name="ai_chat_attach_image">Attach image</string>
     <string name="ai_chat_clear_title">Clear History</string>
@@ -1078,6 +1078,7 @@ If you have any questions, please contact us via our official email.
     <string name="card_chat_history_failed">Failed to load chat history</string>
     <string name="feedback_photo_upload_failed">We have your feedback, but the photos were not sent. Press Send again to retry the photos.</string>
     <string name="feedback_photo_missing">%d photo(s) could not be sent</string>
+    <string name="feedback_photo_refused">One of the photos is too large or in a format we cannot read. Take it out and send again.</string>
     <string name="wallpaper_load_entities_failed">Failed to load entities: %s</string>
     <string name="org_chart_sheet_title">Org Chart</string>
     <string name="close">Close</string>

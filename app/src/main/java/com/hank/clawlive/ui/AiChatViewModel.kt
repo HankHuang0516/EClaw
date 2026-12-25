@@ -317,7 +317,8 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
             "deviceSecret" to deviceManager.deviceSecret,
             "message" to messageForApi,
             "history" to historyForApi,
-            "page" to "android_app"
+            "page" to "android_app",
+            "language" to context.resources.configuration.locales[0].toLanguageTag()
         )
         if (!images.isNullOrEmpty()) {
             body["images"] = images.map { mapOf("data" to it.data, "mimeType" to it.mimeType) }

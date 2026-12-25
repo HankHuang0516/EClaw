@@ -22343,7 +22343,7 @@ const feedbackPhotoUpload = multer({
         if (allowed.includes(file.mimetype)) {
             cb(null, true);
         } else {
-            cb(new Error('Unsupported file type: ' + file.mimetype));
+            cb(Object.assign(new Error('Unsupported file type: ' + file.mimetype), { code: 'PHOTO_TYPE' }));
         }
     }
 });
@@ -22351,9 +22351,11 @@ const feedbackPhotoUpload = multer({
 // POST /api/feedback/:id/photos — Upload photos for a feedback entry
 // The pictures come as "photos"; the iPhone app up to 1.0.1 calls each one "photo".
 const feedbackPhotoFields = feedbackPhotoUpload.fields(['photos', 'photo'].map(name => ({ name, maxCount: feedbackModule.MAX_PHOTOS_PER_FEEDBACK })));
+// code photo_refused: this very picture will not do (too large, not a picture we can read). Sending it again does not help.
 const receiveFeedbackPhotos = (req, res, next) => feedbackPhotoFields(req, res, err => {
     if (!err) return next();
-    res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ success: false, message: err.message });
+    const refused = err.code === 'LIMIT_FILE_SIZE' || err.code === 'PHOTO_TYPE';
+    res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ success: false, message: err.message, ...(refused && { code: 'photo_refused' }) });
 });
 app.post('/api/feedback/:id/photos', receiveFeedbackPhotos, async (req, res) => {
     try {
@@ -22381,11 +22383,21 @@ app.post('/api/feedback/:id/photos', receiveFeedbackPhotos, async (req, res) => 
             return res.status(400).json({ success: false, message: "No photos provided" });
         }
 
-        const saved = [];
+        // All of them are looked at before the first is stored: after a refusal the client sends the rest again.
+        const already = (await feedbackModule.getFeedbackPhotos(chatPool, feedbackId)).length;
+        if (already + files.length > feedbackModule.MAX_PHOTOS_PER_FEEDBACK) {
+            return res.status(400).json({ success: false, message: `Maximum ${feedbackModule.MAX_PHOTOS_PER_FEEDBACK} photos per feedback` });
+        }
+        const photos = [];
         for (const file of files) {
-            const result = await feedbackModule.saveFeedbackPhoto(
-                chatPool, feedbackId, file.buffer, file.mimetype, file.originalname
-            );
+            const photo = await feedbackModule.stripFeedbackPhotoMetadata(file.buffer, file.mimetype);
+            if (photo.error) return res.status(400).json({ success: false, message: photo.error, code: 'photo_refused' });
+            photos.push({ ...photo, name: file.originalname });
+        }
+
+        const saved = [];
+        for (const photo of photos) {
+            const result = await feedbackModule.saveFeedbackPhoto(chatPool, feedbackId, photo.buffer, photo.contentType, photo.name, { stripped: true });
             if (result && result.error) {
                 return res.status(400).json({ success: false, message: result.error });
             }

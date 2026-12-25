@@ -118,7 +118,7 @@
 
     <!-- AI Chat -->
     <string name="ai_chat_title">AI सहायक</string>
-    <string name="ai_chat_welcome">नमस्ते! मैं E-Claw AI हूं।\nमुझसे प्लेटफॉर्म के बारे में कुछ भी पूछें।</string>
+    <string name="ai_chat_welcome">नमस्ते! मैं EClawbot AI हूं।\nमुझसे प्लेटफॉर्म के बारे में कुछ भी पूछें।</string>
     <string name="ai_chat_hint">सवाल पूछें…</string>
     <string name="ai_chat_attach_image">इमेज जोड़ें</string>
     <string name="ai_chat_clear_title">इतिहास मिटाएं</string>
@@ -943,6 +943,7 @@ GPS: केवल अनुरोध पर, कोई बैकग्राउ�
     <string name="card_chat_history_failed">चैट इतिहास लोड करने में विफल</string>
     <string name="feedback_photo_upload_failed">आपकी प्रतिक्रिया मिल गई है, लेकिन फ़ोटो नहीं भेजी जा सकीं। फ़ोटो फिर से भेजने के लिए दोबारा भेजें दबाएँ।</string>
     <string name="feedback_photo_missing">%d फ़ोटो नहीं भेजी जा सकीं</string>
+    <string name="feedback_photo_refused">कोई फ़ोटो बहुत बड़ी है या उसका फ़ॉर्मेट समर्थित नहीं है। उसे हटाकर फिर से भेजें।</string>
     <string name="wallpaper_load_entities_failed">एंटिटी लोड करने में विफल: %s</string>    <string name="close">बंद करें</string>
     <string name="developer_section_title">डेवलपर</string>
     <string name="ecoin_unit">e-कोइन</string>

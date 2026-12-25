@@ -34,10 +34,14 @@ import com.hank.clawlive.data.model.FeedbackResponse
 import com.hank.clawlive.data.remote.NetworkModule
 import com.hank.clawlive.data.remote.TelemetryHelper
 import com.hank.clawlive.ui.RecordingIndicatorHelper
+import com.hank.clawlive.util.PhotoJpeg
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.HttpException
 import timber.log.Timber
 
 class FeedbackActivity : AppCompatActivity() {
@@ -69,11 +73,13 @@ class FeedbackActivity : AppCompatActivity() {
 
     private var selectedCategory = "bug"
     private var feedbackId: Int? = null
+    private val photoStatusColor by lazy { tvPhotoStatus.currentTextColor }
     /** What was sent while its photos were not: pressing Send again retries the photos only. */
     private var sentWithoutPhotos: Pair<String, FeedbackResponse>? = null
     private var githubIssueUrl: String? = null
     private val selectedPhotoUris = mutableListOf<Uri>()
     private val MAX_PHOTOS = 5
+    private val PROBLEM_COLOR = 0xFFF44336.toInt()
 
     private val photoPickerLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
@@ -273,10 +279,14 @@ class FeedbackActivity : AppCompatActivity() {
                 // Upload photos if any
                 if (selectedPhotoUris.isNotEmpty() && result.feedbackId != null) {
                     tvPhotoStatus.visibility = View.VISIBLE
-                    val statusColor = tvPhotoStatus.currentTextColor
+                    tvPhotoStatus.setTextColor(photoStatusColor)
                     tvPhotoStatus.text = getString(R.string.feedback_photo_uploading)
+                    var problem = R.string.feedback_photo_upload_failed
                     val photosUploaded = try {
                         uploadPhotos(result.feedbackId)
+                    } catch (_: PhotoRefused) {
+                        problem = R.string.feedback_photo_refused
+                        0
                     } catch (photoErr: Exception) {
                         if (photoErr is kotlinx.coroutines.CancellationException) throw photoErr
                         Timber.e(photoErr, "Photo upload failed")
@@ -285,13 +295,14 @@ class FeedbackActivity : AppCompatActivity() {
                     if (photosUploaded == 0) {
                         // The photos stay where they are, and so does the text.
                         sentWithoutPhotos = sentKey to result
-                        tvPhotoStatus.text = getString(R.string.feedback_photo_upload_failed)
+                        tvPhotoStatus.text = getString(problem)
+                        tvPhotoStatus.setTextColor(PROBLEM_COLOR)
                         btnSend.isEnabled = true
                         btnSend.text = getString(R.string.send)
                         return@launch
                     }
                     val missing = selectedPhotoUris.size - photosUploaded
-                    tvPhotoStatus.setTextColor(statusColor)
+                    if (missing > 0) tvPhotoStatus.setTextColor(PROBLEM_COLOR)
                     tvPhotoStatus.text = listOfNotNull(
                         getString(R.string.feedback_photo_uploaded, photosUploaded),
                         if (missing > 0) getString(R.string.feedback_photo_missing, missing) else null
@@ -454,32 +465,27 @@ class FeedbackActivity : AppCompatActivity() {
     private suspend fun uploadPhotos(feedbackId: Int): Int {
         if (selectedPhotoUris.isEmpty()) return 0
 
-        val parts = mutableListOf<MultipartBody.Part>()
-        for ((index, uri) in selectedPhotoUris.withIndex()) {
-            try {
-                val inputStream = contentResolver.openInputStream(uri) ?: continue
-                val bytes = inputStream.readBytes()
-                inputStream.close()
-
-                val mimeType = contentResolver.getType(uri) ?: "image/jpeg"
-                val fileName = "photo_${index + 1}.jpg"
-                val requestBody = bytes.toRequestBody(mimeType.toMediaType())
-                parts.add(MultipartBody.Part.createFormData("photos", fileName, requestBody))
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to read photo $index")
+        // Checked here first, like on the server: one that will not do keeps the others back, so nothing is sent twice.
+        val parts = withContext(Dispatchers.IO) {
+            selectedPhotoUris.toList().mapIndexed { index, uri ->
+                val jpeg = PhotoJpeg.read(contentResolver, uri) ?: throw PhotoRefused()
+                MultipartBody.Part.createFormData("photos", "photo_${index + 1}.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
             }
         }
-
-        if (parts.isEmpty()) return 0
 
         val deviceIdBody = deviceManager.deviceId.toRequestBody("text/plain".toMediaType())
         val deviceSecretBody = deviceManager.deviceSecret.toRequestBody("text/plain".toMediaType())
 
-        val response = NetworkModule.api.uploadFeedbackPhotos(
-            feedbackId, parts, deviceIdBody, deviceSecretBody
-        )
-        return response.count
+        return try {
+            NetworkModule.api.uploadFeedbackPhotos(feedbackId, parts, deviceIdBody, deviceSecretBody).count
+        } catch (e: HttpException) {
+            if (e.response()?.errorBody()?.string().orEmpty().contains("photo_refused")) throw PhotoRefused()
+            throw e
+        }
     }
+
+    /** One of the photos will not do; sending the same ones again does not help. */
+    private class PhotoRefused : Exception()
 
     private fun showMarkConsentDialog() {
         androidx.appcompat.app.AlertDialog.Builder(this)

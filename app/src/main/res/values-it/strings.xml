@@ -840,6 +840,7 @@
     <string name="card_chat_history_failed">Impossibile caricare la cronologia chat</string>
     <string name="feedback_photo_upload_failed">Abbiamo ricevuto il tuo feedback, ma le foto non sono state inviate. Premi di nuovo il pulsante di invio per rispedire le foto.</string>
     <string name="feedback_photo_missing">%d foto non inviate</string>
+    <string name="feedback_photo_refused">Una delle foto è troppo grande o in un formato non supportato. Toglila e invia di nuovo.</string>
     <string name="wallpaper_load_entities_failed">Impossibile caricare le entità: %s</string>
     <string name="org_chart_sheet_title">Organigramma</string>
     <string name="close">Vicino</string>

@@ -20,6 +20,17 @@ test.each([
     ['how do I bind a bot?', { 'accept-language': 'zh-TW,en;q=0.8' }, 'zh-TW'], ['hi', { 'accept-language': 'xx, de-DE;q=0.5' }, 'de'],
     ['hi', { 'cf-ipcountry': 'TW' }, 'zh-TW'], ['how do I bind a new bot to it?', { 'cf-ipcountry': 'TW' }, 'en'], ['hi', {}, 'en'], [null, {}, 'en'],
 ])('%s %j → %s', (message, headers, lang) => { expect(langOf({ body: { message }, headers })).toBe(lang); });
+test('the language the portal is shown in goes before the browser’s', () => {
+    for (const message of ['hi', '？？？', '👍']) {
+        expect(langOf({ body: { message, language: 'zh' }, headers: { 'accept-language': 'en-US', 'cf-ipcountry': 'US' } })).toBe('zh-TW');
+        expect(langOf({ body: { message, history: [{ role: 'user', content: '你好' }, { role: 'user', content: 'ok' }] }, headers: {} })).toBe('zh-TW');
+    }
+    expect(langOf({ body: { message: 'hi', language: { x: 1 } }, headers: {} })).toBe('en');
+});
+test('no gap after a full-width comma', () => {
+    expect(say('zh-TW', 'limit', 1_500_000)).toMatch(/^這段時間可以問的次數用完了，25 分鐘後就可以再問。/);
+    expect(say('en', 'fast', 30_000)).not.toMatch(/ {2}/);
+});
 test('no body and no headers is still a language', () => { expect(langOf({})).toBe('en'); });
 
 describe('the allowance', () => {

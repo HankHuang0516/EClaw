@@ -245,14 +245,15 @@ async function markAllRead(deviceId) {
     }
 }
 
-// Auto-cleanup: remove notifications older than 30 days
+// Auto-cleanup: remove notifications older than 30 days; those of the AI assistant repeat its answer and go after 7,
+// like the answer itself (ai-helper-muse.js).
 async function pruneOldNotifications() {
     if (!pool) return;
     try {
-        const cutoff = Date.now() - (30 * 24 * 60 * 60 * 1000);
+        const daysAgo = days => Date.now() - days * 24 * 60 * 60 * 1000;
         const result = await pool.query(
-            'DELETE FROM notifications WHERE created_at < $1',
-            [cutoff]
+            `DELETE FROM notifications WHERE created_at < $1 OR (category = 'ai_helper' AND created_at < $2)`,
+            [daysAgo(30), daysAgo(7)]
         );
         if (result.rowCount > 0) {
             console.log(`[Notifications] Pruned ${result.rowCount} old notifications`);

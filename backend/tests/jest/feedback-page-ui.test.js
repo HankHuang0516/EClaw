@@ -15,10 +15,9 @@ describe('feedback page UI affordances', () => {
   });
 
   test('composer exposes guidance, readiness state, and bounded input length', () => {
-    expect(html).toContain('id="feedbackCategoryHelp" data-i18n="feedback_category_help"');
     expect(html).toContain('id="submitText" class="submit-textarea" maxlength="2000"');
-    expect(html).toContain('aria-describedby="feedbackCategoryHelp feedbackComposerState feedbackTextCount"');
-    expect(html).toContain('id="feedbackComposerState" data-i18n="feedback_hint"');
+    expect(html).toContain('aria-describedby="feedbackComposerState feedbackTextCount"');
+    expect(html).toContain('id="feedbackComposerState" data-i18n="feedback_auto_log_hint"');
     expect(html).toContain('id="feedbackTextCount">0/2000</span>');
     expect(html).toContain('const MAX_FEEDBACK_TEXT_LENGTH = 2000');
     expect(html).toContain('function updateSubmitReadiness()');
@@ -36,10 +35,10 @@ describe('feedback page UI affordances', () => {
     expect(html).not.toContain('shows ${allFeedback.length} submitted feedback item');
   });
 
-  test('photo guidance states storage-side EXIF/GPS sanitization', () => {
-    expect(html).toContain('id="feedbackPhotoHint" data-i18n="feedback_photo_hint"');
-    expect(html).toContain('data-i18n="feedback_photo_help"');
-    expect(html).toContain('EXIF/GPS metadata is removed before storage.');
+  test('photo guidance says once how many photos fit and what is removed from them', () => {
+    expect(html).toContain('id="feedbackPhotoHint" data-i18n="feedback_photo_help"');
+    expect(html).not.toContain('data-i18n="feedback_photo_hint"');
+    expect(html).toContain('Before saving, we remove the location and camera details stored in the photos.');
   });
 
   test('feedback helper translations match the visible category filters', () => {
@@ -47,8 +46,6 @@ describe('feedback page UI affordances', () => {
       path.join(__dirname, '../../public/shared/i18n.js'),
       'utf8'
     );
-    const categoryEntries = [...i18nSrc.matchAll(/"feedback_category_help": "([^"]+)"/g)]
-      .map((match) => match[1]);
     const filteredEmptyEntries = [...i18nSrc.matchAll(/"feedback_filter_empty_sub": "([^"]+)"/g)]
       .map((match) => match[1]);
     const photoHelpEntries = [...i18nSrc.matchAll(/"feedback_photo_help": "([^"]+)"/g)]
@@ -58,16 +55,15 @@ describe('feedback page UI affordances', () => {
       'utf8'
     );
 
-    expect(categoryEntries).toHaveLength(15);
+    // The categories are named on their buttons; how reports are sorted afterwards is nobody else's business.
+    expect(i18nSrc + settingsHelpCopy + html).not.toContain('feedback_category_help');
     expect(filteredEmptyEntries).toHaveLength(15);
     expect(photoHelpEntries).toHaveLength(15);
-    expect(settingsHelpCopy).toMatch(/EXIF\/GPS metadata is removed before storage/);
-    expect(settingsHelpCopy).toMatch(/儲存前會移除 EXIF\/GPS metadata/);
-    for (const value of categoryEntries) {
-      expect(value).not.toMatch(/\bdesign\b|visual diff|視覺 diff|视觉 diff|시각적 차이|เปรียบเทียบภาพ|so sánh hình ảnh|perbandingan visual|comparaison visuelle|comparación visual|visueller Vergleich|reka bentuk|दृश्य तुलना|مقارنة بصرية/i);
-    }
+    expect(settingsHelpCopy).toMatch(/Before saving, we remove the location and camera details/);
+    expect(settingsHelpCopy).toMatch(/儲存前會移除照片裡的拍攝地點和相機資訊/);
     for (const value of photoHelpEntries) {
-      expect(value).toMatch(/EXIF\/GPS/i);
+      expect(value).toContain('5');
+      expect(value).not.toMatch(/EXIF|metadata/i);
       expect(value).not.toMatch(/before upload|上傳前|上传前|アップロード前|업로드 전에|ก่อนอัปโหลด|trước khi tải lên|sebelum diunggah|avant le téléversement|antes de subir|vor dem Upload|sebelum muat naik|अपलोड से पहले|قبل التحميل/i);
     }
     for (const value of filteredEmptyEntries) {

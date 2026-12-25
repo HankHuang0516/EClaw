@@ -1153,10 +1153,10 @@ async function initFeedbackPhotosTable(pool) {
 }
 
 /**
- * Save a photo for a feedback entry.
+ * Save a photo for a feedback entry. stripped: photoBuffer comes from stripFeedbackPhotoMetadata already.
  * @returns {{ id: number, feedback_id: number, file_name: string } | null}
  */
-async function saveFeedbackPhoto(pool, feedbackId, photoBuffer, contentType, fileName) {
+async function saveFeedbackPhoto(pool, feedbackId, photoBuffer, contentType, fileName, { stripped = false } = {}) {
     if (!pool) return null;
     try {
         // Check existing photo count
@@ -1168,7 +1168,7 @@ async function saveFeedbackPhoto(pool, feedbackId, photoBuffer, contentType, fil
             return { error: `Maximum ${MAX_PHOTOS_PER_FEEDBACK} photos per feedback` };
         }
 
-        const sanitizedPhoto = await stripFeedbackPhotoMetadata(photoBuffer, contentType);
+        const sanitizedPhoto = stripped ? { buffer: photoBuffer, contentType } : await stripFeedbackPhotoMetadata(photoBuffer, contentType);
         if (sanitizedPhoto.error) {
             return { error: sanitizedPhoto.error };
         }

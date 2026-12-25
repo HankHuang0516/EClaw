@@ -334,6 +334,7 @@
     <string name="feedback_photo_max">Maksimal 5 foto diperbolehkan</string>
     <string name="feedback_photo_upload_failed">Masukan Anda sudah kami terima, tetapi foto belum terkirim. Tekan kirim sekali lagi untuk mengirim ulang foto.</string>
     <string name="feedback_photo_missing">%d foto tidak terkirim</string>
+    <string name="feedback_photo_refused">Ada foto yang terlalu besar atau formatnya tidak didukung. Keluarkan foto itu, lalu kirim lagi.</string>
     <string name="feedback_photo_uploaded">%d foto diunggah</string>
     <string name="feedback_photo_uploading">Mengunggah foto…</string>
     <string name="feedback_result_issue">Lihat GitHub Issue #%d</string>
