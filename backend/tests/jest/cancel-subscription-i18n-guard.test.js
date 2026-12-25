@@ -5,9 +5,8 @@
  * ("Subscription / Cancel Subscription / Renews on ...") even in a Chinese
  * interface, and the renewal date used the browser default format.
  *
- * The copy lives in settings.html as CANCEL_SUB_I18N, registered into
- * TRANSLATIONS right after i18n.js loads, so data-i18n / i18n.t and
- * language switches re-render it like the rest of the page.
+ * The copy lives in the shared dictionary (backend/public/shared/i18n.js) like
+ * every other string, so the i18n syntax check sees it.
  */
 const fs = require('fs');
 const path = require('path');
@@ -24,9 +23,11 @@ const KEYS = ['settings_sub_title', 'settings_sub_cancel', 'settings_sub_keep',
     'settings_sub_cancelling', 'settings_sub_cancel_failed'];
 
 function loadDict() {
-    const m = settings.match(/var CANCEL_SUB_I18N = (\{[\s\S]*?\n            \});/);
-    expect(m).not.toBeNull();
-    return vm.runInNewContext('(' + m[1] + ')');
+    const src = fs.readFileSync(path.join(ROOT, 'backend/public/shared/i18n.js'), 'utf8');
+    const start = src.indexOf('{', src.indexOf('TRANSLATIONS'));
+    const end = src.indexOf('\n};', start) + 2;
+    const all = vm.runInNewContext('(' + src.slice(start, end) + ')');
+    return Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(KEYS.map((k) => [k, all[l][k]]))]));
 }
 
 describe('#1065 cancel-subscription i18n guard', () => {

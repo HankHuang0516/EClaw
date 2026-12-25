@@ -1778,35 +1778,6 @@
     <script src="shared/smart-router.js"></script>
     <script src="../shared/telemetry.js"></script>
     <script src="../shared/i18n.js"></script>
-    <script>
-        // #1065: cancel-subscription copy in every interface language.
-        // Registered into TRANSLATIONS so data-i18n / i18n.t pick it up and
-        // language switches re-render it like the rest of the page.
-        (function () {
-            var CANCEL_SUB_I18N = {
-                en: { settings_sub_title: 'Subscription', settings_sub_cancel: 'Cancel Subscription', settings_sub_keep: 'Keep Subscription', settings_sub_cancel_desc: 'Your premium access will remain active until the current billing period ends.', settings_sub_renews: 'Renews on {date}', settings_sub_cancelling: 'Cancelling...', settings_sub_cancel_failed: 'Cancel failed: {error}' },
-                zh: { settings_sub_title: '訂閱', settings_sub_cancel: '取消訂閱', settings_sub_keep: '保留訂閱', settings_sub_cancel_desc: '您的進階權益會保留到本期帳單週期結束為止。', settings_sub_renews: '將於 {date} 續訂', settings_sub_cancelling: '取消中…', settings_sub_cancel_failed: '取消失敗：{error}' },
-                'zh-CN': { settings_sub_title: '订阅', settings_sub_cancel: '取消订阅', settings_sub_keep: '保留订阅', settings_sub_cancel_desc: '您的高级权益将保留到本期账单周期结束为止。', settings_sub_renews: '将于 {date} 续订', settings_sub_cancelling: '取消中…', settings_sub_cancel_failed: '取消失败：{error}' },
-                ja: { settings_sub_title: 'サブスクリプション', settings_sub_cancel: 'サブスクリプションを解約', settings_sub_keep: 'サブスクリプションを続ける', settings_sub_cancel_desc: 'プレミアム特典は現在の請求期間が終わるまで有効です。', settings_sub_renews: '{date} に更新されます', settings_sub_cancelling: '解約中…', settings_sub_cancel_failed: '解約に失敗しました：{error}' },
-                ko: { settings_sub_title: '구독', settings_sub_cancel: '구독 취소', settings_sub_keep: '구독 유지', settings_sub_cancel_desc: '프리미엄 혜택은 현재 결제 기간이 끝날 때까지 유지됩니다.', settings_sub_renews: '{date}에 갱신됩니다', settings_sub_cancelling: '취소 중…', settings_sub_cancel_failed: '취소 실패: {error}' },
-                th: { settings_sub_title: 'การสมัครสมาชิก', settings_sub_cancel: 'ยกเลิกการสมัครสมาชิก', settings_sub_keep: 'คงไว้การสมัครสมาชิก', settings_sub_cancel_desc: 'สิทธิ์พรีเมียมของคุณจะยังคงใช้ได้จนกว่าจะสิ้นสุดรอบบิลปัจจุบัน', settings_sub_renews: 'ต่ออายุวันที่ {date}', settings_sub_cancelling: 'กำลังยกเลิก…', settings_sub_cancel_failed: 'ยกเลิกไม่สำเร็จ: {error}' },
-                vi: { settings_sub_title: 'Đăng ký', settings_sub_cancel: 'Hủy đăng ký', settings_sub_keep: 'Giữ đăng ký', settings_sub_cancel_desc: 'Quyền lợi cao cấp của bạn vẫn còn hiệu lực đến hết chu kỳ thanh toán hiện tại.', settings_sub_renews: 'Gia hạn vào {date}', settings_sub_cancelling: 'Đang hủy…', settings_sub_cancel_failed: 'Hủy thất bại: {error}' },
-                id: { settings_sub_title: 'Langganan', settings_sub_cancel: 'Batalkan Langganan', settings_sub_keep: 'Pertahankan Langganan', settings_sub_cancel_desc: 'Akses premium Anda tetap aktif hingga periode penagihan saat ini berakhir.', settings_sub_renews: 'Diperpanjang pada {date}', settings_sub_cancelling: 'Membatalkan…', settings_sub_cancel_failed: 'Gagal membatalkan: {error}' },
-                ms: { settings_sub_title: 'Langganan', settings_sub_cancel: 'Batalkan Langganan', settings_sub_keep: 'Kekalkan Langganan', settings_sub_cancel_desc: 'Akses premium anda kekal aktif sehingga tempoh bil semasa tamat.', settings_sub_renews: 'Diperbaharui pada {date}', settings_sub_cancelling: 'Membatalkan…', settings_sub_cancel_failed: 'Gagal membatalkan: {error}' },
-                es: { settings_sub_title: 'Suscripción', settings_sub_cancel: 'Cancelar suscripción', settings_sub_keep: 'Mantener suscripción', settings_sub_cancel_desc: 'Tu acceso premium seguirá activo hasta que termine el período de facturación actual.', settings_sub_renews: 'Se renueva el {date}', settings_sub_cancelling: 'Cancelando…', settings_sub_cancel_failed: 'Error al cancelar: {error}' },
-                fr: { settings_sub_title: 'Abonnement', settings_sub_cancel: "Annuler l'abonnement", settings_sub_keep: "Conserver l'abonnement", settings_sub_cancel_desc: "Votre accès premium restera actif jusqu'à la fin de la période de facturation en cours.", settings_sub_renews: 'Renouvellement le {date}', settings_sub_cancelling: 'Annulation…', settings_sub_cancel_failed: "Échec de l'annulation : {error}" },
-                de: { settings_sub_title: 'Abonnement', settings_sub_cancel: 'Abonnement kündigen', settings_sub_keep: 'Abonnement behalten', settings_sub_cancel_desc: 'Ihr Premium-Zugang bleibt bis zum Ende des aktuellen Abrechnungszeitraums aktiv.', settings_sub_renews: 'Verlängert sich am {date}', settings_sub_cancelling: 'Wird gekündigt…', settings_sub_cancel_failed: 'Kündigung fehlgeschlagen: {error}' },
-                pt: { settings_sub_title: 'Assinatura', settings_sub_cancel: 'Cancelar assinatura', settings_sub_keep: 'Manter assinatura', settings_sub_cancel_desc: 'Seu acesso premium continuará ativo até o fim do período de cobrança atual.', settings_sub_renews: 'Renova em {date}', settings_sub_cancelling: 'Cancelando…', settings_sub_cancel_failed: 'Falha ao cancelar: {error}' },
-                hi: { settings_sub_title: 'सदस्यता', settings_sub_cancel: 'सदस्यता रद्द करें', settings_sub_keep: 'सदस्यता जारी रखें', settings_sub_cancel_desc: 'आपकी प्रीमियम पहुँच वर्तमान बिलिंग अवधि समाप्त होने तक सक्रिय रहेगी।', settings_sub_renews: '{date} को नवीनीकृत होगी', settings_sub_cancelling: 'रद्द किया जा रहा है…', settings_sub_cancel_failed: 'रद्द करना विफल: {error}' },
-                ar: { settings_sub_title: 'الاشتراك', settings_sub_cancel: 'إلغاء الاشتراك', settings_sub_keep: 'الاحتفاظ بالاشتراك', settings_sub_cancel_desc: 'سيظل وصولك المميز نشطًا حتى نهاية فترة الفوترة الحالية.', settings_sub_renews: 'يتجدد في {date}', settings_sub_cancelling: 'جارٍ الإلغاء…', settings_sub_cancel_failed: 'فشل الإلغاء: {error}' }
-            };
-            if (typeof TRANSLATIONS !== 'undefined') {
-                Object.keys(CANCEL_SUB_I18N).forEach(function (lang) {
-                    if (TRANSLATIONS[lang]) Object.assign(TRANSLATIONS[lang], CANCEL_SUB_I18N[lang]);
-                });
-            }
-        })();
-    </script>
 
     <script src="../shared/help-popover.js"></script>
     <script src="../shared/transition-overlay.js"></script>
