@@ -110,3 +110,23 @@ test('what the page draws later is translated when it is drawn', () => {
     const code = page.slice(page.indexOf('<script>\n', page.indexOf('</main>')));
     expect(code.split('\n').filter(line => /<[^>]*data-i18n/.test(line)).map(line => line.trim())).toEqual([]);
 });
+
+test('the list of automations reads the fields of a schedule that the server sends', () => {
+    const server = fs.readFileSync(path.join(__dirname, '../../kanban.js'), 'utf8');
+    const start = server.indexOf('card.schedule = hasSchedule ? {');
+    const sent = [...server.slice(start, server.indexOf('} : null;', start)).matchAll(/^\s+(\w+):/gm)].map(m => m[1]);
+    expect(sent).toContain('cronExpression');
+    const list = page.slice(page.indexOf('grid.innerHTML = filtered.map('), page.indexOf('function switchAutoView('));
+    const read = [...list.matchAll(/schedule\?\.(\w+)/g)].map(m => m[1]);
+    expect(read.length).toBeGreaterThan(2);
+    expect(read.filter(name => !sent.includes(name))).toEqual([]);
+});
+
+test('a schedule is shown in words, anything else as it is, never as HTML', () => {
+    const code = page.slice(page.indexOf('const CRON_PRESETS'), page.indexOf('const TIMEZONES'));
+    const cronText = new Function('t', 'escapeHtml', `${code}; return cronText;`)(key => TRANSLATIONS.zh[key], text => text.replace(/</g, '&lt;'));
+    expect(['0 9 * * *', '0 */4 * * *', '5 8 * * 2', '<b>', null].map(cronText)).toEqual([TRANSLATIONS.zh.kb_cron_daily, TRANSLATIONS.zh.kb_cron_4h, '5 8 * * 2', '&lt;b>', '—']);
+    const shown = page.match(/\$\{[^}]*cronExpression[^}]*\}/g) || [];
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.filter(part => !part.startsWith('${cronText('))).toEqual([]);
+});

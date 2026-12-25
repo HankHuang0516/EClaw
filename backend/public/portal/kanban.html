@@ -1023,7 +1023,7 @@
                         <button type="button" class="kb-cron-chip" data-cron="0 * * * *" onclick="selectCron(this)" data-i18n="kb_cron_hourly">Every hour</button>
                         <button type="button" class="kb-cron-chip active" data-cron="0 */4 * * *" onclick="selectCron(this)" data-i18n="kb_cron_4h">Every 4 hours</button>
                         <button type="button" class="kb-cron-chip" data-cron="0 9 * * *" onclick="selectCron(this)" data-i18n="kb_cron_daily">Daily 9AM</button>
-                        <button type="button" class="kb-cron-chip" data-cron="0 9 * * 1" onclick="selectCron(this)" data-i18n="kb_cron_weekly">Weekly Mon</button>
+                        <button type="button" class="kb-cron-chip" data-cron="0 9 * * 1" onclick="selectCron(this)" data-i18n="kb_cron_weekly">Mondays 9AM</button>
                     </div>
                     <input class="kb-form-input" id="newCronCustom" style="margin-top:8px" placeholder="Custom cron: */30 * * * *" data-i18n-placeholder="kb_placeholder_cron" data-i18n-aria-label="kb_placeholder_cron" aria-label="Custom cron: */30 * * * *">
                     <label class="kb-form-label" for="newDispatchMode" style="margin-top:12px" data-i18n="kb_dispatch_mode">Dispatch Mode</label>
@@ -1094,7 +1094,7 @@
                         <button type="button" class="kb-cron-chip" data-cron="0 * * * *" onclick="selectEditCron(this)" data-i18n="kb_cron_hourly">Every hour</button>
                         <button type="button" class="kb-cron-chip" data-cron="0 */4 * * *" onclick="selectEditCron(this)" data-i18n="kb_cron_4h">Every 4 hours</button>
                         <button type="button" class="kb-cron-chip" data-cron="0 9 * * *" onclick="selectEditCron(this)" data-i18n="kb_cron_daily">Daily 9AM</button>
-                        <button type="button" class="kb-cron-chip" data-cron="0 9 * * 1" onclick="selectEditCron(this)" data-i18n="kb_cron_weekly">Weekly Mon</button>
+                        <button type="button" class="kb-cron-chip" data-cron="0 9 * * 1" onclick="selectEditCron(this)" data-i18n="kb_cron_weekly">Mondays 9AM</button>
                     </div>
                     <input class="kb-form-input" id="editCronCustom" style="margin-top:8px" data-i18n-placeholder="kb_placeholder_cron" placeholder="Custom cron: */30 * * * *" data-i18n-aria-label="kb_placeholder_cron" aria-label="Custom cron: */30 * * * *">
                 </div>
@@ -1291,8 +1291,13 @@
             {c:'0 * * * *',    k:'kb_cron_hourly', l:'Every hour'},
             {c:'0 */4 * * *',  k:'kb_cron_4h',     l:'Every 4 hours'},
             {c:'0 9 * * *',    k:'kb_cron_daily',   l:'Daily 9AM'},
-            {c:'0 9 * * 1',    k:'kb_cron_weekly',  l:'Weekly Mon'},
+            {c:'0 9 * * 1',    k:'kb_cron_weekly',  l:'Mondays 9AM'},
         ];
+        // A schedule in words where the page has them, ready for HTML.
+        function cronText(cron) {
+            const known = CRON_PRESETS.find(preset => preset.c === cron);
+            return escapeHtml(known ? t(known.k, known.l) : cron || '—');
+        }
         const TIMEZONES = [
             ['Asia/Taipei','Asia/Taipei (UTC+8)'],['Asia/Tokyo','Asia/Tokyo (UTC+9)'],
             ['Asia/Shanghai','Asia/Shanghai (UTC+8)'],['America/New_York','America/New_York (UTC-5)'],
@@ -2700,7 +2705,7 @@
                     `🚦 ${t('kb_dispatch_mode', 'Dispatch Mode')}: ${dispatchLabel(card.dispatchMode)} &nbsp;|&nbsp; ` +
                     `🕐 ${t('kb_auto_next_trigger','Next')}: ${nextRun} &nbsp;|&nbsp; ` +
                     `✅ ${t('kb_auto_last_trigger','Last')}: ${lastRun}` +
-                    (sc.cronExpression ? ` &nbsp;|&nbsp; cron: <code>${sc.cronExpression}</code>` : '') +
+                    (sc.cronExpression ? ` &nbsp;|&nbsp; ↻ ${cronText(sc.cronExpression)}` : '') +
                     `</div>`;
             }
 
@@ -4216,7 +4221,7 @@
             const filtered = applyAutoFilter(automationCards);
             if (autoViewMode === 'timeline') { renderTimelineView(filtered); return; }
             grid.innerHTML = filtered.map(c => {
-                const cronDesc = c.schedule?.cron || '—';
+                const cronDesc = cronText(c.schedule?.cronExpression);
                 const nextRun = c.schedule?.nextRunAt ? formatTime(c.schedule.nextRunAt) : '—';
                 const lastResult = c.lastRunResult;
                 const resultClass = lastResult ? (lastResult.startsWith('✅') ? 'ok' : 'fail') : '';
@@ -4233,7 +4238,7 @@
                         </div>
                     </div>
                     ${pausedBadge}
-                    <div class="kb-auto-card-cron">↻ ${escapeHtml(cronDesc)}</div>
+                    <div class="kb-auto-card-cron">↻ ${cronDesc}</div>
                     <div class="kb-auto-card-cron">🚦 ${dispatchLabel(c.dispatchMode)}</div>
                     <div class="kb-auto-card-next">${escapeHtml(t('kb_auto_next', 'Next: {nextRun}').replace('{nextRun}', nextRun))}</div>
                     ${lastResult ? '<div class="kb-auto-card-result '+resultClass+'">'+escapeHtml(lastResult)+'</div>' : ''}
@@ -4330,8 +4335,7 @@
                         // Past window — pin to left edge
                         items.push(buildCardHtml(card, '2', ' past-edge' + multiCls, '← ' + formatTime(nextTs)));
                     } else if (!nextTs) {
-                        const cronLabel = card.schedule?.cronExpression || card.schedule?.cron || '—';
-                        items.push(buildCardHtml(card, '2', ' past-edge' + multiCls, '↻ ' + escapeHtml(cronLabel)));
+                        items.push(buildCardHtml(card, '2', ' past-edge' + multiCls, '↻ ' + cronText(card.schedule?.cronExpression)));
                     }
 
                     if (lastTs && lastTs >= windowStart && lastTs <= windowEnd) {
