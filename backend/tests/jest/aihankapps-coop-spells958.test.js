@@ -1,27 +1,32 @@
 'use strict';
-/* #958 詠唱流程：三格帶入四段、未填不產生殘缺咒語、純前端不送伺服器、
+/* #958 詠唱流程：社員名稱帶入四段（12/25 起不用先填粉專資料）、未填不產生殘缺咒語、純前端不送伺服器、
  * 標示/不用逐則先問/停手條件/強烈建議非硬性。假資料。 */
 const fs = require('fs');
 const path = require('path');
 const { buildSpells, GROUP_URL } = require('../../public/AiHankApps/coop-leaderboard/coop-spells');
 const DIR = path.join(__dirname, '../../public/AiHankApps/coop-leaderboard');
-const fake = { name: '測試小豬', page: 'https://www.facebook.com/testpage', topic: '親子景點與美食' };
+const fake = { name: '測試小豬' };
 
 describe('#958 coop spells', () => {
-  test('三格帶入四段，名稱/粉專/主題逐字出現', () => {
+  // 12/25 需求方：「然後muse咒語有一段要貼上粉絲團的名稱 那邊可能不是必要的」→ 只填社員名稱；muse 需要知道帳號時在對話裡問
+  test('社員名稱帶入四段；不用先填粉專資料，需要帳號時在對話裡問', () => {
     const s = buildSpells(fake);
     expect(s).toHaveLength(4);
     expect(s[0]).toContain('我的社員名稱：測試小豬');
-    expect(s[0]).toContain('我的粉專：https://www.facebook.com/testpage ，主題是親子景點與美食。');
     expect(s[1]).toContain('社員名稱：測試小豬');
     expect(s[2]).toContain('社員名稱：測試小豬');
     expect(s[3]).toContain('停。現在不要再動臉書');
+    for (const i of [0, 1, 2]) expect(s[i]).toContain('需要知道我的帳號時，在對話裡問我一次就好，不要自己猜。');
+    // 以前要填的粉專連結、主題就算傳進來也不再帶入
+    expect(buildSpells({ name: '測試小豬', page: 'https://www.facebook.com/testpage', topic: '親子景點與美食' })).toEqual(s);
+    for (const t of s) expect(t).not.toMatch(/我的粉專|主題是|粉絲團名稱|粉專連結|粉專主題|testpage/);
   });
-  test('任一格未填回 null，不產生殘缺咒語', () => {
-    expect(buildSpells({ name: '', page: 'x', topic: 'y' })).toBeNull();
-    expect(buildSpells({ name: 'a', page: '  ', topic: 'y' })).toBeNull();
-    expect(buildSpells({ name: 'a', page: 'x' })).toBeNull();
+  test('社員名稱沒填回 null，不產生殘缺咒語；只填社員名稱就可以', () => {
+    expect(buildSpells({ name: '' })).toBeNull();
+    expect(buildSpells({ name: '   ' })).toBeNull();
+    expect(buildSpells({})).toBeNull();
     expect(buildSpells(null)).toBeNull();
+    expect(buildSpells({ name: 'a' })).toHaveLength(4);
   });
   test('代發代寫標示、不用逐則先問、停手條件在四段裡', () => {
     const s = buildSpells(fake);
@@ -117,36 +122,38 @@ describe('#958 coop spells', () => {
     expect(js).not.toMatch(/fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie/);
     expect(js).toMatch(/navigator\.clipboard\.writeText/);
   });
-  test('公開頁區塊：三格四段複製鈕、非硬性與人工版寫明', () => {
+  test('公開頁區塊：社員名稱一格、四段複製鈕、非硬性與人工版寫明', () => {
     const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
     expect(html).toContain('叫你的 muse 幫忙');
-    for (const id of ['spellName', 'spellPage', 'spellTopic']) expect(html).toContain('id="' + id + '"');
+    expect(html).toContain('id="spellName"');
+    for (const id of ['spellPage', 'spellTopic']) expect(html).not.toContain(id);
+    expect(html).toContain('你的 muse 需要知道你的帳號時，會在對話裡問你。');
     for (let n = 1; n <= 4; n++) {
       expect(html).toContain('id="spellText' + n + '"');
       expect(html).toContain('id="spellCopy' + n + '"');
     }
-    expect(html).toContain('給剛起步粉專經營者互相回饋作品的社群。到別人的作品底下留言回饋賺點數，用點數分享自己的作品。');
+    expect(html).toContain('給粉專、IG 等平台剛起步的創作者互相回饋作品的社群。到別人的作品底下留言回饋賺點數，用點數分享自己的作品。');
     expect(html).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
     expect(html).not.toContain('強烈建議使用 muse，但不是硬性要求');
     expect(html).toContain('三步加入');
-    expect(html).toContain('訂閱兩隻小豬');
-    expect(html).toContain('每月 0.9 美金，由臉書收費，隨時可以取消（實際扣款金額和幣別以臉書結帳頁為準）');
-    expect(html).toContain('收費是為了篩掉假帳號以維護社團品質');
-    expect(html).toContain('先看規章');
-    expect(html).toContain('申請加入社團');
-    // 12/24 正式開放：三步都是真的連結，順序是規章 → 訂閱 → 申請加入
+    // 12/25 需求方：「受邀的永久免費」→ 創始期不用訂閱：三步是 規章 → 申請加入社團 → 回答入社問題，沒有去訂閱的按鈕
+    const steps = [...html.matchAll(/<li class="join-step">[\s\S]*?<\/li>/g)].map(m => m[0]);
+    expect(steps.map(x => /<strong>([^<]+)<\/strong>/.exec(x)[1])).toEqual(['先看規章', '申請加入社團', '回答入社問題']);
+    expect(steps.map(x => /aria-hidden="true">(\d)<\/span>/.exec(x)[1])).toEqual(['1', '2', '3']);
     expect(html.match(/<a class="join-btn[^"]*" href="[^"]+"/g).map(x => /href="([^"]+)"/.exec(x)[1])).toEqual([
-      './rules/', 'https://www.facebook.com/twopiggyhavefun/subscribe/', 'https://www.facebook.com/groups/1147946308037610/']);
+      './rules/', 'https://www.facebook.com/groups/1147946308037610/']);
+    expect(html).not.toContain('twopiggyhavefun/subscribe');
     expect(html).not.toContain('還沒開放');
-    // 看板 #954：沒登入臉書會停在粉專首頁 → 第 2 步按鈕前先講；第 3 步寫要等多久；付了錢沒放行找得到人
-    const step2 = html.slice(html.indexOf('訂閱兩隻小豬'), html.indexOf('去訂閱'));
-    for (const t of ['請先登入臉書再按', '會打開主辦粉專「兩隻小豬」（分享美食和生活的粉專），沒有走錯', '沒看到訂閱畫面，登入後回這頁再按一次']) expect(step2).toContain(t);
-    const wait = '早上 8 點到晚上 10 點，通常 2 小時內核對放行；晚上 10 點以後申請的，隔天早上處理。';
-    expect(html.slice(html.indexOf('申請加入社團'), html.indexOf('>申請加入<'))).toContain(wait);
-    const qa = html.slice(html.indexOf('付了錢還沒被放行怎麼辦？'));
+    // 第 2 步按鈕前先講免費、要先登入臉書；第 3 步寫要等多久；申請了沒放行找得到人
+    for (const t of ['現在是創始期，受邀加入的創始成員永久免費，不用訂閱。', '請先登入臉書再按', '>申請加入<']) expect(steps[1]).toContain(t);
+    const wait = '早上 8 點到晚上 10 點，通常 2 小時內放行；晚上 10 點以後申請的，隔天早上處理。';
+    expect(steps[2]).toContain(wait);
+    expect(html).toContain('申請了還沒被放行怎麼辦？');
+    const qa = html.slice(html.indexOf('申請了還沒被放行怎麼辦？'));
     expect(qa.slice(0, qa.indexOf('</details>'))).toContain(wait);
     expect(qa.slice(0, qa.indexOf('</details>'))).toContain('href="https://www.facebook.com/twopiggyhavefun/"');
-    // 剛開張照實寫，不寫目前有幾位
+    // 剛開張照實寫，不寫目前有幾位；創始成員先找 50 位
+    expect(html).toContain('創始成員先找 50 位');
     expect(html).toContain('剛開張，你會是最早的一批');
     expect(html).not.toMatch(/(目前|已經?)有? ?\d+ ?位/);
     // 加入方式要在空的總榜前面，會員有捷徑
@@ -194,10 +201,10 @@ describe('#958 coop spells', () => {
   function page(write) {
     const el = {};
     const mk = id => (el[id] = { id, value: '', textContent: '', disabled: false, hidden: false, on: {}, addEventListener(k, f) { this.on[k] = f; } });
-    ['spellName', 'spellPage', 'spellTopic', 'spellHint', ...[1, 2, 3, 4].flatMap(n => ['spellText' + n, 'spellCopy' + n])].forEach(mk);
+    ['spellName', 'spellHint', ...[1, 2, 3, 4].flatMap(n => ['spellText' + n, 'spellCopy' + n])].forEach(mk);
     const document = { getElementById: id => el[id], createElement: () => ({ style: {}, setAttribute() {}, select() {} }), body: { appendChild() {}, removeChild() {} }, execCommand: () => false };
     new Function('document', 'navigator', 'module', 'setTimeout', 'clearTimeout', fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8'))(document, { clipboard: { writeText: write } }, undefined, () => 1, () => {});
-    el.spellName.value = '測試'; el.spellPage.value = 'https://www.facebook.com/x'; el.spellTopic.value = '親子'; el.spellName.on.input();
+    el.spellName.value = '測試'; el.spellName.on.input();
     return el;
   }
   test('複製途中四顆按鈕都不接受新的複製，「叫它停」不會被蓋掉', async () => {
@@ -218,7 +225,32 @@ describe('#958 coop spells', () => {
     el.spellCopy1.on.click(); await new Promise(r => setImmediate(r));
     expect(el.spellCopy1.textContent).toBe('複製失敗，請選取文字手動複製'); expect(el.spellCopy1.disabled).toBe(false);
     let done; el = page(() => new Promise(r => { done = r; }));
-    el.spellCopy1.on.click(); el.spellTopic.value = '美食'; el.spellTopic.on.input(); done(); await new Promise(r => setImmediate(r));
+    el.spellCopy1.on.click(); el.spellName.value = '測試二'; el.spellName.on.input(); done(); await new Promise(r => setImmediate(r));
     expect(el.spellCopy1.textContent).toBe('複製');
+  });
+  // 12/25 需求方：「私訊邀請免費入群直到社群擁有50人穩定運行」「受邀的永久免費」
+  // → 入口頁、規章頁、設定檔、按「複製」拿到的四段話，都不可以再有舊說法
+  test('舊說法不見了：0.9 美金、要先訂閱、前 20 位、先填粉專資料', () => {
+    const home = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
+    const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
+    const config = fs.readFileSync(path.join(DIR, 'rules/rules-config.js'), 'utf8');
+    const el = page(() => Promise.resolve());
+    const copied = [1, 2, 3, 4].map(n => el['spellText' + n].textContent); // 按「複製」送進剪貼簿的就是這四段
+    expect(copied).toEqual(buildSpells({ name: '測試' }));
+    const banned = ['0.9', '美金', '月費', '扣款', '付了錢', '先付費', '付費狀態', '取消付費', '收費是為了', '為什麼要收費', '為什麼收費',
+      '前 20 位', '20 位', '粉絲團名稱', '粉專連結', '粉專主題', '我的粉專', '主要電子郵件', '核對訂閱', '訂閱兩隻小豬', '去訂閱', 'twopiggyhavefun/subscribe', 'monthlyFee'];
+    for (const [name, text] of [['入口頁', home], ['規章頁', rules], ['複製的四段話', copied.join('\n')], ['設定檔', config]]) {
+      for (const phrase of banned) expect([name, phrase, text.includes(phrase)]).toEqual([name, phrase, false]);
+    }
+    // 「訂閱」只剩「不用訂閱」；規章另外留一句講兒童 App 福利社（那是另一個社團，不是共好圈的條件）
+    const kids = '家長加入福利社解鎖後面的內容，訂閱後由臉書自動放進去。';
+    expect(rules).toContain(kids);
+    for (const text of [home, rules.replace(kids, ''), copied.join('\n'), config]) expect(text.replace(/不用訂閱/g, '')).not.toContain('訂閱');
+    for (const text of [home, rules]) {
+      expect(text).toContain('現在是創始期，受邀加入的創始成員永久免費，不用訂閱');
+      expect(text).toContain('50 位');
+    }
+    // 適用對象不只粉專
+    for (const text of [home, rules]) expect(text).toContain('粉專、IG 等平台剛起步的創作者');
   });
 });
