@@ -174,7 +174,35 @@ describe('coop rules 963', () => {
       expect(text).toContain('我們不會要你的密碼、驗證碼或付款');
       expect(text).not.toMatch(/管理的人會(先)?私訊|只會由[^。]*傳給粉專。|先在作品底下留言，再私訊/);
     }
-    expect(loadConfig(configSrc).version).toBe('v17');
+    expect(loadConfig(configSrc).version).toBe('v18');
+  });
+
+  // v18（12/25）需求方：「我們的目的是互相幫自己的文章留言衝人氣」「清楚明確定義 muse遇到這種文章分享文的核准條件是甚麼」
+  test('v18: 開頭先講目的；什麼叫投稿、沒有連結的文章 3 條、投稿範例', () => {
+    const hero = html.slice(html.indexOf('<h1>'), html.indexOf('<h2>'));
+    expect(hero).toContain('把你自己那篇貼文的連結丟進來，社員會去你那篇留言；你也去別人那篇看完、留言，互相把人氣衝起來。');
+    expect(html).not.toContain('先給別人回饋，再分享自己的作品');
+    const at = html.indexOf('id="posts"');
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(html.indexOf('id="format"'));
+    const block = html.slice(at, html.indexOf('</section>', at));
+    const text = block.replace(/<[^>]+>/g, '');
+    for (const phrase of ['寫了【投稿】，也附上你自己那一篇貼文的公開連結，才是投稿。', '單獨一篇貼文或影片，沒登入也打得開，而且是你自己的作品。主頁、商店、社團邀請、限時動態、私人帳號、直播、要花錢才看得到的內容都不算',
+      '點數夠 10 點就刊出，扣 10 點，每個人一天最多 1 篇', '少寫一欄不會退件', '沒寫【投稿】：先當一般文章刊出，不扣點。管理員會問你要不要當成投稿，你說要才扣點。',
+      '自我介紹、心得、提示詞、教學、問問題都算這一種', '3 條都符合就會刊出，不扣點', '內容跟 Muse 或創作有關', '至少兩句自己寫的話，或附上自己做的圖、影片',
+      '自我介紹每個人 1 篇；其他沒有連結的文章，每 7 天最多 1 篇', '有沒有連結都一樣']) expect(text).toContain(phrase);
+    const three = block.slice(block.indexOf('<ol>'), block.indexOf('</ol>'));
+    expect(three.match(/<li>/g)).toHaveLength(3);
+    // 有連結、格式沒寫齊也收：別的段落不可以再寫「缺一欄退回」
+    expect(html).not.toMatch(/缺一欄退回|含格式不符/);
+    // 範例要有【投稿】、網址、想請大家看、發文者四行
+    const sample = html.slice(html.indexOf('照著抄就能用的範例'));
+    const lines = sample.slice(sample.indexOf('<pre>') + 5, sample.indexOf('</pre>')).split('\n');
+    expect(lines).toHaveLength(4);
+    [/^【投稿】/, /^https:\/\//, /^想請大家看：/, /^發文者：/].forEach((re, i) => expect(lines[i]).toMatch(re));
+    // 按讚照舊只建議；不寫成買賣互讚
+    expect(hero).toContain('建議順手按個讚');
+    expect(html).not.toMatch(/互讚|按讚(給|有|換)點/);
   });
 
   test('six config values generate wording, labels unified, five public fields', () => {

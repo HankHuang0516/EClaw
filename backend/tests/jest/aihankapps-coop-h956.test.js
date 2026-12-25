@@ -17,7 +17,8 @@ describe('#956 coop member identity wording (H corrected)', () => {
   // #958 介紹縮短（值班 13:02）：公開頁最上面只留兩句＋三步加入，
   // 長段原句移規章頁 #963 比對（規章頁上線後本測試自動改比該頁）。
   test('public leaderboard intro is the shortened two sentences plus three steps', () => {
-    expect(leaderboard).toContain('給剛起步的創作者和粉專經營者互相回饋作品的社群。到別人的作品底下留言回饋賺點數，用點數分享自己的作品。');
+    // Hank 2026-12-25：目的是互相去對方的貼文留言衝人氣，介紹第一句直接講這件事。
+    expect(leaderboard).toContain('把你自己那篇貼文的連結丟進來，社員會去你那篇底下留言；你也去別人那篇留言，互相把人氣衝起來。');
     expect(leaderboard).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
     expect(leaderboard).toContain('三步加入');
     expect(leaderboard).not.toContain('強烈建議使用 muse，但不是硬性要求');

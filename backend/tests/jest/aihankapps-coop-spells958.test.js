@@ -67,6 +67,19 @@ describe('#958 coop spells', () => {
     expect(s.join('')).not.toMatch(/看到的優點|可以改的地方/);
     for (const i of [0, 1, 2]) expect(s[i]).toContain('臉書或作品所在的平台要求登入');
   });
+  // 12/25 需求方：「我們的目的是互相幫自己的文章留言衝人氣」→ 只貼其中一段也看得懂目的；沒有連結不當投稿
+  test('前三段第一句先講衝人氣；第一件事是跟主人要貼文連結；沒有連結不是投稿', () => {
+    const s = buildSpells(fake);
+    const lines = s.map(t => t.split('\n'));
+    for (const i of [0, 1, 2]) expect([i + 1, /人氣/.test(lines[i][0])]).toEqual([i + 1, true]);
+    expect(lines[0][0]).toMatch(/^把我自己的貼文連結丟進「Muse 共好圈」，社員會去我那篇留言/);
+    expect(lines[0][1]).toMatch(/^第一件事：問我最想衝人氣的是哪一篇貼文/);
+    for (const i of [0, 2]) expect(s[i]).toContain('（沒登入也打得開，主頁不算），才是投稿。沒有連結的心得文、自我介紹不是投稿，不要拿來代替；沒有連結就先跟我要。');
+    const at = lines[0].indexOf('【投稿】第一次拍早餐短片');
+    expect(lines[0].slice(at + 1, at + 4)).toEqual(['（這一行放我那篇貼文的公開網址）', '想請大家看：開頭三秒會不會太慢', '發文者：muse 代發']);
+    expect(s[1]).toContain('開頭是【投稿】、有附貼文連結的');
+    expect(s.join('')).not.toMatch(/互讚|給回饋換點數/);
+  });
   test('網址後面隔一個空白，不會把標點黏進網址', () => {
     for (const t of buildSpells(fake)) expect(t).not.toMatch(/https?:\/\/[^\s]*[，。（）「」]/);
   });
@@ -134,13 +147,16 @@ describe('#958 coop spells', () => {
       expect(html).toContain('id="spellText' + n + '"');
       expect(html).toContain('id="spellCopy' + n + '"');
     }
-    expect(html).toContain('給剛起步的創作者和粉專經營者互相回饋作品的社群。到別人的作品底下留言回饋賺點數，用點數分享自己的作品。');
+    // 12/25 需求方：「我們的目的是互相幫自己的文章留言衝人氣」→ 大標、副標第一句就講把貼文連結丟進來、社員去那篇留言
+    expect(html).toContain('<span class="h1-line">貼上你的貼文連結</span><span class="h1-line">社員去你那篇留言</span>');
+    expect(html).toContain('<p class="lead">把你自己那篇貼文的連結丟進來，社員會去你那篇底下留言；你也去別人那篇留言，互相把人氣衝起來。看完喜歡的話，順手按個讚更好。</p>');
+    expect(html).not.toMatch(/互相回饋作品|互相看作品|互讚/);
     expect(html).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
     expect(html).not.toContain('強烈建議使用 muse，但不是硬性要求');
     expect(html).toContain('三步加入');
     // 12/25 需求方：「受邀的永久免費」→ 創始期不用訂閱：三步是 規章 → 申請加入社團 → 回答入社問題，沒有去訂閱的按鈕
     const steps = [...html.matchAll(/<li class="join-step">[\s\S]*?<\/li>/g)].map(m => m[0]);
-    expect(steps.map(x => /<strong>([^<]+)<\/strong>/.exec(x)[1])).toEqual(['先看規章', '申請加入社團', '放行後，先做一件事']);
+    expect(steps.map(x => /<strong>([^<]+)<\/strong>/.exec(x)[1])).toEqual(['先看規章', '申請加入社團', '放行後，先貼你那篇貼文的連結']);
     expect(steps.map(x => /aria-hidden="true">(\d)<\/span>/.exec(x)[1])).toEqual(['1', '2', '3']);
     expect(html.match(/<a class="join-btn[^"]*" href="[^"]+"/g).map(x => /href="([^"]+)"/.exec(x)[1])).toEqual([
       './rules/', 'https://www.facebook.com/groups/1147946308037610/', './rules/#format']);
@@ -151,6 +167,9 @@ describe('#958 coop spells', () => {
     for (const t of ['回答 3 個問題：同意規章、貼一個你的作品連結、填社員名稱和你是怎麼知道共好圈的。', '請先登入臉書再按', '社團開在臉書，要用臉書帳號申請。', '>申請加入<']) expect(steps[1]).toContain(t);
     const wait = '早上 8 點到晚上 10 點，通常 2 小時內放行；晚上 10 點以後申請的，隔天早上處理。';
     expect(steps[2]).toContain(wait);
+    // 先貼連結，報到可去可不去；兩者順序不能倒過來
+    expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeGreaterThan(0);
+    expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeLessThan(steps[2].indexOf('「新朋友報到」想去再去，不去也可以'));
     expect(html).toContain('申請了多久會放行？');
     const qa = html.slice(html.indexOf('申請了多久會放行？'));
     expect(qa.slice(0, qa.indexOf('</details>'))).toContain(wait);
@@ -260,7 +279,7 @@ describe('#958 coop spells', () => {
   // 12/25 需求方：擴到 IG、私訊邀請免費入群 → 入口頁要讓收到私訊的人對得出真假，也看得到自己的平台行不行
   test('入口頁完整改版：收到邀請的人、常見問題、六格、現有入口都在', () => {
     const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
-    expect(html).toContain('<title>Muse 共好圈｜互相看作品，一起把創作做起來</title>');
+    expect(html).toContain('<title>Muse 共好圈｜貼上你的貼文連結，社員去你那篇留言</title>');
     expect(html).toContain('收到邀請？你就是受邀的創始成員，直接看三步加入。');
     expect(html).toContain('非官方社群｜主辦人 Hank｜受邀的創始成員永久免費｜社團開在臉書');
     const qs = [...html.matchAll(/<details class="qa"><summary>([^<]+)<\/summary>/g)].map(m => m[1]);
@@ -299,7 +318,7 @@ describe('#958 coop spells', () => {
   test('靜態檔有 7 天快取：改到的檔都換了版本字串', () => {
     const home = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
     const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
-    for (const t of ['rules-config.js?v=1225f', 'rules.js?v=1225b', 'coop-spells.js?v=1225c', 'coop-leaderboard.css?v=1225a', 'coop-leaderboard.js?v=1225a']) expect(home).toContain(t);
-    for (const t of ['rules-config.js?v=1225f', 'rules.js?v=1225b']) expect(rules).toContain(t);
+    for (const t of ['rules-config.js?v=1225g', 'rules.js?v=1225b', 'coop-spells.js?v=1225d', 'coop-leaderboard.css?v=1225a', 'coop-leaderboard.js?v=1225a']) expect(home).toContain(t);
+    for (const t of ['rules-config.js?v=1225g', 'rules.js?v=1225b']) expect(rules).toContain(t);
   });
 });
