@@ -1020,7 +1020,7 @@ async function createGithubIssue(feedback) {
 /**
  * Sync feedback status with GitHub issue state.
  * For any open feedback that has a github_issue_url, check if the issue is closed
- * and auto-update feedback status to 'resolved'.
+ * and auto-update feedback status to 'resolved'. A link that leads nowhere is removed.
  */
 async function syncGithubStatuses(pool, feedbackList) {
     const token = process.env.GITHUB_TOKEN;
@@ -1043,6 +1043,11 @@ async function syncGithubStatuses(pool, feedbackList) {
                     'Accept': 'application/vnd.github.v3+json'
                 }
             });
+            // The issue is not there any more: drop the link, keep the status, and do not ask again.
+            if (res.status === 404 || res.status === 410) {
+                if (await updateFeedback(pool, fb.id, { github_issue_url: null })) fb.github_issue_url = null;
+                continue;
+            }
             if (!res.ok) continue;
 
             const issue = await res.json();
