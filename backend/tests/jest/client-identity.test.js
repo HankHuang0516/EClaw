@@ -58,6 +58,11 @@ function send(extra = {}, headers = {}) {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 50));
 const outgoing = () => sent.join('\n');
+// The answer comes back before the message is sent, and a busy machine can take longer than settle().
+const sentSomething = async () => {
+    for (let i = 0; i < 200 && !sent.length; i++) await new Promise(resolve => setTimeout(resolve, 25));
+    await settle();
+};
 
 beforeAll(async () => {
     process.env.SEAL_KEY = SEAL_KEY;
@@ -126,14 +131,14 @@ describe('POST /api/client/cross-speak identity', () => {
     ];
     it.each(owners)('accepts %s and fills in the text', async (_name, args) => {
         const res = await send(...args());
-        await settle();
+        await sentSomething();
         expect(res.status).toBe(200);
         expect(outgoing()).toContain(FILLED);
     });
 
     it("accepts the sending entity's botSecret and leaves the text as typed", async () => {
         const res = await send({ botSecret: sender.botSecret });
-        await settle();
+        await sentSomething();
         expect(res.status).toBe(200);
         expect(outgoing()).toContain('{{NAME_A}}');
         expect(outgoing()).not.toContain(FILLED);
