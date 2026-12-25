@@ -12,7 +12,7 @@
 //            in front of the next answer in the same chat
 //
 // The agent has three calls and nothing else: is there a question, take one, hand in one. It never learns who asked.
-//   GET  /api/ai-helper/muse/pending              → { pending, trouble, filling }  public, yes or no only, for its wake-up check
+//   GET  /api/ai-helper/muse/pending              → { pending, trouble, filling, another }  public, yes or no only, for its wake-up check
 //   POST /api/ai-helper/muse/next                 → 204 or { jobId, lease, answerBySeconds, prompt }
 //   POST /api/ai-helper/muse/jobs/:jobId/answer   { lease, status: 'answered'|'cannot', reply?, feedback? }
 //   GET  /api/ai-helper/muse/stats?days=7         administrator session only; counts and waiting times, no text
@@ -30,7 +30,7 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const { prepareQuestion, buildPrompt, checkReply, shorten, texts, feedbackLine, lateNotice, TEXT } = require('./ai-helper-muse-text');
 const { say } = require('./ai-support-say');
 
-const FALLBACK_AFTER_MS = 60_000, LIVE_MS = 130_000, LEASE_MS = 100_000, FALLBACK_STUCK_MS = 180_000;
+const FALLBACK_AFTER_MS = 60_000, LIVE_MS = 130_000, LEASE_MS = 100_000, PASS_MS = 60_000, FALLBACK_STUCK_MS = 180_000;
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, KEEP_DAYS = 40, UNREAD_DAYS = 7, MAX_TRIES = 3, PENDING_CACHE_MS = 2_000, EXCERPT = 40;
 const FEW_LEFT = 3, TROUBLE_MS = 600_000;
 const FAILED = ['no_answer', 'late', 'queue_failed', 'save_failed', 'everybody_limit'];
@@ -66,6 +66,8 @@ const SCHEMA = `
         answered_at TIMESTAMPTZ
     );
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS leased_by TEXT;
+    ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS passed_by TEXT;
+    ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS passed_at TIMESTAMPTZ;
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS test BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS counted BOOLEAN NOT NULL DEFAULT TRUE;
     CREATE TABLE IF NOT EXISTS ai_helper_troubles (at TIMESTAMPTZ NOT NULL, reason TEXT NOT NULL, device TEXT);
@@ -192,13 +194,13 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         } catch (error) { report(error); }
     }
 
-    /** Worth somebody's attention: two questions that failed within ten minutes, or an administrator who was turned away.
+    /** Worth somebody's attention: within ten minutes one question that nobody could answer, two that failed otherwise, or an administrator turned away.
      *  A person who used up the day's questions is only counted. */
     async function troubled() {
         try {
             const rows = (await pool.query('SELECT reason, request FROM ai_helper_troubles WHERE at > $1', [at(-TROUBLE_MS)])).rows;
             // One question may be late first and lost in the end.
-            return new Set(rows.filter(r => FAILED.includes(r.reason)).map(r => r.request || Symbol('unknown'))).size >= 2 || rows.some(r => r.reason === 'admin_limit');
+            return rows.some(r => r.reason === 'no_answer') || new Set(rows.filter(r => FAILED.includes(r.reason)).map(r => r.request || Symbol('unknown'))).size >= 2 || rows.some(r => r.reason === 'admin_limit');
         } catch (error) { report(error); return false; }
     }
 
@@ -307,8 +309,9 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
                 WHERE status = 'queued' AND (created_at <= $2 OR tries >= ${MAX_TRIES}) RETURNING *`, [at(), giveUpAt])).rows;
             for (const job of taken) runFallback(job).catch(report);
         } else {
-            const lost = (await pool.query(`SELECT * FROM ai_helper_muse_jobs WHERE status = 'queued' AND (tries >= ${MAX_TRIES} OR created_at <= $1)`,
-                [at(active() ? -DAY_MS : 0)])).rows;
+            // Given back by one agent and taken by no other: told so just before the "later" of LIVE_MS, and at least PASS_MS after it was given back.
+            const lost = (await pool.query(`SELECT * FROM ai_helper_muse_jobs WHERE status = 'queued' AND (tries >= ${MAX_TRIES} OR created_at <= $1
+                OR (passed_at <= $2 AND created_at <= $3))`, [at(active() ? -DAY_MS : 0), at(-PASS_MS), at(5000 - LIVE_MS)])).rows;
             for (const job of lost) await finish(job.job_id, 'none', apology(job), `status = 'queued'`);
         }
         const stuck = (await pool.query(`SELECT * FROM ai_helper_muse_jobs WHERE status = 'fallback' AND fallback_at <= $1`, [at(-FALLBACK_STUCK_MS)])).rows;
@@ -370,21 +373,23 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     };
 
     // No credential needed (a wake-up check cannot hold one), so it says yes or no and nothing else:
-    // is a question waiting, does the assistant need looking after (troubled), are the day's questions running out (filling). "Last checked" on the
+    // is a question waiting, does the assistant need looking after (troubled), are the day's questions running out (filling),
+    // has one agent given back everything that waits, so that another has to come (another). "Last checked" on the
     // administrator's page is only moved by a call that carries the agent's.
     router.get('/pending', async (req, res) => {
-        if (!active()) return res.json({ pending: false, trouble: false, filling: false });
+        if (!active()) return res.json({ pending: false, trouble: false, filling: false, another: false });
         fromAgent(req);
         if (now() - pendingCache.at >= PENDING_CACHE_MS) {
             try {
                 await init();
-                const rows = (await pool.query(`SELECT status, lease_until FROM ai_helper_muse_jobs
+                const rows = (await pool.query(`SELECT status, lease_until, passed_by FROM ai_helper_muse_jobs
                     WHERE status = 'leased' OR (status = 'queued' AND tries < ${MAX_TRIES})`)).rows;
                 // Not while the agent is busy with one: it asks for the next itself. An expired lease counts as waiting.
-                pendingCache = { at: now(), trouble: await troubled(), filling: await filling(), value: rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now()) };
+                const value = rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now());
+                pendingCache = { at: now(), trouble: await troubled(), filling: await filling(), value, another: value && rows.every(r => r.passed_by) };
             } catch (error) { return broken(res, error); }
         }
-        res.json({ pending: pendingCache.value, trouble: pendingCache.trouble, filling: pendingCache.filling });
+        res.json({ pending: pendingCache.value, trouble: pendingCache.trouble, filling: pendingCache.filling, another: pendingCache.another });
     });
 
     router.post('/next', agentOnly, async (req, res) => {
@@ -393,7 +398,8 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             const lease = crypto.randomBytes(32).toString('base64url');
             // One at a time. The outer status test is evaluated again after the row lock, so two callers never share a job.
             const job = (await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'leased', tries = tries + 1, lease_hash = $1, lease_until = $2, leased_by = $3
-                WHERE status = 'queued' AND job_id = (SELECT job_id FROM ai_helper_muse_jobs WHERE status = 'queued' AND tries < ${MAX_TRIES} ORDER BY late, created_at LIMIT 1)
+                WHERE status = 'queued' AND job_id = (SELECT job_id FROM ai_helper_muse_jobs WHERE status = 'queued' AND tries < ${MAX_TRIES}
+                    AND (passed_by IS NULL OR passed_by <> $3) ORDER BY late, created_at LIMIT 1)
                 AND NOT EXISTS (SELECT 1 FROM ai_helper_muse_jobs b WHERE b.status = 'leased') RETURNING *`,
             [sha(lease).toString('hex'), at(LEASE_MS), req.helperAgent])).rows[0];
             pendingCache = { at: 0 };
@@ -424,9 +430,13 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             const held = `status = 'leased' AND lease_hash = $5 AND lease_until > $4`;
             const reason = status === 'answered' ? checkReply(reply, job.lang) : null;
             if (status === 'cannot' || (reason && job.rejected + 1 >= MAX_TRIES)) {
-                const given = await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'queued', tries = ${MAX_TRIES}, lease_until = NULL
-                    WHERE job_id = $1 AND status = 'leased' AND lease_hash = $2 AND lease_until > $3`, [job.job_id, hash, at()]);
+                // Without a fallback another agent gets to try, once. Nothing changes on the person's waiting screen.
+                const another = !hasFallback() && !job.passed_by && agentsOf(env).some(id => id !== req.helperAgent);
+                const given = await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'queued', tries = $4, rejected = 0, lease_until = NULL, passed_by = $5, passed_at = $6
+                    WHERE job_id = $1 AND status = 'leased' AND lease_hash = $2 AND lease_until > $3`,
+                [job.job_id, hash, at(), another ? 0 : MAX_TRIES, another ? req.helperAgent : job.passed_by, another ? at() : job.passed_at]);
                 if (given.rowCount !== 1) return gone();
+                pendingCache = { at: 0 };
                 await tick();
                 return res.json({ success: true, status: 'passed_on', ...(reason ? { reason } : {}) });
             }
