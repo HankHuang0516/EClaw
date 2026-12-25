@@ -181,6 +181,21 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
         return { deviceId, device };
     }
 
+    // ── Auth helper: the device of the signed-in account. A deviceId in the
+    // request is optional and has to name that same device. ──
+    function sessionDevice(req, res, requested) {
+        const deviceId = req.user?.deviceId;
+        if (requested !== undefined && requested !== deviceId) {
+            res.status(403).json({ success: false, message: 'Not your device' });
+            return null;
+        }
+        if (!deviceId) {
+            res.status(400).json({ success: false, message: 'deviceId required' });
+            return null;
+        }
+        return deviceId;
+    }
+
     // ── Auth helper: validate channel API key (secret optional for backward compat) ──
     async function channelAuth(req, res) {
         const apiKey = req.body.channel_api_key || req.headers['x-channel-api-key'];
@@ -211,17 +226,16 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     router.get('/provision', authMiddleware, async (req, res) => {
         try {
-            const deviceId = req.query.deviceId || req.user?.deviceId;
-            if (!deviceId) {
-                return res.status(400).json({ success: false, message: 'deviceId required' });
-            }
+            const deviceId = sessionDevice(req, res, req.query.deviceId);
+            if (!deviceId) return;
 
             const accounts = await db.getChannelAccountsByDevice(deviceId);
             res.json({
                 success: true,
                 accounts: accounts.map(a => ({
                     id: a.id,
-                    channel_api_key: a.channel_api_key,
+                    // The full key is only in the answer that creates it.
+                    channel_api_key_last4: String(a.channel_api_key || '').slice(-4),
                     has_callback: !!a.callback_url,
                     e2ee_capable: !!a.e2ee_capable,
                     status: a.status,
@@ -240,10 +254,8 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     router.post('/provision', authMiddleware, async (req, res) => {
         try {
-            const deviceId = req.body.deviceId || req.user?.deviceId;
-            if (!deviceId) {
-                return res.status(400).json({ success: false, message: 'deviceId required' });
-            }
+            const deviceId = sessionDevice(req, res, req.body.deviceId);
+            if (!deviceId) return;
 
             const device = devices[deviceId];
             if (!device) {
@@ -282,10 +294,11 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     router.delete('/account/:id', authMiddleware, async (req, res) => {
         try {
-            const deviceId = req.body.deviceId || req.user?.deviceId;
+            const deviceId = sessionDevice(req, res, req.body.deviceId);
+            if (!deviceId) return;
             const accountId = parseInt(req.params.id);
-            if (!deviceId || isNaN(accountId)) {
-                return res.status(400).json({ success: false, message: 'deviceId and valid account id required' });
+            if (isNaN(accountId)) {
+                return res.status(400).json({ success: false, message: 'valid account id required' });
             }
 
             const account = await db.getChannelAccountById(accountId);
