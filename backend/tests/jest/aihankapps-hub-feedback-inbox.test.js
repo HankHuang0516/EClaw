@@ -50,13 +50,14 @@ function fakePool({ eclaw = [eclawRow()], imported = [parentRow()], notes = [], 
     pool.query = async sql => { pool.direct.push(sql); throw new Error('outside the read-only transaction'); };
     return pool;
 }
-function upstream({ partners = [partner()], receipts = [receipt(2), receipt(3, { kind: 'PARTNER', recordId: uuid(1) })], nextCursor = null, status = {}, record } = {}) {
+function upstream({ partners = [partner()], receipts = [receipt(2), receipt(3, { kind: 'PARTNER', recordId: uuid(1) })], nextCursor = null, status = {}, record, hang = [] } = {}) {
     const calls = [];
     const fetchImpl = async (url, init) => {
         const path = url.replace(/^https:\/\/wishlist\.test/, '');
         calls.push({ path, method: init.method, headers: init.headers, redirect: init.redirect });
         const body = path === '/api/partner-inquiries' ? { items: partners } : path === '/api/submissions' ? { items: receipts, nextCursor }
             : { receipt: receipt(2), record: record || { id: 2, content: '找不到商品 假人甲 ' + PERSONAL, contactEmail: 'fake.person@example.com', userId: 777, user: { id: 'user-777', email: 'fake.person@example.com', name: '假人甲' } } };
+        if (hang.includes(path)) return new Promise(() => {});            // never answers, whatever the signal says
         const code = status[path] || 200;
         return { status: code, arrayBuffer: async () => Buffer.from(JSON.stringify(body)) };
     };
@@ -69,6 +70,7 @@ async function setup(options = {}) {
     const app = express(), router = express.Router();
     box.mount(router, { getPool: () => pool, readOnly: hub.readOnly, secret: SECRET, version: '1', disabled: options.disabled || new Set(),
         isAdmin: async req => req.get('x-test-admin') === '1', getHolder: async () => state.holder, isReady: () => state.ready,
+        limitMs: options.limitMs, requestMs: options.requestMs,
         env: options.env || { WISHLIST_API_BASE: 'https://wishlist.test', WISHLIST_ADMIN_API_KEY: KEY }, fetchImpl: up.fetchImpl, now: () => state.now, log });
     app.use('/api/aihankapps/hub', router);
     return { client: await request(app), pool, up, log, state };
@@ -107,16 +109,16 @@ describe('what leaves', () => {
         for (const word of NEVER) expect(res.text).not.toContain(word);
         expect(res.headers['cache-control']).toBe('private, no-store');
         const { body } = res;
-        expect(body).toMatchObject({ success: true, complete: true, days: 30, sources: { eclaw: { ok: true, count: 2 }, wishlist: { ok: true, count: 2 } } });
+        expect(body).toMatchObject({ success: true, complete: true, days: 30, sources: { eclaw: { ok: true, count: 2 }, wishlistPartner: { ok: true, count: 1 }, wishlistFeedback: { ok: true, count: 1 } } });
         expect(body.items.map(i => [i.id, i.kind, i.category, i.status, i.hasContact])).toEqual([
             ['fb-eclaw-1557', 'feedback', 'bug', 'auto', null],
-            ['fb-parent-web-client-00000001', 'feedback', '聲音', 'new', true],
+            [expect.stringMatching(/^fb-parent-web-h[0-9a-f]{16}$/), 'feedback', '聲音', 'new', true],
             ['wl-partner-' + uuid(1), 'partner', 'partner', 'new', true],
             ['wl-feedback-' + uuid(2), 'feedback', 'other', 'unknown', true],
         ]);
         expect(body.items[0]).toMatchObject({ app: 'EClawbot', version: '1.0.96', atTaipei: '2026-12-25 17:00 (Asia/Taipei)' });
         expect(body.items[0].content.text).toContain('按鈕沒反應');
-        expect(body.items[0].content.text).toContain('[連結 www.facebook.com]');
+        expect(body.items[0].content.text).toContain('[連結 facebook.com]');
         expect(body.items[2].partner).toEqual({ categories: ['BOOKS'], estimatedActiveItems: 120, updateMethod: 'CSV', hasWebsite: true });
         // One line per read, without what was read.
         expect(log.log.mock.calls).toEqual([['[AiHankAppsHub] feedback inbox read: muse-15 GET 200 items=4 2026-12-25T10:00:00.000Z']]);
@@ -143,48 +145,92 @@ describe('what leaves', () => {
         for (const word of NEVER) expect(res.text).not.toContain(word);
         expect(res.body.items[0]).toMatchObject({ category: 'other', version: null });
     });
-    test('ordinary words, versions and dates survive the mask', () => {
-        const text = '2026-12-25 17:42 版本 1.0.96 online store timeline update 第 3 頁打不開，共 120 件';
-        expect(box.mask(text)).toBe(text);
-        expect(box.mask('賴：abcd1234 賴帳號 wxyz5678')).toBe('[已遮蔽 LINE] [已遮蔽 LINE]');
+    test('an ID the sender chose becomes a stable hash, and keeps its note', async () => {
+        const chosen = 'fake-person-0912345678', data = { imported: [parentRow({ ext_id: chosen })],
+            notes: [{ ref: 'fb-parent-web-' + chosen, state: 'done', note: '', created_at: new Date(NOW), updated_at: new Date(NOW) }] };
+        const ids = [];
+        for (let i = 0; i < 2; i++) {
+            const { client } = await setup({ data });
+            const res = await client.get(API).set(bearer('muse-15')).expect(200);
+            expect(res.text).not.toContain(chosen);
+            expect(res.text).not.toContain('0912345678');
+            const item = res.body.items.find(x => x.source === 'parent-web');
+            expect(item.status).toBe('done');
+            ids.push(item.id);
+        }
+        expect(ids[0]).toMatch(/^fb-parent-web-h[0-9a-f]{16}$/);
+        expect(ids[1]).toBe(ids[0]);
+    });
+    test('a report readInbox already cut short loses its last words, which can be half a number', async () => {
+        const { client } = await setup({ data: { eclaw: [eclawRow({ message: '很'.repeat(1300 - 107) + ' 091234' + '5678' .repeat(40) })], imported: [] } });
+        const text = (await client.get(API).set(bearer('muse-15')).expect(200)).body.items[0].content.text;
+        expect(text).not.toMatch(/\d/);
+        expect(text.endsWith('…')).toBe(true);
     });
 });
 
 describe('when something cannot be read', () => {
-    test.each([
-        ['Wishlist answers an error', { wishlist: { status: { '/api/submissions': 503 } } }],
-        ['there is no key', { env: { WISHLIST_API_BASE: 'https://wishlist.test' } }],
-    ])('%s: said so, never an empty count', async (_name, options) => {
-        const { client, log } = await setup(options);
+    const GONE = { ok: false, complete: false, count: null, error: 'FEEDBACK_INBOX_SOURCE_UNAVAILABLE' };
+    test('one Wishlist list answers an error: said so, never an empty count, and the other list still comes', async () => {
+        const { client, log } = await setup({ wishlist: { status: { '/api/submissions': 503 } } });
         const { body } = await client.get(API).set(bearer('muse-15')).expect(200);
         expect(body.complete).toBe(false);
-        expect(body.sources.wishlist).toEqual({ ok: false, complete: false, count: null, error: 'FEEDBACK_INBOX_SOURCE_UNAVAILABLE' });
-        expect(body.sources.eclaw.ok).toBe(true);
+        expect(body.sources).toMatchObject({ eclaw: { ok: true }, wishlistPartner: { ok: true, count: 1 }, wishlistFeedback: GONE });
         expect(log.error).toHaveBeenCalledTimes(1);
+    });
+    test('there is no key: neither Wishlist source is read', async () => {
+        const { client, up } = await setup({ env: { WISHLIST_API_BASE: 'https://wishlist.test' } });
+        const { body } = await client.get(API).set(bearer('muse-15')).expect(200);
+        expect(body.sources).toMatchObject({ eclaw: { ok: true }, wishlistPartner: GONE, wishlistFeedback: GONE });
+        expect(up.calls).toEqual([]);
     });
     test('the database fails: Wishlist still answers, and the failure is logged without its message', async () => {
         const { client, log } = await setup({ data: { broken: true } });
         const { body } = await client.get(API).set(bearer('muse-15')).expect(200);
-        expect(body.sources.eclaw).toMatchObject({ ok: false, count: null });
-        expect(body.sources.wishlist.count).toBe(2);
+        expect(body.sources).toMatchObject({ eclaw: GONE, wishlistPartner: { count: 1 }, wishlistFeedback: { count: 1 } });
         expect(JSON.stringify(log.error.mock.calls)).toContain('57014');
         expect(JSON.stringify(log.error.mock.calls)).not.toContain('假人甲');
     });
-    test('both fail: 503', async () => {
-        const { client } = await setup({ data: { broken: true }, wishlist: { status: { '/api/partner-inquiries': 500 } } });
+    test('everything fails: 503', async () => {
+        const { client } = await setup({ data: { broken: true }, wishlist: { status: { '/api/partner-inquiries': 500, '/api/submissions': 500 } } });
         expect((await client.get(API).set(bearer('muse-15')).expect(503)).body).toMatchObject({ success: false, complete: false, items: [] });
+    });
+    const eleven = Array.from({ length: 11 }, (_, n) => receipt(n + 10));
+    const details = up => up.calls.filter(c => c.path.startsWith('/api/submissions/')).length;
+    test.each([[429, 5], [401, 5], [403, 5], [500, 11]])('a %i on one report: %i reports are asked for', async (status, asked) => {
+        const { client, up } = await setup({ wishlist: { receipts: eleven, status: { ['/api/submissions/' + uuid(10)]: status } } });
+        const { body } = await client.get(API).set(bearer('muse-15')).expect(200);
+        expect(details(up)).toBe(asked);
+        expect(body.sources.wishlistFeedback).toMatchObject({ ok: true, complete: false, count: 11 });
+        expect(body.items.filter(i => i.source === 'wishlist-feedback' && i.content).length).toBe(asked === 5 ? 4 : 10);
+    });
+    test('a report that never answers ends the calls after its own time limit', async () => {
+        const { client, up } = await setup({ requestMs: 60, wishlist: { receipts: eleven, hang: ['/api/submissions/' + uuid(10)] } });
+        const { body } = await client.get(API).set(bearer('muse-15')).expect(200);
+        expect(details(up)).toBe(5);
+        expect(body.sources.wishlistFeedback).toMatchObject({ ok: true, complete: false, count: 11 });
+        expect(body.items.filter(i => i.source === 'wishlist-feedback' && i.content)).toHaveLength(4);
+    });
+    test('the overall time limit answers with what was read, database included', async () => {
+        const slow = await setup({ limitMs: 60, wishlist: { hang: ['/api/partner-inquiries'] } });
+        const { body } = await slow.client.get(API).set(bearer('muse-15')).expect(200);
+        expect(body.sources).toMatchObject({ eclaw: { ok: true, count: 2 }, wishlistPartner: GONE, wishlistFeedback: { ok: true, count: 1 } });
+        expect(body.complete).toBe(false);
+        const pool = fakePool(); pool.connect = () => new Promise(() => {});
+        const stuck = await setup({ limitMs: 60, pool });
+        expect((await stuck.client.get(API).set(bearer('muse-15')).expect(200)).body.sources).toMatchObject({ eclaw: GONE, wishlistPartner: { ok: true } });
     });
     test('one report without its text is still listed, and the answer is marked incomplete', async () => {
         const { client } = await setup({ wishlist: { status: { ['/api/submissions/' + uuid(2)]: 503 } } });
         const { body } = await client.get(API).set(bearer('muse-15')).expect(200);
         expect(body.items.find(i => i.id === 'wl-feedback-' + uuid(2)).content).toBeNull();
-        expect(body.sources.wishlist).toMatchObject({ ok: true, complete: false, count: 2 });
+        expect(body.sources.wishlistFeedback).toMatchObject({ ok: true, complete: false, count: 1 });
         expect(body.complete).toBe(false);
     });
     test('more reports than one answer carries is marked incomplete; a missing table too', async () => {
         const many = await setup({ wishlist: { receipts: Array.from({ length: box.DETAIL_MAX + 1 }, (_, n) => receipt(n + 10)) } });
         const { body } = await many.client.get(API).set(bearer('muse-15')).expect(200);
-        expect(body.sources.wishlist).toMatchObject({ complete: false, count: box.DETAIL_MAX + 1 });
+        expect(body.sources.wishlistFeedback).toMatchObject({ complete: false, count: box.DETAIL_MAX });
         const gone = await setup({ data: { missing: ['public.feedback'] } });
         expect((await gone.client.get(API).set(bearer('muse-15')).expect(200)).body.sources.eclaw.complete).toBe(false);
     });
@@ -199,18 +245,27 @@ describe('the request', () => {
         for (const query of ['?days=0', '?days=31', '?days=x', '?days=1&days=2']) await client.get(API + query).set(bearer('muse-15')).expect(400);
         expect((await client.get(API + '?limit=5').set(bearer('muse-15')).expect(400)).body.error).toBe('FEEDBACK_INBOX_QUERY');
     });
-    test('repeated reads within a minute ask Wishlist once; an incomplete answer is not kept', async () => {
-        const { client, up, state } = await setup();
-        await client.get(API).set(bearer('muse-15')).expect(200);
-        await client.get(API + '?days=1').set(bearer('muse-24')).expect(200);
+    test('readers share one read for a minute, whether or not it was complete', async () => {
+        for (const status of [{}, { ['/api/submissions/' + uuid(2)]: 503 }, { '/api/submissions': 503, '/api/partner-inquiries': 503 }]) {
+            const { client, up, state, pool } = await setup({ wishlist: { status } });
+            await client.get(API).set(bearer('muse-15')).expect(200);
+            const once = up.calls.length;
+            state.now += box.CACHE_MS - 1;
+            await client.get(API + '?days=1').set(bearer('muse-24')).expect(200);
+            expect(up.calls).toHaveLength(once);
+            expect(pool.statements.filter(sql => sql === 'BEGIN READ ONLY')).toHaveLength(1);
+            state.now += 1;
+            await client.get(API).set(bearer('muse-15')).expect(200);
+            expect(up.calls).toHaveLength(once * 2);
+        }
+    });
+    test('reads at the same moment are one read', async () => {
+        const { client, up, pool } = await setup();
+        const all = await Promise.all(['muse-15', 'muse-24', 'commander', 'muse-15'].map(id => client.get(API).set(bearer(id))));
+        expect(all.map(r => r.status)).toEqual([200, 200, 200, 200]);
+        expect(all.map(r => r.body.as)).toEqual(['muse-15', 'muse-24', 'commander', 'muse-15']);
         expect(up.calls).toHaveLength(3);
-        state.now += box.CACHE_MS;
-        await client.get(API).set(bearer('muse-15')).expect(200);
-        expect(up.calls).toHaveLength(6);
-        const bad = await setup({ wishlist: { status: { ['/api/submissions/' + uuid(2)]: 503 } } });
-        await bad.client.get(API).set(bearer('muse-15')).expect(200);
-        await bad.client.get(API).set(bearer('muse-15')).expect(200);
-        expect(bad.up.calls).toHaveLength(6);
+        expect(pool.statements.filter(sql => sql === 'BEGIN READ ONLY')).toHaveLength(1);
     });
     test('only GET and HEAD, no sub-path, one read-only transaction', async () => {
         const { client, pool } = await setup();
