@@ -36,24 +36,28 @@
     // None in the area or county asked about, but some elsewhere: how many the whole world has, asked for only then. The
     // photo cards of the same kind count too (question.cards), as on the map's button. null: nothing to add, or not known.
     const NAMES = { DOG: 'dog', CAT: 'cat', BIRD: 'bird', RABBIT: 'rabbit', OTHER: 'moreAnimals' };
-    const world = { key: '', total: null, at: 0 };
+    const world = { key: '', total: null, at: 0, counting: false };
     async function readWorld(question) {
         const own = world.key; let again = false;
         world.at = Date.now();
         try {
             const body = await M.call('POST', '/animals/list', { json: { kind: question.kind, old: question.old, words: M.wordsAsked(question.search), offset: 0, limit: 1 } });
             if (own !== world.key) return;
-            if (body.complete !== true) again = true; else world.total = body.total + (question.old ? body.older : 0);
+            world.counting = body.complete !== true;
+            if (world.counting) again = true; else world.total = body.total + (question.old ? body.older : 0);
         } catch (_) { again = true; }
         if (own !== world.key) return;
+        if (world.counting) tell();
         if (again) setTimeout(() => { if (own === world.key) { world.at = 0; tell(); } }, RETRY_MS); else tell();
     }
     function elsewhere(question) {
         // A search without a county already went through the whole world, and without a kind there is nothing to name.
         if (!question.region && (question.search || !question.kind)) return null;
         const next = JSON.stringify([question.kind, question.search, question.old]);
-        if (next !== world.key) Object.assign(world, { key: next, total: null, at: 0 });
+        if (next !== world.key) Object.assign(world, { key: next, total: null, at: 0, counting: false });
         if (Date.now() - world.at >= REFRESH_MS) void readWorld(question);
+        // The server is still counting, minutes after it started: the way there without a number, as on the map.
+        if (world.total === null && world.counting) return { line: T.t('emptyFiltered'), button: T.t('backWorld') };
         // Without a county the photo cards from everywhere are below already: they alone are nothing to go and see.
         const found = world.total === null ? 0 : world.total + question.cards;
         if (!found || (!world.total && !question.region)) return null;

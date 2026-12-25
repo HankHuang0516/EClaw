@@ -951,6 +951,13 @@ test('list: none of a kind here but some elsewhere says so once, with how many a
         await page.waitForTimeout(800); await page.locator('#marks-list-world').click(); await until(async () => await tiles.count() === 6, 'from the county'); assert.equal(await page.locator('#region').inputValue(), '');
         await page.goBack(); await until(async () => /^TW\//.test(await page.locator('#region').inputValue()), 'the county again'); await says(page, ['這個範圍沒有兔子，全世界有 6 隻。', '看全世界（6）'], 'and what it said');
     });
+    // While the server is still counting the world: the way there without a number, as on the map, and the number once it is known.
+    let counting = true;
+    await withElsewhere([], { width: 390, height: 800, before: () => { before(); state.whole = question => ({ ...of(question), ...(counting ? { world: null, worldOlder: null, refreshSeconds: 4 } : {}) }); state.list = question => listAnswer(found(question), { kinds, complete: !(counting && question.south === undefined) }); } }, async ({ page }) => {
+        await page.locator('.chip[data-kind="RABBIT"]').click(); await noteIs(page, ['', '看全世界'], 'the map, without a number'); await page.locator('#show-list').click(); await says(page, [NONE, '看全世界'], 'the list too');
+        counting = false; await says(page, ['這個範圍沒有兔子，全世界有 6 隻。', '看全世界（6）'], 'by itself, once it is known');
+        counting = true; await page.locator('#marks-list-world').click(); await until(async () => await page.locator('#marks-list-grid .card').count() === 6, 'there');
+    });
     await withElsewhere([], { locale: 'en-US', timezone: 'Asia/Taipei', before }, async ({ page }) => {
         await page.locator('.chip[data-kind="RABBIT"]').click(); await page.locator('#show-list').click();
         await until(async () => (await shown(page)).length === 2, 'English'); const [line, button] = await shown(page); assert.match(line, /rabbit/i); assert.match(line, /\b6\b/); assert.match(button, /6/); assert.ok(!/[\u4e00-\u9fff{}]/.test(line + button), line);
