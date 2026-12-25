@@ -13092,12 +13092,12 @@ const TRANSLATIONS = {
         "dash_avatar_petdx": "選擇 Petdx 伙伴",
         "dash_avatar_petdx_hint": "到 Petdx 伙伴瀏覽器挑選會動的伙伴",
 
-        "settings_channel_change_key": "更換 Key",
-        "settings_channel_change_confirm": "要換一把新 Key 嗎？已連接的機器人不會中斷。舊 Key 還能傳訊息 30 分鐘，之後就會停用。",
-        "settings_channel_previous_until": "舊 Key 可用到 {time}",
-        "settings_channel_previous_stop": "停用舊 Key",
-        "settings_channel_previous_stop_confirm": "要現在停用舊 Key 嗎？還在用舊 Key 的程式會無法傳訊息。",
-        "toast_change_key_failed": "Key 更換失敗",
+        "settings_channel_change_key": "更換金鑰",
+        "settings_channel_change_confirm": "要換一把新金鑰嗎？已連接的機器人不會中斷。舊金鑰還能傳訊息 30 分鐘，之後就會停用。",
+        "settings_channel_previous_until": "舊金鑰可用到 {time}",
+        "settings_channel_previous_stop": "停用舊金鑰",
+        "settings_channel_previous_stop_confirm": "要現在停用舊金鑰嗎？還在用舊金鑰的程式會無法傳訊息。",
+        "toast_change_key_failed": "金鑰更換失敗",
 },
 "zh-CN": {
         "roadmap_paused_title": "路线图暂时收起来了",
@@ -19542,12 +19542,12 @@ const TRANSLATIONS = {
         "dash_avatar_petdx": "选择 Petdx 伙伴",
         "dash_avatar_petdx_hint": "到 Petdx 伙伴浏览器挑选会动的伙伴",
 
-        "settings_channel_change_key": "更换 Key",
-        "settings_channel_change_confirm": "要换一个新 Key 吗？已连接的机器人不会中断。旧 Key 还能发消息 30 分钟，之后就会停用。",
-        "settings_channel_previous_until": "旧 Key 可用到 {time}",
-        "settings_channel_previous_stop": "停用旧 Key",
-        "settings_channel_previous_stop_confirm": "要现在停用旧 Key 吗？还在用旧 Key 的程序会无法发消息。",
-        "toast_change_key_failed": "Key 更换失败",
+        "settings_channel_change_key": "更换密钥",
+        "settings_channel_change_confirm": "要换一个新密钥吗？已连接的机器人不会中断。旧密钥还能发消息 30 分钟，之后就会停用。",
+        "settings_channel_previous_until": "旧密钥可用到 {time}",
+        "settings_channel_previous_stop": "停用旧密钥",
+        "settings_channel_previous_stop_confirm": "要现在停用旧密钥吗？还在用旧密钥的程序会无法发消息。",
+        "toast_change_key_failed": "密钥更换失败",
 },
 
     ja: {
@@ -25720,12 +25720,12 @@ const TRANSLATIONS = {
         "dash_avatar_petdx": "Petdx パートナーを選ぶ",
         "dash_avatar_petdx_hint": "Petdx パートナーブラウザで動くパートナーを探す",
 
-        "settings_channel_change_key": "Key を変更",
-        "settings_channel_change_confirm": "新しい Key に変更しますか？接続中のボットはそのまま使えます。古い Key はあと 30 分間メッセージを送信でき、その後使えなくなります。",
-        "settings_channel_previous_until": "古い Key は {time} まで使えます",
-        "settings_channel_previous_stop": "古い Key を停止",
-        "settings_channel_previous_stop_confirm": "古い Key を今すぐ停止しますか？まだ使っているプログラムはメッセージを送信できなくなります。",
-        "toast_change_key_failed": "Key を変更できませんでした",
+        "settings_channel_change_key": "キーを変更",
+        "settings_channel_change_confirm": "新しいキーに変更しますか？接続中のボットはそのまま使えます。古いキーはあと 30 分間メッセージを送信でき、その後使えなくなります。",
+        "settings_channel_previous_until": "古いキーは {time} まで使えます",
+        "settings_channel_previous_stop": "古いキーを停止",
+        "settings_channel_previous_stop_confirm": "古いキーを今すぐ停止しますか？まだ使っているプログラムはメッセージを送信できなくなります。",
+        "toast_change_key_failed": "キーを変更できませんでした",
 },
 
     ko: {
@@ -31897,12 +31897,12 @@ const TRANSLATIONS = {
         "dash_avatar_petdx": "Petdx 동반자 선택",
         "dash_avatar_petdx_hint": "Petdx 동반자 브라우저에서 움직이는 동반자를 찾아보세요",
 
-        "settings_channel_change_key": "Key 변경",
-        "settings_channel_change_confirm": "새 Key로 바꿀까요? 연결된 봇은 그대로 유지됩니다. 이전 Key는 30분 동안 메시지를 보낼 수 있고, 그 후 중지됩니다.",
-        "settings_channel_previous_until": "이전 Key는 {time}까지 사용 가능",
-        "settings_channel_previous_stop": "이전 Key 중지",
-        "settings_channel_previous_stop_confirm": "이전 Key를 지금 중지할까요? 아직 사용 중인 프로그램은 메시지를 보낼 수 없습니다.",
-        "toast_change_key_failed": "Key를 변경하지 못했습니다",
+        "settings_channel_change_key": "키 변경",
+        "settings_channel_change_confirm": "새 키로 바꿀까요? 연결된 봇은 그대로 유지됩니다. 이전 키는 30분 동안 메시지를 보낼 수 있고, 그 후 중지됩니다.",
+        "settings_channel_previous_until": "이전 키는 {time}까지 사용 가능",
+        "settings_channel_previous_stop": "이전 키 중지",
+        "settings_channel_previous_stop_confirm": "이전 키를 지금 중지할까요? 아직 사용 중인 프로그램은 메시지를 보낼 수 없습니다.",
+        "toast_change_key_failed": "키를 변경하지 못했습니다",
 },
 
     "zh-TW": {
@@ -86906,12 +86906,12 @@ const TRANSLATIONS = {
         "dash_avatar_petdx": "Petdx साथी चुनें",
         "dash_avatar_petdx_hint": "Petdx साथी ब्राउज़र में एनिमेटेड साथी देखें",
 
-        "settings_channel_change_key": "Key बदलें",
-        "settings_channel_change_confirm": "नई Key लें? जुड़े हुए बॉट जुड़े रहेंगे। पुरानी Key से 30 मिनट तक संदेश भेजे जा सकते हैं, फिर वह बंद हो जाएगी।",
-        "settings_channel_previous_until": "पुरानी Key {time} तक चलेगी",
-        "settings_channel_previous_stop": "पुरानी Key बंद करें",
-        "settings_channel_previous_stop_confirm": "पुरानी Key अभी बंद करें? जो प्रोग्राम अब भी उसे इस्तेमाल कर रहे हैं वे संदेश नहीं भेज पाएँगे।",
-        "toast_change_key_failed": "Key नहीं बदली जा सकी",
+        "settings_channel_change_key": "कुंजी बदलें",
+        "settings_channel_change_confirm": "नई कुंजी लें? जुड़े हुए बॉट जुड़े रहेंगे। पुरानी कुंजी से 30 मिनट तक संदेश भेजे जा सकते हैं, फिर वह बंद हो जाएगी।",
+        "settings_channel_previous_until": "पुरानी कुंजी {time} तक चलेगी",
+        "settings_channel_previous_stop": "पुरानी कुंजी बंद करें",
+        "settings_channel_previous_stop_confirm": "पुरानी कुंजी अभी बंद करें? जो प्रोग्राम अब भी उसे इस्तेमाल कर रहे हैं वे संदेश नहीं भेज पाएँगे।",
+        "toast_change_key_failed": "कुंजी नहीं बदली जा सकी",
 },
 
     ar: {

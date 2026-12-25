@@ -2545,8 +2545,8 @@
                         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;">${changeHtml}</div>
                     </div>
                     <div style="display:flex;gap:6px;flex-shrink:0;margin-top:2px;">
-                        <button class="btn btn-sm btn-outline" onclick="copyAccountKeys('${safeKey}')" data-i18n="common_copy">Copy</button>
-                        <button class="btn btn-sm btn-danger" onclick="deleteChannelAccount(${a.id})" data-i18n="common_delete">Delete</button>
+                        <button class="btn btn-sm btn-outline" onclick="copyAccountKeys('${safeKey}')" data-i18n="common_copy">${i18n.t('common_copy')}</button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteChannelAccount(${a.id})" data-i18n="common_delete">${i18n.t('common_delete')}</button>
                     </div>
                 </div>`;
             }).join('');
@@ -2572,7 +2572,7 @@
         }
 
         function formatKeyTime(ms) {
-            return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
         }
 
         async function changeChannelKey(id) {
