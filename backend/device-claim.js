@@ -28,7 +28,8 @@ async function queryOwner(pool, deviceId) {
         return await pool.query(OWNER_SQL, [deviceId]);
     } catch (err) {
         if (err.code !== '42P01') throw err;
-        // First start on an empty database: a table that is not there yet holds no content.
+        // A table that is not there (yet, on a first start) holds no content: leave it out.
+        console.warn('[DeviceClaim] Content table missing, looking at the others:', err.message);
         const present = await pool.query(
             'SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NOT NULL',
             [[...CONTENT_TABLES, 'mission_dashboard']]
