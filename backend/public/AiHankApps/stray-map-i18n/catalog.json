@@ -354,7 +354,9 @@
     "seenOn": "有人看到 {date}",
     "seenDayOnly": "有人看到 {date}（沒寫年份）",
     "seenUnknown": "有人看到，日期不明",
-    "copiedSeen": "這是從網路整理的：有人看到牠，可能是走失的。認得牠，或又看到牠，請通報當地動物保護單位。"
+    "copiedSeen": "這是從網路整理的：有人看到牠，可能是走失的。認得牠，或又看到牠，請通報當地動物保護單位。",
+    "emptyHere": "這個範圍沒有{kind}，全世界有 {count}。",
+    "emptyHereAny": "這個範圍沒有符合的動物，全世界有 {count}。"
   },
   "zh-Hans": {
     "pageTitle": "浪浪地图｜动物协寻照片",
@@ -711,7 +713,9 @@
     "seenOn": "有人看到 {date}",
     "seenDayOnly": "有人看到 {date}（没写年份）",
     "seenUnknown": "有人看到，日期不明",
-    "copiedSeen": "这是从网络整理的：有人看到它，可能是走失的。认得它，或又看到它，请通报当地动物保护单位。"
+    "copiedSeen": "这是从网络整理的：有人看到它，可能是走失的。认得它，或又看到它，请通报当地动物保护单位。",
+    "emptyHere": "这个范围没有{kind}，全世界有 {count}。",
+    "emptyHereAny": "这个范围没有符合的动物，全世界有 {count}。"
   },
   "en": {
     "pageTitle": "Stray Map | Lost and found animal photos",
@@ -1068,7 +1072,9 @@
     "seenOn": "Seen by someone {date}",
     "seenDayOnly": "Seen by someone {date} (no year given)",
     "seenUnknown": "Seen by someone, date unknown",
-    "copiedSeen": "Collected from the web: somebody saw this animal, and it may be lost. If you know it or see it again, please tell the local animal protection office."
+    "copiedSeen": "Collected from the web: somebody saw this animal, and it may be lost. If you know it or see it again, please tell the local animal protection office.",
+    "emptyHere": "{kind}: none in this area, {count} worldwide.",
+    "emptyHereAny": "No matches in this area, {count} worldwide."
   },
   "ja": {
     "pageTitle": "動物マップ｜迷子・保護動物の写真",
@@ -1425,7 +1431,9 @@
     "seenOn": "目撃 {date}",
     "seenDayOnly": "目撃 {date}（年の記載なし）",
     "seenUnknown": "目撃、日付不明",
-    "copiedSeen": "ネットから集めた目撃情報です。迷子かもしれません。心当たりがある、またはまた見かけたら、地域の動物保護窓口に知らせてください。"
+    "copiedSeen": "ネットから集めた目撃情報です。迷子かもしれません。心当たりがある、またはまた見かけたら、地域の動物保護窓口に知らせてください。",
+    "emptyHere": "この範囲に{kind}はいません。世界全体では{count}います。",
+    "emptyHereAny": "この範囲に該当する動物はいません。世界全体では{count}います。"
   },
   "ko": {
     "pageTitle": "유기동물 지도 | 실종·발견 동물 사진",
@@ -1782,7 +1790,9 @@
     "seenOn": "목격 {date}",
     "seenDayOnly": "목격 {date}(연도 없음)",
     "seenUnknown": "목격, 날짜를 알 수 없음",
-    "copiedSeen": "인터넷에서 모은 목격 글입니다. 길을 잃은 동물일 수 있습니다. 아는 동물이거나 다시 보면 지역 동물보호 기관에 알려 주세요."
+    "copiedSeen": "인터넷에서 모은 목격 글입니다. 길을 잃은 동물일 수 있습니다. 아는 동물이거나 다시 보면 지역 동물보호 기관에 알려 주세요.",
+    "emptyHere": "{kind}: 이 범위에는 없고, 전 세계에 {count} 있습니다.",
+    "emptyHereAny": "이 범위에는 일치하는 동물이 없고, 전 세계에 {count} 있습니다."
   },
   "th": {
     "pageTitle": "แผนที่สัตว์จรจัด | ภาพสัตว์หายและสัตว์ที่มีผู้พบ",
@@ -2139,7 +2149,9 @@
     "seenOn": "มีคนเห็น {date}",
     "seenDayOnly": "มีคนเห็น {date} (ไม่ระบุปี)",
     "seenUnknown": "มีคนเห็น ไม่ทราบวันที่",
-    "copiedSeen": "รวบรวมจากอินเทอร์เน็ต: มีคนเห็นสัตว์ตัวนี้และอาจพลัดหลงมา หากรู้จักหรือพบอีก โปรดแจ้งหน่วยงานคุ้มครองสัตว์ในพื้นที่"
+    "copiedSeen": "รวบรวมจากอินเทอร์เน็ต: มีคนเห็นสัตว์ตัวนี้และอาจพลัดหลงมา หากรู้จักหรือพบอีก โปรดแจ้งหน่วยงานคุ้มครองสัตว์ในพื้นที่",
+    "emptyHere": "บริเวณนี้ไม่มี{kind} ทั่วโลกมี {count}",
+    "emptyHereAny": "บริเวณนี้ไม่พบสัตว์ที่ตรงเงื่อนไข ทั่วโลกมี {count}"
   },
   "vi": {
     "pageTitle": "Bản đồ động vật đi lạc | Ảnh động vật đi lạc và được tìm thấy",
@@ -2496,7 +2508,9 @@
     "seenOn": "Có người thấy {date}",
     "seenDayOnly": "Có người thấy {date} (không ghi năm)",
     "seenUnknown": "Có người thấy, không rõ ngày",
-    "copiedSeen": "Tổng hợp từ mạng: có người thấy con vật này, có thể bị lạc. Nếu biết hoặc thấy lại nó, hãy báo cho cơ quan bảo vệ động vật tại địa phương."
+    "copiedSeen": "Tổng hợp từ mạng: có người thấy con vật này, có thể bị lạc. Nếu biết hoặc thấy lại nó, hãy báo cho cơ quan bảo vệ động vật tại địa phương.",
+    "emptyHere": "{kind}: khu vực này không có, toàn thế giới có {count}.",
+    "emptyHereAny": "Khu vực này không có con vật phù hợp, toàn thế giới có {count}."
   },
   "id": {
     "pageTitle": "Peta Hewan Terlantar | Foto hewan hilang dan ditemukan",
@@ -2853,6 +2867,8 @@
     "seenOn": "Terlihat {date}",
     "seenDayOnly": "Terlihat {date} (tanpa tahun)",
     "seenUnknown": "Terlihat, tanggal tidak diketahui",
-    "copiedSeen": "Dikumpulkan dari internet: ada yang melihat hewan ini dan mungkin tersesat. Jika mengenalinya atau melihatnya lagi, beri tahu lembaga perlindungan hewan setempat."
+    "copiedSeen": "Dikumpulkan dari internet: ada yang melihat hewan ini dan mungkin tersesat. Jika mengenalinya atau melihatnya lagi, beri tahu lembaga perlindungan hewan setempat.",
+    "emptyHere": "{kind}: tidak ada di area ini, ada {count} di seluruh dunia.",
+    "emptyHereAny": "Tidak ada hewan yang cocok di area ini, ada {count} di seluruh dunia."
   }
 }
