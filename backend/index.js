@@ -22105,32 +22105,14 @@ app.post('/api/admin/transfer-device', async (req, res) => {
     }
 });
 
-// GET /api/feedback/pending-debug — List bug feedback pending yanhui debug processing
-app.get('/api/feedback/pending-debug', async (req, res) => {
-    const { deviceId, deviceSecret, limit } = req.query;
-    if (!deviceId || !deviceSecret) {
-        return res.status(400).json({ success: false, message: "deviceId and deviceSecret required" });
-    }
-    const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(401).json({ success: false, message: "Invalid credentials" });
-    }
-
-    const list = await feedbackModule.getPendingDebugFeedback(chatPool, limit);
+// GET /api/feedback/pending-debug — List bug feedback pending yanhui debug processing (admin login)
+app.get('/api/feedback/pending-debug', adminAuth, adminCheck, async (req, res) => {
+    const list = await feedbackModule.getPendingDebugFeedback(chatPool, req.query.limit);
     res.json({ success: true, count: list.length, feedback: list });
 });
 
-// POST /api/feedback/:id/debug-result — Save yanhui debug search/analyze result
-app.post('/api/feedback/:id/debug-result', async (req, res) => {
-    const { deviceId, deviceSecret } = req.body;
-    if (!deviceId || !deviceSecret) {
-        return res.status(400).json({ success: false, message: "deviceId and deviceSecret required" });
-    }
-    const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(401).json({ success: false, message: "Invalid credentials" });
-    }
-
+// POST /api/feedback/:id/debug-result — Save yanhui debug search/analyze result (admin login)
+app.post('/api/feedback/:id/debug-result', adminAuth, adminCheck, async (req, res) => {
     const { debugStatus, debugResult } = req.body;
     if (!debugStatus || !['searched', 'analyzed'].includes(debugStatus)) {
         return res.status(400).json({ success: false, message: "debugStatus must be 'searched' or 'analyzed'" });
@@ -22247,17 +22229,11 @@ app.post('/api/feedback/:id/create-issue', async (req, res) => {
     res.json({ success: true, url: issue.url, number: issue.number });
 });
 
-// PATCH /api/feedback/:id — Update feedback status/resolution
-app.patch('/api/feedback/:id', async (req, res) => {
-    const { deviceId, deviceSecret, status, resolution, severity } = req.body;
-
-    if (!deviceId || !deviceSecret) {
-        return res.status(400).json({ success: false, message: "deviceId and deviceSecret required" });
-    }
-    const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(401).json({ success: false, message: "Invalid credentials" });
-    }
+// PATCH /api/feedback/:id — Answer a report: status, severity, reply (an admin device or an admin login).
+// This writes to the person who sent it, and closing the report removes its pictures.
+const adminDeviceOrLogin = (req, res, next) => (requireAdmin(req).ok ? next() : adminAuth(req, res, () => adminCheck(req, res, next)));
+app.patch('/api/feedback/:id', adminDeviceOrLogin, async (req, res) => {
+    const { status, resolution, severity } = req.body;
 
     const fb = await feedbackModule.getFeedbackById(chatPool, parseInt(req.params.id));
     if (!fb) {
