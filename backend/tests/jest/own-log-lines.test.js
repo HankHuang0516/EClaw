@@ -170,4 +170,53 @@ describe('POST /api/transform', () => {
         expect(everyLine()).toContain('preview=\\"own reply');
         expect(everyLine()).not.toContain('reply to the renter');
     });
+
+    describe('forwarding to another entity', () => {
+        const orgChart = require('../../org-chart');
+        const prefs = require('../../device-preferences');
+        const replaced = { ...orgChart };
+        const LONG = 'the numbers for this week are ready and the table has been updated with every row';
+        const superior = { hierarchy: { USER: [1], 1: [0] }, options: { taskForward: true, allForward: true } };
+        const none = { hierarchy: {}, options: { taskForward: false, allForward: false } };
+        const forwarded = category => pools.flatMap(pool => pool.query.mock.calls)
+            .filter(([sql, params]) => /INSERT INTO server_logs/.test(sql) && params[1] === category).map(([, params]) => params[2]);
+        let entity;
+
+        beforeEach(() => {
+            require('../../db').getChannelAccountByKey = jest.fn(async () => ({ id: 1, device_id: OWN, channel_api_key: 'synthetic-key' }));
+            entity = app.devices[OWN].entities[0];
+            Object.assign(entity, { bindingType: 'channel', channelAccountId: 1 });
+            app.devices[OWN].entities[1] = { ...entity, entityId: 1, isBound: true };
+            const { getSuperior, effectiveAllForward } = jest.requireActual('../../org-chart');
+            Object.assign(orgChart, { getSuperior, effectiveAllForward });
+            jest.spyOn(prefs, 'getPrefs').mockResolvedValue({ commander_forward_fallback_enabled: true });
+        });
+        afterEach(() => {
+            entity.rental_status = null;
+            delete app.devices[OWN].entities[1];
+            jest.restoreAllMocks();
+            delete orgChart.effectiveAllForward;
+            Object.assign(orgChart, replaced);
+        });
+
+        it.each([
+            ['org_forward', superior, LONG],
+            ['org_forward_fallback', none, LONG],
+            ['org_forward_skip', superior, 'ok thanks'],
+        ])('%s names the text of its own reply and not of a reply to the renter', async (category, chart, message) => {
+            jest.spyOn(orgChart, 'getOrgChart').mockResolvedValue(chart);
+            const reply = async text => {
+                const { status } = await request(server).post('/api/channel/message').set('Host', 'localhost')
+                    .send({ channel_api_key: 'synthetic-key', deviceId: OWN, entityId: 0, botSecret, state: 'IDLE', message: text });
+                expect(status).toBe(200);
+                await new Promise(resolve => setTimeout(resolve, 50));
+            };
+            await reply(message);
+            expect(forwarded(category)).toEqual([expect.stringContaining(message.slice(0, 40))]);
+            entity.rental_status = 'leased_out';
+            await reply(`${message} 2`);
+            expect(forwarded(category)[1]).toContain(RENTAL_REPLY);
+            expect(forwarded(category)[1]).not.toContain(message.slice(0, 9));
+        });
+    });
 });
