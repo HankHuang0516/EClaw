@@ -114,7 +114,7 @@
                         <label data-i18n="invite_qr_code_label" for="qrgCodeInput">Invite code</label>
                         <input id="qrgCodeInput" type="text" maxlength="12" placeholder="ABCDEF" autocomplete="off" spellcheck="false" inputmode="latin" aria-describedby="qrgCodeHelp qrgStatusDetail">
                     </div>
-                    <div class="qrg-helper" id="qrgCodeHelp">Letters and numbers only. The preview uses a placeholder until a code is available.</div>
+                    <div class="qrg-helper" id="qrgCodeHelp" data-i18n="invite_qr_helper_empty">Letters and numbers only. The preview uses a placeholder until a code is available.</div>
                 </div>
                 <div class="qrg-sizes" role="group" aria-label="Image size">
                     <button type="button" class="qrg-size-btn active" data-size="600" aria-pressed="true" data-i18n="invite_qr_size_mobile">Mobile 600×600</button>
@@ -133,7 +133,7 @@
             <section class="qrg-output" aria-labelledby="qrgPreviewTitle">
                 <div class="qrg-preview-wrap">
                     <div class="qrg-preview-head">
-                        <h2 id="qrgPreviewTitle">Preview</h2>
+                        <h2 id="qrgPreviewTitle" data-i18n="common_preview">Preview</h2>
                         <span class="qrg-preview-meta" id="qrgPreviewMeta">600×600 PNG</span>
                     </div>
                     <div class="qrg-preview-stage" id="qrgPreviewStage" aria-busy="false">
@@ -161,12 +161,30 @@
     <script src="shared/footer.js"></script>
     <script>if (typeof AndroidBridge !== 'undefined' || /EClawAndroid|EClawIOS/i.test(navigator.userAgent)) window.__blockAiChatWidget = true;</script>
     <script src="shared/ai-chat.js"></script>
+    <script src="shared/qrcode-generator.js"></script>
 
     <script>
+        // "Share settings" heading added for #1033 (no i18n.js key yet; helper text
+        // reuses invite_qr_helper_empty and Preview reuses common_preview from shared/i18n.js).
         (function() {
-            const QR_LIB_URL = 'https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js';
+            const QRG_SHARE_SETTINGS = {
+                en: 'Share settings', zh: '分享設定', 'zh-TW': '分享設定', 'zh-CN': '分享设置',
+                ja: '共有設定', ko: '공유 설정', th: 'การตั้งค่าการแชร์', vi: 'Cài đặt chia sẻ',
+                id: 'Pengaturan berbagi', fr: 'Paramètres de partage', es: 'Ajustes de compartir',
+                de: 'Freigabeeinstellungen', pt: 'Configurações de compartilhamento',
+                ms: 'Tetapan perkongsian', hi: 'शेयर सेटिंग्स', ar: 'إعدادات المشاركة'
+            };
+            function applyShareSettingsTitle() {
+                const el = document.getElementById('qrgControlsTitle');
+                if (!el) return;
+                const lang = (typeof i18n !== 'undefined' && i18n.lang) || 'en';
+                el.textContent = QRG_SHARE_SETTINGS[lang] || QRG_SHARE_SETTINGS.en;
+            }
+            applyShareSettingsTitle();
+            if (typeof i18n !== 'undefined' && i18n.onLanguageChange) i18n.onLanguageChange(applyShareSettingsTitle);
+        })();
+        (function() {
             const SHARE_BASE = 'https://eclawbot.com/invite/';
-            let qrLibPromise = null;
             let cachedQrBitmap = null;
             let cachedQrForUrl = null;
             let currentSize = 600;
@@ -230,20 +248,6 @@
                 btn._qrgLabelTimer = setTimeout(() => { btn.textContent = original; }, 1600);
             }
 
-            function loadQrLib() {
-                if (qrLibPromise) return qrLibPromise;
-                qrLibPromise = new Promise((resolve, reject) => {
-                    if (typeof QRCode !== 'undefined') return resolve();
-                    const s = document.createElement('script');
-                    s.src = QR_LIB_URL;
-                    s.async = true;
-                    s.onload = () => resolve();
-                    s.onerror = () => reject(new Error('QR library failed to load'));
-                    document.head.appendChild(s);
-                });
-                return qrLibPromise;
-            }
-
             function sanitizeCode(raw) {
                 return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
             }
@@ -262,14 +266,27 @@
             async function getQrBitmap(url, pxSize) {
                 const key = `${url}|${pxSize}`;
                 if (cachedQrForUrl === key && cachedQrBitmap) return cachedQrBitmap;
-                await loadQrLib();
+                if (typeof qrcode === 'undefined') throw new Error('QR library failed to load');
+                const qr = qrcode(0, 'M');
+                qr.addData(url);
+                qr.make();
                 const tmp = document.createElement('canvas');
-                await QRCode.toCanvas(tmp, url, {
-                    width: pxSize,
-                    margin: 1,
-                    color: { dark: '#0D0D1A', light: '#FFFFFF' },
-                    errorCorrectionLevel: 'M'
-                });
+                tmp.width = pxSize;
+                tmp.height = pxSize;
+                const tctx = tmp.getContext('2d');
+                const count = qr.getModuleCount();
+                const quiet = 1;
+                const cell = pxSize / (count + quiet * 2);
+                tctx.fillStyle = '#FFFFFF';
+                tctx.fillRect(0, 0, pxSize, pxSize);
+                tctx.fillStyle = '#0D0D1A';
+                for (let r = 0; r < count; r++) {
+                    for (let c = 0; c < count; c++) {
+                        if (qr.isDark(r, c)) {
+                            tctx.fillRect((c + quiet) * cell, (r + quiet) * cell, Math.ceil(cell), Math.ceil(cell));
+                        }
+                    }
+                }
                 cachedQrBitmap = tmp;
                 cachedQrForUrl = key;
                 return tmp;
