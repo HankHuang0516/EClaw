@@ -67,6 +67,7 @@ const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
 const hubRelay = require('./aihankapps-hub-relay');
 const hubFeedbackInbox = require('./aihankapps-hub-feedback-inbox');
+const hubSupportMail = require('./aihankapps-hub-support-mail');
 const hubSecrets = require('./aihankapps-hub-secrets');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
@@ -993,6 +994,9 @@ function createRouters(options) {
     hubFeedbackInbox.mount(api, { getPool, readOnly, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         sessionIdentity: req => passcodeLogin.identityOf(req), isAdmin: hubAdmin, getHolder: () => hubCommander.currentHolder(getPool()),
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
+    // 客服信箱: POST /support-mail takes the mail program's signed copy of a message, keeps the masked text only, and the
+    // inbox above lists it as `supportMail`. The signature is the only credential; see aihankapps-hub-support-mail.js.
+    hubSupportMail.mount(api, { getPool, isReady, env: options.gatewayEnv, now: options.now });
     // Hank 存在後台的值 (2026-12-24): GET/HEAD /secrets[/<name>] answers this service's `hank_muse_*` variables to a hub
     // passcode (not duet-ro, not the browser session). Read-only, nothing else in the environment is reachable; see
     // aihankapps-hub-secrets.js.
