@@ -1507,6 +1507,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             const response = await publicSend(account.callback_url, {
                 method: 'POST',
                 headers,
+                keepPost: true,
                 credentialsFollow: true,
                 body: bodyStr,
                 signal: AbortSignal.timeout(10000)

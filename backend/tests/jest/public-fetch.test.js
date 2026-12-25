@@ -155,13 +155,32 @@ describe('publicFetch reads a page', () => {
 describe('publicSend to a bot', () => {
     const credentials = { Authorization: 'Bearer synthetic', 'X-Callback-Token': 'synthetic', 'Content-Type': 'application/json' };
     const send = (url, options) => publicSend(url, { method: 'POST', headers: credentials, body: '{"text":"hi"}', signal: AbortSignal.timeout(5000), ...options });
-    test.each([301, 302, 303, 307, 308])('%i: arrives as POST with the same body and credentials', async status => {
+    const got = () => opened.splice(0).map(o => [o.method, o.body, o.headers['content-type'], o.headers.authorization, o.headers['x-callback-token']]);
+    const POST = ['POST', '{"text":"hi"}', 'application/json', 'Bearer synthetic', 'synthetic'], GET = ['GET', '', undefined, 'Bearer synthetic', 'synthetic'];
+    test.each([[301, GET], [302, GET], [303, GET], [307, POST], [308, POST]])('%i: goes on as fetch does, or as POST when asked to', async (status, second) => {
         Object.assign(pages, { '/hook': to('/hook/', status), '/hook/': page('ok') });
         expect((await send(at('a.test', '/hook'))).ok).toBe(true);
-        expect(opened.map(o => [o.method, o.body, o.headers.authorization, o.headers['x-callback-token']])).toEqual(Array(2).fill(['POST', '{"text":"hi"}', 'Bearer synthetic', 'synthetic']));
+        expect(got()).toEqual([POST, second]);
+        expect((await send(at('a.test', '/hook'), { keepPost: true })).ok).toBe(true);
+        expect(got()).toEqual([POST, POST]);
+    });
+    test('once it is a GET it stays one', async () => {
+        Object.assign(pages, { '/hook': to('/a', 302), '/a': to('/b', 307), '/b': page('ok') });
+        await send(at('a.test', '/hook'));
+        expect(got()).toEqual([POST, GET, GET]);
+    });
+    test('a server that points at its result page and takes only GET there: the push has arrived', async () => {
+        pages['/exec'] = to('/result', 302);
+        pages['/result'] = (req, res) => page(req.method, 'text/plain', req.method === 'GET' ? 200 : 405)(req, res);
+        expect((await send(at('a.test', '/exec'))).status).toBe(200);
+    });
+    test('who asks for what', () => {
+        const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
+        expect(read('channel-api.js').match(/keepPost: true/g)).toHaveLength(1);
+        expect(read('index.js')).not.toMatch(/keepPost/);
     });
     test('credentials go to another host only when asked for', async () => {
-        Object.assign(pages, { '/hook': to(at('b.test', '/new')), '/new': to('/newer'), '/newer': page('ok') });
+        Object.assign(pages, { '/hook': to(at('b.test', '/new'), 307), '/new': to('/newer', 308), '/newer': page('ok') });
         const seen = () => opened.splice(0).map(o => [o.headers.authorization, o.headers['x-callback-token'], o.headers['content-type'], o.body]);
         const all = ['Bearer synthetic', 'synthetic', 'application/json', '{"text":"hi"}'], none = [undefined, undefined, 'application/json', '{"text":"hi"}'];
         await send(at('a.test', '/hook'));

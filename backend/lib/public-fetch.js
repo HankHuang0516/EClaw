@@ -40,18 +40,22 @@ function create(isPublic = isPublicAddress) {
         return found;
     }
 
-    /** Goes to url and on through redirects. send(url, addresses, leftHost) makes one request; leftHost: no longer where it started. */
+    /**
+     * Goes to url and on through redirects. send(url, addresses, { leftHost, turned }) makes one request; leftHost: no longer where it
+     * started; turned: a 301, 302 or 303 was on the way.
+     */
     async function walk(url, signal, send) {
-        let next = new URL(url), leftHost = false;
+        let next = new URL(url), leftHost = false, turned = false;
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
             if (next.protocol !== 'http:' && next.protocol !== 'https:') throw problem('UNSUPPORTED_URL', 'Only http/https URLs supported');
-            const response = await send(next.href, await before(signal, resolvePublic(next.hostname)), leftHost);
+            const response = await send(next.href, await before(signal, resolvePublic(next.hostname)), { leftHost, turned });
             const location = REDIRECT.has(response.status) && response.headers.get('location');
             if (!location) return response;
             await response.body?.cancel();
             const to = new URL(location, next);
             // The same host over https is still the same place.
             if (to.origin !== next.origin && !(to.hostname === next.hostname && to.protocol === 'https:')) leftHost = true;
+            if (response.status < 304) turned = true;
             next = to;
         }
         throw problem('TOO_MANY_REDIRECTS', 'Too many redirects');
@@ -72,12 +76,18 @@ function create(isPublic = isPublicAddress) {
     }
 
     /**
-     * fetch() to a bot's own server: method and body stay the same through redirects. Credential headers are for the host the bot gave us;
-     * credentialsFollow hands them on to where it redirects as well.
+     * fetch() to a bot's own server. As in fetch, a POST goes on as GET without its body after 301, 302 and 303 (a server that is done and
+     * points at a result page) and as it was after 307 and 308; keepPost: as it was after all of them. Credential headers are for the host
+     * the bot gave us; credentialsFollow hands them on to where it redirects as well.
      */
-    function publicSend(url, { headers = {}, credentialsFollow = false, signal, ...options } = {}) {
-        const without = Object.fromEntries(Object.entries(headers).filter(([name]) => !/^(?:authorization|cookie|x-api-key|x-callback-token)$/i.test(name)));
-        return walk(url, signal, (href, _, leftHost) => fetch(href, { ...options, signal, headers: leftHost && !credentialsFollow ? without : headers, redirect: 'manual' }));
+    function publicSend(url, { method = 'GET', body, headers = {}, keepPost = false, credentialsFollow = false, signal } = {}) {
+        const without = (names, all) => Object.fromEntries(Object.entries(all).filter(([name]) => !names.test(name)));
+        return walk(url, signal, (href, _, { leftHost, turned }) => {
+            const asGet = turned && !keepPost;
+            let sent = leftHost && !credentialsFollow ? without(/^(?:authorization|cookie|x-api-key|x-callback-token)$/i, headers) : headers;
+            if (asGet) sent = without(/^content-/i, sent);
+            return fetch(href, { method: asGet ? 'GET' : method, body: asGet ? undefined : body, headers: sent, signal, redirect: 'manual' });
+        });
     }
     return { publicFetch, publicSend };
 }
