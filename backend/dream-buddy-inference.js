@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
+const { isProductionRuntime } = require('./lib/runtime-env');
 
 const APP_ID = 'dream-buddy';
 const HEARTBEAT_MS = 30_000;
@@ -546,7 +547,7 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
     }
 
     diagnostics.use((req, res, next) => {
-        if (process.env.NODE_ENV === 'production' && process.env.RAILWAY_ENVIRONMENT !== 'debug') {
+        if (isProductionRuntime()) {
             return fail(res, 404, 'not_found');
         }
         next();

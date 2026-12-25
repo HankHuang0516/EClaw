@@ -86,8 +86,8 @@ describe('revocable lasting server-checked demo shares', () => {
             expect(result.body).toEqual({ success: true, counts: { assets: 4, shares: 1 } });
             process.env.NODE_ENV = 'production';
             expect((await admin(request(app).get('/api/debug/taaze-demo-share'))).status).toBe(404);
-            process.env.RAILWAY_ENVIRONMENT = 'debug';
-            expect((await admin(request(app).get('/api/debug/taaze-demo-share'))).body).toEqual(result.body);
+            process.env.NODE_ENV = 'test'; process.env.RAILWAY_ENVIRONMENT = 'debug';
+            expect((await admin(request(app).get('/api/debug/taaze-demo-share'))).status).toBe(404);
         } finally {
             if (savedNode === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedNode;
             if (savedRailway === undefined) delete process.env.RAILWAY_ENVIRONMENT; else process.env.RAILWAY_ENVIRONMENT = savedRailway;

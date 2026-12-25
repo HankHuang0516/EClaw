@@ -125,8 +125,10 @@ function requireAdmin(req, opts = {}) {
     return { ok: true, deviceId };
 }
 
+const { isProductionRuntime } = require('./lib/runtime-env');
 const app = express();
 app.disable('x-powered-by');  // hide server technology from crawlers/attackers
+if (isProductionRuntime()) app.set('env', 'production'); // Express default error page: short message only
 app.set('trust proxy', 1); // Railway reverse proxy — makes req.ip, req.protocol accurate
 app.use(compression());    // gzip/deflate all responses — reduces egress 60-80%
 const httpServer = http.createServer(app);
@@ -272,15 +274,15 @@ app.use(cors({
     },
     credentials: true
 }));
-// Shared check for the whole /api/debug namespace: disabled in production and on
-// every Railway environment (Issue #1595). Express runs handlers in registration
+// Shared check for the debug namespaces: disabled in production and on every
+// Railway environment (Issue #1595). Express runs handlers in registration
 // order, so keep this above every route and router (debug-routes-gate.test.js).
-app.use('/api/debug', (req, res, next) => {
-    if (process.env.RAILWAY_ENVIRONMENT || process.env.NODE_ENV === 'production') {
-        return res.status(404).json({ error: 'Not found' });
-    }
+const debugNamespaceCheck = (req, res, next) => {
+    if (isProductionRuntime()) return res.status(404).json({ error: 'Not found' });
     next();
-});
+};
+app.use('/api/debug', debugNamespaceCheck);
+app.use('/api/rental/debug', debugNamespaceCheck);
 app.use('/api/ai-support/chat', express.json({ limit: '10mb' }));
 app.use('/api/mission/dashboard', express.json({ limit: '5mb' }));
 // Capability paths terminate before analytics/static. Late-bound existing
@@ -1134,9 +1136,6 @@ const BUILD_HASH = (
     ''
 );
 const BUILD_TIME = new Date().toISOString();
-
-const isProductionRuntime = () =>
-    process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT);
 
 // Pretty URL: /portal/bot/:entityId/about → serve about.html (JS reads entityId from path)
 app.get('/portal/bot/:entityId/about', (req, res, next) => {
@@ -17804,7 +17803,7 @@ app.post('/api/debug/reset', (req, res) => {
 
     // Dev-only localhost bypass; production always requires ADMIN_SECRET (issue #2024).
     const isLocalhost = req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1';
-    const isProduction = process.env.NODE_ENV === 'production' || !!process.env.RAILWAY_ENVIRONMENT;
+    const isProduction = isProductionRuntime();
     const localhostBypass = isLocalhost && !isProduction;
 
     if (!localhostBypass && (!expectedToken || !adminToken || !safeEqual(adminToken, expectedToken))) {
@@ -18006,7 +18005,7 @@ function verifyAdmin(req) {
     // Dev-only: localhost bypass disabled in production to prevent proxy/header
     // spoofing bypassing admin auth (issue #2024). Production always requires
     // ADMIN_SECRET to be set AND presented.
-    const isProduction = process.env.NODE_ENV === 'production' || !!process.env.RAILWAY_ENVIRONMENT;
+    const isProduction = isProductionRuntime();
     if (isLocalhost && !isProduction) return true;
     if (!expectedToken || !adminToken) return false;
     return safeEqual(adminToken, expectedToken);

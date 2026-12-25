@@ -3,6 +3,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { rateLimit } = require('express-rate-limit');
 const extractCreds = require('./extract-creds');
+const { isProductionRuntime } = require('./lib/runtime-env');
 const KEY_URL = 'https://www.gstatic.com/admob/reward/verifier-keys.json';
 const UNITS = { ios: '6438262242', android: '9855772231' };
 let keyFlight;
@@ -107,7 +108,7 @@ module.exports = function createAdsRouter({ getDevices, getPool, isReady = () =>
     // owner as well, and never expose challenge tokens or signed callback data.
     const diagnostics = express.Router();
     diagnostics.use((req, res, next) => {
-        if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT) {
+        if (isProductionRuntime()) {
             return res.status(404).json({ success: false, error: 'not_found' });
         }
         next();

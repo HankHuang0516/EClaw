@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { isProductionRuntime } = require('./lib/runtime-env');
 const APP_ID = 'paper-flick-soldiers';
 const PAGE_SIZE = 50;
 const MAX_ID = 9223372036854775807n;
@@ -67,7 +68,7 @@ function createRouter(getPool, authMiddleware, adminMiddleware) {
 function createDebugRouter(getPool, authMiddleware, adminMiddleware) {
     const router = express.Router();
     router.use((req, res, next) => {
-        if (process.env.RAILWAY_ENVIRONMENT || process.env.NODE_ENV === 'production') {
+        if (isProductionRuntime()) {
             return res.status(404).json({ success: false, error: 'not_found' });
         }
         next();

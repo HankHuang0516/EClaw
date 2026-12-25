@@ -2536,7 +2536,7 @@ module.exports = function rentalFactory({ authMiddleware, softAuthMiddleware, ad
 
     // ── Debug: ghost entity cleanup (BUG-D3) ──
     router.post('/debug/cleanup-ghosts', authMiddleware, async (req, res) => { try {
-        const deviceId = req.user?.deviceId || req.body?.deviceId;
+        const deviceId = req.user?.deviceId;
         if (!deviceId) return res.json({ success: false, error: 'deviceId required' });
         const dev = _interviewDeps.devices?.[deviceId];
         if (!dev) return res.status(404).json({ success: false, error: 'device_not_found' });

@@ -72,7 +72,7 @@ EClaw has user-facing marketing / info pages (`/features`, `/info`, promo landin
 New security/data logic needs a corresponding `/api/debug/<feature>` endpoint so future incidents can inspect raw state without SSH to Railway.
 
 - Path convention: `GET /api/debug/<feature-name>` under the existing `/api/debug/*` namespace.
-- **Gate**: one shared check near the top of `backend/index.js` covers the whole `/api/debug/*` namespace; it returns 404 when `NODE_ENV === 'production'` or any `RAILWAY_ENVIRONMENT` is set. Keep it above every route (`debug-routes-gate.test.js` checks this). Do NOT attempt to expose it in prod — use the audit endpoint (owner-secret gated) for prod introspection instead.
+- **Gate**: one shared check near the top of `backend/index.js` covers the whole `/api/debug/*` and `/api/rental/debug/*` namespaces; it returns 404 when `isProductionRuntime()` (`backend/lib/runtime-env.js`: `NODE_ENV === 'production'` or any `RAILWAY_ENVIRONMENT`) is true. Use that function for every environment check. Keep it above every route (`debug-routes-gate.test.js` checks this). Do NOT attempt to expose it in prod — use the audit endpoint (owner-secret gated) for prod introspection instead.
 - Response: raw rows / state, never redacted values unless the redaction itself is what's being tested.
 - Pair every new audit row type with a debug endpoint that can dump the last N rows for any device.
 

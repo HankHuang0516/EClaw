@@ -1,7 +1,7 @@
 /**
  * 除錯路由統一走同一道檢查。
  *
- * Every route in the /api/debug namespace goes through the one shared check in
+ * Every route in the debug namespaces goes through the one shared check in
  * index.js. Express runs handlers in registration order, so this suite walks the
  * real router stack and sends one anonymous request to each route. A debug route
  * added above the check, or inside a router mounted above it, fails here.
@@ -24,14 +24,14 @@ const path = require('path');
 const request = require('supertest');
 
 const BACKEND = path.join(__dirname, '../..');
-const NAMESPACE = '/api/debug';
+const NAMESPACES = ['/api/debug', '/api/rental/debug'];
 const SHARED_BODY = { error: 'Not found' };
 
 let app;
 let routes;
 let savedEnv;
 
-const inNamespace = (p) => p === NAMESPACE || p.startsWith(`${NAMESPACE}/`);
+const inside = (p, namespace) => p === namespace || p.startsWith(`${namespace}/`);
 
 // Express 4 keeps only the compiled pattern of a mount path; turn it back into text.
 function mountPath(layer) {
@@ -89,7 +89,7 @@ function sourceRegistrations() {
 
 beforeAll(() => {
     app = require('../../index');
-    routes = walk(app._router.stack).filter((r) => inNamespace(r.path));
+    routes = walk(app._router.stack).filter((r) => NAMESPACES.some((n) => inside(r.path, n)));
 });
 
 afterAll(async () => {
@@ -116,10 +116,12 @@ describe('除錯路由統一走同一道檢查', () => {
         expect(missing).toEqual([]);
     });
 
-    it('共用檢查排在所有除錯路由之前，而且只登記一次', () => {
-        const shared = routes.filter((r) => r.mount && r.path === NAMESPACE);
+    it.each(NAMESPACES)('%s：共用檢查排在所有除錯路由之前，而且只登記一次', (namespace) => {
+        const own = routes.filter((r) => inside(r.path, namespace));
+        const shared = own.filter((r) => r.mount && r.path === namespace);
         expect(shared).toHaveLength(1);
-        expect(routes[0]).toBe(shared[0]);
+        expect(own[0]).toBe(shared[0]);
+        expect(own.length).toBeGreaterThan(1);
     });
 
     it.each([
@@ -129,7 +131,8 @@ describe('除錯路由統一走同一道檢查', () => {
         delete process.env.RAILWAY_ENVIRONMENT;
         Object.assign(process.env, env);
         const unexpected = [];
-        for (const route of [...routes, { method: 'get', path: `${NAMESPACE}/not-registered` }]) {
+        const unregistered = NAMESPACES.map((n) => ({ method: 'get', path: `${n}/not-registered` }));
+        for (const route of [...routes, ...unregistered]) {
             const url = route.path.replace(/:[^/]+/g, 'none');
             const res = await request(app)[route.method](url).set('Host', 'localhost');
             if (res.status !== 404 || JSON.stringify(res.body) !== JSON.stringify(SHARED_BODY)) {
