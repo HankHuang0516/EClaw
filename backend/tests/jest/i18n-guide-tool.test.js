@@ -67,3 +67,92 @@ describe('writing', () => {
 test('"key = text" lines keep an = in the text and skip headings', () => {
     expect(parseLines('## page\r\na = x = y\r\n\r\nb = <a href="z">z</a>')).toEqual({ a: 'x = y', b: '<a href="z">z</a>' });
 });
+
+// ── No hardcoded Chinese on the Codex Channel guide page (board #1175) ────────
+// The page's Chinese must live in i18n.js behind a data-i18n key (or data-i18n-alt
+// for an image alt), so switching language never shows Chinese. Code blocks and
+// <code>/<pre> are never translated (see docs/i18n-guide.md) and are excluded.
+describe('Codex Channel guide page has no hardcoded Chinese', () => {
+    const loadI18n = require('./helpers/load-i18n');
+    const LANGS = ['en', 'zh', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'fr', 'es', 'de', 'pt', 'ms', 'hi', 'ar'];
+    const HAN = /[\u3400-\u9fff]/;
+    const html = fs.readFileSync(path.join(__dirname, '../../public/portal/info.html'), 'utf8');
+    const { TRANSLATIONS } = loadI18n();
+
+    // Chinese text is covered when it sits inside an element carrying data-i18n*.
+    // Code blocks and <code>/<pre> hold code and are excluded, not translated.
+    function uncoveredChinese(panelHtml) {
+        const clean = panelHtml
+            .replace(/<div class="code-block">[\s\S]*?<\/div>/g, m => ' '.repeat(m.length))
+            .replace(/<code\b[^>]*>[\s\S]*?<\/code>/g, m => ' '.repeat(m.length))
+            .replace(/<pre\b[^>]*>[\s\S]*?<\/pre>/g, m => ' '.repeat(m.length));
+        const tokens = clean.split(/(<[^>]+>)/);
+        const stack = [];
+        const uncovered = [];
+        for (const tok of tokens) {
+            if (!tok) continue;
+            if (tok.startsWith('<')) {
+                if (tok.startsWith('</')) { stack.pop(); continue; }
+                if (tok.startsWith('<!--') || tok.endsWith('/>')) continue;
+                stack.push({ covered: /data-i18n/.test(tok) });
+            } else if (HAN.test(tok) && !stack.some(el => el.covered)) {
+                uncovered.push(tok.trim());
+            }
+        }
+        return uncovered;
+    }
+
+    function panelHtml(id) {
+        const start = html.indexOf(`id="${id}"`);
+        const open = html.lastIndexOf('<div', start);
+        let depth = 0;
+        const re = /<(\/?)div\b[^>]*>/g;
+        re.lastIndex = open;
+        let m;
+        while ((m = re.exec(html))) {
+            depth += m[1] ? -1 : 1;
+            if (depth === 0) return html.slice(open, re.lastIndex);
+        }
+        throw new Error(`panel ${id} not closed`);
+    }
+
+    test('Codex Channel page: no Chinese outside data-i18n elements and code blocks', () => {
+        expect(uncoveredChinese(panelHtml('guide-codex-channel'))).toEqual([]);
+    });
+
+    // Commands are shown as they are in every language, so they must not carry Chinese either.
+    test('Codex Channel page: no Chinese inside code blocks', () => {
+        const blocks = panelHtml('guide-codex-channel').match(/<div class="code-block">[\s\S]*?<\/div>/g) || [];
+        expect(blocks.length).toBeGreaterThan(0);
+        expect(blocks.filter(b => HAN.test(b))).toEqual([]);
+    });
+
+    // Arabic reads right to left, commands do not: "-H" and "\\" would jump to the wrong side.
+    test('code blocks stay left to right on Arabic pages', () => {
+        const css = fs.readFileSync(path.join(__dirname, '../../public/portal/shared/style.css'), 'utf8');
+        const rule = css.match(/\[dir="rtl"\] :is\(pre, \.code-block, code[^{]*\{([^}]*)\}/);
+        expect(rule).not.toBeNull();
+        expect(rule[1]).toMatch(/direction:\s*ltr/);
+    });
+
+    test('Codex Channel page: every key exists in all 15 languages', () => {
+        const pages = pagesOf(html);
+        const codex = pages.find(p => p.id === 'guide-codex-channel');
+        expect(codex).toBeDefined();
+        expect(codex.keys.length).toBeGreaterThan(0);
+        for (const key of codex.keys) {
+            for (const lang of LANGS) {
+                expect(TRANSLATIONS[lang][key]).toBeDefined();
+            }
+        }
+    });
+
+    test('quickstart slide alt texts are wired for translation', () => {
+        for (const key of ['qs_slide_quickstart_alt', 'qs_slide_performance_alt', 'qs_slide_integration_alt']) {
+            expect(html).toContain(`data-i18n-alt="${key}"`);
+            for (const lang of LANGS) {
+                expect(TRANSLATIONS[lang][key]).toBeDefined();
+            }
+        }
+    });
+});

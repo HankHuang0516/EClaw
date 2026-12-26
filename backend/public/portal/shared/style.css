@@ -1902,7 +1902,7 @@ a:hover { text-decoration: underline; }
 
 /* Code, email and web addresses, IDs, file names, links between IDs, timelines and the org chart read from left to right
    in every language. Where they do not fit, the end is cut off and the beginning stays. */
-[dir="rtl"] :is(pre, code, kbd, samp, .rc-route, .entity-xp-text, #autoTimeline, .org-tree, .nav-user .email, #accountEmail,
+[dir="rtl"] :is(pre, .code-block, code, kbd, samp, .rc-route, .entity-xp-text, #autoTimeline, .org-tree, .nav-user .email, #accountEmail,
     .msg-link, .invite-cta-code, .detail-code, .agent-code, .inv-code, .inv-funnel-code, .binding-code, .mention-code,
     .var-key, .var-row-key, .channel-key-box, .note-modal-id, .entity-modal-id, .r2-file-name, .file-preview-name,
     .ent-demo-file-name, .score-top, .copy-box, input[type="email"], input[type="url"], .key-bar input) {
@@ -1910,7 +1910,7 @@ a:hover { text-decoration: underline; }
     unicode-bidi: isolate;
 }
 
-[dir="rtl"] :is(pre, .copy-box) {
+[dir="rtl"] :is(pre, .code-block, .copy-box) {
     text-align: left;
 }
 

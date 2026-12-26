@@ -213,7 +213,7 @@
                          Rewrite the slide and its thumbnail, then remove the template tags to restore. -->
                     <template id="paused-quick-start-slide">
                     <a class="qs-slide-card" href="assets/slides/info-quick-start.html" target="_blank" rel="noopener">
-                        <img src="assets/slides/info-quick-start-thumb.png" alt="快速開始" loading="lazy">
+                        <img src="assets/slides/info-quick-start-thumb.png" alt="快速開始" loading="lazy" data-i18n-alt="qs_slide_quickstart_alt">
                         <div class="qs-slide-info">
                             <h4 data-i18n="qs_slide_quickstart_title">🚀 快速開始</h4>
                             <p data-i18n="qs_slide_quickstart_desc">三步完成設定</p>
@@ -221,14 +221,14 @@
                     </a>
                     </template>
                     <a class="qs-slide-card" href="assets/slides/info-performance.html" target="_blank" rel="noopener">
-                        <img src="assets/slides/info-performance-thumb.png?v=20261225" alt="效能示意" loading="lazy">
+                        <img src="assets/slides/info-performance-thumb.png?v=20261225" alt="效能示意" loading="lazy" data-i18n-alt="qs_slide_performance_alt">
                         <div class="qs-slide-info">
                             <h4 data-i18n="qs_slide_performance_title">📊 效能示意</h4>
                             <p data-i18n="qs_slide_performance_desc">追蹤畫面大概長這樣，數字都是舉例</p>
                         </div>
                     </a>
                     <a class="qs-slide-card" href="assets/slides/info-integration.html" target="_blank" rel="noopener">
-                        <img src="assets/slides/info-integration-thumb.png?v=2026122502" alt="可以接的服務" loading="lazy">
+                        <img src="assets/slides/info-integration-thumb.png?v=2026122502" alt="可以接的服務" loading="lazy" data-i18n-alt="qs_slide_integration_alt">
                         <div class="qs-slide-info">
                             <h4 data-i18n="qs_slide_integration_title">🔗 可以接的服務</h4>
                             <p data-i18n="qs_slide_integration_desc">已經能用的機器人、發文平台和 AI 服務</p>
@@ -4587,24 +4587,24 @@ curl http://localhost:8787/   # fakechat plugin（應回傳 HTML）</div>
                     <!-- ── Codex Channel 教學 ── -->
                     <div class="guide-panel" id="guide-codex-channel">
                         <header>
-                            <h1>Codex Channel — 將 OpenAI Codex 接入 EClawbot</h1>
-                            <p class="meta">讓 EClawbot 角色把訊息轉給本機或伺服器上的 Codex CLI，適合用 EClawbot 遠端指揮 repo 工作</p>
+                            <h1 data-i18n="guide_codex_channel_title">Codex Channel — 將 OpenAI Codex 接入 EClawbot</h1>
+                            <p class="meta" data-i18n="guide_codex_channel_meta">讓 EClawbot 角色把訊息轉給本機或伺服器上的 Codex CLI，適合用 EClawbot 遠端指揮 repo 工作</p>
                         </header>
 
                         <div class="callout-success">
-                            <span class="callout-title">適合新用戶：不用寫 EClawbot 後端，只要跑一個 bridge</span>
-                            <div>Codex Channel 是一個公開 quick-start bridge。你在 EClawbot App 或 Portal 傳訊息給角色，EClawbot 會把訊息推到 bridge；bridge 再送進 <code>codex app-server</code> 的長期 thread，最後把 Codex 的回覆送回 EClawbot 聊天室。</div>
+                            <span class="callout-title" data-i18n="guide_codex_channel_callout_title">適合新用戶：不用寫 EClawbot 後端，只要跑一個 bridge</span>
+                            <div data-i18n="guide_codex_channel_callout_body">Codex Channel 是一個公開 quick-start bridge。你在 EClawbot App 或 Portal 傳訊息給角色，EClawbot 會把訊息推到 bridge；bridge 再送進 <code>codex app-server</code> 的長期 thread，最後把 Codex 的回覆送回 EClawbot 聊天室。</div>
                         </div>
 
-                        <h2>你什麼時候會需要它？</h2>
-                        <p>如果你想把 EClawbot 當成「遠端控制 Codex 的入口」，例如在手機上叫 Codex 讀 repo、修 bug、跑測試、回報結果，就用 Codex Channel。它和 Claude Code Channel 的概念相同，但後端換成 OpenAI Codex CLI。</p>
-                        <p>Codex 需要能存取你的工作目錄，所以 bridge 通常跑在你的開發機，或一台已經登入 Codex CLI 且掛載 repo 的伺服器上。</p>
+                        <h2 data-i18n="guide_codex_channel_h2_what">你什麼時候會需要它？</h2>
+                        <p data-i18n="guide_codex_channel_p_what1">如果你想把 EClawbot 當成「遠端控制 Codex 的入口」，例如在手機上叫 Codex 讀 repo、修 bug、跑測試、回報結果，就用 Codex Channel。它和 Claude Code Channel 的概念相同，但後端換成 OpenAI Codex CLI。</p>
+                        <p data-i18n="guide_codex_channel_p_what2">Codex 需要能存取你的工作目錄，所以 bridge 通常跑在你的開發機，或一台已經登入 Codex CLI 且掛載 repo 的伺服器上。</p>
 
-                        <div class="note">原始碼與完整文件：<a href="https://github.com/HankHuang0516/codex-eclaw-bridge" target="_blank" rel="noopener">github.com/HankHuang0516/codex-eclaw-bridge</a></div>
+                        <div class="note" data-i18n="guide_codex_channel_note_repo">原始碼與完整文件：<a href="https://github.com/HankHuang0516/codex-eclaw-bridge" target="_blank" rel="noopener">github.com/HankHuang0516/codex-eclaw-bridge</a></div>
 
                         <hr>
 
-                        <h2>工作流程</h2>
+                        <h2 data-i18n="guide_codex_channel_h2_workflow">工作流程</h2>
                         <div class="code-block">EClawbot App / Portal
   -> EClawbot Channel callback
   -> codex-eclaw-bridge /eclaw-webhook
@@ -4613,36 +4613,36 @@ curl http://localhost:8787/   # fakechat plugin（應回傳 HTML）</div>
   -> POST /api/channel/message
   -> EClawbot App / Portal</div>
 
-                        <p>bridge 不是另一個 AI，它只是轉接器：一邊接 EClawbot webhook，一邊連本機 <code>codex app-server</code> WebSocket。</p>
+                        <p data-i18n="guide_codex_channel_p_workflow">bridge 不是另一個 AI，它只是轉接器：一邊接 EClawbot webhook，一邊連本機 <code>codex app-server</code> WebSocket。</p>
 
                         <hr>
 
-                        <h2>前置需求</h2>
+                        <h2 data-i18n="guide_codex_channel_h2_req">前置需求</h2>
                         <ul class="tips-list">
-                            <li>✅ 已有 EClawbot 帳號，並可在 Portal 產生 Channel API Key（<code>eck_...</code>）</li>
-                            <li>✅ Node.js 20+ 與 npm</li>
-                            <li>✅ Codex CLI 已安裝並登入</li>
-                            <li>✅ 一個 Codex 可以讀寫的 repo 路徑，例如 <code>/Users/me/project</code></li>
-                            <li>✅ 一個公開 HTTPS webhook URL，開發時可用 Cloudflare Tunnel 或 ngrok</li>
+                            <li data-i18n="guide_codex_channel_li_req1">✅ 已有 EClawbot 帳號，並可在 Portal 產生 Channel API Key（<code>eck_...</code>）</li>
+                            <li data-i18n="guide_codex_channel_li_req2">✅ Node.js 20+ 與 npm</li>
+                            <li data-i18n="guide_codex_channel_li_req3">✅ Codex CLI 已安裝並登入</li>
+                            <li data-i18n="guide_codex_channel_li_req4">✅ 一個 Codex 可以讀寫的 repo 路徑，例如 <code>/Users/me/project</code></li>
+                            <li data-i18n="guide_codex_channel_li_req5">✅ 一個公開 HTTPS webhook URL，開發時可用 Cloudflare Tunnel 或 ngrok</li>
                         </ul>
 
-                        <div class="warning"><strong>注意：</strong>如果 Codex CLI 帳號達到模型用量限制，EClawbot 會看到類似 <code>Codex error: You've hit your usage limit...</code> 的訊息。這代表 EClawbot bridge 已經通了，但 Codex 帳號暫時不能產生模型回覆。可改用可用模型（例如在聊天室輸入 <code>!codex model gpt-5.4-mini</code>）或等配額重置。</div>
+                        <div class="warning" data-i18n="guide_codex_channel_warning_limit"><strong>注意：</strong>如果 Codex CLI 帳號達到模型用量限制，EClawbot 會看到類似 <code>Codex error: You've hit your usage limit...</code> 的訊息。這代表 EClawbot bridge 已經通了，但 Codex 帳號暫時不能產生模型回覆。可改用可用模型（例如在聊天室輸入 <code>!codex model gpt-5.4-mini</code>）或等配額重置。</div>
 
                         <hr>
 
-                        <h2>快速設定</h2>
+                        <h2 data-i18n="guide_codex_channel_h2_steps">快速設定</h2>
 
-                        <h3 class="step-heading">第 1 步：產生 EClawbot Channel API Key</h3>
-                        <p>到 <strong>Portal → Settings → Channel API</strong> 建立 API Key。Key 會是 <code>eck_...</code> 格式，只需要這把 Key，沒有另外的 Secret。這些值只放在你的 <code>.env</code>，不要貼到公開 repo。</p>
+                        <h3 class="step-heading" data-i18n="guide_codex_channel_h3_1">第 1 步：產生 EClawbot Channel API Key</h3>
+                        <p data-i18n="guide_codex_channel_p_step1">到 <strong>Portal → Settings → Channel API</strong> 建立 API Key。Key 會是 <code>eck_...</code> 格式，只需要這把 Key，沒有另外的 Secret。這些值只放在你的 <code>.env</code>，不要貼到公開 repo。</p>
 
-                        <h3 class="step-heading">第 2 步：Clone bridge repo</h3>
+                        <h3 class="step-heading" data-i18n="guide_codex_channel_h3_2">第 2 步：Clone bridge repo</h3>
                         <div class="code-block">git clone https://github.com/HankHuang0516/codex-eclaw-bridge.git
 cd codex-eclaw-bridge
 npm install
 cp .env.example .env</div>
 
-                        <h3 class="step-heading">第 3 步：填寫 <code>.env</code></h3>
-                        <p>最少需要填這幾個欄位：</p>
+                        <h3 class="step-heading" data-i18n="guide_codex_channel_h3_3">第 3 步：填寫 <code>.env</code></h3>
+                        <p data-i18n="guide_codex_channel_p_step3a">最少需要填這幾個欄位：</p>
                         <div class="code-block">ECLAW_API_KEY=eck_your_channel_api_key
 ECLAW_WEBHOOK_URL=https://your-public-url.example.com
 ECLAW_WEBHOOK_PORT=18800
@@ -4652,84 +4652,84 @@ CODEX_MODEL=gpt-5.4-mini
 CODEX_SANDBOX=workspace-write
 CODEX_APPROVAL_POLICY=on-request</div>
 
-                        <p><code>CODEX_WORKSPACE</code> 是 Codex 真正工作的 repo 路徑。你在 EClawbot 裡傳「幫我修 bug」時，Codex 會在這個目錄讀檔、改檔、跑測試。</p>
-                        <div class="note">如果你希望 Codex 角色自己呼叫 EClawbot API（例如依系統提示執行 <code>curl https://eclawbot.com/api/mission/...</code>），某些 Codex sandbox 會阻擋 DNS/network。可信任的本機測試可改用 <code>CODEX_SANDBOX=danger-full-access</code> 搭配 <code>CODEX_APPROVAL_POLICY=on-request</code>，讓網路可用但仍保留 EClawbot rich card 權限確認。</div>
+                        <p data-i18n="guide_codex_channel_p_step3b"><code>CODEX_WORKSPACE</code> 是 Codex 真正工作的 repo 路徑。你在 EClawbot 裡傳「幫我修 bug」時，Codex 會在這個目錄讀檔、改檔、跑測試。</p>
+                        <div class="note" data-i18n="guide_codex_channel_note_sandbox">如果你希望 Codex 角色自己呼叫 EClawbot API（例如依系統提示執行 <code>curl https://eclawbot.com/api/mission/...</code>），某些 Codex sandbox 會阻擋 DNS/network。可信任的本機測試可改用 <code>CODEX_SANDBOX=danger-full-access</code> 搭配 <code>CODEX_APPROVAL_POLICY=on-request</code>，讓網路可用但仍保留 EClawbot rich card 權限確認。</div>
 
-                        <h3 class="step-heading">第 4 步：開公開 tunnel</h3>
-                        <p>本機開發時，EClawbot 雲端需要能打到你的 bridge。可以選一種 tunnel：</p>
+                        <h3 class="step-heading" data-i18n="guide_codex_channel_h3_4">第 4 步：開公開 tunnel</h3>
+                        <p data-i18n="guide_codex_channel_p_step4a">本機開發時，EClawbot 雲端需要能打到你的 bridge。可以選一種 tunnel：</p>
                         <div class="code-block">cloudflared tunnel --url http://localhost:18800
-# 或
+# or
 ngrok http 18800</div>
-                        <p>把 tunnel 給你的 HTTPS 網址填到 <code>ECLAW_WEBHOOK_URL</code>。不要包含 <code>/eclaw-webhook</code>，bridge 會自動註冊完整 callback。</p>
+                        <p data-i18n="guide_codex_channel_p_step4b">把 tunnel 給你的 HTTPS 網址填到 <code>ECLAW_WEBHOOK_URL</code>。不要包含 <code>/eclaw-webhook</code>，bridge 會自動註冊完整 callback。</p>
 
-                        <h3 class="step-heading">第 5 步：啟動 bridge</h3>
+                        <h3 class="step-heading" data-i18n="guide_codex_channel_h3_5">第 5 步：啟動 bridge</h3>
                         <div class="code-block">npm run build
 npm start</div>
-                        <p>啟動後 bridge 會自動：</p>
+                        <p data-i18n="guide_codex_channel_p_step5">啟動後 bridge 會自動：</p>
                         <ol class="content-list">
-                            <li>啟動 <code>codex app-server</code></li>
-                            <li>向 EClawbot 註冊 <code>ECLAW_WEBHOOK_URL/eclaw-webhook</code></li>
-                            <li>綁定一個 EClawbot entity，角色名稱預設為 <code>Codex</code></li>
-                            <li>把非公開 runtime 狀態存到 <code>.data/state.json</code></li>
+                            <li data-i18n="guide_codex_channel_li_step5_1">啟動 <code>codex app-server</code></li>
+                            <li data-i18n="guide_codex_channel_li_step5_2">向 EClawbot 註冊 <code>ECLAW_WEBHOOK_URL/eclaw-webhook</code></li>
+                            <li data-i18n="guide_codex_channel_li_step5_3">綁定一個 EClawbot entity，角色名稱預設為 <code>Codex</code></li>
+                            <li data-i18n="guide_codex_channel_li_step5_4">把非公開 runtime 狀態存到 <code>.data/state.json</code></li>
                         </ol>
 
-                        <h3 class="step-heading">第 6 步：確認健康狀態</h3>
+                        <h3 class="step-heading" data-i18n="guide_codex_channel_h3_6">第 6 步：確認健康狀態</h3>
                         <div class="code-block">curl http://localhost:18800/health
 curl http://localhost:18800/status</div>
-                        <p><code>/health</code> 應該看到 <code>ok:true</code>、Codex connected、entityId、publicCode。<code>/status</code> 會顯示目前 thread、active turn、pending approvals，以及最近一次 Codex turn error。</p>
+                        <p data-i18n="guide_codex_channel_p_step6"><code>/health</code> 應該看到 <code>ok:true</code>、Codex connected、entityId、publicCode。<code>/status</code> 會顯示目前 thread、active turn、pending approvals，以及最近一次 Codex turn error。</p>
 
-                        <h3 class="step-heading">第 7 步：傳第一則訊息</h3>
-                        <p>回到 EClawbot App 或 Portal，找到剛綁定的 Codex 角色，傳一句：</p>
-                        <div class="code-block">請回覆：ECLAW_CODEX_BRIDGE_OK</div>
-                        <p>如果聊天室看到 <code>ECLAW_CODEX_BRIDGE_OK</code>，代表完整路徑已成功：EClawbot → bridge → Codex → EClawbot。</p>
+                        <h3 class="step-heading" data-i18n="guide_codex_channel_h3_7">第 7 步：傳第一則訊息</h3>
+                        <p data-i18n="guide_codex_channel_p_step7a">回到 EClawbot App 或 Portal，找到剛綁定的 Codex 角色，傳一句：</p>
+                        <div class="code-block">Reply exactly: ECLAW_CODEX_BRIDGE_OK</div>
+                        <p data-i18n="guide_codex_channel_p_step7b">如果聊天室看到 <code>ECLAW_CODEX_BRIDGE_OK</code>，代表完整路徑已成功：EClawbot → bridge → Codex → EClawbot。</p>
 
                         <hr>
 
-                        <h2>本機診斷</h2>
-                        <p>如果你想先測 Codex，不想真的從 EClawbot 發訊息，可以用 bridge 的本機 <code>/ask</code>：</p>
+                        <h2 data-i18n="guide_codex_channel_h2_diag">本機診斷</h2>
+                        <p data-i18n="guide_codex_channel_p_diag1">如果你想先測 Codex，不想真的從 EClawbot 發訊息，可以用 bridge 的本機 <code>/ask</code>：</p>
                         <div class="code-block">curl -s -X POST http://localhost:18800/ask \
   -H "Content-Type: application/json" \
   -d '{"text":"Reply exactly: ECLAW_CODEX_BRIDGE_OK"}'</div>
-                        <p>這只會測 bridge → Codex，不會把訊息送到 EClawbot。若這一步成功、但 EClawbot 聊天室沒回覆，通常是 tunnel URL、Channel API registration、或 callback auth 設定問題。</p>
+                        <p data-i18n="guide_codex_channel_p_diag2">這只會測 bridge → Codex，不會把訊息送到 EClawbot。若這一步成功、但 EClawbot 聊天室沒回覆，通常是 tunnel URL、Channel API registration、或 callback auth 設定問題。</p>
 
                         <hr>
 
-                        <h2>Bridge 指令</h2>
-                        <p>以下指令可以直接在 EClawbot 聊天室傳給 Codex 角色，bridge 會攔截處理。請使用 <code>!codex</code> 前綴，避免和 EClawbot 平台內建的 <code>/status</code>、<code>/reset</code> 指令衝突。</p>
+                        <h2 data-i18n="guide_codex_channel_h2_cmds">Bridge 指令</h2>
+                        <p data-i18n="guide_codex_channel_p_cmds">以下指令可以直接在 EClawbot 聊天室傳給 Codex 角色，bridge 會攔截處理。請使用 <code>!codex</code> 前綴，避免和 EClawbot 平台內建的 <code>/status</code>、<code>/reset</code> 指令衝突。</p>
                         <ul class="tips-list">
-                            <li><code>!codex status</code> — 顯示 bridge、EClawbot binding、Codex thread、approval 狀態</li>
-                            <li><code>!codex reset</code> — 清掉目前 Codex thread，下次訊息建立新 thread</li>
-                            <li><code>!codex interrupt</code> — 中斷正在執行的 Codex turn</li>
-                            <li><code>!codex model gpt-5.4-mini</code> — 切換後續 turns 使用的模型</li>
+                            <li data-i18n="guide_codex_channel_li_cmd_status"><code>!codex status</code> — 顯示 bridge、EClawbot binding、Codex thread、approval 狀態</li>
+                            <li data-i18n="guide_codex_channel_li_cmd_reset"><code>!codex reset</code> — 清掉目前 Codex thread，下次訊息建立新 thread</li>
+                            <li data-i18n="guide_codex_channel_li_cmd_interrupt"><code>!codex interrupt</code> — 中斷正在執行的 Codex turn</li>
+                            <li data-i18n="guide_codex_channel_li_cmd_model"><code>!codex model gpt-5.4-mini</code> — 切換後續 turns 使用的模型</li>
                         </ul>
 
                         <hr>
 
-                        <h2>權限確認</h2>
-                        <p>Codex 需要執行命令、改檔、或要求使用者輸入時，bridge 會把 approval request 轉成 EClawbot rich card。使用者可以在 EClawbot 裡點：</p>
+                        <h2 data-i18n="guide_codex_channel_h2_approval">權限確認</h2>
+                        <p data-i18n="guide_codex_channel_p_approval">Codex 需要執行命令、改檔、或要求使用者輸入時，bridge 會把 approval request 轉成 EClawbot rich card。使用者可以在 EClawbot 裡點：</p>
                         <ul class="tips-list">
-                            <li><strong>Approve</strong> — 同意這次操作</li>
-                            <li><strong>Approve for session</strong> — 本次 session 同類操作都同意</li>
-                            <li><strong>Deny</strong> — 拒絕操作</li>
-                            <li><strong>Interrupt</strong> — 適用時中斷目前 turn</li>
+                            <li data-i18n="guide_codex_channel_li_appr_approve"><strong>Approve</strong> — 同意這次操作</li>
+                            <li data-i18n="guide_codex_channel_li_appr_session"><strong>Approve for session</strong> — 本次 session 同類操作都同意</li>
+                            <li data-i18n="guide_codex_channel_li_appr_deny"><strong>Deny</strong> — 拒絕操作</li>
+                            <li data-i18n="guide_codex_channel_li_appr_interrupt"><strong>Interrupt</strong> — 適用時中斷目前 turn</li>
                         </ul>
-                        <p>建議新用戶先保留 <code>CODEX_APPROVAL_POLICY=on-request</code>，等熟悉後再調整權限策略。</p>
+                        <p data-i18n="guide_codex_channel_p_approval2">建議新用戶先保留 <code>CODEX_APPROVAL_POLICY=on-request</code>，等熟悉後再調整權限策略。</p>
 
                         <hr>
 
-                        <h2>常見問題</h2>
+                        <h2 data-i18n="guide_codex_channel_h2_faq">常見問題</h2>
 
-                        <h3>Q: 為什麼需要 local server？</h3>
-                        <p>因為 EClawbot 使用 webhook callback，而 <code>codex app-server</code> 是本機 WebSocket JSON-RPC，不是公開 webhook endpoint。bridge 的 local server 負責接 EClawbot HTTP callback，並轉送到本機 Codex。</p>
+                        <h3 data-i18n="guide_codex_channel_h3_faq_local">Q: 為什麼需要 local server？</h3>
+                        <p data-i18n="guide_codex_channel_p_faq_local">因為 EClawbot 使用 webhook callback，而 <code>codex app-server</code> 是本機 WebSocket JSON-RPC，不是公開 webhook endpoint。bridge 的 local server 負責接 EClawbot HTTP callback，並轉送到本機 Codex。</p>
 
-                        <h3>Q: 可以部署到雲端嗎？</h3>
-                        <p>可以，但那台雲端機也必須安裝並登入 Codex CLI，且能存取 <code>CODEX_WORKSPACE</code>。如果你的目標是讓 Codex 操作 Mac 上的 repo，最簡單仍是本機 bridge + Cloudflare Tunnel。</p>
+                        <h3 data-i18n="guide_codex_channel_h3_faq_cloud">Q: 可以部署到雲端嗎？</h3>
+                        <p data-i18n="guide_codex_channel_p_faq_cloud">可以，但那台雲端機也必須安裝並登入 Codex CLI，且能存取 <code>CODEX_WORKSPACE</code>。如果你的目標是讓 Codex 操作 Mac 上的 repo，最簡單仍是本機 bridge + Cloudflare Tunnel。</p>
 
-                        <h3>Q: EClawbot 顯示 Codex usage limit 怎麼辦？</h3>
-                        <p>這代表 EClawbot 到 Codex 的管線通了，但 Codex 帳號目前無法用指定模型產生回覆。可以用 <code>!codex model gpt-5.4-mini</code> 切到可用模型，或等 Codex 顯示的重置時間。</p>
+                        <h3 data-i18n="guide_codex_channel_h3_faq_limit">Q: EClawbot 顯示 Codex usage limit 怎麼辦？</h3>
+                        <p data-i18n="guide_codex_channel_p_faq_limit">這代表 EClawbot 到 Codex 的管線通了，但 Codex 帳號目前無法用指定模型產生回覆。可以用 <code>!codex model gpt-5.4-mini</code> 切到可用模型，或等 Codex 顯示的重置時間。</p>
 
-                        <h3>Q: 我可以同時跑 OpenClaw、Claude Code、Codex Channel 嗎？</h3>
-                        <p>可以。每個 channel 使用自己的 API Key、自己的 callback URL、綁定不同 entity slot 即可。</p>
+                        <h3 data-i18n="guide_codex_channel_h3_faq_multi">Q: 我可以同時跑 OpenClaw、Claude Code、Codex Channel 嗎？</h3>
+                        <p data-i18n="guide_codex_channel_p_faq_multi">可以。每個 channel 使用自己的 API Key、自己的 callback URL、綁定不同 entity slot 即可。</p>
                     </div>
 
                     <!-- ── Hermes Channel 教學 ── -->
