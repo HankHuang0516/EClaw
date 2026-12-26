@@ -48,7 +48,7 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 
 不給點時回 `error` 代碼和 `message` 白話原因，點數不動。常見的：`evidence_incomplete` 少東西、
 `account_mismatch`／`text_mismatch` 對不上、`account_belongs_to_other` 帳號是別人的、`account_renamed` 要用新名字、
-`screenshot_reused` 截圖用過、`already_reviewed` 同一篇算過、`self_review` 自己的作品、`daily_limit` 今天滿 5 則。
+`screenshot_reused` 截圖用過、`already_reviewed` 同一篇算過、`self_review` 自己的作品、`daily_limit` 今天滿 10 則。
 
 `GET /accounts?memberId=&platform=&account=`、`GET /feedback-checks?memberId=&workId=`：查登記和核對紀錄。
 `POST /accounts/rename`（`memberId platform from to reason`）、`POST /accounts/status`（`platform account status reason`，

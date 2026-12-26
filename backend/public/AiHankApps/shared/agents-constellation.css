@@ -239,7 +239,7 @@
 .ag-tflow-h{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .ag-tflow h3{margin:0 0 10px;color:var(--ag-hi);font-size:17px}
 .ag-h-r{display:flex;align-items:flex-end;gap:10px}
-.ag-tsummary{display:inline-block;margin:0 0 8px;padding:6px 12px;min-height:44px;border-radius:8px;border:1.5px solid var(--ag-line,#334155);background:transparent;color:inherit;font-weight:700;text-align:left}
+.ag-tsummary{display:inline-block;margin:0 8px 8px 0;padding:6px 12px;min-height:44px;border-radius:8px;border:1.5px solid var(--ag-line,#334155);background:transparent;color:inherit;font-weight:700;text-align:left}
 .ag-tmark{font-style:normal;font-size:11px;line-height:1;padding:2px 3px;border-radius:4px;background:var(--ag-gold);color:#1a1200;font-weight:800}
 .tone-amber .ag-tmark{background:#f59e0b}
 .tone-blocked .ag-tmark{background:#ef4444;color:#fff}
@@ -272,7 +272,7 @@
 @keyframes ag-halo{0%,100%{box-shadow:0 0 0 2px rgba(251,191,36,.25)}50%{box-shadow:0 0 0 6px rgba(251,191,36,.55)}}
 .ag-tcheck{width:11px;height:11px;vertical-align:-1px;color:var(--ag-ok)}
 
-.ag-toverflow.is-out{position:static;transform:none;margin-left:8px;min-height:44px;padding:6px 12px}
+.ag-toverflow.is-out{position:static;transform:none;margin:0 0 8px;min-height:44px;padding:6px 12px;font-size:13px}
 .ag-toverflow.is-out::after{display:none}
 /* 值班總指揮 holder 置中（Hank #52）：金色光暈標示現任 */
 .ag-node.is-holder{filter:drop-shadow(0 0 14px rgba(250,204,21,.85));z-index:3}

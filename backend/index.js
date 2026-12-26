@@ -21,7 +21,7 @@ const appPortfolioCommunity = require('./app-portfolio-community');
 const aihankappsOps = require('./aihankapps-ops');
 const { setAiHankAppsCacheHeaders } = require('./aihankapps-cache-policy');
 const { createLangHead, normalizeLang: normalizePortfolioLang } = require('./aihankapps-lang-head');
-const { aihankappsNotFound } = require('./aihankapps-not-found');
+const { aihankappsNotFound, siteNotFound, redirectScamRecords } = require('./aihankapps-not-found');
 const { retireFraudEmpireDemo } = require('./fraud-empire-demo-retirement');
 const aihankappsPublicAgents = require('./aihankapps-public-agents');
 const feedbackModule = require('./device-feedback');
@@ -479,6 +479,8 @@ app.get(/^\/AiHankApps$/, (req, res) => {
 app.use(retireFraudEmpireDemo);
 // 作品集不再放 dot 專案進度（Hank 2026-12-15）：舊網址 /AiHankApps/dot-progress/ 回作品集首頁；/api/dot-progress 照舊。
 app.use(aihankappsPublicAgents.redirectDotProgress);
+// 反詐觀察紀錄在 /scam-records/，打成作品集底下的網址就帶過去。
+app.get('/AiHankApps/scam-records', redirectScamRecords);
 // ?lang=xx 的分享預覽與搜尋資訊（標題、說明、og、canonical、hreflang）先在伺服器換好；沒帶 ?lang 照舊往下走。
 app.use('/AiHankApps', createLangHead({
     dir: path.join(PUBLIC_DIR, 'AiHankApps'), stamp: assetVersions.stamp, setHeaders: setAiHankAppsCacheHeaders
@@ -5324,16 +5326,16 @@ app.get('/arena/test/:examId', async (req, res) => {
 // were unwinnable: stripSecretsForBot hides correctLabel / expectedValue from
 // the public JSON so the bot can ONLY learn the answer by viewing this page.
 const { renderArenaTestPage } = require('./arena-test-pages');
-app.get('/arena/:sessionToken', async (req, res) => {
+app.get('/arena/:sessionToken', async (req, res, next) => {
     try {
         const { sessionToken } = req.params;
         // Reject non-token paths (exam UUIDs, "test", "exam") so the existing
         // /arena/test/:examId and /arena/exam/:examId routes still take precedence.
         if (sessionToken === 'test' || sessionToken === 'exam' || sessionToken === 'index.html') {
-            return res.status(404).send('Cannot GET /arena/' + sessionToken);
+            return next();
         }
         if (!/^[a-f0-9]{16,32}$/i.test(sessionToken)) {
-            return res.status(404).send('Cannot GET /arena/' + sessionToken);
+            return next();
         }
         const sess = await arenaModule._internals.pool.query(
             `SELECT s.exam_id, s.session_token, s.test_type, s.test_index,
@@ -26915,6 +26917,9 @@ app.get('/api/bot/pending-messages', (req, res) => {
         totalCount: entity.messageQueue.length
     });
 });
+
+// 沒有任何路由接的網址：網頁給「找不到這一頁」，/api 回 JSON。要排在所有路由之後。
+app.use(siteNotFound);
 
 // Export app for testing (Jest + Supertest)
 module.exports = app;

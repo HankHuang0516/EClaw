@@ -395,6 +395,17 @@ describe('案例頁在瀏覽器裡的行為',()=>{
         expect(tab.window.location.hash).toBe('');
     });
 
+    test('訪客點管理入口：說明是管理員用的，給回列表和登入；頂端寫 EClawbot',async()=>{
+        const tab=await visit('#manage',()=>reply(403,{error:'FORBIDDEN'})), view=tab.get('view');
+        expect(view.textContent).toContain('這裡是管理員用的，看案例請回列表。');
+        expect(view.textContent).not.toContain('相應權限');
+        expect(view.querySelectorAll('a').map(a=>[a.textContent,a.href])).toEqual([['回案例列表','#'],['管理員登入','/AiHankApps/hub/']]);
+        const page=fs.readFileSync(path.join(__dirname,'../../scam-records/index.html'),'utf8');
+        expect(page).toContain('class="brand">EClawbot <span>安全中心</span>');
+        expect(page).toContain('<a href="#manage">管理入口</a>');
+        expect(page).not.toMatch(/EClaw(?!bot)/);
+    });
+
     describe('回報截圖太大',()=>{
         // 每一點約 1 byte（PNG）、0.25 byte（JPEG），接近有相片的手機截圖。
         const send=async(width,height)=>{
