@@ -87,7 +87,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
   let pool, svc, store;
   const real = name !== '假資料庫';
   const call = (id, method, path, body, query) => svc.handle({ identity: id, method, path, body, query });
-  // 社員 a～d；a 投了 w1～w8，b 投了 wb
+  // 社員 a～d；a 投了 w1～w11，b 投了 wb
   beforeEach(async () => {
     pool = await open();
     store = await createStore({ pool, env: 'test', policy: POLICY });
@@ -97,11 +97,11 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
       expect((await call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, ...at })).status).toBe(200);
     }
     await store.withCoop('t', 'seed', (coop) => {
-      for (let i = 1; i <= 8; i++) coop.registerWork(`w${i}`, 'a');
+      for (let i = 1; i <= 11; i++) coop.registerWork(`w${i}`, 'a');
     });
     // 投稿要點數，測試直接在帳本裡放好已刊出的狀態
     await store.withCoop('t', 'points', (coop) => { for (let m = 1; m <= 9; m++) coop.grantMonthly('a', `2027-0${m}`); });
-    for (const [workId, memberId] of [...[1, 2, 3, 4, 5, 6, 7, 8].map(i => [`w${i}`, 'a']), ['wb', 'b']]) {
+    for (const [workId, memberId] of [...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => [`w${i}`, 'a']), ['wb', 'b']]) {
       const r = await call(M1, 'POST', '/backfill', { kind: 'submission', memberId, workId, approved: true, reason: '看過', ...at });
       expect(r.body.status).toBe('approved');
     }
