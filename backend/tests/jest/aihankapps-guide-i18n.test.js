@@ -97,8 +97,10 @@ describe.each(GUIDES)('%s', page => {
     });
 
     test('從作品集打開會帶著目前的語言', () => {
-        const i18n = engine();
-        expect(typeof i18n.withLang).toBe('function');
+        const { withLang } = engine();
+        expect(withLang(`https://eclawbot.com/AiHankApps${page}`)).toBe(`/AiHankApps${page}?lang=zh-Hant`);
+        // 還沒翻的頁面和別的網站照原網址打開。
+        for (const other of ['https://eclawbot.com/AiHankApps/ops/', 'https://example.com/AiHankApps/']) expect(withLang(other)).toBe(other);
         const community = read('community-v6.js');
         expect(community).toContain('window.CoopI18n?.withLang?.(guide)');
     });
@@ -108,4 +110,11 @@ test('檢查器抓得到漏翻的字', () => {
     expect(untranslated('<p>有翻</p><p>沒翻</p><img alt="圖說">', { 有翻: 'yes' })).toEqual(['圖說', '沒翻']);
     expect(untranslated('<p>最新版 1.2.7</p>', { '最新版 {v}': 'Latest {v}' })).toEqual([]);
     expect(untranslated('<div><b>一</b>句</div>', { '<b>一</b>句': 'one' })).toEqual([]);
+});
+
+test('手機選單放不下時有看得到的箭頭，可以按', () => {
+    const toolbar = read('intro-toolbar-v2.js');
+    expect(toolbar).toContain("more.className = 'portfolio-intro-toolbar__more'");
+    expect(toolbar).toContain('nav.scrollBy(');
+    expect(read('intro-toolbar-v2.css')).toContain('.portfolio-intro-toolbar__nav.has-more');
 });
