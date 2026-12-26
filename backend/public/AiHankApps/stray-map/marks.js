@@ -242,6 +242,14 @@
         node.classList.remove('open'); void node.offsetWidth; node.classList.add('open');
     }
 
+    // ---- the address of one animal: this page's own with ?animal=<id>, so an open record can be shared or kept ----
+    function addressOf(id) {
+        const url = new URL(location.href);
+        if (id) url.searchParams.set('animal', id); else url.searchParams.delete('animal');
+        return url.pathname + url.search + url.hash;
+    }
+    const animalAsked = () => { const id = new URLSearchParams(location.search).get('animal'); return UUID.test(id || '') ? id.toLowerCase() : null; };
+
     // ---- layers: every sheet is a step that Back undoes, one at a time ----
     // Kept in history.state.mk next to the photo-card page's own history.state.sm. A layer that cannot come back
     // (a form whose content is gone after a reload) is dropped together with everything above it.
@@ -273,7 +281,7 @@
         }
         function write(layers, push) {
             const base = history.state && typeof history.state === 'object' ? history.state : {};
-            try { history[push ? 'pushState' : 'replaceState']({ ...base, mk: { layers } }, ''); return true; } catch (_) { return false; }
+            try { history[push ? 'pushState' : 'replaceState']({ ...base, mk: { layers } }, '', addressOf(layers.find(layer => layer.t === 'animal')?.id)); return true; } catch (_) { return false; }
         }
         function apply(next) {
             const before = stack;
@@ -365,6 +373,8 @@
             depth: () => stack.length,
             // The layers a reload brings back, once every kind is defined.
             restore() { const { layers, complete } = read(history.state); if (!complete) write(layers, false); if (layers.length) apply(layers); },
+            // Opened from an address: the map comes first, so Back from the animal is the map and not the way out.
+            startAt(layer) { write([], false); return open(layer); },
         };
     })();
 
@@ -736,9 +746,10 @@
     // ---- one record ----
     const detail = sheet('mark-detail', { wide: true });
     let shown = null, detailId = null, detailState = 'idle', detailTimer = null, detailRetry = RETRY_FIRST_MS, detailController = null;
-    let revealed = new Set(), cooldownTimer = null, sawBusy = false, sawNote = null, deleteBusy = false;
+    let revealed = new Set(), cooldownTimer = null, sawBusy = false, sawNote = null, deleteBusy = false, copyByHand = false;
     const sawButton = h('button', { type: 'button', class: 'primary mark-saw' });
     const deleteButton = h('button', { type: 'button', class: 'secondary danger' });
+    const shareButton = h('button', { type: 'button', class: 'secondary mark-share' });
     const showButton = h('button', { type: 'button', class: 'mark-place' });
     function openAnimal(id) {
         if (!UUID.test(id || '')) return false;
@@ -754,6 +765,8 @@
         try {
             const body = await call('GET', `/animals/${id}`, { signal: controller.signal });
             if (controller !== detailController || detailId !== id) return null;
+            // Two records of one animal are one now, and an old address leads to the one that was kept.
+            if (body.id !== id && UUID.test(body.id || '') && Layers.top()?.id === id) { Layers.replaceTop({ t: 'animal', id: body.id.toLowerCase() }); return null; }
             shown = body; detailState = 'ready'; detailRetry = RETRY_FIRST_MS;
             renderDetail();
             return body;
@@ -809,8 +822,8 @@
         detail.foot.hidden = true;
         if (!animal) {
             detail.title.textContent = T.t('appName');
-            const line = detailState === 'gone' ? T.t('animalGone') : detailState === 'failed' ? T.t('animalReconnecting') : T.t('loading');
-            detail.body.replaceChildren(h('p', { class: 'detail-removed', text: line }));
+            const gone = detailState === 'gone', line = gone ? T.t('animalGone') : detailState === 'failed' ? T.t('animalReconnecting') : T.t('loading');
+            fill(detail.body, h('p', { class: 'detail-removed', text: line }), gone ? h('button', { type: 'button', class: 'secondary', text: T.t('backToMap'), onclick: () => { void toMap(); } }) : null);
             return;
         }
         detail.title.textContent = `${emojiOf(animal.type)} ${calledText(animal)}`;
@@ -832,8 +845,10 @@
                 .filter(([, value]) => value).map(([term, value]) => h('div', {}, h('dt', { text: term }), h('dd', { text: value }))));
         renderSaw();
         deleteButton.textContent = `🗑️ ${T.t('deleteMyAnimal')}`; deleteButton.disabled = deleteBusy;
-        const actions = h('div', { class: 'mark-actions' }, sawButton, animal.isMine ? deleteButton : null,
+        shareButton.textContent = `🔗 ${T.t('share')}`;
+        const actions = h('div', { class: 'mark-actions' }, sawButton, shareButton, animal.isMine ? deleteButton : null,
             !animal.isMine ? h('button', { type: 'button', class: 'mark-link', text: `🚩 ${T.t('reportAnimal')}`, onclick: () => openReport('animal', animal.id) }) : null);
+        const byHand = copyByHand ? h('p', { class: 'mark-note mark-address' }, h('span', { text: T.t('copyByHand') }), ' ', h('span', { class: 'mark-address-text', dir: 'ltr', text: addressToShare(animal.id) })) : null;
         const sawLine = sawNote ? h('p', { class: 'mark-status', role: 'status', text: sawNote() }) : null;
         const comments = (Array.isArray(animal.comments) ? animal.comments : []).filter(comment => comment && !hidden.has(comment.id));
         const commentList = comments.length
@@ -845,21 +860,44 @@
             : h('p', { class: 'mark-note', text: T.t('commentsNone') });
         const strip = detail.body.querySelector('.mark-photos'), stripX = strip ? strip.scrollLeft : 0, bodyY = detail.body.scrollTop;
         fill(detail.body, media, meta,
-            h('p', { class: 'mark-description', dir: 'auto', text: saidOf(animal) }), originOf(animal), facts, actions, sawLine,
+            h('p', { class: 'mark-description', dir: 'auto', text: saidOf(animal) }), originOf(animal), facts, actions, byHand, sawLine,
             h('section', { class: 'mark-comments-section' }, h('h3', { text: `${T.t('commentsLabel')} · ${number(comments.length)}` }), commentList,
                 h('p', { class: 'mark-note' }, h('span', { text: T.t('commentInApp') }), ' ', h('a', { href: '../guides/stray-map/', text: T.t('download') }))));
         const again = detail.body.querySelector('.mark-photos');
         if (again) again.scrollLeft = stripX;
         detail.body.scrollTop = bodyY;
     }
-    showButton.addEventListener('click', async () => {
-        const animal = shown;
-        if (!animal) return;
-        // Everything that covers the map closes first, as in the App; the list view switches to the map.
+    // Everything that covers the map closes first, as in the App; the list view switches to the map.
+    async function toMap() {
         Layers.back(Layers.depth());
         await Layers.whenSettled();
         document.dispatchEvent(new CustomEvent('straymap:show-map'));
+    }
+    showButton.addEventListener('click', async () => {
+        const animal = shown;
+        if (!animal) return;
+        await toMap();
         showSpot(animal.latitude, animal.longitude);
+    });
+    // Sharing: a phone or a tablet offers its own list of apps; elsewhere the address is copied. Where a browser lets a
+    // page do neither, the address is written out, to be selected.
+    const addressToShare = id => new URL(addressOf(id), location.origin).href.replace(/#.*$/, '');
+    async function copyText(text) {
+        try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* not allowed, or an older browser */ }
+        const box = h('textarea', { readonly: true, 'aria-hidden': 'true', class: 'sr-only' }); box.value = text; detail.panel.append(box);
+        try { box.select(); return document.execCommand('copy'); } catch (_) { return false; } finally { box.remove(); shareButton.focus({ preventScroll: true }); }
+    }
+    shareButton.addEventListener('click', async () => {
+        const animal = shown;
+        if (!animal) return;
+        const url = addressToShare(animal.id), title = [calledText(animal), [clean(animal.city), clean(animal.district)].filter(Boolean).join(' ')].filter(Boolean).join('｜');
+        if (typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+            try { await navigator.share({ title, text: title, url }); return; }
+            catch (error) { if (error?.name === 'AbortError') return; }   // closed without choosing; anything else: copy it
+        }
+        copyByHand = !(await copyText(url));
+        if (detailId !== animal.id) return;
+        if (copyByHand) renderDetail(); else toast(T.t('linkCopied'));
     });
     // The map behind the sheets goes to a spot, if it is on screen; the page itself does not scroll.
     function moveMap(latitude, longitude) {
@@ -959,7 +997,7 @@
         node: detail.node,
         valid: layer => Boolean(layer.id),
         show(layer, entering) {
-            if (detailId !== layer.id) { detailId = layer.id; shown = null; revealed = new Set(); sawNote = null; detailRetry = RETRY_FIRST_MS; }
+            if (detailId !== layer.id) { copyByHand = false; detailId = layer.id; shown = null; revealed = new Set(); sawNote = null; detailRetry = RETRY_FIRST_MS; }
             if (entering) { reveal(detail.node); void loadDetail(layer.id).catch(() => {}); }
             renderDetail();
             if (entering) focusFirst(detail);
@@ -1115,7 +1153,7 @@
     // that the Settings page asked for.
     document.addEventListener('DOMContentLoaded', () => {
         Layers.restore();
-        const pending = takeOpenRequest();
-        if (pending) openAnimal(pending);
+        const pending = takeOpenRequest(), asked = animalAsked();
+        if (pending) openAnimal(pending); else if (asked && !Layers.depth()) Layers.startAt({ t: 'animal', id: asked });
     }, { once: true });
 })();

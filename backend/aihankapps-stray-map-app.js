@@ -495,6 +495,15 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
             return reply(res, result.status === 200 && SHAPES.list(result.body) ? { ...result, body: result.body.map(asShown) } : result, 'list');
         } catch (error) { return trouble(res, error); }
     });
+    // One record as anybody sees it, read once for all who ask at the same time.
+    async function forAnybody(key) {
+        const result = await shared(sharedDetails, key, () => call('GET', `/v1/animals/${key}`, { device: viewerDevice }));
+        // Only a record, or the word that it is gone, is kept for everyone; a busy, failed or unreadable read is asked again.
+        if (result.status !== 404 && !(result.status === 200 && SHAPES.record(result.body))) sharedDetails.delete(key);
+        return detailShown(result);
+    }
+    // For the preview of a shared address (aihankapps-stray-map-share.js): the record, or null.
+    router.animal = async id => { const { status, body } = await forAnybody(id); return status === 200 && SHAPES.record(body) ? body : null; };
     router.get('/animals/:id', async (req, res) => {
         const id = String(req.params.id || '');
         if (!DEVICE.test(id)) return res.status(404).json({ error: 'not_found' });
@@ -502,12 +511,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         try {
             // A visitor with their own device id sees their own photos that are still waiting for review.
             if (device) return reply(res, detailShown(await call('GET', `/v1/animals/${id.toLowerCase()}`, { device })), 'record');
-            const key = id.toLowerCase();
-            const result = await shared(sharedDetails, key, () => call('GET', `/v1/animals/${key}`, { device: viewerDevice }));
-            // Only a record, or the word that it is gone, is kept for everyone; a busy, failed or unreadable read is
-            // asked again.
-            if (result.status !== 404 && !(result.status === 200 && SHAPES.record(result.body))) sharedDetails.delete(key);
-            return reply(res, detailShown(result), 'record');
+            return reply(res, await forAnybody(id.toLowerCase()), 'record');
         } catch (error) { return trouble(res, error); }
     });
     router.get('/me/animals', async (req, res) => {
