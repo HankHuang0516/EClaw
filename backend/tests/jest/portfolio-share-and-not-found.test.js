@@ -74,6 +74,17 @@ describe('EClawbot 網站的分享預覽圖', () => {
       expect([file, text.includes('name="twitter:card" content="summary_large_image"')]).toEqual([file, true]);
     }
   });
+  test('公開檔案裡沒有任何一頁還拿舊圖示當分享圖', () => {
+    const files = fs.readdirSync(path.join(backend, 'public'), { recursive: true }).map(String).filter(name => name.endsWith('.html')).map(name => `public/${name}`);
+    expect(files.length).toBeGreaterThan(100);
+    const old = [...files, 'community-ssr.js', 'index.js'].filter(file => /<meta [^>]*(?:og:image|twitter:image)"[^>]*og-image\.png/.test(fs.readFileSync(path.join(backend, file), 'utf8')));
+    expect(old).toEqual([]);
+    expect(fs.readFileSync(path.join(backend, 'index.js'), 'utf8')).not.toContain('og-image.png');
+  });
+  test('登入頁：名字連回首頁，下面說這是什麼', () => {
+    const html = fs.readFileSync(path.join(backend, 'public/portal/index.html'), 'utf8');
+    expect(html).toMatch(/<h1><a href="\/" data-i18n="portal_app_title"[^>]*>EClawbot<\/a><\/h1>\s*<p data-i18n="login_tagline">/);
+  });
   test('支援、隱私和遊戲資料站也有自己的圖', () => {
     for (const page of ['anthill/privacy.html', 'anthill/support.html', 'piggy-growth/privacy.html', 'piggy-growth/support.html', 'support/paper-flick-soldiers/index.html', 'guides/typeforge/database/index.html', 'stray-map-settings/index.html']) {
       const image = fs.readFileSync(path.join(root, page), 'utf8').match(/<meta property="og:image" content="https:\/\/eclawbot\.com\/AiHankApps\/([^"]+)">/);
