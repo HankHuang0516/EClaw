@@ -454,7 +454,7 @@
     }
 
     // ---- the map layer ----
-    const marksMap = { api: null, map: null, group: null, items: [], partial: false, world: null, state: 'idle', readAt: 0, readBox: null, readArea: null, readKey: '', every: REFRESH_MS, wholeMissing: false,
+    const marksMap = { api: null, map: null, group: null, items: [], partial: false, reading: false, world: null, state: 'idle', readAt: 0, readBox: null, readArea: null, readKey: '', every: REFRESH_MS, wholeMissing: false,
         timer: null, controller: null, retry: RETRY_FIRST_MS, markers: new Map(), filters: { kind: '', search: '', old: false, region: '' }, kinds: null, worldOlder: null, failedSince: null };
     const legend = { text: document.getElementById('marks-legend-text'), regions: document.getElementById('legend-regions'), regionsAside: document.getElementById('legend-regions-aside') };
     const haystacks = new Map();
@@ -494,6 +494,9 @@
         return (marksMap.readKey !== 'here' && answersNow()) || wordsOf(marksMap.filters.search).every(word => haystack(animal).includes(word));
     };
     const passes = animal => (marksMap.filters.old || !animal.old) && fits(animal);
+    // The server has read only part of this area so far and goes on: it asks to be asked again within seconds. What it has
+    // found by then is far fewer than there are, so no number is given. When it cannot go on, it says "or more" instead.
+    const stillReading = body => body?.complete === false && Number(body.refreshSeconds) < 60;
     const wrap = lng => ((lng + 180) % 360 + 360) % 360 - 180;
     function readBox() {
         const bounds = marksMap.map.getBounds().pad(READ_PAD);
@@ -541,6 +544,7 @@
             marksMap.items = [...list, ...cells]; marksMap.partial = body?.partial === true; marksMap.world = Number.isInteger(body?.world) ? body.world : null;
             marksMap.worldOlder = Number.isInteger(body?.worldOlder) ? body.worldOlder : null; if (Array.isArray(body?.kinds)) marksMap.kinds = body.kinds;
             marksMap.readKey = marksMap.wholeMissing ? 'here' : asked;
+            marksMap.reading = stillReading(body);
             // Still counting: the server says how soon the real numbers may be there.
             marksMap.every = Number.isFinite(body?.refreshSeconds) ? Math.max(3000, Math.min(REFRESH_MS, body.refreshSeconds * 1000)) : REFRESH_MS;
             marksMap.readAt = Date.now(); marksMap.readBox = box; marksMap.readArea = area;
@@ -668,14 +672,14 @@
     // partial: the answer held only the newest of a longer list, so there may be more here than it says.
     function inView() {
         const map = marksMap.map;
-        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0, older: null, partial: false, world: null };
+        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0, older: null, partial: false, reading: false, world: null };
         const bounds = map.getBounds();
         const here = marksMap.items.filter(fits).filter(animal => bounds.contains([animal.latitude, animal.longitude]) ||
             bounds.contains([animal.latitude, animal.longitude + 360]) || bounds.contains([animal.latitude, animal.longitude - 360]));
         const sum = list => list.reduce((total, item) => total + countOf(item), 0), older = sum(here.filter(item => item.old)), count = sum(here) - (marksMap.filters.old ? 0 : older);
         const world = marksMap.world === null ? null : marksMap.world + (marksMap.filters.old ? marksMap.worldOlder || 0 : 0);
         const answered = marksMap.readArea?.contains(bounds) && answersNow();
-        return { state: marksMap.failedSince ? 'failed' : answered ? 'ready' : 'loading', count, older, partial: marksMap.partial, world: answered ? world : null };
+        return { state: marksMap.failedSince ? 'failed' : answered ? 'ready' : 'loading', count, older, partial: marksMap.partial, reading: marksMap.reading, world: answered ? world : null };
     }
     function renderLegend() {
         if (!legend.text) return;
@@ -686,7 +690,7 @@
         else {
             // "0 animals in this view" tells a visitor nothing they cannot see, so the line then only says what the markers are.
             const { count } = inView();
-            line = count ? T.t(marksMap.partial ? 'marksLegendPartial' : 'marksLegend', { count: countText(count) }) : T.t('marksLegendPlain');
+            line = count && !marksMap.reading ? T.t(marksMap.partial ? 'marksLegendPartial' : 'marksLegend', { count: countText(count) }) : T.t('marksLegendPlain');
         }
         legend.text.textContent = line;
         const regionsShown = marksMap.api ? marksMap.api.regionsShown() : true;
@@ -1070,7 +1074,7 @@
             marksMap.filters = { kind, search, old, region };
             if (marksMap.map) { drawMarks(); if (!answersNow()) scheduleRead(search ? 250 : 0); }   // while somebody is typing, once they pause
         },
-        inView, kinds: () => marksMap.kinds,
+        inView, stillReading, kinds: () => marksMap.kinds || (marksMap.wholeMissing ? [] : null),
         // Used by list.js.
         wordsAsked, statusText, whenText, veiled, isHidden: id => hidden.has(id),
         // Used by report.js.

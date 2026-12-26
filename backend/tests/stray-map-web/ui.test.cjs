@@ -620,12 +620,19 @@ test('whole: with every animal known, the bubbles, the count line and the button
 });
 test('whole: while the server is still counting, or cannot, the map does what it did before, and never goes blank', async () => {
     const marks = [markAt(25.04, 121.53, 1), markAt(22.63, 120.3, 2)];
-    let ready = false;
-    const counting = () => ({ complete: false, animals: marks, cells: [], total: null, partial: true, world: null, refreshSeconds: 3 });
+    let ready = false, stopped = false;
+    const counting = () => ({ complete: false, animals: marks, cells: [], total: null, partial: true, world: null, kinds: ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], refreshSeconds: stopped ? 60 : 3 });
     await withElsewhere(marks, { before: () => { state.whole = query => ready ? wholeOf([cell('a', 25.04, 121.53, 1481), cell('c', 22.63, 120.35, 868)], 15102)(query) : counting(); } }, async ({ page }) => {
-        await statusIs(page, '這個範圍 2 隻以上 · 其他國家協尋照片 15 隻', 'still counting'); await noteIs(page, ['', '看全世界'], 'no number that is not known');
+        // Two of the 2,349 have been found so far: that is not how many there are, and every kind can still turn out to be there.
+        await statusIs(page, '正在讀取… · 其他國家協尋照片 15 隻', 'still counting'); assert.doesNotMatch(await text(page, '#marks-legend-text'), /\d/); assert.equal((await bubbles(page)).length, 2, 'what was found is on the map');
+        assert.deepEqual(await page.locator('.chip').evaluateAll(nodes => nodes.map(node => node.dataset.kind)), ['', 'DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], 'all of them, before it is known');
+        await noteIs(page, ['', '看全世界'], 'no number that is not known');
         ready = true;
         await statusIs(page, '這個範圍 2,349 隻 · 全世界 15,117 隻', 'by itself, soon after');
+        // It stopped before it had read everything (nothing more to ask within seconds): what it has, as "or more".
+        ready = false; stopped = true; await page.evaluate(() => window.StrayMapMarks.refreshMarks());
+        await statusIs(page, '這個範圍 2 隻以上 · 其他國家協尋照片 15 隻', 'it goes no further');
+        ready = true; await page.evaluate(() => window.StrayMapMarks.refreshMarks()); await statusIs(page, '這個範圍 2,349 隻 · 全世界 15,117 隻', 'and on again');
         // The source stops answering: what is on the map stays, and no 0 is written.
         state.whole = () => 502;
         await page.evaluate(() => window.StrayMapMarks.refreshMarks());
@@ -996,10 +1003,10 @@ test('still counting: how many older ones there are, and that nothing matches, i
         let ready = false;
         await withElsewhere([], { width, height: 800, before: () => {
             state.whole = () => honestAnswer([recent, old], ready ? { older: 3167, animals: [recent], cells: [cell('o', 24, 121, 3167, { old: true })] } : { complete: false, total: null, older: null, partial: true, world: null, worldOlder: null, refreshSeconds: 3 });
-            state.list = question => question.words.length ? listAnswer(ready ? [recent] : [], { partial: !ready, refreshSeconds: 3 }) : listAnswer([recent], { older: ready ? 3167 : 212, partial: !ready, refreshSeconds: 3 });
+            state.list = question => question.words.length ? listAnswer(ready ? [recent] : [], { complete: ready, partial: !ready, refreshSeconds: 3 }) : listAnswer([recent], { complete: ready, older: ready ? 3167 : 212, partial: !ready, refreshSeconds: 3 });
         } }, async ({ page }) => {
-            await statusIs(page, '這個範圍 1 隻以上 · 其他國家協尋照片 15 隻', 'still counting'); assert.equal(await text(page, '#older'), '也看以前的協尋');
-            await page.locator('#show-list').click(); await statusIs(page, '這個範圍 1 隻以上 · 協尋照片 15 隻', 'the list too'); assert.equal(await text(page, '#older'), '也看以前的協尋');
+            await statusIs(page, '正在讀取… · 其他國家協尋照片 15 隻', 'still counting'); assert.equal(await text(page, '#older'), '也看以前的協尋');
+            await page.locator('#show-list').click(); await statusIs(page, '正在讀取… · 協尋照片 15 隻', 'the list too'); assert.equal(await text(page, '#older'), '也看以前的協尋');
             // Nothing found among those read so far is not nothing.
             await page.locator('#search').fill('台北'); await until(async () => (await text(page, '#marks-list-empty').catch(() => '')) === '正在讀取…' && /^正在讀取…/.test(await text(page, '#status')), 'none so far');
             ready = true;

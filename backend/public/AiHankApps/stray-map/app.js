@@ -313,8 +313,8 @@
             el.region.dataset.signature = regionSignature;
         }
         el.region.value = filters.region;
-        // The kinds among the photo cards and among the animals on the map.
-        const marked = window.StrayMapMarks?.kinds() || window.StrayMapList?.state().kinds || [];
+        // The kinds among the photo cards and among the animals on the map; every kind until the server has said which there are.
+        const marked = window.StrayMapMarks?.kinds() || window.StrayMapList?.state().kinds || Object.keys(KINDS);
         const kinds = Object.keys(KINDS).filter(kind => kind === filters.kind || marked.includes(kind) || items.some(card => card.animalKind === kind));
         const kindSignature = `${T.locale}|${kinds.join(',')}`;
         if (el.kinds.dataset.signature !== kindSignature) {
@@ -353,7 +353,7 @@
         if (list?.phase === 'loading' || list?.phase === 'failed') return [...(filtered.length ? [T.t('photosCount', { count: countText(filtered.length) })] : []), ...(list.phase === 'loading' ? [T.t('loading')] : [])];
         if (list?.known) {
             const parts = [];
-            if (list.partial && !list.total) parts.push(T.t('loading'));   // none so far
+            if (list.reading || (list.partial && !list.total)) parts.push(T.t('loading'));   // what was found so far is not how many there are
             else if (filters.search.trim() || county()) parts.push(T.t(list.partial ? 'foundAtLeast' : 'foundCount', { count: countText(list.total) }));
             else if (list.total) parts.push(T.t(list.partial ? 'hereAtLeast' : 'hereCount', { count: countText(list.total) }));
             else if (!filtered.length) parts.push(T.t('hereNone'));
@@ -366,7 +366,8 @@
         const total = marks.world === null ? null : marks.world + filtered.length - map.unplacedCount();
         const rest = map.cardsOffScreen(), here = filtered.length - map.unplacedCount() - rest.length + marks.count;
         const parts = [];
-        if (here) parts.push(T.t(marks.partial ? 'hereAtLeast' : 'hereCount', { count: countText(here) }));
+        if (marks.reading) parts.push(T.t('loading'));
+        else if (here) parts.push(T.t(marks.partial ? 'hereAtLeast' : 'hereCount', { count: countText(here) }));
         if (total !== null) { if (total > here) parts.push(T.t('worldCount', { count: countText(total) })); }
         else if (rest.length) {
             const abroad = !Regions.isArea(home) && map.homeInView() && !rest.some(card => Regions.split(Regions.key(card)).country === home);
