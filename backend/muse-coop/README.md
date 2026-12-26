@@ -108,6 +108,8 @@ curl -sS -X POST https://eclawbot.com/api/aihankapps/hub/coop-admin/members/rena
 - 退回過的編號不能再用（`submission_closed`），請換新的編號。
 - `workUrl` 填作品本身的連結。同一篇 7 天內再投會先回 `same_link_recent`，什麼都沒記；確定要記，加 `"confirmSameLink": true` 再送一次。
   手機版、短網址、帶追蹤參數的都認得是同一篇。沒填 `workUrl` 照收，回覆裡會有 `reminder`。
+- 自己的公開貼文，社員點進去能按讚、能留言，就可以投稿，個人臉書也可以。私密社團裡的、只給朋友看的、關掉留言的不行。
+  `workUrl` 是共好圈社團裡的貼文會回 `work_url_in_group`，什麼都沒記。別的社團、臉書分享短網址（`/share/…`）看不出來，照收，回覆裡會有 `reminder`。
 - 滿 7 天再投，換一個新的投稿編號（例如原編號加 `-2`）。同一個人在同一篇拿過點的，不會再給。
 
 ## 入會名稱

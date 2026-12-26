@@ -17,7 +17,7 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const { authorize, ROLES } = require('./aihankapps-coop-admin938');
 const { aggregateInternal, aggregatePublic, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
 const accounts = require('./muse-coop/accounts');
-const { normalizeWorkUrl } = require('./muse-coop/links');
+const { normalizeWorkUrl, isCoopGroupPost, needsLook } = require('./muse-coop/links');
 const { HOST_ID } = require('./muse-coop/points');
 
 const HEADERS = Object.freeze({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
@@ -673,6 +673,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
       const hasLink = (b.kind === 'submission' || isHost) && b.workUrl !== undefined && b.workUrl !== null && b.workUrl !== '';
       const workLink = hasLink ? normalizeWorkUrl(b.workUrl) : null;
       if (hasLink && !workLink) return err(400, 'work_url_invalid');
+      if (isCoopGroupPost(workLink)) return err(400, 'work_url_in_group');
       // 給點的回饋一定要有核對憑據；只在社團留言的會停在這裡，0 點
       let verify = null;
       if (b.kind === 'feedback' && b.approved) {
@@ -739,7 +740,8 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
             });
             return hit ? err(409, 'same_link_recent', `上次是 ${hit[0].slice('submission:'.length)}（${hit[1].occurredAt.slice(0, 10)}）。確定要記，就加 confirmSameLink: true 再送一次。`) : null;
           };
-          const reminder = workLink ? {} : { reminder: '這次沒填作品連結（workUrl），所以認不出是不是重複投稿。' };
+          const reminder = !workLink ? { reminder: '這次沒填作品連結（workUrl），所以認不出是不是重複投稿。' }
+            : needsLook(workLink) ? { reminder: '這個網址看不出是不是私密社團裡的貼文。先打開看：是公開的，能按讚、能留言，才算投稿。' } : {};
           if (b.kind === 'join') {
             if (!isId(b.memberId)) return err(400, 'member_required');
             if ((coop.memberView(b.memberId) || {}).left) return err(409, 'member_left');

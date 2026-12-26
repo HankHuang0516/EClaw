@@ -73,6 +73,7 @@ const MESSAGES = Object.freeze({
   insufficient_points: '點數不夠，這篇沒有記進帳本，也沒有扣點。',
   submission_closed: '這個投稿編號已經退回或取消，請換一個新的編號再送。',
   work_url_invalid: '作品連結要填 http 或 https 開頭的完整網址。',
+  work_url_in_group: '這個連結是社團裡的貼文，不能投稿。請他先在自己的臉書、IG 或 Threads 公開發一篇，再貼那一篇的連結。',
   same_link_recent: '這個連結 7 天內投過了，這次先沒有記。',
   insufficient_balance_halted: '他的點數不夠扣，所有給點和核可先停下來。先取消這筆扣回，或等他點數夠了再扣一次，然後恢復核可。',
   unresolved_reversal: '還有扣不下去的那幾筆沒處理，先扣回或取消，再恢復核可。',

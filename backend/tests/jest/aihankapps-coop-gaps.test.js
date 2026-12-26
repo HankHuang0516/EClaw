@@ -8,7 +8,7 @@ const express = require('express');
 const request = require('supertest');
 const { createStore } = require('../../muse-coop/store');
 const { createCoopAdmin949, identityOfActor, publicRows, mount } = require('../../aihankapps-coop-admin949');
-const { normalizeWorkUrl } = require('../../muse-coop/links');
+const { normalizeWorkUrl, isCoopGroupPost, needsLook } = require('../../muse-coop/links');
 const { backends, closeAdmin } = require('./helpers/coop-pools');
 
 const M1 = identityOfActor('muse-1'), SUP = identityOfActor('muse-11'), MAC = identityOfActor('commander'),
@@ -383,6 +383,16 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
       svc = createCoopAdmin949({ store, now: () => Date.parse('2027-01-20T00:00:00+08:00') });
       expect((await post({ memberId: 'c', workId: 'w5', workUrl: link, ...at('26'), occurredAt: '2027-01-03T08:00:00+08:00' })).body.status).toBe('approved');
     });
+    // 12/26 真的發生過：社員照我們的話投了社團裡的貼文，外面的人點不到可以留言的那一篇
+    test('社團裡的貼文不能投稿、不記帳；個人臉書的公開貼文可以；分享短網址提醒先看', async () => {
+      const before = (await store.readCoop()).coop.ledger().length;
+      refused(await post({ workUrl: 'https://m.facebook.com/groups/1147946308037610/posts/1/?mibextid=z' }), 400, 'work_url_in_group');
+      expect((await store.readCoop()).coop.ledger()).toHaveLength(before);
+      const mine = await post({ workUrl: 'https://www.facebook.com/someone.fake/posts/pfbid02abc' });
+      expect([mine.status, mine.body.status, mine.body.reminder]).toEqual([200, 'approved', undefined]);
+      const short = await post({ workId: 'w2', workUrl: 'https://www.facebook.com/share/v/AbC123/', ...at('26') });
+      expect([short.status, short.body.reminder]).toEqual([200, expect.stringContaining('先打開看')]);
+    });
     test('同一個人在同一個連結的第二次投稿回饋，不再給點；別人可以', async () => {
       await post({ workUrl: link });
       await feedback();
@@ -406,6 +416,10 @@ test('作品連結比對：手機版、追蹤參數、短網址算同一篇；�
   same('https://www.instagram.com/p/XyZ/?igsh=1#c', 'http://instagram.com/p/XyZ');
   expect(normalizeWorkUrl('https://www.instagram.com/p/XyZ')).not.toBe(normalizeWorkUrl('https://www.instagram.com/p/xyz'));
   expect(normalizeWorkUrl('https://www.facebook.com/story.php?story_fbid=11&id=22')).not.toBe(normalizeWorkUrl('https://www.facebook.com/story.php?story_fbid=12&id=22'));
+  const own = (u) => isCoopGroupPost(normalizeWorkUrl(u));
+  expect(['https://www.facebook.com/groups/1147946308037610', 'https://fb.com/groups/1147946308037610/permalink/9/'].map(own)).toEqual([true, true]);
+  expect(['https://www.facebook.com/groups/11479463080376109/posts/1', 'https://www.facebook.com/someone/posts/1', 'abc'].map(own)).toEqual([false, false, false]);
+  expect(['https://www.facebook.com/groups/9/posts/1', 'https://www.facebook.com/share/p/x/', 'https://www.facebook.com/someone/posts/1'].map((u) => needsLook(normalizeWorkUrl(u)))).toEqual([true, true, false]);
   for (const bad of ['', 'abc', 'javascript:alert(1)', 'ftp://a.b/c', null]) expect(normalizeWorkUrl(bad)).toBe(null);
 });
 

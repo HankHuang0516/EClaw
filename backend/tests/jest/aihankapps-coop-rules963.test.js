@@ -19,7 +19,8 @@ const EDITIONS = [
   ['v19', '2026-12-26', '1d8197fb17e47938'],
   ['v20', '2026-12-26', '83e3425074f0c3fb'],
   ['v21', '2026-12-26', '5ce7c1ef24c331af'],
-  ['v22', '2026-12-26', '4e501367c14d67fc']
+  ['v22', '2026-12-26', '4e501367c14d67fc'],
+  ['v23', '2026-12-26', 'c655df6df7c9961d']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -265,7 +266,7 @@ describe('coop rules 963', () => {
     expect(at).toBeLessThan(html.indexOf('id="format"'));
     const block = html.slice(at, html.indexOf('</section>', at));
     const text = block.replace(/<[^>]+>/g, '');
-    for (const phrase of ['寫了【投稿】，也附上你自己那一篇貼文的公開連結，才是投稿。', '單獨一篇貼文或影片，沒登入也打得開，而且是你自己的作品。主頁、商店、社團邀請、限時動態、私人帳號、直播、要花錢才看得到的內容都不算',
+    for (const phrase of ['寫了【投稿】，也附上你自己那一篇貼文的公開連結，才是投稿。', '單獨一篇公開的貼文或影片，點進去能按讚、能留言，而且是你自己的作品。主頁、商店、社團邀請、限時動態、私人帳號、直播、要花錢才看得到的內容都不算',
       '點數夠 10 點就刊出，扣 10 點，每個人一天最多 2 篇', '少寫一欄不會退件', '沒寫【投稿】：先當一般文章刊出，不扣點。管理員會問你要不要當成投稿，你說要才扣點。',
       '自我介紹、心得、提示詞、教學、問問題都算這一種', '3 條都符合就會刊出，不扣點', '內容跟 Muse 或創作有關', '至少兩句自己寫的話，或附上自己做的圖、影片',
       '自我介紹每個人 1 篇；其他沒有連結的文章，每 7 天最多 1 篇', '有沒有連結都一樣']) expect(text).toContain(phrase);
@@ -281,6 +282,31 @@ describe('coop rules 963', () => {
     // 按讚照舊只建議；不寫成買賣互讚
     expect(hero).toContain('建議順手按個讚');
     expect(html).not.toMatch(/互讚|按讚(給|有|換)點/);
+  });
+
+  // Hank 12/26：「個人臉書的公開貼文能不能投稿 可以吧 只要能留言按讚的」。同一天有社員投了社團裡的貼文被退
+  test('v23: 能按讚能留言的公開貼文就能投；社團裡的不行；先補齊 3 題再投稿：兩頁和每種語言都有', () => {
+    const plain = (s) => s.replace(/<[^>]+>/g, '');
+    const li = (page, start) => (page.match(new RegExp(`<(li|p)>(${start}.*?)</\\1>`)) || [])[2];
+    const [group, order] = ['私密社團裡的貼文（包括這個社團）', '順序是先補齊 3 個問題，再投稿。'].map((start) => {
+      expect([start, li(html, start)]).toEqual([start, li(board, start)]);
+      return li(html, start);
+    });
+    expect(group).toContain('只給朋友看的貼文、關掉留言的貼文，都不能投稿。請先在自己的臉書、IG 或 Threads 公開發一篇');
+    const own = li(html, '要是你自己的公開貼文'), check = li(html, '投稿前先打開那個連結看');
+    expect(own).toContain('社員點進去，能按讚、能留言，就可以投稿');
+    expect(check).toContain('跳出登入框不代表不公開');
+    expect(plain(html)).toContain('臉書的貼文和影片（個人臉書、粉專都可以）');
+    expect(plain(html + board)).not.toMatch(/沒登入也打得開|沒登入的瀏覽器|臉書粉專的貼文/);
+    const dir = path.join(pub, 'coop-leaderboard', 'i18n');
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
+      const sandbox = {};
+      // eslint-disable-next-line no-new-func
+      new Function('window', fs.readFileSync(path.join(dir, file), 'utf8'))(sandbox);
+      const [dict] = Object.values(sandbox.COOP_I18N_DICT);
+      for (const text of [group, order, own, check]) expect([file, typeof dict[text]]).toEqual([file, 'string']);
+      expect([file, Object.keys(dict).filter((k) => /沒登入也打得開|沒登入的瀏覽器|臉書粉專的貼文/.test(k))]).toEqual([file, []]);
+    }
   });
 
   test('six config values generate wording, labels unified, five public fields', () => {
