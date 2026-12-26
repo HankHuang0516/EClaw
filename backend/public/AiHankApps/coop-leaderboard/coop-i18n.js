@@ -36,7 +36,7 @@
   var PAGE_DICT = (typeof document !== 'undefined' && document.currentScript && document.currentScript.dataset &&
     document.currentScript.dataset.dict) || '';
   /* Pages under /AiHankApps/ that follow the reader's language. */
-  var TRANSLATED = /^\/AiHankApps\/(coop-leaderboard\/(rules\/)?|guides\/(stray-map|eclawbot|weesh|dreambuddy|chumen|doomsday)\/)?$/;
+  var TRANSLATED = /^\/AiHankApps\/(coop-leaderboard\/(rules\/)?|guides\/(stray-map|eclawbot|weesh|dreambuddy|chumen|doomsday|paper-flick-soldiers|sleep-park|typeforge|piggy-growth|timehut)\/)?$/;
   function dicts() { return window.COOP_I18N_DICT || (window.COOP_I18N_DICT = {}); }
   function spellDicts() { return window.COOP_I18N_SPELLS || (window.COOP_I18N_SPELLS = {}); }
 
@@ -205,6 +205,12 @@
         }
       }
     })(root);
+
+    /* The narrow bar on guide pages only has room for the translated name. */
+    var barName = document.querySelector('.portfolio-intro-toolbar__brand strong');
+    if (barName && barName.firstChild && barName.firstChild.nodeType === 3 && current.indexOf('zh') !== 0) {
+      barName.firstChild.nodeValue = barName.firstChild.nodeValue.replace(/\s*[(（][^()（）]*[\u4e00-\u9fff][^()（）]*[)）]\s*$/, '');
+    }
 
     for (var j = 0; j < attrOriginals.length; j++) {
       var rec = attrOriginals[j];

@@ -175,7 +175,7 @@ describe('介紹頁的標題和跑馬燈', () => {
       const long = [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/gs)].flatMap(m => m[1].replace(/<wbr>|<\/span>/g, '、').replace(/<[^>]+>/g, '').match(/[\u4e00-\u9fff]{9,}/g) || []);
       expect([page, long]).toEqual([page, []]);
       // 有多語版的介紹頁（帶 data-dict）用加了語言選項版位的那一版
-      expect([page, html.match(/intro-toolbar-v2\.css\?v=([\w-]+)/)[1]]).toEqual([page, html.includes('data-dict=') ? 'lang-20261226' : 'heading-wrap-20261226']);
+      expect([page, html.match(/intro-toolbar-v2\.css\?v=([\w-]+)/)[1]]).toEqual([page, html.includes('data-dict=') ? 'lang2-20261226' : 'heading-wrap-20261226']);
       // 標題裡有 <br> 時瀏覽器不會平均各行；後面接的字另有樣式（em、span）、本來就很短的不算
       expect([page, html.match(/<h[1-3][^>]*>[^<]*<br ?\/?>[^<]+/g)]).toEqual([page, null]);
     }

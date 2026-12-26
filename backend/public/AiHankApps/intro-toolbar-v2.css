@@ -2,6 +2,13 @@
 h1, h2, h3 { word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
 /* 標題裡有 <br> 時瀏覽器不會平均，所以每一句各自一行 */
 .title-line { display: block; }
+/* 外語標題有往下伸的字母（g、y、p），下一行又可能是中文原名：行高放開，兩行不相碰。
+   阿拉伯、印地、泰、越南文的符號更高，再多留一點 */
+html:not([lang^="zh"]) h1, html:not([lang^="zh"]) h2 { line-height: 1.24; }
+html:is([lang="ar"], [lang="hi"], [lang="vi"]) h1, html:is([lang="ar"], [lang="hi"], [lang="vi"]) h2 { line-height: 1.5; }
+html[lang="th"] h1, html[lang="th"] h2 { line-height: 1.62; }
+/* 外語的字比較長，按鈕折成兩行時字要置中 */
+.primary-action, .paper-action, .piggy-launch, .cta, .hero-actions a, .download-actions a { text-align: center; }
 
 .portfolio-intro-toolbar {
   position: sticky;
