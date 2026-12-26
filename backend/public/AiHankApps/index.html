@@ -1512,6 +1512,12 @@
       document.documentElement.classList.add('cards-pending');
       const showCards = () => document.documentElement.classList.remove('cards-pending');
       setTimeout(showCards, 2500);
+      // 按上一頁回來時，離開前選的分類、搜尋和排序還在（card-return.js 記下的）
+      const kept = (history.state && history.state.portfolio) || {};
+      if (categories.includes(kept.category)) activeCategory = kept.category;
+      if (kept.query) searchInput.value = kept.query;
+      if ([...sortSelect.options].some((option) => option.value === kept.sort)) sortSelect.value = kept.sort;
+
       renderChips();
       renderGrid();
       document.addEventListener('coop-lang-change', () => { renderUpdated(); renderChips(); renderGrid(); });
@@ -1522,6 +1528,7 @@
     <script src="portfolio-analytics.js?v=reserved-20261226" data-portfolio-traffic-loader></script>
     <script>document.addEventListener('DOMContentLoaded', showCards);</script>
     <script src="./coop-leaderboard/coop-i18n.js?v=1226u"></script>
+    <script src="card-return.js?v=1226a"></script>
     <div class="portfolio-shortcuts">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->
     <a href="agents/" data-i18n="agents_public_entry" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC','AH Sans',sans-serif;text-decoration:none;backdrop-filter:blur(12px)">Agent 動態</a>
