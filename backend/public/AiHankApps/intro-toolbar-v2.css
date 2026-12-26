@@ -7,6 +7,8 @@ h1, h2, h3 { word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; 
 html:not([lang^="zh"]) h1, html:not([lang^="zh"]) h2 { line-height: 1.24; }
 html:is([lang="ar"], [lang="hi"], [lang="vi"]) h1, html:is([lang="ar"], [lang="hi"], [lang="vi"]) h2 { line-height: 1.5; }
 html[lang="th"] h1, html[lang="th"] h2 { line-height: 1.62; }
+/* 右到左的語言，頂欄的英文名稱靠右；太長時省略的是後面（名稱的 dir 由 coop-i18n.js 設成 auto） */
+[dir="rtl"] .portfolio-intro-toolbar__brand strong { text-align: right; }
 /* 外語的字比較長，按鈕折成兩行時字要置中 */
 .primary-action, .paper-action, .piggy-launch, .cta, .hero-actions a, .download-actions a { text-align: center; }
 
