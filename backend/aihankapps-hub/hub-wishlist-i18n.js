@@ -31,6 +31,7 @@
     ['重設範圍', 'Reset range', '重设范围', '表示範囲をリセット', '범위 초기화'],
     ['其他數列', 'More series', '其他数列', 'その他の系列', '다른 데이터 계열'],
     ['{title}波形；方向鍵查看、加減號縮放、Home 重設、Escape 關閉', '{title} chart; arrows inspect, plus/minus zoom, Home resets, Escape closes', '{title}波形；方向键查看、加减号缩放、Home 重设、Escape 关闭', '{title}グラフ。矢印で確認、+/-で拡大縮小、Homeでリセット、Escapeで閉じる', '{title} 그래프. 방향키로 확인, +/-로 확대/축소, Home으로 초기화, Escape로 닫기'],
+    ['兩指縮放、左右拖曳看前後時間；點一下或長按看那個時段，再點一下關閉。未知留空。', 'Pinch to zoom, drag sideways to move through time. Tap or hold to see a period; tap again to close. Unknown values stay blank.', '两指缩放、左右拖曳看前后时间；点一下或长按看那个时段，再点一下关闭。未知留空。', '2本指で拡大縮小、左右にドラッグして前後の時間へ移動。タップか長押しでその時間帯を表示し、もう一度タップで閉じます。不明値は空欄です。', '두 손가락으로 확대/축소하고 좌우로 끌어 앞뒤 시간을 봅니다. 탭하거나 길게 누르면 해당 시간대가 보이고, 다시 탭하면 닫힙니다. 알 수 없는 값은 비워 둡니다.'],
     ['點選圖表後滾輪縮放、拖曳平移；點選或長按查看該時段。未知留空。', 'Focus the chart to zoom with the wheel and drag to pan. Click or hold to inspect. Unknown values stay blank.', '点选图表后滚轮缩放、拖曳平移；点选或长按查看该时段。未知留空。', 'グラフを選んでホイールで拡大縮小、ドラッグで移動。クリックや長押しで詳細を確認。不明値は空欄です。', '그래프를 선택한 후 휠로 확대/축소하고 드래그하여 이동하세요. 클릭하거나 길게 눌러 확인하며, 알 수 없는 값은 비워 둡니다.'],
     ['CP 評估', 'CP evaluation', 'CP 评估', 'CP評価', 'CP 평가'],
     ['原價查找', 'Retail lookup', '原价查找', '新品価格検索', '정가 검색'],

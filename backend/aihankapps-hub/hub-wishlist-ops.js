@@ -61,7 +61,7 @@
     const start = id => {
       if (disposed || charts.has(id)) return;
       const section = host.querySelector('[data-wave="' + id + '"]');
-      const chart = new window.AiHankOpsCharts.WaveChart(section, { minStep: id === 'cpu' ? 'minute' : 'hour', defaultSpan: id === 'cpu' ? 6 * HOUR : 30 * DAY, zeroBased: true, dualAxis: id === 'wishlist', mode: id === 'wishlist' ? 'cumulative' : 'rate', help: t('點選圖表後滾輪縮放、拖曳平移；點選或長按查看該時段。未知留空。') });
+      const chart = new window.AiHankOpsCharts.WaveChart(section, { minStep: id === 'cpu' ? 'minute' : 'hour', defaultSpan: id === 'cpu' ? 6 * HOUR : 30 * DAY, zeroBased: true, dualAxis: id === 'wishlist', mode: id === 'wishlist' ? 'cumulative' : 'rate', help: t(window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? '兩指縮放、左右拖曳看前後時間；點一下或長按看那個時段，再點一下關閉。未知留空。' : '點選圖表後滾輪縮放、拖曳平移；點選或長按查看該時段。未知留空。') });
       charts.set(id, chart);
       chart.setSeries(id === 'wishlist' ? wish : id === 'cpu' ? cpu : workSeries());
       if (id === 'wishlist') {

@@ -46,7 +46,7 @@ describe('#945 Dot regression',()=>{
   const js=fs.readFileSync(path.join(__dirname,'../../public/AiHankApps/coop-leaderboard/coop-leaderboard.js'),'utf8');
   const html=fs.readFileSync(path.join(__dirname,'../../public/AiHankApps/coop-leaderboard/index.html'),'utf8');
   expect(html).toContain('<p id="faqCountEmpty">剛開張，人還不多，你會是最早的一批。</p>');
-  expect(html).toContain('<p id="faqCountListed" hidden>');
+  expect(html).toContain('<p id="faqCountListed" hidden><a href="#board">點數總榜</a>列出所有社員，一行就是一位，看榜就知道現在有多少人。</p>');
   const run=async(fetchImpl)=>{
    const el=()=>({textContent:'',value:'',hidden:false,querySelector:()=>el(),setAttribute(){},appendChild(){},addEventListener(){}});
    const els={faqCountListed:Object.assign(el(),{hidden:true})};

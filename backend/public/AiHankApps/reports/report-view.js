@@ -361,10 +361,11 @@ if (typeof document !== 'undefined') {
 
     const svg = byId('trend-chart'), tooltip = byId('trend-tooltip'), slider = byId('period-cursor');
     // #1037: phones have no wheel; describe the touch gestures that exist.
-    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+    const touch = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    if (touch) {
       const help = document.querySelector('.chart-help');
-      if (help) help.textContent = '點一下線條查看 APP · 點擊固定 · 拖曳平移 · 拖下方兩端縮放範圍';
-      svg.setAttribute('aria-label', '各 APP 趨勢線。點一下線條查看名稱與數值，點擊固定；拖曳平移，拖曳下方兩端縮放時間範圍。');
+      if (help) help.textContent = '點線條看數值，再點一次關閉 · 左右拖曳看前後日期 · 拖下方橫條兩端縮放';
+      svg.setAttribute('aria-label', '各 APP 趨勢線。點線條看名稱與數值，再點一次關閉；左右拖曳看前後日期，拖下方橫條兩端縮放。');
     }
     let buckets = [], series = [], drag = null;
     let frame = chartFrame(svg.getBoundingClientRect().width, state.field);
@@ -431,7 +432,7 @@ if (typeof document !== 'undefined') {
       svg.replaceChildren(); series = [];
       text('auto-granularity', ({ day: '每日', week: '每週', month: '每月', quarter: '每季', year: '每年' })[grain]);
       text('range-display', `${visible.start} — ${visible.end}`);
-      text('chart-caption', `${FIELDS[state.field].label}，${state.mode === 'cumulative' ? '累計已取得歷史總和' : '區間變化'}。移過線條識別 APP，點擊固定，方向鍵切換點或 APP，Enter 固定，Escape 關閉。空心點表示涵蓋不完整，缺資料不補零。`);
+      text('chart-caption', `${FIELDS[state.field].label}，${state.mode === 'cumulative' ? '累計已取得歷史總和' : '區間變化'}。${touch ? '點線條看是哪個 APP，再點一次關閉。' : '移過線條識別 APP，點擊固定，方向鍵切換點或 APP，Enter 固定，Escape 關閉。'}空心點表示涵蓋不完整，缺資料不補零。`);
       slider.max = Math.max(0, buckets.length - 1);
       const values = buckets.flatMap(bucket => bucket.values.filter(value => selected.has(value.id) && value.value !== null).map(value => value.value));
       const min = Math.min(0, ...values), max = Math.max(1, ...values);
