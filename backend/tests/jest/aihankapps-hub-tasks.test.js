@@ -108,6 +108,14 @@ function fakePool(initial = {}) {
             return rows(attachments.filter(row => row.task_id === args[0] && row.id === args[1] && row.mime === 'video/mp4')
                 .map(({ data: bytes, ...meta }) => ({ ...meta, stored: !!bytes })));
         }
+        if (sql.startsWith('UPDATE aihankapps_hub_task_attachments SET filename = $2')) {
+            const row = attachments.find(item => item.id === args[0]);
+            if (row.archive_id) row.replaced_archive_ids = [...(row.replaced_archive_ids || []), row.archive_id];
+            Object.assign(row, { filename: args[1], mime: args[2], size: args[3], data: args[4] });
+            for (const column of ['archive_id', 'archive_sha256', 'archive_mime', 'archived_at']) if (sql.includes(column + ' = NULL')) row[column] = null;
+            const { data: _bytes, ...meta } = row;
+            return rows([meta]);
+        }
         if (sql.includes('FROM aihankapps_hub_task_attachments')) {
             const noCleared = sql.includes("(mime <> 'video/mp4' OR data IS NOT NULL)");
             const found = attachments.filter(row => row.task_id === args[0] &&
@@ -947,6 +955,129 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             link.mockResolvedValue('https://example.com/x.jpg');
             await read(await moved()).expect(502);
             expect(global.fetch).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('exchanging a picture (2026-12-26)', () => {
+        const swap = (client, id, actor, body, reason = '換成新的截圖', attachmentId = 1) => client
+            .post(API + '/' + id + '/attachments/' + attachmentId + '/replace')
+            .query({ filename: body.filename, ...(reason === undefined || reason === null ? {} : { reason }) })
+            .set(auth(actor)).set('Content-Type', body.mime).send(body.bytes);
+        const bytesOf = async (client, attachmentId = 1) => (await client.get(API + '/1/attachments/' + attachmentId).set(bearer('duet-ro'))
+            .buffer(true).parse((res, callback) => {
+                const chunks = [];
+                res.on('data', chunk => chunks.push(chunk));
+                res.on('end', () => callback(null, Buffer.concat(chunks)));
+            }).expect(200));
+        const card = async options => {
+            const result = await claimedCard(options);
+            await upload(result.client, 1, OWN, shot()).expect(201);
+            await upload(result.client, 1, OTHER, shot(webp, 'other.webp', 'image/webp')).expect(201);
+            return result;
+        };
+
+        test('same id and address, new bytes; one history entry; nothing else on the card changes', async () => {
+            const { client, pool } = await card();
+            const before = structuredClone(pool.data), shown = (await detail(client, 1).expect(200)).body;
+            const res = await swap(client, 1, OWN, shot(jpeg, 'new.jpg', 'image/jpeg'), '裁掉多餘的邊').expect(200);
+            expect(res.body.attachment).toEqual({ ...shown.attachments[0], filename: 'new.jpg', mime: 'image/jpeg', size: jpeg.length });
+            const read = await bytesOf(client);
+            expect(read.body.equals(jpeg)).toBe(true);
+            expect(read.headers['content-type']).toContain('image/jpeg');
+            expect(pool.data.tasks).toEqual(before.tasks);
+            expect(pool.data.attachments[1]).toEqual(before.attachments[1]);
+            expect(pool.data.events.slice(0, -1)).toEqual(before.events);
+            expect(pool.data.events.at(-1)).toMatchObject({ task_id: 1, actor: OWN, from_status: 'claimed', to_status: 'claimed',
+                note: '附件 #1 換成遮好的圖（裁掉多餘的邊）' }); // no file name
+            expect((await detail(client, 1).expect(200)).body.attachments.map(row => row.id)).toEqual([1, 2]);
+        });
+
+        test('the uploader, the seat holder and the supervisors may; everybody else is refused and nothing changes', async () => {
+            const { client, pool } = await card({ holder: 'muse-3' });
+            for (const actor of [OTHER, 'muse-4', 'dot', 'duet-ro']) {
+                expect((await swap(client, 1, actor, shot(jpeg, 'x.jpg', 'image/jpeg')).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+            }
+            await client.post(API + '/1/attachments/1/replace?filename=x.png&reason=x').set('Content-Type', 'image/png').send(png).expect(401);
+            expect(pool.data.attachments[0].filename).toBe('shot.png');
+            const events = pool.data.events.length;
+            let n = 0;
+            for (const actor of [OWN, 'muse-3', 'commander', 'console', 'admin']) {
+                const bytes = Buffer.concat([png, Buffer.from(String(n++))]);
+                const res = await swap(client, 1, actor, shot(bytes)).expect(200);
+                expect(res.body.attachment).toMatchObject({ id: 1, uploadedBy: OWN });
+                expect((await bytesOf(client)).body.equals(bytes)).toBe(true);
+            }
+            expect(pool.data.events).toHaveLength(events + 5);
+        });
+
+        test.each(['accepted', 'cancelled'])('a closed card (%s) still takes the exchange, and stays closed', async status => {
+            const { client, pool } = await card();
+            pool.data.tasks[0].status = status;
+            await upload(client, 1, OWN, shot()).expect(409);
+            await swap(client, 1, OWN, shot(jpeg, 'x.jpg', 'image/jpeg')).expect(200);
+            expect(pool.data.tasks[0].status).toBe(status);
+            expect(pool.data.events.at(-1)).toMatchObject({ from_status: status, to_status: status });
+        });
+
+        test('broken files, a missing or secret-like reason, clips and unknown pictures are refused; the old picture stays', async () => {
+            const { client, pool } = await card();
+            const before = structuredClone(pool.data);
+            const tooBig = Buffer.alloc(tasks.ATTACHMENT_MAX_BYTES + 1);
+            png.copy(tooBig);
+            const good = shot(jpeg, 'x.jpg', 'image/jpeg');
+            const cases = [
+                [shot(Buffer.from('<html></html>')), undefined, 400, 'TASK_ATTACHMENT_TYPE'],
+                [shot(jpeg), undefined, 400, 'TASK_ATTACHMENT_TYPE'],
+                [shot(png, 'x.png', 'application/json'), undefined, 400, 'TASK_ATTACHMENT_TYPE'],
+                [shot(png, 'x.mp4', 'video/mp4'), undefined, 400, 'TASK_ATTACHMENT_TYPE'],
+                [shot(Buffer.alloc(0)), undefined, 400, 'TASK_SHAPE'],
+                [shot(png, '../x.png'), undefined, 400, 'TASK_SHAPE'],
+                [shot(tooBig), undefined, 413, 'TASK_ATTACHMENT_SIZE'],
+                [good, null, 400, 'TASK_SHAPE'],
+                [good, '  ', 400, 'TASK_SHAPE'],
+                [good, 'ghp_syntheticValue', 400, 'TASK_SECRET'],
+                [good, '長'.repeat(200), 400, 'TASK_TEXT_LIMIT'],
+            ];
+            for (const [body, reason, status, error] of cases) {
+                expect((await swap(client, 1, OWN, body, ...(reason === undefined ? [] : [reason])).expect(status)).body.error).toBe(error);
+            }
+            await swap(client, 1, OWN, good, '換', 9).expect(404);
+            await swap(client, 99, OWN, good).expect(404);
+            expect(structuredClone(pool.data)).toEqual(before);
+            Object.assign(pool.data.attachments[0], { mime: 'video/mp4', filename: 'clip.mp4' });
+            expect((await swap(client, 1, OWN, good).expect(400)).body.detail.reason).toBe('video_not_replaceable');
+        });
+
+        test('sending the same picture twice adds one history entry; a full card can still exchange', async () => {
+            const { client, pool } = await card();
+            await fillPictures(client, pool, tasks.ATTACHMENT_MAX_COUNT);
+            await upload(client, 1, OWN, shot()).expect(409);
+            const events = pool.data.events.length, next = shot(jpeg, 'x.jpg', 'image/jpeg');
+            await swap(client, 1, OWN, next).expect(200);
+            expect((await swap(client, 1, OWN, next).expect(200)).body.attachment).toMatchObject({ id: 1, unchanged: true });
+            expect(pool.data.events).toHaveLength(events + 1);
+        });
+
+        test('a picture already on Flickr: the new one is served from the database, the old link is gone but its id is kept', async () => {
+            const { client, pool } = await card();
+            const link = jest.spyOn(require('../../flickr'), 'originalUrl');
+            Object.assign(pool.data.attachments[0], { data: null, archive_id: '9', archive_sha256: 'a', archive_mime: 'image/jpeg', archived_at: new Date(EPOCH) });
+            await swap(client, 1, OWN, shot(jpeg, 'x.jpg', 'image/jpeg')).expect(200);
+            expect(pool.data.attachments[0]).toMatchObject({ archive_id: null, archive_sha256: null, archive_mime: null, archived_at: null, replaced_archive_ids: ['9'] });
+            expect((await bytesOf(client)).body.equals(jpeg)).toBe(true);
+            expect(link).not.toHaveBeenCalled();
+            link.mockRestore();
+            Object.assign(pool.data.attachments[1], { data: null, archive_id: '10', removed_at: new Date(EPOCH) });
+            expect((await swap(client, 1, OTHER, shot(), '換', 2).expect(410)).body.error).toBe('TASK_ATTACHMENT_EXPIRED');
+        });
+
+        test('a big PNG passes the global express.json() and is stored as WebP under the new name', async () => {
+            const { client } = await card({ globalJson: true });
+            const real = await require('sharp')({ create: { width: 900, height: 900, channels: 3, background: '#336699', noise: { type: 'gaussian', mean: 120, sigma: 20 } } }).png().toBuffer();
+            expect(real.length).toBeGreaterThan(200 * 1024);
+            const res = await swap(client, 1, OWN, shot(real, 'big.png')).expect(200);
+            expect(res.body.attachment).toMatchObject({ id: 1, filename: 'big.webp', mime: 'image/webp' });
+            expect((await bytesOf(client)).body.subarray(8, 12).toString()).toBe('WEBP');
         });
     });
 

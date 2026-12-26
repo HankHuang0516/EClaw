@@ -1,5 +1,7 @@
 'use strict';
 
+const { md5 } = require('./hub-attachment-archive');
+
 // #476: daily retention cleanup. server_logs keep 90 days, usage_snapshots keep 30 days;
 // older rows are deleted in batches so one run never locks the table with a huge DELETE.
 // #484: cleanups also run ~10 minutes after startup (a 24h-only interval may never fire
@@ -195,10 +197,12 @@ async function convertClosedTaskAttachments(pool, {
                 const stored = await compressAttachment(
                     { filename: row.filename, mime: row.mime, data });
                 if (stored.mime === 'image/webp' && stored.data.length < oldSize) {
-                    await pool.query(
+                    // A picture exchanged on its card while this batch was running must not be put back.
+                    const written = await pool.query(
                         `UPDATE ${ATTACHMENT_TABLE} SET filename = $1, mime = $2, size = $3, data = $4
-                         WHERE id = $5`,
-                        [stored.filename, stored.mime, stored.data.length, stored.data, row.id]);
+                         WHERE id = $5 AND md5(data) = $6`,
+                        [stored.filename, stored.mime, stored.data.length, stored.data, row.id, md5(data)]);
+                    if (!written.rowCount) throw new Error('picture changed meanwhile');
                     result.converted++;
                     result.savedBytes += oldSize - stored.data.length;
                     result.items.push({ id: Number(row.id), taskId: Number(row.task_id),
