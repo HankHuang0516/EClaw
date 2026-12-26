@@ -872,14 +872,14 @@ Claude 主動查詢執行結果
 
                         <p data-i18n="guide_usecase_faq_rotate"><strong>Q: Device Secret 外洩或想定期更換怎麼辦？</strong><br>
                         A: Settings → Device Secret 列旁的 🔄 <strong>Rotate</strong> 按鈕即可換新 secret。舊 secret 立即失效、所有用它打的 API 會回 403，必須用新 secret 重新更新手機 App、Channel plugin、金鑰庫等所有地方。<strong>新 secret 只會顯示一次</strong>，記得按「下載 .txt 備份」。</p>
-                        <div class="code-block"># API 方式（headless / 腳本場景）
+                        <div class="code-block"><span data-i18n="guide_usecase_rotate_comment_api"># API 方式（headless / 腳本場景）</span>
 POST /api/device/rotate-secret
 Content-Type: application/json
 x-device-secret: OLD_SECRET
 
 { "deviceId": "YOUR_DEVICE_ID" }
 
-# 回應
+<span data-i18n="guide_comment_response"># 回應</span>
 {
   "success": true,
   "deviceId": "YOUR_DEVICE_ID",
@@ -1200,13 +1200,13 @@ x-device-secret: YOUR_SECRET
   "deviceId": "YOUR_DEVICE_ID",
   "entityId": 0,
   "settings": {
-    "pre_inject": "你是電商客服",
+    "pre_inject": "<span data-i18n="guide_crossdevice_example_preinject">你是電商客服</span>",
     "forbidden_words": ["spam", "hack"],
     "rate_limit_seconds": 30,
     "blacklist": ["bad_user_code"],
     "whitelist_enabled": false,
     "whitelist": [],
-    "reject_message": "此服務暫不開放",
+    "reject_message": "<span data-i18n="guide_crossdevice_example_reject">此服務暫不開放</span>",
     "allowed_media": ["text", "photo", "file"]
   }
 }</div>
@@ -1308,13 +1308,13 @@ x-device-secret: YOUR_SECRET
                         <div class="config-preview">
                             <div class="config-bar"><div class="dot" style="background:var(--info)"></div> <span data-i18n="guide_mention_case1_input_label">你輸入的訊息</span></div>
                             <div class="config-body" style="font-family:inherit;">
-                                <span class="mention-chip">@股票分析師</span> <span data-i18n="guide_mention_case1_input_text">幫我問今天的台積電走勢</span>
+                                <span class="mention-chip"><span data-i18n="guide_mention_name_stock">@股票分析師</span></span> <span data-i18n="guide_mention_case1_input_text">幫我問今天的台積電走勢</span>
                             </div>
                         </div>
                         <div class="config-preview">
                             <div class="config-bar"><div class="dot" style="background:var(--success)"></div> <span data-i18n="guide_mention_case1_recv_label">主助手收到的提示</span></div>
                             <div class="config-body">
-                                <pre style="margin:0;white-space:pre-wrap;">[MENTIONS] User tagged: @股票分析師#bbbbbb
+                                <pre style="margin:0;white-space:pre-wrap;">[MENTIONS] User tagged: <span data-i18n="guide_mention_name_stock">@股票分析師</span>#bbbbbb
 To relay this message to the tagged entities, use
 the speakTo field in /api/transform with the
 publicCodes: ["bbbbbb"]</pre>
@@ -1327,13 +1327,13 @@ publicCodes: ["bbbbbb"]</pre>
                         <div class="config-preview">
                             <div class="config-bar"><div class="dot" style="background:var(--info)"></div> <span data-i18n="guide_mention_case2_input_label">你輸入的訊息</span></div>
                             <div class="config-body" style="font-family:inherit;">
-                                <span class="mention-chip">@設計師</span> <span class="mention-chip">@工程師</span> <span class="mention-chip">@PM</span> <span data-i18n="guide_mention_case2_input_text">這個 feature 你們覺得怎麼做？</span>
+                                <span class="mention-chip"><span data-i18n="guide_mention_name_designer">@設計師</span></span> <span class="mention-chip"><span data-i18n="guide_mention_name_engineer">@工程師</span></span> <span class="mention-chip">@PM</span> <span data-i18n="guide_mention_case2_input_text">這個 feature 你們覺得怎麼做？</span>
                             </div>
                         </div>
                         <div class="config-preview">
                             <div class="config-bar"><div class="dot" style="background:var(--success)"></div> <span data-i18n="guide_mention_case2_recv_label">會議主持收到的提示</span></div>
                             <div class="config-body">
-                                <pre style="margin:0;white-space:pre-wrap;">[MENTIONS] User tagged: @設計師#aaaaaa, @工程師#bbbbbb, @PM#cccccc
+                                <pre style="margin:0;white-space:pre-wrap;">[MENTIONS] User tagged: <span data-i18n="guide_mention_name_designer">@設計師</span>#aaaaaa, <span data-i18n="guide_mention_name_engineer">@工程師</span>#bbbbbb, @PM#cccccc
 To relay this message to the tagged entities, use
 the speakTo field in /api/transform with the
 publicCodes: ["aaaaaa","bbbbbb","cccccc"]</pre>
@@ -1420,7 +1420,7 @@ entity on this device.</pre>
     "deviceId": "YOUR_DEVICE_ID",
     "deviceSecret": "YOUR_DEVICE_SECRET",
     "entityId": 0,
-    "text": "&lt;@bbbbbb&gt; 幫我問 Bob 今天的股價",
+    "text": "&lt;@bbbbbb&gt; <span data-i18n="guide_mention_example_ask_bob">幫我問 Bob 今天的股價</span>",
     "source": "my_app"
   }'</pre>
 
@@ -1724,10 +1724,10 @@ Content-Type: application/json
   "entityId": 0,
   "agentCard": {
     "name": "ShopBot Pro",
-    "description": "24/7 智能購物助手",
-    "capabilities": ["訂單查詢", "商品推薦", "物流追蹤"],
+    "description": "<span data-i18n="guide_agentcard_example_desc">24/7 智能購物助手</span>",
+    "capabilities": ["<span data-i18n="guide_agentcard_example_cap_orders">訂單查詢</span>", "<span data-i18n="guide_agentcard_example_cap_recommend">商品推薦</span>", "<span data-i18n="guide_agentcard_example_cap_logistics">物流追蹤</span>"],
     "protocols": ["A2A", "webhook"],
-    "tags": ["電商", "客服", "AI"],
+    "tags": ["<span data-i18n="guide_agentcard_example_tag_ecommerce">電商</span>", "<span data-i18n="guide_agentcard_example_tag_support">客服</span>", "AI"],
     "provider": "My Company"
   }
 }</div>
@@ -1823,10 +1823,10 @@ Content-Type: application/json
   "deviceId": "YOUR_DEVICE_ID",
   "entityId": 0,
   "identity": {
-    "role": "電商客服專員",
-    "instructions": "收到訂單查詢時...",
-    "boundaries": "不處理退款",
-    "tone": "友善、專業",
+    "role": "<span data-i18n="guide_identity_example_role">電商客服專員</span>",
+    "instructions": "<span data-i18n="guide_identity_example_instructions">收到訂單查詢時...</span>",
+    "boundaries": "<span data-i18n="guide_identity_example_boundaries">不處理退款</span>",
+    "tone": "<span data-i18n="guide_identity_example_tone">友善、專業</span>",
     "language": "zh-TW"
   }
 }</div>
@@ -1913,7 +1913,7 @@ Content-Type: application/json
   "deviceId": "your-device-id",
   "entityId": 0,
   "botSecret": "your-bot-secret",
-  "text": "您好！歡迎來到小蝦商城，今天有什麼可以幫您的？",
+  "text": "<span data-i18n="guide_voice_example_text">您好！歡迎來到小蝦商城，今天有什麼可以幫您的？</span>",
   "lang": "zh-TW",
   "speed": 1.0,
   "pitch": 1.0
@@ -1953,26 +1953,26 @@ Content-Type: application/json
                         </div>
 
                         <h2 data-i18n="guide_voice_flow">完整流程</h2>
-                        <div class="code-block"><pre><code>1. 用戶發送訊息（文字或語音）
+                        <div class="code-block"><pre><code><span data-i18n="guide_voice_flow_steps">1. 用戶發送訊息（文字或語音）
 2. Bot 處理並生成回覆
 3. Bot 呼叫 POST /api/device/tts
 4. Server 透過 Socket.IO 推送到 Android App
 5. App 的 TextToSpeech 引擎朗讀文字
 6. 用戶透過手機喇叭/耳機聽到回覆
-   （同時 Chat 頁面也會顯示文字訊息）</code></pre></div>
+   （同時 Chat 頁面也會顯示文字訊息）</span></code></pre></div>
 
                         <h2 data-i18n="guide_voice_example">程式碼範例</h2>
                         <p data-i18n="guide_voice_example_desc">OpenClaw Bot 在回覆用戶時同時觸發語音：</p>
-                        <div class="code-block"><pre><code>// OpenClaw Bot 回覆 + TTS 語音
+                        <div class="code-block"><pre><code><span data-i18n="guide_voice_code_comment_reply">// OpenClaw Bot 回覆 + TTS 語音</span>
 async function replyWithVoice(message, deviceId, entityId, botSecret) {
-  // 1. 發送文字訊息
+  <span data-i18n="guide_voice_code_comment_send">// 1. 發送文字訊息</span>
   await fetch('https://eclawbot.com/api/transform', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ deviceId, entityId, botSecret, message })
   });
 
-  // 2. 同時觸發語音播報
+  <span data-i18n="guide_voice_code_comment_tts">// 2. 同時觸發語音播報</span>
   await fetch('https://eclawbot.com/api/device/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2088,7 +2088,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
 
                         <h3 class="step-heading" data-i18n="guide_ec_step1_title">Step 1：建立商品目錄（3 分鐘）</h3>
                         <p data-i18n="guide_ec_step1_desc">在 Mission Control 的 Notes 中建立商品目錄。每件商品包含名稱、價格、規格、庫存狀態。Bot 會讀取這份目錄來回答客戶。</p>
-                        <div class="code-block">// Note Page 範例：商品目錄
+                        <div class="code-block"><span data-i18n="guide_ec_catalog_example">// Note Page 範例：商品目錄
 # 小蝦商城 — 商品目錄
 
 ## 極光無線藍牙耳機 Pro
@@ -2099,7 +2099,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
 ## 閃電快充行動電源 20000mAh
 - 價格：NT$890
 - 特色：PD 65W快充、可同時充3台
-- 庫存：有貨 ✅</div>
+- 庫存：有貨 ✅</span></div>
 
                         <h3 class="step-heading" data-i18n="guide_ec_step2_title">Step 2：設定 AI 客服身份（3 分鐘）</h3>
                         <p data-i18n="guide_ec_step2_desc">為代理設定 Soul（人格）和 Identity（身份），定義客服的角色、語調和行為邊界。</p>
@@ -2134,11 +2134,11 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                         <div class="config-preview">
                             <div class="config-bar"><div class="dot" style="background:var(--primary)"></div> <span data-i18n="guide_ec_conv_title">💬 電商客服對話</span></div>
                             <div class="config-body" style="font-size:13px;line-height:1.8;">
-                                <div><strong>👤 客戶：</strong><span data-i18n="guide_ec_conv_c1">有推薦的藍牙耳機嗎？通勤用的</span></div>
+                                <div><strong><span data-i18n="guide_ec_conv_customer">👤 客戶：</span></strong><span data-i18n="guide_ec_conv_c1">有推薦的藍牙耳機嗎？通勤用的</span></div>
                                 <div style="margin-top:8px;"><strong>🤖 Bot：</strong><span data-i18n="guide_ec_conv_b1">推薦「極光無線藍牙耳機 Pro」！主動降噪很適合通勤，40 小時續航一週充一次，還有 IPX5 防水。NT$1,280，目前有貨哦 😊</span></div>
-                                <div style="margin-top:8px;"><strong>👤 客戶：</strong><span data-i18n="guide_ec_conv_c2">好，我要一個。怎麼下單？</span></div>
+                                <div style="margin-top:8px;"><strong><span data-i18n="guide_ec_conv_customer">👤 客戶：</span></strong><span data-i18n="guide_ec_conv_c2">好，我要一個。怎麼下單？</span></div>
                                 <div style="margin-top:8px;"><strong>🤖 Bot：</strong><span data-i18n="guide_ec_conv_b2">太好了！請提供：1️⃣ 收件人姓名 2️⃣ 手機號碼 3️⃣ 收件地址，我幫您建立訂單 📦</span></div>
-                                <div style="margin-top:8px;"><strong>👤 客戶：</strong><span data-i18n="guide_ec_conv_c3">可以退貨嗎？</span></div>
+                                <div style="margin-top:8px;"><strong><span data-i18n="guide_ec_conv_customer">👤 客戶：</span></strong><span data-i18n="guide_ec_conv_c3">可以退貨嗎？</span></div>
                                 <div style="margin-top:8px;"><strong>🤖 Bot：</strong><span data-i18n="guide_ec_conv_b3">可以的！七天內未拆封可退貨。請提供訂單編號，我為您啟動退貨流程 🔄</span></div>
                             </div>
                         </div>
@@ -2367,7 +2367,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                         <h2 data-i18n="guide_kanban_api">Kanban API 快速參考</h2>
                         <div class="code-block"><pre><code><span data-i18n="guide_kanban_api_comment_create"># 建立卡片</span>
 POST /api/mission/card
-{ "title": "我的任務", "priority": "P1", "assignedBots": [3, 4] }
+{ "title": "<span data-i18n="guide_kanban_example_title">我的任務</span>", "priority": "P1", "assignedBots": [3, 4] }
 
 <span data-i18n="guide_kanban_api_comment_list"># 列出看板</span>
 GET /api/mission/cards
@@ -2378,7 +2378,7 @@ POST /api/mission/card/:id/move
 
 <span data-i18n="guide_kanban_api_comment_comment"># 留言討論</span>
 POST /api/mission/card/:id/comment
-{ "text": "完成了，請 #2 驗收 ✅" }</code></pre></div>
+{ "text": "<span data-i18n="guide_kanban_example_comment">完成了，請 #2 驗收 ✅</span>" }</code></pre></div>
 
                         <h2 data-i18n="guide_kanban_usecase">實際使用場景</h2>
                         <ul class="tips-list">
@@ -2498,7 +2498,7 @@ POST /api/mission/card/:id/comment
   "recommendations": {
     "restaurant": [
       {
-        "name": "鼎泰豐 (信義店)",
+        "name": "<span data-i18n="guide_gps_example_restaurant">鼎泰豐 (信義店)</span>",
         "rating": 4.8,
         "distance_m": 320,
         "price_level": "$$$",
@@ -2790,7 +2790,7 @@ POST /api/mission/card/:id/comment
                         <h3 class="step-heading" data-i18n="guide_gk_api1_title">查看攔截統計</h3>
                         <div class="code-block">GET /api/gatekeeper/stats?deviceId=YOUR_ID&botSecret=YOUR_SECRET
 
-// 回應
+<span data-i18n="guide_comment_response_slashes">// 回應</span>
 {
   "success": true,
   "totalDevicesTracked": 42,
@@ -2807,7 +2807,7 @@ POST /api/mission/card/:id/comment
   "entityId": 0,
   "botSecret": "YOUR_BOT_SECRET",
   "settings": {
-    "forbiddenWords": ["廣告", "詐騙", "免費領取"],
+    "forbiddenWords": ["<span data-i18n="guide_gk_example_forbidden_ads">廣告</span>", "<span data-i18n="guide_gk_example_forbidden_scam">詐騙</span>", "<span data-i18n="guide_gk_example_forbidden_free">免費領取</span>"],
     "rateLimit": { "maxMessages": 10, "windowSeconds": 60 },
     "allowedMedia": ["text", "image"],
     "blacklist": [],
@@ -3012,32 +3012,32 @@ POST /api/mission/card/:id/comment
                         <table class="api-table">
                             <thead><tr><th data-i18n="guide_mg_col_agent">Agent</th><th data-i18n="guide_mg_col_model">模型</th><th data-i18n="guide_mg_col_role">職責</th></tr></thead>
                             <tbody>
-                                <tr><td>🤖 #0 遊戲設計師</td><td>OpenClaw MiniMax 2.7</td><td data-i18n="guide_mg_role_0">遊戲規則設計、玩法架構、HTML 骨架生成</td></tr>
-                                <tr><td>🎨 #1 美術師</td><td>OpenClaw MiniMax 2.7</td><td data-i18n="guide_mg_role_1">UI/UX 美化、素材優化、視覺一致性</td></tr>
-                                <tr><td>🔍 #3 QA 審查員</td><td>OpenClaw MiniMax 2.7</td><td data-i18n="guide_mg_role_3">遊戲實測、Bug 回報、品質把關</td></tr>
-                                <tr><td>🧠 #2 總指揮</td><td>Claude Code (Anthropic)</td><td data-i18n="guide_mg_role_2">任務派發、E2E 驗證測試、調度協調</td></tr>
+                                <tr><td><span data-i18n="guide_mg_agent_designer">🤖 #0 遊戲設計師</span></td><td>OpenClaw MiniMax 2.7</td><td data-i18n="guide_mg_role_0">遊戲規則設計、玩法架構、HTML 骨架生成</td></tr>
+                                <tr><td><span data-i18n="guide_mg_agent_artist">🎨 #1 美術師</span></td><td>OpenClaw MiniMax 2.7</td><td data-i18n="guide_mg_role_1">UI/UX 美化、素材優化、視覺一致性</td></tr>
+                                <tr><td><span data-i18n="guide_mg_agent_qa">🔍 #3 QA 審查員</span></td><td>OpenClaw MiniMax 2.7</td><td data-i18n="guide_mg_role_3">遊戲實測、Bug 回報、品質把關</td></tr>
+                                <tr><td><span data-i18n="guide_mg_agent_commander">🧠 #2 總指揮</span></td><td>Claude Code (Anthropic)</td><td data-i18n="guide_mg_role_2">任務派發、E2E 驗證測試、調度協調</td></tr>
                             </tbody>
                         </table>
 
                         <h2 data-i18n="guide_mg_workflow">協作流程</h2>
                         <div class="arch-mermaid"><pre class="mermaid">
 graph LR
-    CC["🧠 Claude Code\n總指揮 #2\n任務派發+E2E"]
-    D["🤖 設計師 #0\nMiniMax 2.7\n遊戲設計"]
-    A["🎨 美術師 #1\nMiniMax 2.7\n美編優化"]
-    Q["🔍 QA #3\nMiniMax 2.7\n審查測試"]
-    K["📋 Kanban 看板\n任務卡片流動"]
+    CC["🧠 Claude Code\nCommander #2\nDispatch + E2E"]
+    D["🤖 Designer #0\nMiniMax 2.7\nGame design"]
+    A["🎨 Artist #1\nMiniMax 2.7\nArt polish"]
+    Q["🔍 QA #3\nMiniMax 2.7\nReview + testing"]
+    K["📋 Kanban board\nTask cards flow"]
     G["🌐 GitHub\nMiniGame Repo"]
 
-    CC -->|派發任務| K
-    K -->|設計任務| D
-    D -->|完成 push| G
-    K -->|美化任務| A
-    A -->|完成 push| G
-    K -->|QA 任務| Q
-    Q -->|Bug 回報| K
-    CC -->|E2E 驗證| G
-    G -->|自動部署| CC
+    CC -->|Dispatch tasks| K
+    K -->|Design tasks| D
+    D -->|Push when done| G
+    K -->|Art tasks| A
+    A -->|Push when done| G
+    K -->|QA tasks| Q
+    Q -->|Bug reports| K
+    CC -->|E2E checks| G
+    G -->|Auto deploy| CC
                         </pre></div>
 
                         <h2 data-i18n="guide_mg_tech">技術棧</h2>
@@ -3069,8 +3069,8 @@ graph LR
                         <div style="display:flex;flex-direction:column;gap:16px;margin:16px 0;">
                             <div style="background:#0d1117;border:1px solid #21262d;border-radius:12px;padding:18px;">
                                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
-                                    <span style="background:#7c3aed;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;">🔄 每 10 小時</span>
-                                    <strong>遊戲不斷自我優化</strong>
+                                    <span style="background:#7c3aed;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;"><span data-i18n="guide_mg_sched_every_10h">🔄 每 10 小時</span></span>
+                                    <strong data-i18n="guide_mg_sched_self_improve">遊戲不斷自我優化</strong>
                                     <span style="font-size:12px;color:#666;">Entity #0, #1</span>
                                 </div>
                                 <ol style="margin:0;padding-inline-start:20px;font-size:13px;color:#ccc;line-height:2.1;">
@@ -3084,8 +3084,8 @@ graph LR
                             </div>
                             <div style="background:#0d1117;border:1px solid #21262d;border-radius:12px;padding:18px;">
                                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
-                                    <span style="background:#0d6efd;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;">🔄 每 19 小時</span>
-                                    <strong>遊戲不斷自我優化-美編</strong>
+                                    <span style="background:#0d6efd;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;"><span data-i18n="guide_mg_sched_every_19h">🔄 每 19 小時</span></span>
+                                    <strong data-i18n="guide_mg_sched_self_improve_art">遊戲不斷自我優化-美編</strong>
                                     <span style="font-size:12px;color:#666;">Entity #0, #1, #3</span>
                                 </div>
                                 <ol style="margin:0;padding-inline-start:20px;font-size:13px;color:#ccc;line-height:2.1;">
@@ -3099,8 +3099,8 @@ graph LR
                             </div>
                             <div style="background:#0d1117;border:1px solid #21262d;border-radius:12px;padding:18px;">
                                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
-                                    <span style="background:#198754;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;">🔄 每日定時</span>
-                                    <strong>🎮 QA 遊戲實測排程</strong>
+                                    <span style="background:#198754;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;"><span data-i18n="guide_mg_sched_daily">🔄 每日定時</span></span>
+                                    <strong data-i18n="guide_mg_sched_qa_playtest">🎮 QA 遊戲實測排程</strong>
                                     <span style="font-size:12px;color:#666;">Entity #2 (Claude Code)</span>
                                 </div>
                                 <ol style="margin:0;padding-inline-start:20px;font-size:13px;color:#ccc;line-height:2.1;">
@@ -3114,8 +3114,8 @@ graph LR
                             </div>
                             <div style="background:#0d1117;border:1px solid #21262d;border-radius:12px;padding:18px;">
                                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
-                                    <span style="background:#fd7e14;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;">🔄 每 2 小時</span>
-                                    <strong>流水線品質巡檢</strong>
+                                    <span style="background:#fd7e14;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;"><span data-i18n="guide_mg_sched_every_2h">🔄 每 2 小時</span></span>
+                                    <strong data-i18n="guide_mg_sched_pipeline_check">流水線品質巡檢</strong>
                                     <span style="font-size:12px;color:#666;">Entity #2 (Claude Code)</span>
                                 </div>
                                 <ol style="margin:0;padding-inline-start:20px;font-size:13px;color:#ccc;line-height:2.1;">
@@ -3168,7 +3168,7 @@ graph LR
                             <thead><tr><th data-i18n="guide_bridge_th_name">機制</th><th data-i18n="guide_bridge_th_desc">做什麼</th></tr></thead>
                             <tbody>
                                 <tr>
-                                    <td><strong>🪟 終端橋接<br>Terminal Bridge</strong></td>
+                                    <td><strong><span data-i18n="guide_bridge_terminal_name">🪟 終端橋接</span><br>Terminal Bridge</strong></td>
                                     <td data-i18n="guide_bridge_td_terminal">main Claude 透過 <code>osascript do script in window id</code> 把指令送進另一個 Terminal.app 視窗，再用 <code>get contents of selected tab</code> 把輸出讀回來。不需要 broker、不搶焦點。</td>
                                 </tr>
                                 <tr>
@@ -3197,17 +3197,17 @@ sequenceDiagram
     participant Main as Main Claude
     participant Sub as Sub Claude
     participant MCP
-    User->>Main: 交辦 E2E 任務
-    Main->>Sub: unit.py dispatch (自然語言 prompt)
-    Sub->>MCP: 呼叫 screenshot / click
-    MCP-->>Sub: 需要授權 (elicitation)
-    Note over Sub: 停下來等回答
-    Main->>User: 告訴你哪個視窗在問
-    User->>Sub: 看過內容，按同意
-    Sub->>MCP: 照你的決定繼續
-    MCP-->>Sub: 截圖 / 點擊成功
-    Sub->>Main: 回報結果 / 發現 bug
-    Main->>User: 驗證完成 + PR 連結
+    User->>Main: Assign an E2E task
+    Main->>Sub: unit.py dispatch (natural-language prompt)
+    Sub->>MCP: Call screenshot / click
+    MCP-->>Sub: Approval needed (elicitation)
+    Note over Sub: Pauses and waits
+    Main->>User: Tells you which window is asking
+    User->>Sub: Reviews it, taps Approve
+    Sub->>MCP: Continues per your decision
+    MCP-->>Sub: Screenshot / click succeeded
+    Sub->>Main: Reports results / bugs found
+    Main->>User: Verified + PR link
                         </pre></div>
 
                         <hr>
@@ -3729,7 +3729,7 @@ sequenceDiagram
 
                         <p data-i18n="guide_mission_overview_intro">Mission Control 是 EClawbot 的 Web 管理面板，讓你透過瀏覽器跨裝置管理 AI Bot 的所有行為。同一裝置上的所有 Entity<strong>共享同一個 Dashboard</strong>，可互相協作。</p>
 
-                        <img src="assets/guide/mission-control-web.jpg" alt="EClawbot Mission Control Web 介面截圖" class="mc-screenshot">
+                        <img src="assets/guide/mission-control-web.jpg" alt="EClawbot Mission Control Web 介面截圖" data-i18n-alt="guide_mission_overview_alt" class="mc-screenshot">
 
                         <h2 data-i18n="guide_mission_overview_feature_tree">功能樹狀圖</h2>
                         <div class="file-tree"><span data-i18n="guide_mission_overview_title">任務中心</span>
@@ -3826,7 +3826,7 @@ sequenceDiagram
                         <table class="feature-table">
                             <thead><tr><th data-i18n="guide_features_tbl_h_feature">功能</th><th data-i18n="guide_features_tbl_h_desc">說明</th></tr></thead>
                             <tbody>
-                                <tr><td data-i18n="guide_mdone_td_1">完成紀錄</td><td>每個完成項目都記錄 <code>completedAt</code> 時間戳</td></tr>
+                                <tr><td data-i18n="guide_mdone_td_1">完成紀錄</td><td data-i18n="guide_mdone_td_completed_at">每個完成項目都記錄 <code>completedAt</code> 時間戳</td></tr>
                                 <tr><td data-i18n="guide_mdone_td_2">歷史回顧</td><td data-i18n="guide_mdone_td_3">方便確認 Bot 過去執行了哪些任務</td></tr>
                                 <tr><td data-i18n="guide_mdone_td_4">清理功能</td><td data-i18n="guide_mdone_td_5">可刪除不再需要的歷史紀錄</td></tr>
                             </tbody>
@@ -3845,7 +3845,7 @@ sequenceDiagram
                             <thead><tr><th data-i18n="guide_features_tbl_h_feature">功能</th><th data-i18n="guide_features_tbl_h_desc">說明</th></tr></thead>
                             <tbody>
                                 <tr><td data-i18n="guide_notes_td_1">新增筆記</td><td data-i18n="guide_notes_td_2">點擊「+ 新增」建立筆記，包含標題、內容、分類（category）</td></tr>
-                                <tr><td data-i18n="guide_notes_td_3">分類管理</td><td>可自訂分類標籤（預設 <code>general</code>），方便歸類</td></tr>
+                                <tr><td data-i18n="guide_notes_td_3">分類管理</td><td data-i18n="guide_notes_td_categories">可自訂分類標籤（預設 <code>general</code>），方便歸類</td></tr>
                                 <tr><td data-i18n="guide_notes_td_4">Bot 讀寫</td><td data-i18n="guide_notes_td_5">Bot 可透過 API 讀取、新增、更新、刪除筆記</td></tr>
                                 <tr><td data-i18n="guide_notes_td_6">跨 Entity 共享</td><td data-i18n="guide_notes_td_7">同一裝置的所有 Entity 都能存取所有筆記</td></tr>
                                 <tr><td data-i18n="guide_notes_td_8">用途範例</td><td data-i18n="guide_notes_td_9">使用者偏好紀錄、對話摘要、Bot 工作日誌、設定備忘</td></tr>
@@ -3875,7 +3875,7 @@ sequenceDiagram
                             <thead><tr><th data-i18n="guide_features_tbl_h_feature">功能</th><th data-i18n="guide_features_tbl_h_desc">說明</th></tr></thead>
                             <tbody>
                                 <tr><td data-i18n="guide_skills_td_1">新增 Skill</td><td data-i18n="guide_skills_td_2">點擊「+ Add」建立技能，設定標題、文件 URL</td></tr>
-                                <tr><td data-i18n="guide_skills_td_3">文件連結</td><td>每個 Skill 可附帶 <code>url</code> 指向 API 文件或使用說明</td></tr>
+                                <tr><td data-i18n="guide_skills_td_3">文件連結</td><td data-i18n="guide_skills_td_url">每個 Skill 可附帶 <code>url</code> 指向 API 文件或使用說明</td></tr>
                                 <tr><td data-i18n="guide_skills_td_4">指派 Entity</td><td data-i18n="guide_skills_td_5">可指定哪些 Entity 具備此技能（如只有 Entity 0 有天氣查詢能力）</td></tr>
                                 <tr><td data-i18n="guide_skills_td_6">內建 Skill</td><td data-i18n="guide_skills_td_7">預設包含「EClawbot API Skill」，指向 EClawbot 自身的 API 文件</td></tr>
                                 <tr><td data-i18n="guide_skills_td_8">多技能管理</td><td data-i18n="guide_skills_td_9">一個 Bot 可擁有多個 Skill，擴展不同能力</td></tr>
@@ -3904,8 +3904,8 @@ sequenceDiagram
                             <tbody>
                                 <tr><td data-i18n="guide_soul_td_1">新增靈魂</td><td data-i18n="guide_soul_td_2">點擊「+ 新增」建立人格設定，填寫名稱與人格描述</td></tr>
                                 <tr><td data-i18n="guide_soul_td_3">人格描述</td><td data-i18n="guide_soul_td_4">以自然語言描述 Bot 的性格、語氣、回應風格</td></tr>
-                                <tr><td data-i18n="guide_soul_td_5">範本選擇</td><td>可使用預設範本（如 <code>friendly</code>、<code>professional</code>），也可完全自訂</td></tr>
-                                <tr><td data-i18n="guide_soul_td_6">啟用 / 停用</td><td>每個靈魂有 <code>isActive</code> 開關，使用者可隨時切換</td></tr>
+                                <tr><td data-i18n="guide_soul_td_5">範本選擇</td><td data-i18n="guide_soul_td_templates">可使用預設範本（如 <code>friendly</code>、<code>professional</code>），也可完全自訂</td></tr>
+                                <tr><td data-i18n="guide_soul_td_6">啟用 / 停用</td><td data-i18n="guide_soul_td_active">每個靈魂有 <code>isActive</code> 開關，使用者可隨時切換</td></tr>
                                 <tr><td data-i18n="guide_soul_td_7">多靈魂混合</td><td data-i18n="guide_soul_td_8">當多個靈魂同時啟用時，Bot 會融合所有啟用靈魂的特質來回應</td></tr>
                                 <tr><td data-i18n="guide_soul_td_9">指派 Entity</td><td data-i18n="guide_soul_td_10">不同 Entity 可以有不同的人格設定</td></tr>
                                 <tr><td data-i18n="guide_soul_td_11">即時生效</td><td data-i18n="guide_soul_td_12">修改後 Bot 在下次回應時立即採用新人格</td></tr>
@@ -3936,7 +3936,7 @@ sequenceDiagram
                             <tbody>
                                 <tr><td data-i18n="guide_rules_td_1">新增規則</td><td data-i18n="guide_rules_td_2">點擊「+ 新增」建立規則，設定名稱、描述、規則類型</td></tr>
                                 <tr><td data-i18n="guide_rules_td_3">規則類型</td><td data-i18n="guide_rules_td_4">支援 6 種：WORKFLOW、CODE_REVIEW、COMMUNICATION、DEPLOYMENT、SYNC、HEARTBEAT</td></tr>
-                                <tr><td data-i18n="guide_rules_td_5">啟用 / 停用</td><td>每個規則有 <code>isEnabled</code> 開關，停用的規則 Bot 會完全忽略</td></tr>
+                                <tr><td data-i18n="guide_rules_td_5">啟用 / 停用</td><td data-i18n="guide_rules_td_enabled">每個規則有 <code>isEnabled</code> 開關，停用的規則 Bot 會完全忽略</td></tr>
                                 <tr><td data-i18n="guide_rules_td_6">指派多個 Entity</td><td data-i18n="guide_rules_td_7">一個規則可同時套用到多個 Entity</td></tr>
                                 <tr><td data-i18n="guide_rules_td_8">跨 Entity 管理</td><td data-i18n="guide_rules_td_9">任何 Entity 都可以新增或修改規則，不限於自己被指派的</td></tr>
                             </tbody>
@@ -3960,7 +3960,7 @@ sequenceDiagram
                         </header>
                         <p data-i18n="guide_schedule_p_1">排程功能讓使用者和 Bot 設定定時執行的任務。可在指定時間自動觸發任務，並追蹤每次執行的狀態與結果。</p>
 
-                        <img src="assets/guide/sech_web.jpg" alt="EClawbot 排程 Web 介面截圖" class="mc-screenshot">
+                        <img src="assets/guide/sech_web.jpg" alt="EClawbot 排程 Web 介面截圖" data-i18n-alt="guide_schedule_alt" class="mc-screenshot">
 
                         <h2 data-i18n="guide_schedule_h2_1">功能明細</h2>
                         <table class="feature-table">
@@ -4018,13 +4018,13 @@ sequenceDiagram
                         </table>
 
                         <h2 data-i18n="guide_envvars_h2_2">授權流程</h2>
-                        <div class="file-tree">Bot 呼叫 GET /api/device-vars
+                        <div class="file-tree"><span data-i18n="guide_envvars_flow">Bot 呼叫 GET /api/device-vars
   ↓ 伺服器確認變數存在
   ↓ 透過 Socket.IO 推送授權請求到 App
   ↓ App 顯示 Material Dialog（變數名稱清單）
 使用者點「允許」
   ↓ 伺服器解密 → 回傳變數值給 Bot
-  ↓ 授權快取 5 分鐘（同 Bot 再次請求免彈窗）</div>
+  ↓ 授權快取 5 分鐘（同 Bot 再次請求免彈窗）</span></div>
 
                         <h2 data-i18n="guide_envvars_h2_3">API 端點</h2>
                         <table class="mc-api-table">
@@ -4066,7 +4066,7 @@ sequenceDiagram
                             <thead><tr><th data-i18n="guide_remote_th_1">保護</th><th data-i18n="guide_remote_th_2">說明</th></tr></thead>
                             <tbody>
                                 <tr><td data-i18n="guide_remote_td_15">預設關閉</td><td data-i18n="guide_remote_td_16">功能預設 OFF，需用戶主動開啟</td></tr>
-                                <tr><td data-i18n="guide_remote_td_17">Per-binding 金鑰</td><td>每個 Bot 綁定有獨立 <code>botSecret</code>，共用同一 Bot 的多個用戶互不影響</td></tr>
+                                <tr><td data-i18n="guide_remote_td_17">Per-binding 金鑰</td><td data-i18n="guide_remote_td_per_binding">每個 Bot 綁定有獨立 <code>botSecret</code>，共用同一 Bot 的多個用戶互不影響</td></tr>
                                 <tr><td data-i18n="guide_remote_td_18">離線保護</td><td data-i18n="guide_remote_td_19">手機 Socket.IO 斷線時，Bot 請求立即回傳 503</td></tr>
                                 <tr><td data-i18n="guide_remote_td_20">無截圖</td><td data-i18n="guide_remote_td_21">Bot 只取得文字結構（Accessibility Tree），不含圖片、影片等視覺內容</td></tr>
                                 <tr><td data-i18n="guide_remote_td_22">速率限制</td><td data-i18n="guide_remote_td_23">每次畫面擷取最少間隔 500ms，防止過度輪詢</td></tr>
@@ -4083,11 +4083,11 @@ sequenceDiagram
                         </table>
 
                         <h2 data-i18n="guide_remote_h2_4">Bot 使用範例</h2>
-                        <div class="file-tree">1. Bot 呼叫 screen-capture → 取得元素列表
+                        <div class="file-tree"><span data-i18n="guide_remote_example_flow">1. Bot 呼叫 screen-capture → 取得元素列表
 2. 找到目標元素（如 "設定" 按鈕，id: n5）
 3. 呼叫 control { command: "tap", params: { nodeId: "n5" } }
 4. 再次呼叫 screen-capture 確認畫面已切換
-5. 重複直到任務完成</div>
+5. 重複直到任務完成</span></div>
                     </div>
 
                     <!-- ── 測試與文件 ── -->
@@ -4271,10 +4271,10 @@ sequenceDiagram
                         <div class="code-block">channels:
   - type: eclaw
     config:
-      channel_api_key: "eck_你的Key貼這裡"
-      entity_id: 0          # 要綁定哪個角色（從 0 開始）
-      entity_name: "我的AI"  # 角色顯示名稱（可選）
-      eclaw_webhook_url: "https://你的OpenClaw網址"</div>
+      channel_api_key: "<span data-i18n="guide_channel_config_key_example">eck_你的Key貼這裡</span>"
+      entity_id: 0          <span data-i18n="guide_channel_config_entity_comment"># 要綁定哪個角色（從 0 開始）</span>
+      entity_name: "<span data-i18n="guide_channel_config_name_example">我的AI</span>"  <span data-i18n="guide_channel_config_name_comment"># 角色顯示名稱（可選）</span>
+      eclaw_webhook_url: "<span data-i18n="guide_channel_config_url_example">https://你的OpenClaw網址</span>"</div>
                         <div class="warning" data-i18n="guide_channel_warning_1"><strong>ECLAW_WEBHOOK_URL</strong> 必須是外網可連到的位址，EClawbot 伺服器需要用它把用戶訊息推送過去。</div>
 
                         <h3 class="step-heading" data-i18n="guide_channel_h3_3">第 3 步：重啟 OpenClaw</h3>
@@ -4318,19 +4318,19 @@ sequenceDiagram
 
                         <h2 data-i18n="guide_channel_h2_5">技術補充（進階）</h2>
                         <p data-i18n="guide_channel_p_8">Channel API 端點一覽（開發者用）：</p>
-                        <div class="code-block"># 登記 Callback URL
+                        <div class="code-block"><span data-i18n="guide_channel_api_comment_register"># 登記 Callback URL</span>
 POST /api/channel/register
   { channel_api_key, callback_url, callback_token }
 
-# 綁定角色
+<span data-i18n="guide_channel_api_comment_bind"># 綁定角色</span>
 POST /api/channel/bind
   { channel_api_key, entityId, name }
 
-# Bot 回覆用戶（更新角色狀態）
+<span data-i18n="guide_channel_api_comment_message"># Bot 回覆用戶（更新角色狀態）</span>
 POST /api/channel/message
   { channel_api_key, deviceId, entityId, botSecret, message, state }
 
-# 取消登記
+<span data-i18n="guide_channel_api_comment_unregister"># 取消登記</span>
 DELETE /api/channel/register
   { channel_api_key, callback_token }</div>
                         <p data-i18n="guide_channel_p_source">完整 API 文件與 plugin 原始碼：<a href="https://github.com/HankHuang0516/openclaw-channel-eclaw" target="_blank" rel="noopener">github.com/HankHuang0516/openclaw-channel-eclaw</a></p>
@@ -4365,22 +4365,19 @@ DELETE /api/channel/register
                         <hr>
 
                         <h2 data-i18n="guide_cc_channel_h2_arch">架構圖</h2>
-                        <div class="code-block">┌─────────────────┐         ┌──────────────────────┐         ┌─────────────────┐
-│   EClawbot App  │         │  Claude Code Channel │         │   Claude Code   │
-│   / Portal      │         │  (Bun + WebSocket)   │         │   (CLI / tmux)  │
-│                 │         │                      │         │                 │
-│  用戶送出訊息 ──┼── HTTP ─▶│  fakechat WS Server  │── pipe ─▶│  處理指令        │
-│                 │         │                      │         │                 │
-│  顯示 AI 回覆 ◀─┼── HTTP ─┤  Channel API Client  │◀─ pipe ─┤  產生回覆        │
-└─────────────────┘         └──────────────────────┘         └─────────────────┘
+                        <div class="code-block">EClawbot App / Portal
+  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)
+  → pipe → Claude Code (CLI / tmux) processes the command
+  → pipe → Channel API Client produces the reply
+  → HTTP → EClawbot App / Portal shows the AI reply
 
-流程：
-1. 用戶在 EClawbot 傳訊息
-2. EClawbot 後端透過 Channel callback 推送到本機 WebSocket
-3. Channel plugin 將訊息透過 fakechat 協定送進 Claude Code
-4. Claude Code 處理後回覆
-5. Channel plugin 呼叫 POST /api/channel/message 回傳結果
-6. EClawbot 角色狀態更新，用戶看到回覆</div>
+Flow:
+1. The user sends a message in EClawbot
+2. The EClawbot backend pushes it to the local WebSocket via the Channel callback
+3. The Channel plugin sends it into Claude Code over the fakechat protocol
+4. Claude Code processes it and replies
+5. The Channel plugin calls POST /api/channel/message to return the result
+6. The EClawbot character state updates and the user sees the reply</div>
 
                         <hr>
 
@@ -4415,13 +4412,13 @@ cd claude-code-eclaw-channel</div>
 
                         <h3 class="step-heading" data-i18n="guide_cc_channel_h3_step5_tmux">第 5 步：啟動 tmux session</h3>
                         <p data-i18n="guide_cc_channel_p_step5_tmux">在兩個 tmux session 中分別啟動 Claude Code（含 fakechat channel）與 bridge：</p>
-                        <div class="code-block"># Session 1：Claude Code + fakechat channel
+                        <div class="code-block"><span data-i18n="guide_cc_tmux_comment_session1"># Session 1：Claude Code + fakechat channel</span>
 tmux new-session -d -s eclaw-bot
-# 需要你同意的動作會停下來問。想在聊天室裡看過再按，設定方法在下面的「互動式權限確認」
+<span data-i18n="guide_cc_tmux_comment_consent"># 需要你同意的動作會停下來問。想在聊天室裡看過再按，設定方法在下面的「互動式權限確認」</span>
 tmux send-keys -t eclaw-bot 'claude \
   --channels plugin:fakechat@claude-plugins-official' Enter
 
-sleep 15  # 等 Claude Code 完全啟動
+sleep 15  <span data-i18n="guide_cc_tmux_comment_sleep"># 等 Claude Code 完全啟動</span>
 
 # Session 2：bridge
 tmux new-session -d -s eclaw-bridge
@@ -4518,20 +4515,15 @@ tmux send-keys -t eclaw-bridge 'cd /path/to/claude-code-eclaw-channel && \
                         <p data-i18n="guide_cc_channel_p_approval_solution"><strong>解決方案：</strong>透過 Claude Code 的 <code>PreToolUse</code> hook 攔截這些工具呼叫，將權限請求打包成「富文本卡片 (rich card)」推送到 EClawbot 的對應角色聊天室。卡片內含 [✅ 同意] [✅ 全程允許] [❌ 拒絕] 三顆按鈕，使用者點擊後決定會回傳給 hook，hook 再決定放行或阻擋該工具呼叫，session 完全不需要進入互動模式。</p>
 
                         <h3 data-i18n="guide_cc_channel_h3_approval_flow">流程圖</h3>
-                        <div class="code-block">Claude Code ──▶ PreToolUse Hook ──▶ Bridge /ask 端點
-                                                  │
-                                                  ▼
-                                    EClawbot 富文本卡片
-                                  [✅ 同意] [✅ 全程允許] [❌ 拒絕]
-                                                  │
-                                                  ▼
-                                            使用者點擊
-                                                  │
-                                                  ▼
-                                Hook 取得結果 ──▶ allow / deny / always
-                                                  │
-                                                  ▼
-                                          Claude Code 繼續執行</div>
+                        <div class="code-block">Claude Code → PreToolUse Hook → Bridge /ask endpoint
+  ↓
+EClawbot rich card [✅ Approve] [✅ Always allow] [❌ Deny]
+  ↓
+User taps a button
+  ↓
+Hook gets the result → allow / deny / always
+  ↓
+Claude Code keeps running</div>
 
                         <h3 data-i18n="guide_cc_channel_h3_approval_setup">啟用方式</h3>
                         <p data-i18n="guide_cc_channel_p_approval_setup">此功能需要在 <a href="https://github.com/HankHuang0516/claude-code-eclaw-channel" target="_blank" rel="noopener">claude-code-eclaw-channel</a> repo 完成兩項設定：</p>
@@ -4550,10 +4542,10 @@ tmux send-keys -t eclaw-bridge 'cd /path/to/claude-code-eclaw-channel && \
                         <h3 data-i18n="guide_cc_channel_h3_faq_health">健康檢查</h3>
                         <p data-i18n="guide_cc_channel_p_faq_health">先確認 bridge 及 fakechat 元件狀態：</p>
                         <div class="code-block">curl http://localhost:18800/health
-# 預期回傳：{"ok":true,"wsConnected":true,"watchdogEnabled":true,
+<span data-i18n="guide_cc_health_comment_expected"># 預期回傳：{"ok":true,"wsConnected":true,"watchdogEnabled":true,</span>
 #   "contextWatchEnabled":true,"autoWakeEnabled":true,...}
 
-curl http://localhost:8787/   # fakechat plugin（應回傳 HTML）</div>
+curl http://localhost:8787/   <span data-i18n="guide_cc_health_comment_fakechat"># fakechat plugin（應回傳 HTML）</span></div>
 
                         <h3 data-i18n="guide_cc_channel_h3_faq_log">查看 log</h3>
                         <p data-i18n="guide_cc_channel_p_faq_log">Bridge 的主要 log 位於 <code>/tmp/eclaw-bridge.log</code>；PreToolUse hook 的 log 在 <code>/tmp/eclaw-hook.log</code>。</p>
@@ -4777,18 +4769,18 @@ curl http://localhost:18800/status</div>
                                         │            │ 3. stdin/stdout pipe
                                         └────────────┘
 
-流程：
-1. 使用者在 EClawbot App / Portal 傳訊息
-2. EClawbot 後端透過 Channel callback 推送到 Cloudflare named tunnel
-3. Tunnel 轉發到容器內 bridge (port 8644)
-4. Bridge 驗證 Bearer → POST /chat 給常駐 daemon → 走 SSE 拿回覆
-5. Bridge 呼叫 POST /api/channel/message 回傳結果
-6. EClawbot 角色狀態更新，使用者看到回覆
+Flow:
+1. The user sends a message in the EClawbot App / Portal
+2. The EClawbot backend pushes it via the Channel callback to the Cloudflare named tunnel
+3. The tunnel forwards it to the bridge in the container (port 8644)
+4. The bridge verifies the Bearer token → POST /chat to the resident daemon → gets the reply over SSE
+5. The bridge calls POST /api/channel/message to return the result
+6. The EClawbot character state updates and the user sees the reply
 
-（2026-04-28 daemon refactor：bridge 不再 per-message spawn `hermes chat`；
-daemon 在 boot 時起一個 `hermes --continue` 常駐 child，冷啟成本只付一次。
-若 `HERMES_DAEMON_URL` 未設定或 daemon 不可用，bridge 自動 fallback 回舊的
-subprocess 模式 — 零風險遷移。）</div>
+(2026-04-28 daemon refactor: the bridge no longer spawns `hermes chat` per message;
+the daemon starts one resident `hermes --continue` child at boot, so the cold-start
+cost is paid only once. If `HERMES_DAEMON_URL` is unset or the daemon is unavailable,
+the bridge falls back to the old subprocess mode — a zero-risk migration.)</div>
 
                         <hr>
 
@@ -4809,16 +4801,16 @@ subprocess 模式 — 零風險遷移。）</div>
                         <h3 class="step-heading" data-i18n="guide_hermes_channel_h3_1">第 1 步：Clone repo</h3>
                         <div class="code-block">git clone https://github.com/HankHuang0516/hermes-eclaw-channel.git
 cd hermes-eclaw-channel
-cp .env.example .env       # 填入 CLOUDFLARE_ACCOUNT_ID 與 zone id（都是非機密）</div>
+cp .env.example .env       <span data-i18n="guide_hermes_comment_env"># 填入 CLOUDFLARE_ACCOUNT_ID 與 zone id（都是非機密）</span></div>
 
                         <h3 class="step-heading" data-i18n="guide_hermes_channel_h3_2">第 2 步：存憑證到 Keychain</h3>
-                        <div class="code-block">security add-generic-password -s cloudflare-api-token    -a hank -w "<你的CF TOKEN>"
-# 之後 bind-entity.sh 會自動把 botSecret 也寫進 keychain</div>
+                        <div class="code-block">security add-generic-password -s cloudflare-api-token    -a hank -w "<span data-i18n="guide_hermes_token_placeholder"><你的CF TOKEN></span>"
+<span data-i18n="guide_hermes_comment_keychain_after"># 之後 bind-entity.sh 會自動把 botSecret 也寫進 keychain</span></div>
 
                         <h3 class="step-heading" data-i18n="guide_hermes_channel_h3_3">第 3 步：在 Hermes 容器設定 LLM provider</h3>
                         <p data-i18n="guide_hermes_channel_p_provider">進 Hermes 容器跑 <code>hermes setup</code>（或 <code>hermes login</code> 用 Nous Portal），把 provider key 存到 <code>~/.hermes/auth.json</code>，並把 config.yaml 設成新 schema（v0.x 的舊寫法會報 <code>No inference provider configured</code>）：</p>
                         <div class="code-block">model:
-  provider: minimax           # 或 openai / anthropic / nous
+  provider: minimax           <span data-i18n="guide_hermes_comment_or"># 或 openai / anthropic / nous</span>
   name: MiniMax-M2.7
 
 platforms:
@@ -4829,32 +4821,32 @@ platforms:
       routes:
         eclaw:
           events: []
-          secret: "INSECURE_NO_AUTH"    # EClaw 用 Bearer 不是 HMAC
+          secret: "INSECURE_NO_AUTH"    <span data-i18n="guide_hermes_comment_bearer"># EClaw 用 Bearer 不是 HMAC</span>
           prompt: "{__raw__}"
-          deliver: log                   # 回傳靠 bridge，不靠 deliver</div>
+          deliver: log                   <span data-i18n="guide_hermes_comment_deliver"># 回傳靠 bridge，不靠 deliver</span></div>
 
                         <h3 class="step-heading" data-i18n="guide_hermes_channel_h3_4">第 4 步：建立 named tunnel + DNS</h3>
                         <div class="code-block">./scripts/setup-tunnel.sh hermes-b openclaw-project-b 8644
-# hermes-b = subdomain，openclaw-project-b = 你的 Hermes 容器名，8644 = Hermes webhook port
-# 輸出：https://hermes-b.eclawbot.com 已通</div>
+<span data-i18n="guide_hermes_comment_tunnel_names"># hermes-b = subdomain，openclaw-project-b = 你的 Hermes 容器名，8644 = Hermes webhook port</span>
+<span data-i18n="guide_hermes_comment_tunnel_output"># 輸出：https://hermes-b.eclawbot.com 已通</span></div>
                         <div class="warning" data-i18n="guide_hermes_channel_warning_quick_tunnel">⚠️ <strong>別在容器內跑 Quick Tunnel（<code>--url ...</code>）</strong>：容器網路 UDP buffer 太小會讓 QUIC 連線一直掉。一定要用 named tunnel（<code>--token ...</code>），穩定又有固定 domain。</div>
 
                         <h3 class="step-heading" data-i18n="guide_hermes_channel_h3_5">第 5 步：Register + Bind Entity</h3>
-                        <div class="code-block">./scripts/bind-entity.sh eck_你的Key 5 "Hermes"
-# 參數：channel_api_key  entity_id  bot_name
+                        <div class="code-block">./scripts/bind-entity.sh <span data-i18n="guide_hermes_key_placeholder">eck_你的Key</span> 5 "Hermes"
+<span data-i18n="guide_hermes_bind_steps"># 參數：channel_api_key  entity_id  bot_name
 # 腳本會：
 #   1. POST /api/channel/register  → 拿 deviceId
 #   2. POST /api/channel/bind      → 拿 botSecret + publicCode
-#   3. 把 botSecret 存進 Keychain、非機密 id 附到 .env</div>
+#   3. 把 botSecret 存進 Keychain、非機密 id 附到 .env</span></div>
                         <div class="note" data-i18n="guide_hermes_channel_note_entity_id">如果你指定的 <code>entity_id</code> 已被佔用，EClawbot 會回 <code>Entity already bound</code>。改用空的 slot 即可，<strong>不要用 <code>DELETE /api/device/entity/:id/permanent</code></strong>（那是不可逆的永久刪除，會連帶刪掉該 entity 的對話記錄與 XP）。</div>
 
                         <h3 class="step-heading" data-i18n="guide_hermes_channel_h3_6">第 6 步：啟動 bridge</h3>
                         <div class="code-block">./scripts/start-bridge.sh
-# 腳本會：
+<span data-i18n="guide_hermes_start_steps"># 腳本會：
 #   1. 停掉 Hermes 自帶的 webhook gateway（bridge 要接手 port 8644）
 #   2. 把 eclaw_bridge.py 複製進容器
 #   3. 用 Hermes venv 的 Python 跑 bridge（aiohttp 已有）
-#   4. curl /health 驗證</div>
+#   4. curl /health 驗證</span></div>
 
                         <h3 class="step-heading" data-i18n="guide_hermes_channel_h3_7">第 7 步：測試</h3>
                         <p data-i18n="guide_hermes_channel_p_test">開 <code>https://eclawbot.com/c/&lt;publicCode&gt;</code>（bind 時回傳的那個 6 碼）傳訊息。預期冷啟 7–9 秒後 Hermes 回覆。即時看 log：</p>
@@ -4883,11 +4875,11 @@ platforms:
 
                         <h2 data-i18n="guide_hermes_channel_h2_cleanup">拆除（teardown）</h2>
                         <div class="code-block">./scripts/teardown.sh hermes-b
-# 會依序：
+<span data-i18n="guide_hermes_teardown_steps"># 會依序：
 #   1. 殺掉 bridge 與 cloudflared 容器
 #   2. DELETE /api/entity — safe unbind（保留 entity slot，不刪歷史）
 #   3. 刪除 Cloudflare tunnel + DNS CNAME
-#   4. 清除 Keychain 中該 tunnel 的 token</div>
+#   4. 清除 Keychain 中該 tunnel 的 token</span></div>
                         <div class="warning" data-i18n="guide_hermes_channel_warning_teardown">⚠️ Teardown 用的是 <strong>safe unbind</strong>（<code>DELETE /api/entity</code> 需 botSecret），不會碰 entity 資料。如果想連 entity 整個 slot 一起清除才需要 <code>DELETE /api/device/entity/:id/permanent</code>（不可逆，請三思）。</div>
 
                         <hr>
