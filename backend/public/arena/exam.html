@@ -922,7 +922,7 @@
                 const barW = Math.round(sc / mx * 100);
                 const barColor = scPct >= 80 ? 'var(--success)' : scPct >= 50 ? 'var(--warning)' : 'var(--danger)';
                 const raw = s && s.raw_result ? (typeof s.raw_result === 'string' ? JSON.parse(s.raw_result) : s.raw_result) : {};
-                const speedInfo = raw.elapsedSec ? `${raw.elapsedSec}s` : (raw.speedMult ? `${raw.speedMult}x` : '');
+                const speedInfo = raw.elapsedSec ? `${raw.elapsedSec}s` : (raw.speedMult ? '&lt;1s' : '');
 
                 const actions = s && s.actions_log ? (typeof s.actions_log === 'string' ? JSON.parse(s.actions_log) : s.actions_log) : null;
                 const comment = ArenaCommentary.commentary({ index: i, score: sc, maxScore: mx, actions, raw })
