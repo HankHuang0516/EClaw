@@ -627,3 +627,49 @@ describe('names people look for on Facebook keep the original', () => {
     }
   });
 });
+
+/* 作品集首頁：外語版的作品名稱和件數。 */
+describe('portfolio names and counts follow the page language', () => {
+  const html = read(path.join(PUB, 'index.html'));
+  const apps = JSON.parse(read(path.join(PUB, 'app-catalog.json'))).apps;
+  const cjk = /[\u3400-\u9fff\u3100-\u312f]/;
+  const grab = (name) => {
+    const start = html.indexOf(`function ${name}(`);
+    let depth = 0;
+    for (let i = html.indexOf('{', start); i < html.length; i++) {
+      if (html[i] === '{') depth++;
+      if (html[i] === '}' && --depth === 0) return html.slice(start, i + 1);
+    }
+    throw new Error(name);
+  };
+  const count = (lang, n) => vm.runInNewContext(`${grab('worksCount')}; worksCount(${n})`, {
+    Intl, currentLang1069: () => lang, T1069: (s) => (DICT[lang] && DICT[lang][s]) || s,
+  });
+
+  test.each(EXPECTED)('%s has a name for every work', (code) => {
+    for (const app of apps) {
+      const shown = DICT[code][app.name];
+      expect({ name: app.name, ok: Boolean(shown) }).toEqual({ name: app.name, ok: true });
+      /* Outside Chinese and Japanese the name never starts with Chinese; a name with no
+         official foreign version keeps the original in brackets so it can be found. */
+      if (!['ja', 'zh-CN'].includes(code) && app.communityId !== 'coop-leaderboard') {
+        expect({ shown, ok: !cjk.test(shown.split(/ ?[(（]/)[0]) }).toEqual({ shown, ok: true });
+      }
+      expect(DICT[code][app.desc]).toBeTruthy();
+    }
+  });
+
+  test('one work is singular', () => {
+    expect([1, 2, 8].map((n) => count('en', n))).toEqual(['1 work', '2 works', '8 works']);
+    expect([1, 2].map((n) => count('de', n))).toEqual(['1 Werk', '2 Werke']);
+    expect([1, 2, 5, 11].map((n) => count('ar', n))).toEqual(['عمل واحد', 'عملان', '5 أعمال', '11 عملًا']);
+    expect([1, 8].map((n) => count('zh-Hant', n))).toEqual(['1 個作品', '8 個作品']);
+    expect(count('ja', 1)).toBe('1件の作品');
+  });
+
+  test('scripts look cards up by the original name, not by the translated heading', () => {
+    expect(html).toContain('title.dataset.appName = app.name;');
+    const community = read(path.join(PUB, 'community-v6.js'));
+    expect(community).toContain('heading.dataset?.appName || heading.textContent.trim()');
+  });
+});

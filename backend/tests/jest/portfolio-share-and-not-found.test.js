@@ -27,7 +27,7 @@ function jpegSize(file) {
 describe('分享預覽：標題、說明和 1200×630 的圖', () => {
   const guides = ['anthill', 'chumen', 'doomsday', 'dreambuddy', 'eclawbot', 'paper-flick-soldiers', 'piggy-growth', 'property',
     'sleep-park', 'stray-map', 'summit-battle', 'timehut', 'typeforge', 'weesh'].map(name => `guides/${name}/`);
-  const pages = ['', 'agents/', 'ops/', 'privacy/', 'ten-lab/', 'stray-map/', 'coop-leaderboard/', 'tools/simulator-manager/', ...guides]
+  const pages = ['', 'agents/', 'ops/', 'reports/', 'privacy/', 'ten-lab/', 'stray-map/', 'coop-leaderboard/', 'tools/simulator-manager/', ...guides]
     .map(page => [`https://eclawbot.com/AiHankApps/${page}`, path.join(root, page, 'index.html')]);
   pages.push(['https://eclawbot.com/scam-records/', path.join(backend, 'scam-records/index.html')]);
   // 詐騙帝國這一頁由伺服器產生；資料夾裡的 index.html 是凍結版本，不送給客人，也不可以改。
@@ -47,6 +47,18 @@ describe('分享預覽：標題、說明和 1200×630 的圖', () => {
     expect(og('image')[0]).toMatch(/^https:\/\/eclawbot\.com\/AiHankApps\/[\w/-]+\.jpg$/);
     expect(jpegSize(path.join(root, og('image')[0].replace('https://eclawbot.com/AiHankApps/', '')))).toEqual([1200, 630]);
     expect(head).toContain('<meta name="twitter:card" content="summary_large_image">');
+  });
+});
+
+describe('EClawbot 網站的分享預覽圖', () => {
+  test.each(['landing', 'enterprise', 'promo', 'promo-chat-avatar'])('%s：現在的名字，1200×630', name => {
+    const html = fs.readFileSync(path.join(backend, `public/${name}.html`), 'utf8');
+    const images = [...html.matchAll(/<meta (?:property="og:image"|name="twitter:image") content="https:\/\/eclawbot\.com([^"]*)">/g)].map(match => match[1]);
+    expect(images).toHaveLength(2);
+    expect(images[0]).toBe(images[1]);
+    // 舊圖全英文，右下角寫的是舊名字。
+    expect(images[0]).not.toContain('vector-hero-v1');
+    expect(jpegSize(path.join(backend, 'public', images[0]))).toEqual([1200, 630]);
   });
 });
 
