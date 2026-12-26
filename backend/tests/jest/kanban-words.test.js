@@ -79,8 +79,8 @@ test('the page asks the dictionary, and only falls back to its own words', () =>
 
 test('on a phone the last buttons of a card end beside the helper button, and a long form scrolls', () => {
     const phone = page.slice(page.indexOf('@media (max-width: 768px) {\n            .kb-board'));
-    expect(phone).toMatch(/body:has\(\.ai-chat-fab\) \.kb-move-bar \{ padding-right:88px; \}/);
-    expect(page).toMatch(/body\.app-helper-button \.kb-move-bar \{ padding-right:88px; \}/);
+    expect(phone).toMatch(/body:has\(\.ai-chat-fab\) \.kb-move-bar \{ padding-inline-end:88px; \}/);
+    expect(page).toMatch(/body\.app-helper-button \.kb-move-bar \{ padding-inline-end:88px; \}/);
     expect(page).toMatch(/\.kb-new-overlay \{[^}]*overflow-y:auto/);
 });
 

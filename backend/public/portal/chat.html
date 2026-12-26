@@ -100,7 +100,7 @@
         /* Outbox bubble states — spec acceptance #4 (card_751775f0). */
         .msg-outbox { cursor: pointer; }
         .msg-outbox .msg-outbox-spinner,
-        .msg-outbox .msg-outbox-warn { display: none; vertical-align: middle; margin-left: 6px; }
+        .msg-outbox .msg-outbox-warn { display: none; vertical-align: middle; margin-inline-start: 6px; }
         .msg-outbox-queued .chat-bubble,
         .msg-outbox-retrying .chat-bubble { opacity: 0.85; }
         .msg-outbox-queued .chat-bubble { background: #ececec; color: #555; }
@@ -380,19 +380,19 @@
             flex: 1;
             overflow-y: auto;
             padding: 16px;
-            padding-right: 32px;
+            padding-inline-end: 32px;
             display: flex;
             flex-direction: column;
             gap: 14px;
         }
 
         /* ── Density Modes ── */
-        body.density-compact .chat-messages { padding: 10px; padding-right: 26px; gap: 6px; }
+        body.density-compact .chat-messages { padding: 10px; padding-inline-end: 26px; gap: 6px; }
         body.density-compact .chat-bubble { padding: 6px 10px; font-size: 13px; line-height: 1.35; }
         body.density-compact .chat-msg { max-width: 88%; }
         body.density-compact .chat-source { font-size: 10px; margin-bottom: 2px; }
 
-        body.density-comfortable .chat-messages { padding: 20px; padding-right: 36px; gap: 18px; }
+        body.density-comfortable .chat-messages { padding: 20px; padding-inline-end: 36px; gap: 18px; }
         body.density-comfortable .chat-bubble { padding: 12px 18px; font-size: 15px; line-height: 1.5; }
 
         /* ── 需要你 (action-request) inbox container — was the greeting banner;
@@ -421,7 +421,7 @@
             display: flex; align-items: center; gap: 8px; width: 100%;
             min-height: 36px; padding: 6px 6px; background: transparent; border: none;
             color: var(--text, #ffffff); font-size: 14px; font-weight: 700;
-            cursor: pointer; text-align: left; border-radius: 8px; box-sizing: border-box; min-width: 0;
+            cursor: pointer; text-align: start; border-radius: 8px; box-sizing: border-box; min-width: 0;
         }
         .action-request-inbox-summary:hover { background: rgba(91,108,255,0.06); }
         .action-request-inbox-summary .ar-bell { flex-shrink: 0; }
@@ -429,7 +429,7 @@
             flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
         .ar-chevron {
-            margin-left: auto; flex-shrink: 0; color: var(--text-secondary, #AAAAAA);
+            margin-inline-start: auto; flex-shrink: 0; color: var(--text-secondary, #AAAAAA);
             transition: transform .18s ease;
         }
         .action-request-inbox.is-open .ar-chevron { transform: rotate(180deg); }
@@ -534,7 +534,7 @@
             border: 1px solid var(--card-border, #333355); color: var(--text, #ffffff);
             background: transparent; border-radius: 8px; padding: 4px 9px; min-height: 30px;
             font-size: 12px; cursor: pointer; max-width: 100%; min-width: 0;
-            white-space: normal; overflow-wrap: anywhere; text-align: left;
+            white-space: normal; overflow-wrap: anywhere; text-align: start;
         }
         .action-request-option {
             display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px;
@@ -554,12 +554,12 @@
            Gated inside renderActionRequestInbox(); ordinary requests are unaffected. */
         .action-request-decision-block {
             display: flex; flex-direction: column; gap: 3px;
-            border-left: 2px solid var(--card-border, #333355); padding: 1px 0 1px 8px;
+            border-inline-start: 2px solid var(--card-border, #333355); padding: 1px 0 1px 8px;
             min-width: 0; max-width: 100%;
         }
-        .action-request-decision-block.is-recommendation { border-left-color: var(--primary, #5b6cff); }
+        .action-request-decision-block.is-recommendation { border-inline-start-color: var(--primary, #5b6cff); }
         /* Wishlist trade-invite offer rows (card_647fc0ba Scope B). */
-        .action-request-decision-block.is-trade-invite { border-left-color: #f59e0b; }
+        .action-request-decision-block.is-trade-invite { border-inline-start-color: #f59e0b; }
         .action-request-invite-row {
             display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%;
         }
@@ -587,7 +587,7 @@
             border-color: var(--primary, #5b6cff); background: rgba(91,108,255,0.14); font-weight: 700;
         }
         .action-request-recommended-badge {
-            display: inline-flex; align-items: center; margin-left: 0; border-radius: 999px;
+            display: inline-flex; align-items: center; margin-inline-start: 0; border-radius: 999px;
             padding: 0 6px; font-size: 10px; font-weight: 700; line-height: 16px;
             color: var(--primary, #5b6cff); background: rgba(91,108,255,0.18); border: 1px solid rgba(91,108,255,0.45);
         }
@@ -618,7 +618,7 @@
             min-width: 0; max-width: 100%; font-size: 11px; line-height: 1.4; opacity: 0.9; overflow-wrap: anywhere;
         }
         .action-request-ratify-countdown {
-            display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-left: auto;
+            display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-inline-start: auto;
             min-width: 0; max-width: 100%; overflow-wrap: anywhere;
             font-variant-numeric: tabular-nums; font-weight: 700;
         }
@@ -626,7 +626,7 @@
             min-width: 0; max-width: 100%; font-weight: 400; opacity: 0.85; overflow-wrap: anywhere;
         }
         .action-request-ratify-countdown .ar-ratify-cd-clock { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-        @media (max-width: 640px) { .action-request-ratify-countdown { margin-left: 0; } }
+        @media (max-width: 640px) { .action-request-ratify-countdown { margin-inline-start: 0; } }
         /* default_agree: amber, time-sensitive — silence WILL send + execute. */
         .action-request-ratify.is-default-agree {
             border-color: rgba(245,158,11,0.6); color: #f59e0b; background: rgba(245,158,11,0.12);
@@ -665,7 +665,7 @@
         .ops-b2b-countdown { font-variant-numeric: tabular-nums; opacity: 0.9; }
         .ops-suppressed-list {
             display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto;
-            border-left: 2px solid var(--card-border, #333355); padding-left: 8px;
+            border-inline-start: 2px solid var(--card-border, #333355); padding-inline-start: 8px;
         }
         .ops-suppressed-item { display: flex; flex-direction: column; gap: 2px; }
         .ops-suppressed-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -684,7 +684,7 @@
             display: inline-flex;
             align-items: center;
             gap: 2px;
-            margin-left: 8px;
+            margin-inline-start: 8px;
             padding: 2px;
             border-radius: 14px;
             background: var(--card);
@@ -786,14 +786,14 @@
         .chat-msg.sent .chat-bubble {
             background: var(--primary);
             color: #fff;
-            border-bottom-right-radius: 4px;
+            border-end-end-radius: 4px;
         }
 
         .chat-msg.received .chat-bubble {
             background: var(--input-bg);
             color: var(--text);
             border: 1px solid var(--card-border);
-            border-bottom-left-radius: 4px;
+            border-end-start-radius: 4px;
         }
 
         /* Markdown rendered content inside bot bubbles */
@@ -815,7 +815,7 @@
         .chat-bubble.md-rendered ul,
         .chat-bubble.md-rendered ol {
             margin: 0.3em 0;
-            padding-left: 1.5em;
+            padding-inline-start: 1.5em;
         }
         .chat-bubble.md-rendered li {
             margin: 0.15em 0;
@@ -891,13 +891,13 @@
         .chat-bubble.md-rendered td {
             border: 1px solid var(--card-border, rgba(255,255,255,0.2));
             padding: 0.3em 0.6em;
-            text-align: left;
+            text-align: start;
         }
         .chat-bubble.md-rendered th {
             background: rgba(255,255,255,0.05);
         }
         .chat-bubble.md-rendered blockquote {
-            border-left: 3px solid var(--primary, #7c3aed);
+            border-inline-start: 3px solid var(--primary, #7c3aed);
             margin: 0.4em 0;
             padding: 0.2em 0.8em;
             opacity: 0.85;
@@ -924,7 +924,7 @@
         .chat-reply-btn {
             position: absolute;
             bottom: 6px;
-            right: -30px;
+            inset-inline-end: -30px;
             opacity: 0;
             transition: opacity 0.15s;
             background: var(--input-bg);
@@ -944,7 +944,7 @@
         }
         .chat-msg:hover .chat-reply-btn { opacity: 1; }
         .chat-reply-btn:hover { color: var(--primary); border-color: var(--primary); }
-        .chat-msg.sent .chat-reply-btn { right: auto; left: -30px; }
+        .chat-msg.sent .chat-reply-btn { inset-inline-end: auto; inset-inline-start: -30px; }
         /* Touch devices: hover never fires, so make the reply button persistently visible */
         @media (hover: none) {
             .chat-reply-btn { opacity: 0.75; width: 30px; height: 30px; font-size: 15px; }
@@ -958,7 +958,7 @@
             gap: 8px;
             padding: 6px 10px;
             background: var(--input-bg);
-            border-left: 3px solid var(--primary);
+            border-inline-start: 3px solid var(--primary);
             border-radius: 4px;
             margin-bottom: 6px;
             font-size: 0.85em;
@@ -1003,7 +1003,7 @@
             background: var(--input-bg, #1e1f36);
             border: 1px solid var(--card-border, rgba(255,255,255,0.08));
             border-radius: 12px;
-            border-bottom-left-radius: 4px;
+            border-end-start-radius: 4px;
             padding: 10px 16px;
         }
         .typing-indicator .typing-name {
@@ -1174,7 +1174,7 @@
             font-size: 10px;
             color: var(--text-muted);
             display: inline-block;
-            margin-right: 8px;
+            margin-inline-end: 8px;
         }
 
         /* ── Target Bar (checkboxes) ── */
@@ -1321,7 +1321,7 @@
 
         .renter-health-dot {
             position: absolute;
-            right: -1px;
+            inset-inline-end: -1px;
             bottom: -1px;
             width: 25%;
             height: 25%;
@@ -1755,7 +1755,7 @@
             font-size: 11px;
             opacity: 0.7;
             min-width: 32px;
-            text-align: right;
+            text-align: end;
         }
 
         /* ── Photo Lightbox ── */
@@ -1862,7 +1862,7 @@
         }
 
         .recording-actions {
-            margin-left: auto;
+            margin-inline-start: auto;
             display: flex;
             gap: 8px;
         }
@@ -1884,7 +1884,7 @@
             display: none;
             position: absolute;
             bottom: 52px;
-            left: 0;
+            inset-inline-start: 0;
             background: var(--card);
             border: 1px solid var(--card-border);
             border-radius: 12px;
@@ -1901,7 +1901,7 @@
             display: none;
             position: absolute;
             bottom: 52px;
-            left: 0;
+            inset-inline-start: 0;
             background: var(--card);
             border: 1px solid var(--card-border);
             border-radius: 10px;
@@ -1945,7 +1945,7 @@
             border: none;
             background: none;
             width: 100%;
-            text-align: left;
+            text-align: start;
         }
 
         .attach-menu-item:hover {
@@ -1961,7 +1961,7 @@
         /* ── R2 File Manager Modal ── */
         #r2FilesModal .modal-box {
             max-width: 560px;
-            text-align: left;
+            text-align: start;
             padding: 20px 24px 20px;
         }
         .r2-modal-header {
@@ -2024,7 +2024,7 @@
         @media (max-width: 640px) {
             .r2-file-item { flex-wrap: wrap; row-gap: 4px; }
             .r2-file-name { flex: 1 1 100%; order: 1; white-space: normal; overflow: visible; text-overflow: clip; word-break: break-all; }
-            .r2-file-actions { order: 2; margin-left: auto; }
+            .r2-file-actions { order: 2; margin-inline-start: auto; }
             .r2-file-meta { flex: 1 1 100%; order: 3; font-size: 10px; white-space: normal; }
         }
         .r2-modal-footer { display: flex; gap: 8px; }
@@ -2264,7 +2264,7 @@
         /* ── Scroll Navigator (side drag) ── */
         .scroll-nav {
             position: absolute;
-            right: 2px;
+            inset-inline-end: 2px;
             top: 0;
             bottom: 0;
             width: 28px;
@@ -2281,7 +2281,7 @@
 
         .scroll-nav-track {
             position: absolute;
-            right: 6px;
+            inset-inline-end: 6px;
             top: 12px;
             bottom: 12px;
             width: 4px;
@@ -2292,7 +2292,7 @@
 
         .scroll-nav-thumb {
             position: absolute;
-            right: 2px;
+            inset-inline-end: 2px;
             width: 16px;
             height: 40px;
             background: var(--primary);
@@ -2328,7 +2328,7 @@
         /* ── Jump-to-Latest Button ── */
         .scroll-to-bottom-btn {
             position: absolute;
-            right: 18px;
+            inset-inline-end: 18px;
             bottom: 16px;
             width: 36px;
             height: 36px;
@@ -2371,7 +2371,7 @@
             flex-wrap: nowrap;
             overflow: hidden;
             min-height: 34px;
-            padding-right: 64px; /* reserve space for absolutely-positioned toggle (mobile-safe) */
+            padding-inline-end: 64px; /* reserve space for absolutely-positioned toggle (mobile-safe) */
         }
         /* The row holds the *underlying* .target-entity-check / .target-contact-check
            checkboxes that getSelectedTargets()/sendMessage() read; since the sendto
@@ -2406,7 +2406,7 @@
 
         .target-bar-toggle {
             position: absolute;
-            right: 12px;
+            inset-inline-end: 12px;
             top: 50%;
             transform: translateY(-50%);
             z-index: 5;
@@ -2495,11 +2495,11 @@
             flex-shrink: 0;
         }
         .sendto-btn-avatar-stack--single {
-            margin-right: 2px;
+            margin-inline-end: 2px;
         }
         .sendto-btn-avatar-stack--few .sendto-btn-avatar + .sendto-btn-avatar,
         .sendto-btn-avatar-stack--many .sendto-btn-avatar + .sendto-btn-avatar {
-            margin-left: -8px;
+            margin-inline-start: -8px;
         }
         .sendto-btn-avatar {
             display: inline-flex;
@@ -2846,7 +2846,7 @@
         /* ── Webhook Troubleshooting Modal ── */
         #webhookTroubleModal .modal-box {
             max-width: 520px;
-            text-align: left;
+            text-align: start;
         }
 
         #webhookTroubleModal .modal-icon,
@@ -2861,7 +2861,7 @@
         }
 
         #webhookTroubleModal .modal-message ol {
-            padding-left: 20px;
+            padding-inline-start: 20px;
             margin: 12px 0;
             line-height: 2;
         }
@@ -2875,7 +2875,7 @@
         #schedulePopupModal .modal-box {
             max-width: 540px;
             width: 92%;
-            text-align: left;
+            text-align: start;
             padding: 20px 22px;
             max-height: 86vh;
             overflow-y: auto;
@@ -2971,7 +2971,7 @@
 
         .receiver-hint-auto {
             display: inline-block;
-            margin-left: 4px;
+            margin-inline-start: 4px;
             padding: 1px 6px;
             font-size: 10px;
             line-height: 1.3;
@@ -3348,7 +3348,7 @@
         /* ── Note Preview Modal ── */
         #notePreviewModal .modal-box {
             max-width: 680px;
-            text-align: left;
+            text-align: start;
             max-height: 80vh;
             overflow-y: auto;
         }
@@ -3463,7 +3463,7 @@
             align-items: center;
             gap: 4px;
             padding: 0 6px;
-            margin-right: 6px;
+            margin-inline-end: 6px;
             border-radius: 9px;
             font-size: 0.78em;
             font-weight: 600;
@@ -3475,9 +3475,9 @@
         .routing-chip .rc-mode {
             font-size: 0.92em;
             opacity: 0.85;
-            padding-right: 3px;
-            border-right: 1px solid currentColor;
-            margin-right: 1px;
+            padding-inline-end: 3px;
+            border-inline-end: 1px solid currentColor;
+            margin-inline-end: 1px;
         }
         .routing-chip .rc-lv { font-weight: 700; letter-spacing: 0.02em; }
         /* LV segments — text/border share the hue; bg is a faint tint that
@@ -3630,25 +3630,25 @@
         }
         #routingChipDetailModal .rd-tree-node {
             padding: 4px 0 4px 14px;
-            border-left: 2px solid rgba(255,255,255,0.08);
-            margin-left: 6px;
+            border-inline-start: 2px solid rgba(255,255,255,0.08);
+            margin-inline-start: 6px;
         }
         #routingChipDetailModal .rd-tree-node.rd-tree-root {
-            border-left: none;
-            padding-left: 0;
-            margin-left: 0;
+            border-inline-start: none;
+            padding-inline-start: 0;
+            margin-inline-start: 0;
         }
         #routingChipDetailModal .rd-tree-node.rd-tree-current > .rd-tree-row {
             background: rgba(99,102,241,0.18);
             border-radius: 8px;
             padding: 4px 8px;
-            margin-left: -8px;
+            margin-inline-start: -8px;
         }
         #routingChipDetailModal .rd-tree-node.rd-tree-from > .rd-tree-row {
             background: rgba(45,212,191,0.15);
             border-radius: 8px;
             padding: 4px 8px;
-            margin-left: -8px;
+            margin-inline-start: -8px;
         }
         #routingChipDetailModal .rd-tree-row {
             display: flex;
@@ -3744,8 +3744,8 @@
         .autolink-chip-popover .chip-popover-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
         .autolink-chip-popover .chip-popover-body { padding: 8px 10px; max-height: 180px; overflow-y: auto; }
         .autolink-chip-popover .chip-popover-desc { color: #ccc; line-height: 1.45; margin-bottom: 6px; white-space: pre-wrap; }
-        .autolink-chip-popover .chip-popover-comment { font-size: 12px; color: #aaa; margin-top: 4px; padding-left: 4px; border-left: 2px solid rgba(168,85,247,0.3); }
-        .autolink-chip-popover .chip-popover-footer { padding: 6px 10px; border-top: 1px solid rgba(255,255,255,0.06); text-align: right; }
+        .autolink-chip-popover .chip-popover-comment { font-size: 12px; color: #aaa; margin-top: 4px; padding-inline-start: 4px; border-inline-start: 2px solid rgba(168,85,247,0.3); }
+        .autolink-chip-popover .chip-popover-footer { padding: 6px 10px; border-top: 1px solid rgba(255,255,255,0.06); text-align: end; }
         .autolink-chip-popover .chip-popover-open { color: #c084fc; font-size: 12px; text-decoration: none; }
         .autolink-chip-popover .chip-popover-open:hover { text-decoration: underline; }
         .autolink-chip-popover .chip-popover-loading, .autolink-chip-popover .chip-popover-error { padding: 16px; text-align: center; color: #888; font-size: 12px; }
@@ -3764,7 +3764,7 @@
         #entityPreviewModal .modal-box {
             position: relative;
             max-width: 600px;
-            text-align: left;
+            text-align: start;
             max-height: 80vh;
             overflow-y: auto;
         }
@@ -3776,14 +3776,14 @@
             padding-bottom: 12px;
             /* leave room so the requote 📌 / title never slide under the
                absolutely-positioned corner close button */
-            padding-right: 44px;
+            padding-inline-end: 44px;
             border-bottom: 1px solid var(--card-border);
         }
         /* Close (✕) pinned to the top-right corner of the whole chip container. */
         #entityPreviewModal .entity-modal-close-corner {
             position: absolute;
             top: 10px;
-            right: 10px;
+            inset-inline-end: 10px;
             z-index: 2;
             display: flex;
             align-items: center;
@@ -3828,7 +3828,7 @@
         .mention-profile-avatar-shell {
             width: 48px;
             height: 48px;
-            margin-right: 12px;
+            margin-inline-end: 12px;
             flex: 0 0 48px;
             display: inline-flex;
             align-items: center;
@@ -3953,10 +3953,10 @@
             margin-bottom: 6px;
             background: rgba(255,255,255,0.04);
             border-radius: 6px;
-            border-left: 2px solid var(--accent, #4a9eff);
+            border-inline-start: 2px solid var(--accent, #4a9eff);
         }
         #entityPreviewModal .entity-comment.is-system {
-            border-left-color: rgba(255,255,255,0.2);
+            border-inline-start-color: rgba(255,255,255,0.2);
             opacity: 0.85;
         }
         #entityPreviewModal .entity-comment-meta {
@@ -4018,10 +4018,10 @@
         @media (max-width: 768px) {
             .ai-chat-fab { bottom: 172px; }
             /* It stays where it is; messages end to the left of it */
-            body:has(.ai-chat-fab) .chat-messages { padding-right: 76px; }
+            body:has(.ai-chat-fab) .chat-messages { padding-inline-end: 76px; }
         }
         @media (max-width: 640px) {
-            body:has(.ai-chat-fab) .chat-messages { padding-right: 62px; }
+            body:has(.ai-chat-fab) .chat-messages { padding-inline-end: 62px; }
         }
     </style>
     <link rel="canonical" href="https://eclawbot.com/portal/chat.html">
@@ -4436,7 +4436,7 @@
                             <span data-i18n="chat_schedule_m">m</span>
                             <input type="number" id="schedCdS" min="0" max="59" value="0" oninput="validateScheduleInput()" aria-label="Seconds">
                             <span data-i18n="chat_schedule_s">s</span>
-                            <span style="margin-left:auto;font-size:11px;color:var(--text-muted)" data-i18n="chat_schedule_max_7days">(max 7 days)</span>
+                            <span style="margin-inline-start:auto;font-size:11px;color:var(--text-muted)" data-i18n="chat_schedule_max_7days">(max 7 days)</span>
                         </div>
                     </div>
                     <div class="sched-error" id="schedError"></div>
@@ -7556,8 +7556,10 @@
             return !!(parsed && parsed.crossDevice && !myPublicCodeMap[parsed.fromPublicCode]);
         }
 
+        const ARROW = '<span class="flip-rtl">&rarr;</span>'; // points to the receiver, also in Arabic
+
         function crossDeviceLabel(leftHtml, rightHtml) {
-            return `🔗 ${leftHtml} &rarr; ${rightHtml} (${i18n.t('chat_cross_device')})`;
+            return `🔗 ${leftHtml} ${ARROW} ${rightHtml} (${i18n.t('chat_cross_device')})`;
         }
 
         function buildSourceLabel(msg) {
@@ -7584,7 +7586,7 @@
                     const schedLabel = msg.schedule_label
                         ? `${i18n.t('chat_schedule_tag')}: ${escapeHtml(msg.schedule_label)}`
                         : i18n.t('chat_schedule_tag');
-                    return `📅 ${schedLabel} &rarr; ${entityHtml}`;
+                    return `📅 ${schedLabel} ${ARROW} ${entityHtml}`;
                 }
                 // Determine source tag
                 const src = msg.source || 'client';
@@ -7600,10 +7602,10 @@
                 // Grouped broadcast: show all target entities in one label
                 if (msg._groupedEntityIds && msg._groupedEntityIds.length > 1) {
                     const entitiesHtml = msg._groupedEntityIds.map(eid => getChatEntityLabel(eid)).join('&ensp;');
-                    return `${i18n.t('chat_reply_you')} &rarr; ${entitiesHtml} &middot; ${escapeHtml(sourceTag)}`;
+                    return `${i18n.t('chat_reply_you')} ${ARROW} ${entitiesHtml} &middot; ${escapeHtml(sourceTag)}`;
                 }
 
-                return `${i18n.t('chat_reply_you')} &rarr; ${entityHtml} &middot; ${escapeHtml(sourceTag)}`;
+                return `${i18n.t('chat_reply_you')} ${ARROW} ${entityHtml} &middot; ${escapeHtml(sourceTag)}`;
             }
 
             if (msg.is_from_bot) {
@@ -7623,7 +7625,7 @@
 
                     // Broadcast message — show sender → Broadcast
                     if (parsed.isBroadcast) {
-                        return `${senderHtml} &rarr; ${i18n.t('chat_broadcast_tag') || 'Broadcast'}`;
+                        return `${senderHtml} ${ARROW} ${i18n.t('chat_broadcast_tag') || 'Broadcast'}`;
                     }
 
                     // Build 發送至 with per-target 已讀 status
@@ -7636,11 +7638,11 @@
                         return deliveredIds.has(tid) ? `${label} ${i18n.t('chat_read_label')}` : label;
                     });
 
-                    return `${senderHtml} &rarr; ${i18n.t('chat_sent_to')}${targetLabels.join(', ')}`;
+                    return `${senderHtml} ${ARROW} ${i18n.t('chat_sent_to')}${targetLabels.join(', ')}`;
                 }
 
                 // Regular bot response (transform) — show "Entity → you"
-                return `${entityHtml} &rarr; ${i18n.t('chat_reply_you')}`;
+                return `${entityHtml} ${ARROW} ${i18n.t('chat_reply_you')}`;
             }
 
             // Platform command response
@@ -7650,12 +7652,12 @@
 
             // Kanban notification (is_from_user=false, is_from_bot=false)
             if (msg.source === 'kanban_notify') {
-                return `📋 ${i18n.t('chat_kanban_notify') || 'Kanban'} &rarr; ${entityHtml}`;
+                return `📋 ${i18n.t('chat_kanban_notify') || 'Kanban'} ${ARROW} ${entityHtml}`;
             }
 
             // Form submission (is_from_user=false, is_from_bot=false)
             if (msg.source === 'form_submission') {
-                return `📝 ${i18n.t('chat_form_submission') || 'Form'} &rarr; ${entityHtml}`;
+                return `📝 ${i18n.t('chat_form_submission') || 'Form'} ${ARROW} ${entityHtml}`;
             }
 
             // Mission notify (is_from_user=false, is_from_bot=false)
@@ -11823,7 +11825,7 @@
             html += `<div class="rd-section-title">${esc(tt('chat_routing_detail_section_route', 'This message route'))}</div>`;
             html += '<div class="rd-route-line">';
             html += renderPill('from', fromSum, payload.from_entity_id, payload.from_name, payload.from_public_code, false);
-            html += '<span class="rd-arrow">→</span>';
+            html += '<span class="rd-arrow flip-rtl">→</span>';
             // card_ecda7243 + card_816c435e: a self-reply to the device owner
             // targets USER (to_is_user) — pass through the isUser flag so the
             // shared resolver returns the localized "User" label; never let
@@ -11983,7 +11985,7 @@
                     html += `<div style="margin-top:8px;font-size:12px;color:var(--text-secondary);font-weight:600;">${statusLabels[status] || status} (${groups[status].length})</div>`;
                     for (const c of groups[status].slice(0, 5)) {
                         const title = (c.title || '').replace(/^\[Auto\]\s*/, '');
-                        const priority = c.priority ? `<span style="font-size:11px;color:var(--text-secondary);margin-left:4px;">${escapeHtml(c.priority)}</span>` : '';
+                        const priority = c.priority ? `<span style="font-size:11px;color:var(--text-secondary);margin-inline-start:4px;">${escapeHtml(c.priority)}</span>` : '';
                         html += `<div style="padding:4px 0;font-size:13px;cursor:pointer;" onclick="closeModal('entityPreviewModal');openEntityModal('card','${c.id}')">` +
                                 `${escapeHtml(title.substring(0, 60))}${priority}</div>`;
                     }
@@ -12610,7 +12612,7 @@
                 <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--card-bg,#1A1A2E);border-bottom:1px solid var(--card-border,#333355);color:var(--text,#fff);">
                     <span style="font-size:18px;">&#x270F;&#xFE0F;</span>
                     <span id="fileEditorTitle" style="font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-                    <span id="fileEditorStatus" style="font-size:12px;color:var(--text-muted,#999);min-width:80px;text-align:right;"></span>
+                    <span id="fileEditorStatus" style="font-size:12px;color:var(--text-muted,#999);min-width:80px;text-align:end;"></span>
                     <button class="btn btn-outline btn-sm" id="fileEditorDownloadBtn" data-i18n="file_edit_download_btn">&#x2B07; ${i18n.t('file_edit_download_btn') || '下載'}</button>
                     <button class="btn btn-primary btn-sm" id="fileEditorSaveBtn" data-i18n="file_edit_save_btn">${i18n.t('file_edit_save_btn') || '儲存'}</button>
                     <button class="btn btn-outline btn-sm" id="fileEditorCloseBtn" data-i18n="file_edit_close_btn">${i18n.t('file_edit_close_btn') || '關閉'}</button>

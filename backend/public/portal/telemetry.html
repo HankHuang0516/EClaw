@@ -32,7 +32,7 @@
             padding: 6px 10px;
             font-size: 13px;
         }
-        .tel-actions { margin-left: auto; display: flex; gap: 8px; }
+        .tel-actions { margin-inline-start: auto; display: flex; gap: 8px; }
         .tel-btn {
             display: inline-flex;
             align-items: center;
@@ -135,7 +135,7 @@
             font-family: monospace;
         }
         table.tel-table th, table.tel-table td {
-            text-align: left;
+            text-align: start;
             padding: 6px 8px;
             border-bottom: 1px solid var(--card-border);
             vertical-align: top;
@@ -176,7 +176,7 @@
         .tel-loading { color: var(--text-secondary); text-align: center; padding: 40px 20px; }
         .tel-note { color: var(--text-secondary); font-size: 12px; margin-top: 6px; }
         @media (max-width: 720px) {
-            .tel-actions { margin-left: 0; width: 100%; }
+            .tel-actions { margin-inline-start: 0; width: 100%; }
             .tel-actions .tel-btn { flex: 1 1 140px; }
             .tel-context-panel {
                 align-items: stretch;

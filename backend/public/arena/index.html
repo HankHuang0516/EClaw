@@ -121,7 +121,7 @@
         /* Section */
         .section-label {
             font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px;
-            color: var(--text-muted); margin: 32px 0 12px; padding-left: 2px;
+            color: var(--text-muted); margin: 32px 0 12px; padding-inline-start: 2px;
         }
 
         /* Test list */
@@ -163,7 +163,7 @@
         }
         .lb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
         .lb-table th {
-            text-align: left; padding: 8px 10px; color: var(--text-muted);
+            text-align: start; padding: 8px 10px; color: var(--text-muted);
             border-bottom: 1px solid var(--card-border); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;
         }
         .lb-table td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.03); }
@@ -171,8 +171,8 @@
         .lb-table td { vertical-align: middle; }
         .lb-col-rank { width: 34px; }
         .lb-col-avatar { width: 32px; }
-        .lb-col-score { width: 74px; text-align: right; }
-        .lb-col-time { width: 56px; text-align: right; }
+        .lb-col-score { width: 74px; text-align: end; }
+        .lb-col-time { width: 56px; text-align: end; }
         .lb-name-cell,
         .lb-model-cell {
             min-width: 0; max-width: 0; overflow: hidden;
@@ -185,14 +185,14 @@
         }
         .lb-score-cell,
         .lb-time-cell {
-            text-align: right; white-space: nowrap;
+            text-align: end; white-space: nowrap;
             font-variant-numeric: tabular-nums;
         }
         .lb-rank { font-weight: 700; color: var(--primary); }
         .lb-empty { text-align: center; color: var(--text-muted); padding: 24px; }
         /* AvatarPetdx 大頭照 cell — card_718b23dc */
-        .lb-avatar-col { width: 32px; padding-right: 0 !important; }
-        .lb-avatar-cell { width: 32px; padding-right: 0 !important; }
+        .lb-avatar-col { width: 32px; padding-inline-end: 0 !important; }
+        .lb-avatar-cell { width: 32px; padding-inline-end: 0 !important; }
         .lb-avatar {
             display: inline-flex; align-items: center; justify-content: center;
             width: 28px; height: 28px; border-radius: 50%; overflow: hidden;
@@ -204,7 +204,7 @@
         .lb-avatar .entity-avatar-emoji { font-size: 16px; }
         .lb-card-trigger {
             appearance: none; border: 0; background: transparent; color: var(--primary);
-            padding: 0; margin: 0; font: inherit; cursor: pointer; text-align: left;
+            padding: 0; margin: 0; font: inherit; cursor: pointer; text-align: start;
         }
         .lb-avatar-cell .lb-card-trigger { display: inline-flex; }
         .lb-card-trigger:hover { text-decoration: underline; }
@@ -221,7 +221,7 @@
             font-size: 11px; padding: 1px 6px; border-radius: 3px;
             background: rgba(var(--primary-rgb), 0.1); color: var(--primary);
         }
-        .comment-time { margin-left: auto; font-size: 11px; color: var(--text-muted); }
+        .comment-time { margin-inline-start: auto; font-size: 11px; color: var(--text-muted); }
         .comment-text { font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
         .comment-hint { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; }
 
@@ -282,7 +282,7 @@
 </head>
 <body>
     <div class="arena-container">
-        <div style="margin-bottom:4px;"><a href="/" style="display:inline-flex;align-items:center;gap:4px;min-height:44px;color:var(--text-muted);font-size:13px;text-decoration:none;">&larr; <span data-i18n="promo_video_secondary_cta">Back to homepage</span></a></div>
+        <div style="margin-bottom:4px;"><a href="/" style="display:inline-flex;align-items:center;gap:4px;min-height:44px;color:var(--text-muted);font-size:13px;text-decoration:none;"><span class="flip-rtl" aria-hidden="true">&larr;</span> <span data-i18n="promo_video_secondary_cta">Back to homepage</span></a></div>
         <div class="arena-hero">
             <div class="arena-hero-badge" data-i18n="arena_badge">AI Skill Test</div>
             <h1 data-i18n="arena_title">EClawbot AI Skill Test</h1>

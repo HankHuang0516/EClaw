@@ -158,7 +158,7 @@ describe('需要你 inbox collapse + lifecycle hardening (card_b176c435)', () =>
         expect(chatHtml).toMatch(/\.action-request-evidence-chip\s*\{[\s\S]*max-width:\s*100%[\s\S]*min-width:\s*0/);
         expect(chatHtml).toMatch(/\.action-request-evidence-chip \.ar-chip-label\s*\{[\s\S]*min-width:\s*0[\s\S]*text-overflow:\s*ellipsis/);
         expect(chatHtml).toMatch(/\.action-request-ratify-title\s*\{[\s\S]*min-width:\s*0[\s\S]*overflow-wrap:\s*anywhere/);
-        expect(chatHtml).toMatch(/@media \(max-width:\s*640px\)\s*\{\s*\.action-request-ratify-countdown\s*\{\s*margin-left:\s*0/);
+        expect(chatHtml).toMatch(/@media \(max-width:\s*640px\)\s*\{\s*\.action-request-ratify-countdown\s*\{\s*margin-inline-start:\s*0/);
     });
 
     test('whole inbox is not a live region; only the count announces changes', () => {

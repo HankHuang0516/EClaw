@@ -65,7 +65,7 @@
             border-radius: 8px;
             background: rgba(255, 176, 32, 0.16);
             color: #ffb020;
-            margin-left: 4px;
+            margin-inline-start: 4px;
             letter-spacing: 0.5px;
             vertical-align: middle;
         }
@@ -172,14 +172,14 @@
         }
 
         .item-due .item-due-countdown {
-            margin-left: 8px;
+            margin-inline-start: 8px;
         }
 
         .item-done {
             color: var(--success);
             font-size: 11px;
             margin-top: 4px;
-            text-align: right;
+            text-align: end;
         }
 
         .mc-empty {
@@ -191,7 +191,7 @@
 
         /* Sync bar */
         .sync-bar {
-            text-align: right;
+            text-align: end;
             color: var(--text-muted);
             font-size: 11px;
             padding: 8px 0;
@@ -908,7 +908,7 @@
             <!-- Mind-map (PR-A: static mockup; PR-B will wire to /api/mission/cards) -->
             <div class="card mm-card">
                 <div class="card-header">
-                    <h2>🧠 <span data-i18n="mm_card_title">心智圖</span> <span style="font-size:11px;color:var(--text-secondary);font-weight:500;margin-left:6px;" data-i18n="mm_card_beta">(beta)</span></h2>
+                    <h2>🧠 <span data-i18n="mm_card_title">心智圖</span> <span style="font-size:11px;color:var(--text-secondary);font-weight:500;margin-inline-start:6px;" data-i18n="mm_card_beta">(beta)</span></h2>
                     <div class="section-header-actions">
                         <a class="btn btn-outline btn-sm" href="mindmap.html" id="mmOpenFullLink" data-i18n="mm_card_open_full" style="text-decoration:none;">完整心智圖 →</a>
                         <button class="btn btn-outline btn-sm" id="mmToggleBtn" onclick="toggleMindmap()" data-i18n="mm_card_expand">展開</button>
@@ -974,7 +974,7 @@
     <!-- Webview Page Viewer Overlay -->
     <div id="wvOverlay" class="wv-overlay" style="display:none">
         <div class="wv-toolbar">
-            <button onclick="closePageViewer()" title="Back">←</button>
+            <button onclick="closePageViewer()" title="Back"><span class="flip-rtl">←</span></button>
             <span class="wv-toolbar-title" id="wvTitle"></span>
             <div class="wv-toolbar-sep"></div>
             <button id="wvDrawToggle" onclick="toggleDrawMode()" data-i18n="mc_note_draw">Draw</button>

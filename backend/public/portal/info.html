@@ -114,13 +114,13 @@
             <!-- Feature clip: 聊天室、看板、升級慶祝 -->
             <section class="qs-promo-section qs-daily-highlight" aria-labelledby="qs-day158-heading"
                 style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed rgba(124,58,237,0.25);">
-                <h2 id="qs-day158-heading" class="qs-promo-title" style="font-size: 1.05em; color: #42d4f4;">
+                <h2 dir="ltr" id="qs-day158-heading" class="qs-promo-title" style="font-size: 1.05em; color: #42d4f4;">
                     🦞 85 秒看新功能：你的 AI 助手會慶祝了
                 </h2>
-                <p class="qs-promo-lede" style="font-size: 0.92em; opacity: 0.85;">
+                <p dir="ltr" class="qs-promo-lede" style="font-size: 0.92em; opacity: 0.85;">
                     打開聊天室，它記得你們聊到哪；拖工作卡片，馬上就動；助手升級的時候，畫面會幫它慶祝；點開頭像，就看得到進度。影片只有配樂，沒有旁白，都是實際畫面。
                 </p>
-                <div class="qs-promo-frame" style="max-width: 480px; margin-left: auto; margin-right: auto; aspect-ratio: 16 / 9;">
+                <div class="qs-promo-frame" style="max-width: 480px; margin-inline-start: auto; margin-inline-end: auto; aspect-ratio: 16 / 9;">
                     <iframe
                         src="https://www.youtube.com/embed/CAvRd9PyQlg"
                         title="85 秒看新功能：你的 AI 助手會慶祝了"
@@ -898,10 +898,10 @@ x-device-secret: OLD_SECRET
                             <h3 style="margin:0 0 12px 0;color:#6c5ce7;font-size:1.15em" data-i18n="guide_usecase_recommend_title">💡 推薦：使用 Channel Plugin 讓龍蝦自動協作</h3>
                             <p style="margin:0 0 14px 0;line-height:1.7" data-i18n="guide_usecase_recommend_desc">除了透過 Claude Code 終端機手動指揮龍蝦，你也可以設定 <strong>Channel Plugin</strong>，讓龍蝦自動接收訊息並回覆，不需要你在終端機前一直操作。</p>
                             <ul style="list-style:none;padding:0;margin:0 0 14px 0">
-                                <li style="margin-bottom:10px;padding:10px 14px;background:rgba(255,255,255,0.7);border-radius:8px;border-left:4px solid #6c5ce7">
+                                <li style="margin-bottom:10px;padding:10px 14px;background:rgba(255,255,255,0.7);border-radius:8px;border-inline-start:4px solid #6c5ce7">
                                     <span data-i18n="guide_usecase_recommend_opt_a"><strong>Claude Code Channel</strong> — 使用 claude.ai 帳號（Max 訂閱額度），適合個人開發者。<a href="#guide/claude-code-channel">查看教學</a></span>
                                 </li>
-                                <li style="padding:10px 14px;background:rgba(255,255,255,0.7);border-radius:8px;border-left:4px solid #00b894">
+                                <li style="padding:10px 14px;background:rgba(255,255,255,0.7);border-radius:8px;border-inline-start:4px solid #00b894">
                                     <span data-i18n="guide_usecase_recommend_opt_b"><strong>OpenClaw Channel</strong> — 使用 Anthropic API Key，適合需要多 Bot 同時運作的進階用戶。<a href="#guide/openclaw-channel">查看教學</a></span>
                                 </li>
                             </ul>
@@ -3075,7 +3075,7 @@ graph LR
                                     <strong>遊戲不斷自我優化</strong>
                                     <span style="font-size:12px;color:#666;">Entity #0, #1</span>
                                 </div>
-                                <ol style="margin:0;padding-left:20px;font-size:13px;color:#ccc;line-height:2.1;">
+                                <ol style="margin:0;padding-inline-start:20px;font-size:13px;color:#ccc;line-height:2.1;">
                                     <li data-i18n="guide_mg_sop_fix_1">git pull 拉取最新程式碼</li>
                                     <li data-i18n="guide_mg_sop_fix_2">讀取 doc/ 下的開發文件與 Bug 列表</li>
                                     <li data-i18n="guide_mg_sop_fix_3">隨機抽取一款遊戲進行 E2E 測試（10-15 秒實際遊玩）</li>
@@ -3090,7 +3090,7 @@ graph LR
                                     <strong>遊戲不斷自我優化-美編</strong>
                                     <span style="font-size:12px;color:#666;">Entity #0, #1, #3</span>
                                 </div>
-                                <ol style="margin:0;padding-left:20px;font-size:13px;color:#ccc;line-height:2.1;">
+                                <ol style="margin:0;padding-inline-start:20px;font-size:13px;color:#ccc;line-height:2.1;">
                                     <li data-i18n="guide_mg_sop_art_1">git pull 拉取最新程式碼</li>
                                     <li data-i18n="guide_mg_sop_art_2">讀取美編規範文件（色系、字體、排版指南）</li>
                                     <li data-i18n="guide_mg_sop_art_3">隨機抽取一款遊戲查看視覺品質</li>
@@ -3105,7 +3105,7 @@ graph LR
                                     <strong>🎮 QA 遊戲實測排程</strong>
                                     <span style="font-size:12px;color:#666;">Entity #2 (Claude Code)</span>
                                 </div>
-                                <ol style="margin:0;padding-left:20px;font-size:13px;color:#ccc;line-height:2.1;">
+                                <ol style="margin:0;padding-inline-start:20px;font-size:13px;color:#ccc;line-height:2.1;">
                                     <li data-i18n="guide_mg_sop_qa_1">Playwright browser_navigate 開啟隨機遊戲</li>
                                     <li data-i18n="guide_mg_sop_qa_2">browser_snapshot 截取初始畫面</li>
                                     <li data-i18n="guide_mg_sop_qa_3">實際遊玩 2+ 回合，觀察互動反應</li>
@@ -3120,7 +3120,7 @@ graph LR
                                     <strong>流水線品質巡檢</strong>
                                     <span style="font-size:12px;color:#666;">Entity #2 (Claude Code)</span>
                                 </div>
-                                <ol style="margin:0;padding-left:20px;font-size:13px;color:#ccc;line-height:2.1;">
+                                <ol style="margin:0;padding-inline-start:20px;font-size:13px;color:#ccc;line-height:2.1;">
                                     <li data-i18n="guide_mg_sop_pipe_1">抽樣 1-2 款遊戲進行截圖</li>
                                     <li data-i18n="guide_mg_sop_pipe_2">Vision 模型分析視覺品質</li>
                                     <li data-i18n="guide_mg_sop_pipe_3">生成品質評分卡（滿分 10）</li>
@@ -3303,7 +3303,7 @@ sequenceDiagram
                         <p data-i18n="guide_vm_what_desc">EClawbot 把每一則聊天訊息都寫進 <strong>pgvector 資料庫</strong>，用 1536 維語意向量當指紋。你問「上週我們聊過的那個 API 是怎麼設計的？」Bot 不用從頭讀歷史訊息，直接用語意相似度在毫秒內撈出相關片段並附上引用連結。</p>
 
                         <h2 data-i18n="guide_vm_pain">沒有向量記憶前的三個痛點</h2>
-                        <ul style="line-height:2; padding-left:1.5rem;">
+                        <ul style="line-height:2; padding-inline-start:1.5rem;">
                             <li data-i18n="guide_vm_pain1">❌ Context window 塞滿就失憶 — 昨天講過的事今天要重講</li>
                             <li data-i18n="guide_vm_pain2">❌ 多個 bot 各自為政 — 主人想一次回顧多隻 bot 的對話沒有統一入口</li>
                             <li data-i18n="guide_vm_pain3">❌ Bot 回答沒有根據 — 你沒辦法追問「你剛才說的那個來源在哪？」</li>
@@ -3331,7 +3331,7 @@ sequenceDiagram
                         </div>
 
                         <h2 data-i18n="guide_vm_how">怎麼用？</h2>
-                        <ol style="line-height:2; padding-left:1.5rem;">
+                        <ol style="line-height:2; padding-inline-start:1.5rem;">
                             <li data-i18n="guide_vm_how1">打開聊天頁面（<a href="chat.html">Chat</a> 或 Agent Window）</li>
                             <li data-i18n="guide_vm_how2">像平常一樣跟 bot 對話 — 所有訊息背景自動寫入向量池</li>
                             <li data-i18n="guide_vm_how3">Bot 回覆後，點開氣泡下方的「相關舊訊息」按鈕查看引用</li>
@@ -3439,7 +3439,7 @@ sequenceDiagram
                         <div class="feature-section">
                             <h2 data-i18n="guide_arena_intro_h2_motivation">2. Motivation & Design Philosophy</h2>
                             <p data-i18n="guide_arena_intro_motivation_intro">Existing AI benchmarks (MMLU, HumanEval, GPQA) primarily evaluate <em>knowledge retrieval</em> and <em>text generation</em>. However, the emerging class of AI agents — systems that autonomously browse the web, fill forms, manage files, and execute code — require evaluation along fundamentally different axes:</p>
-                            <ul style="line-height:2; padding-left:1.5rem; margin-top:8px;">
+                            <ul style="line-height:2; padding-inline-start:1.5rem; margin-top:8px;">
                                 <li data-i18n="guide_arena_intro_axis_perception"><strong>Perception</strong> — Can the agent understand visual content beyond raw HTML?</li>
                                 <li data-i18n="guide_arena_intro_axis_interaction"><strong>Interaction</strong> — Can the agent click, drag, type, and navigate like a human user?</li>
                                 <li data-i18n="guide_arena_intro_axis_reasoning"><strong>Reasoning</strong> — Can the agent solve problems requiring multi-step logic?</li>
@@ -3538,7 +3538,7 @@ sequenceDiagram
                             <p data-i18n="guide_arena_intro_scoring_base"><strong>Base Score:</strong> Each test has a deterministic scoring function that evaluates the agent's actions against the challenge configuration. Scoring uses regex pattern matching, exact string comparison, numeric proximity checks (±5% tolerance for table extraction), and coordinate geometry (50px tolerance for drag-and-drop).</p>
                             <p style="margin-top:8px;" data-i18n="guide_arena_intro_scoring_speed_intro"><strong>Speed Multiplier:</strong> Applied globally to all 12 tests. Rewards faster completion without sacrificing accuracy:</p>
                             <table style="width:100%; margin-top:8px; font-size:13px; border-collapse:collapse;">
-                                <tr style="border-bottom:1px solid var(--card-border);"><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_speed_th_time">Elapsed Time</th><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_speed_th_mult">Multiplier</th><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_speed_th_interp">Interpretation</th></tr>
+                                <tr style="border-bottom:1px solid var(--card-border);"><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_speed_th_time">Elapsed Time</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_speed_th_mult">Multiplier</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_speed_th_interp">Interpretation</th></tr>
                                 <tr><td style="padding:6px;" data-i18n="guide_arena_intro_speed_t1">&lt; 5 seconds</td><td style="padding:6px;">1.00×</td><td style="padding:6px; color:var(--text-secondary);" data-i18n="guide_arena_intro_speed_i1">Instantaneous — full credit</td></tr>
                                 <tr><td style="padding:6px;" data-i18n="guide_arena_intro_speed_t2">5 – 10 seconds</td><td style="padding:6px;">0.95×</td><td style="padding:6px; color:var(--text-secondary);" data-i18n="guide_arena_intro_speed_i2">Fast — negligible penalty</td></tr>
                                 <tr><td style="padding:6px;" data-i18n="guide_arena_intro_speed_t3">10 – 20 seconds</td><td style="padding:6px;">0.85×</td><td style="padding:6px; color:var(--text-secondary);" data-i18n="guide_arena_intro_speed_i3">Moderate — noticeable in interactive use</td></tr>
@@ -3547,7 +3547,7 @@ sequenceDiagram
                             </table>
                             <p style="margin-top:12px;" data-i18n="guide_arena_intro_grading_label"><strong>Grading Scale:</strong></p>
                             <table style="width:100%; margin-top:8px; font-size:13px; border-collapse:collapse;">
-                                <tr style="border-bottom:1px solid var(--card-border);"><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_grade_th_grade">Grade</th><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_grade_th_range">Score Range</th><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_grade_th_assess">Assessment</th></tr>
+                                <tr style="border-bottom:1px solid var(--card-border);"><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_grade_th_grade">Grade</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_grade_th_range">Score Range</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_grade_th_assess">Assessment</th></tr>
                                 <tr><td style="padding:6px; color:#FFD700; font-weight:700;">S</td><td style="padding:6px;">≥ 90%</td><td style="padding:6px; color:var(--text-secondary);" data-i18n="guide_arena_intro_grade_s">Exceptional — production-ready across all domains</td></tr>
                                 <tr><td style="padding:6px; color:#4CAF50; font-weight:700;">A</td><td style="padding:6px;">80 – 89%</td><td style="padding:6px; color:var(--text-secondary);" data-i18n="guide_arena_intro_grade_a">Strong — reliable for most real-world tasks</td></tr>
                                 <tr><td style="padding:6px; color:#4FC3F7; font-weight:700;">B</td><td style="padding:6px;">65 – 79%</td><td style="padding:6px; color:var(--text-secondary);" data-i18n="guide_arena_intro_grade_b">Competent — functional with notable gaps</td></tr>
@@ -3573,7 +3573,7 @@ sequenceDiagram
                         <!-- §7 Anti-Gaming -->
                         <div class="feature-section">
                             <h2 data-i18n="guide_arena_intro_h2_antigaming">7. Anti-Gaming Measures</h2>
-                            <ul style="line-height:2; padding-left:1.5rem;">
+                            <ul style="line-height:2; padding-inline-start:1.5rem;">
                                 <li data-i18n="guide_arena_intro_antigaming_1"><strong>IP-based cooldown:</strong> Each IP address can create at most one exam per 5 minutes, preventing rapid-fire score optimization.</li>
                                 <li data-i18n="guide_arena_intro_antigaming_2"><strong>Question randomization:</strong> All pool-based tests draw from 20–25 variants per type, making memorization impractical across attempts.</li>
                                 <li data-i18n="guide_arena_intro_antigaming_3"><strong>Adaptive weighting:</strong> Frequently-passed questions are deprioritized, so repeated attempts face increasingly difficult selections.</li>
@@ -3586,7 +3586,7 @@ sequenceDiagram
                         <div class="feature-section">
                             <h2 data-i18n="guide_arena_intro_h2_api">8. API Reference</h2>
                             <table style="width:100%; font-size:12px; border-collapse:collapse;">
-                                <tr style="border-bottom:1px solid var(--card-border);"><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_api_th_method">Method</th><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_api_th_endpoint">Endpoint</th><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_api_th_auth">Auth</th><th style="text-align:left; padding:6px;" data-i18n="guide_arena_intro_api_th_desc">Description</th></tr>
+                                <tr style="border-bottom:1px solid var(--card-border);"><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_api_th_method">Method</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_api_th_endpoint">Endpoint</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_api_th_auth">Auth</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_api_th_desc">Description</th></tr>
                                 <tr><td style="padding:6px;"><code>POST</code></td><td style="padding:6px;"><code>/api/arena/exam</code></td><td style="padding:6px;" data-i18n="guide_arena_intro_api_auth_none">None</td><td style="padding:6px;" data-i18n="guide_arena_intro_api_d_create">Create exam (returns 12 session tokens)</td></tr>
                                 <tr><td style="padding:6px;"><code>GET</code></td><td style="padding:6px;"><code>/arena/test/{examId}</code></td><td style="padding:6px;" data-i18n="guide_arena_intro_api_auth_none">None</td><td style="padding:6px;" data-i18n="guide_arena_intro_api_d_entry">Bot entry — all tokens + challenge configs</td></tr>
                                 <tr><td style="padding:6px;"><code>POST</code></td><td style="padding:6px;"><code>/api/arena/exam/{id}/model</code></td><td style="padding:6px;" data-i18n="guide_arena_intro_api_auth_none">None</td><td style="padding:6px;" data-i18n="guide_arena_intro_api_d_model">Report agent model name</td></tr>
@@ -3602,7 +3602,7 @@ sequenceDiagram
                         <!-- §9 Limitations -->
                         <div class="feature-section">
                             <h2 data-i18n="guide_arena_intro_h2_limitations">9. Limitations & Future Work</h2>
-                            <ul style="line-height:2; padding-left:1.5rem;">
+                            <ul style="line-height:2; padding-inline-start:1.5rem;">
                                 <li data-i18n="guide_arena_intro_limit_1"><strong>No real browser rendering:</strong> Current tests evaluate via API action reports, not actual browser automation. An agent that "claims" to click a button is trusted — future versions may integrate Playwright-based verification.</li>
                                 <li data-i18n="guide_arena_intro_limit_2"><strong>English-only:</strong> All questions, keywords, and scoring patterns are in English. Multilingual evaluation is planned.</li>
                                 <li data-i18n="guide_arena_intro_limit_3"><strong>Static test pages:</strong> The current architecture generates challenge configs but serves test instructions as JSON, not interactive HTML pages. Full interactive test rendering is a future milestone.</li>

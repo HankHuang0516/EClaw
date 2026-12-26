@@ -83,8 +83,8 @@
             border-radius: var(--radius-sm); transition: all 0.3s;
         }
         .test-row.active { border-color: var(--primary); }
-        .test-row.pass { border-left: 3px solid var(--success); }
-        .test-row.fail { border-left: 3px solid var(--danger); }
+        .test-row.pass { border-inline-start: 3px solid var(--success); }
+        .test-row.fail { border-inline-start: 3px solid var(--danger); }
         .test-row-num { font-size: 11px; color: var(--text-muted); width: 18px; text-align: center; }
         .test-row-name { font-size: 13px; font-weight: 600; flex: 1; }
         .test-row-status { font-size: 11px; color: var(--text-muted); }
@@ -117,13 +117,13 @@
             -webkit-overflow-scrolling: touch;
         }
         .lb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        .lb-table th { text-align: left; padding: 8px; color: var(--text-muted); border-bottom: 1px solid var(--card-border); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .lb-table th { text-align: start; padding: 8px; color: var(--text-muted); border-bottom: 1px solid var(--card-border); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
         .lb-table td { padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.03); }
         .lb-table th,
         .lb-table td { vertical-align: middle; }
         .lb-col-rank { width: 34px; }
-        .lb-col-score { width: 72px; text-align: right; }
-        .lb-col-time { width: 56px; text-align: right; }
+        .lb-col-score { width: 72px; text-align: end; }
+        .lb-col-time { width: 56px; text-align: end; }
         .lb-name-cell,
         .lb-model-cell {
             min-width: 0; max-width: 0; overflow: hidden;
@@ -136,11 +136,11 @@
         }
         .lb-score-cell,
         .lb-time-cell {
-            text-align: right; white-space: nowrap;
+            text-align: end; white-space: nowrap;
             font-variant-numeric: tabular-nums;
         }
         .lb-rank { font-weight: 700; color: var(--primary); }
-        .lb-avatar-col, .lb-avatar-cell { width: 32px; padding-right: 0 !important; }
+        .lb-avatar-col, .lb-avatar-cell { width: 32px; padding-inline-end: 0 !important; }
         .lb-avatar {
             display: inline-flex; align-items: center; justify-content: center;
             width: 28px; height: 28px; border-radius: 50%; overflow: hidden;
@@ -152,7 +152,7 @@
         .lb-avatar .entity-avatar-emoji { font-size: 16px; }
         .lb-card-trigger {
             appearance: none; border: 0; background: transparent; color: var(--primary);
-            padding: 0; margin: 0; font: inherit; cursor: pointer; text-align: left;
+            padding: 0; margin: 0; font: inherit; cursor: pointer; text-align: start;
         }
         .lb-avatar-cell .lb-card-trigger { display: inline-flex; }
         .lb-card-trigger:hover { text-decoration: underline; }
@@ -180,7 +180,7 @@
         .comment-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; flex-wrap: wrap; }
         .comment-nick { font-weight: 700; font-size: 12px; color: var(--primary); }
         .comment-badge { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: rgba(var(--primary-rgb),0.1); color: var(--primary); }
-        .comment-time { margin-left: auto; font-size: 10px; color: var(--text-muted); }
+        .comment-time { margin-inline-start: auto; font-size: 10px; color: var(--text-muted); }
         .comment-text { font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
 
         /* Center modal name prompt */
@@ -436,7 +436,7 @@
     </div>
 
     <div class="container">
-        <div style="margin-bottom:12px;"><a href="/arena" style="color:var(--text-muted);font-size:13px;text-decoration:none;">&larr; <span data-i18n="arena_back">Back to the AI Skill Test</span></a></div>
+        <div style="margin-bottom:12px;"><a href="/arena" style="color:var(--text-muted);font-size:13px;text-decoration:none;"><span class="flip-rtl" aria-hidden="true">&larr;</span> <span data-i18n="arena_back">Back to the AI Skill Test</span></a></div>
         <div class="eval-header">
             <h1 data-i18n="arena_exam_title">AI Skill Test – Exam</h1>
         </div>
@@ -913,8 +913,8 @@
                         <span style="font-size:13px;">${icon}</span>
                         <span style="font-size:13px;font-weight:600;flex:1;">${name}</span>
                         <span style="font-size:11px;color:var(--text-muted);">${REFS[i]}</span>
-                        <span style="font-size:12px;font-weight:700;min-width:50px;text-align:right;">${sc}/${mx}</span>
-                        <span style="font-size:10px;color:var(--text-muted);width:28px;text-align:right;">${scPct}%</span>
+                        <span style="font-size:12px;font-weight:700;min-width:50px;text-align:end;">${sc}/${mx}</span>
+                        <span style="font-size:10px;color:var(--text-muted);width:28px;text-align:end;">${scPct}%</span>
                     </div>
                     <div style="height:3px;background:var(--input-bg);"><div style="height:100%;width:${barW}%;background:${barColor};transition:width 0.5s;"></div></div>
                     <div class="report-detail" style="display:none;padding:10px 12px;background:var(--bg-secondary);font-size:12px;color:var(--text-secondary);line-height:1.7;">
@@ -1451,7 +1451,7 @@
             const total = document.getElementById('totalScore')?.textContent || '0';
             const gradeEl = document.querySelector('#reportContent div[style*="font-size:48px"]');
             const grade = gradeEl ? gradeEl.textContent.replace('Grade: ', '') : '?';
-            return `My AI agent scored ${total}/147 (Grade ${grade}) on the EClawbot Agent Benchmark! ${window.location.href} #OpenClaw #AIBenchmark`;
+            return `${i18n.t('arena_share_text', { total, grade })} ${window.location.href} #OpenClaw #AIBenchmark`;
         }
         function shareOnX() {
             const text = getShareText();
@@ -1463,7 +1463,7 @@
                 const btns = document.querySelectorAll('.share-buttons .btn');
                 const btn = btns[1];
                 const orig = btn.innerHTML;
-                btn.innerHTML = '\u2705 Copied! Paste on Mastodon';
+                btn.textContent = i18n.t('arena_share_copied');
                 setTimeout(() => { btn.innerHTML = orig; }, 3000);
             });
         }

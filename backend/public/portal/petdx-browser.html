@@ -46,7 +46,7 @@
         display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
     }
     .topbar h1 { font-size: 18px; margin: 0; flex: 0 0 auto; }
-    .topbar .sub { color: var(--muted); font-size: 12px; margin-left: 4px; }
+    .topbar .sub { color: var(--muted); font-size: 12px; margin-inline-start: 4px; }
     .search {
         flex: 1 1 200px; min-width: 200px;
         background: var(--panel); border: 1px solid var(--border);
@@ -188,7 +188,7 @@
         max-height: 200px; margin: 0;
     }
     .modal .close {
-        position: absolute; top: 12px; right: 16px;
+        position: absolute; top: 12px; inset-inline-end: 16px;
         background: none; border: none; color: var(--muted);
         font-size: 22px; cursor: pointer;
     }

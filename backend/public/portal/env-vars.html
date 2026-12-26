@@ -65,7 +65,7 @@
             border-radius: 8px;
             background: rgba(255, 176, 32, 0.16);
             color: #ffb020;
-            margin-left: 4px;
+            margin-inline-start: 4px;
             letter-spacing: 0.5px;
             vertical-align: middle;
         }
@@ -148,7 +148,7 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            border-right: 1px solid var(--border);
+            border-inline-end: 1px solid var(--border);
         }
 
         .var-row-val {
@@ -357,7 +357,7 @@
             .var-row-key {
                 flex: 1 1 100%;
                 max-width: none;
-                border-right: 0;
+                border-inline-end: 0;
                 border-bottom: 1px solid var(--border);
             }
 
@@ -669,7 +669,7 @@
                         <input id="dlg_var_value" type="password"
                             placeholder="${i18n.t('env_placeholder_value')}"
                             value="${esc(isEdit ? (vars[editKey] || '') : '')}"
-                            style="font-family:monospace;padding-right:44px" />
+                            style="font-family:monospace;padding-inline-end:44px" />
                         <button onclick="const i=document.getElementById('dlg_var_value');i.type=i.type==='password'?'text':'password'"
                             style="position:absolute;right:8px;top:50%;transform:translateY(-50%);border:none;background:transparent;cursor:pointer;font-size:14px;color:var(--text-muted)">👁</button>
                     </div>

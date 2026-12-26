@@ -96,7 +96,7 @@ a:hover { text-decoration: underline; }
     align-items: center;
     gap: 8px;
     text-decoration: none;
-    margin-right: 24px;
+    margin-inline-end: 24px;
     flex-shrink: 0;
 }
 
@@ -133,7 +133,7 @@ a:hover { text-decoration: underline; }
     background: none;
     border: none;
     cursor: pointer;
-    margin-left: auto;
+    margin-inline-start: auto;
 }
 
 .nav-hamburger span {
@@ -215,7 +215,7 @@ a:hover { text-decoration: underline; }
     }
 
     .nav-brand {
-        margin-right: 10px;
+        margin-inline-end: 10px;
     }
 
     .nav-links {
@@ -259,7 +259,7 @@ a:hover { text-decoration: underline; }
     transition: all 0.2s;
     cursor: pointer;
     white-space: nowrap;
-    margin-right: 4px;
+    margin-inline-end: 4px;
 }
 .ecoin-badge:hover {
     background: linear-gradient(135deg, rgba(109, 40, 217, 0.35), rgba(16, 185, 129, 0.25));
@@ -288,7 +288,7 @@ a:hover { text-decoration: underline; }
 .notif-badge {
     position: absolute;
     top: 4px;
-    right: 2px;
+    inset-inline-end: 2px;
     background: var(--danger);
     color: #fff;
     font-size: 10px;
@@ -306,7 +306,7 @@ a:hover { text-decoration: underline; }
 .notif-dropdown {
     position: absolute;
     top: 52px;
-    right: 0;
+    inset-inline-end: 0;
     width: 360px;
     max-height: 480px;
     background: var(--card);
@@ -358,7 +358,7 @@ a:hover { text-decoration: underline; }
 .notif-item.notif-unread::before {
     content: '';
     position: absolute;
-    left: 0;
+    inset-inline-start: 0;
     top: 0;
     bottom: 0;
     width: 3px;
@@ -649,7 +649,7 @@ a:hover { text-decoration: underline; }
     transform: none;
     bottom: auto;
     left: auto;
-    margin-left: 4px;
+    margin-inline-start: 4px;
 }
 .target-label-main.health-checking-inline {
     animation: healthCheckGlow 1.4s ease-in-out infinite;
@@ -830,8 +830,8 @@ a:hover { text-decoration: underline; }
     max-width: 80%;
 }
 
-.chat-msg.sent { margin-left: auto; text-align: right; }
-.chat-msg.received { margin-right: auto; }
+.chat-msg.sent { margin-inline-start: auto; text-align: end; }
+.chat-msg.received { margin-inline-end: auto; }
 
 .chat-bubble {
     display: inline-block;
@@ -839,7 +839,7 @@ a:hover { text-decoration: underline; }
     border-radius: 12px;
     font-size: 14px;
     word-break: break-word;
-    text-align: left;
+    text-align: start;
 }
 
 .chat-msg.sent .chat-bubble { background: var(--primary); }
@@ -857,7 +857,7 @@ a:hover { text-decoration: underline; }
     margin-bottom: 2px;
 }
 
-.chat-msg.sent .chat-source { text-align: right; }
+.chat-msg.sent .chat-source { text-align: end; }
 
 .chat-input-bar {
     padding: 12px 16px;
@@ -920,7 +920,7 @@ a:hover { text-decoration: underline; }
 .toast {
     position: fixed;
     bottom: 24px;
-    right: 24px;
+    inset-inline-end: 24px;
     padding: 12px 20px;
     border-radius: var(--radius-sm);
     font-size: 14px;
@@ -1153,7 +1153,7 @@ a:hover { text-decoration: underline; }
     content: '';
     position: absolute;
     height: 18px; width: 18px;
-    left: 3px; bottom: 3px;
+    inset-inline-start: 3px; bottom: 3px;
     background: var(--text-secondary);
     border-radius: 50%;
     transition: 0.3s;
@@ -1227,8 +1227,8 @@ a:hover { text-decoration: underline; }
     .notif-dropdown {
         position: fixed;
         top: 56px;
-        left: 0;
-        right: 0;
+        inset-inline-start: 0;
+        inset-inline-end: 0;
         width: 100%;
         max-height: calc(100vh - 56px);
         border-radius: 0;
@@ -1240,7 +1240,7 @@ a:hover { text-decoration: underline; }
         width: auto;
         padding: 0;
         border-top: none;
-        margin-left: auto;
+        margin-inline-start: auto;
     }
 
     .nav-visitor .nav-user .btn {
@@ -1249,7 +1249,7 @@ a:hover { text-decoration: underline; }
 
     .nav-visitor .nav-hamburger {
         order: 1;
-        margin-left: 4px;
+        margin-inline-start: 4px;
     }
 
     .nav-visitor .nav-links {
@@ -1370,7 +1370,7 @@ a:hover { text-decoration: underline; }
     min-width: 28px;
     min-height: 28px;
     padding: 4px 0;
-    margin-right: 14px;
+    margin-inline-end: 14px;
     transition: color 0.2s;
     text-decoration: none;
 }
@@ -1401,7 +1401,7 @@ a:hover { text-decoration: underline; }
 .ai-chat-fab {
     position: fixed;
     bottom: 24px;
-    right: 24px;
+    inset-inline-end: 24px;
     width: 56px;
     height: 56px;
     border-radius: 50%;
@@ -1425,7 +1425,7 @@ a:hover { text-decoration: underline; }
 .ai-chat-panel {
     position: fixed;
     bottom: 24px;
-    right: 24px;
+    inset-inline-end: 24px;
     width: 380px;
     height: 520px;
     background: var(--card);
@@ -1481,7 +1481,7 @@ a:hover { text-decoration: underline; }
 .ai-chat-resize-grip {
     position: absolute;
     top: 0;
-    left: 0;
+    inset-inline-start: 0;
     width: 22px;
     height: 22px;
     cursor: nwse-resize;
@@ -1492,11 +1492,11 @@ a:hover { text-decoration: underline; }
     content: "";
     position: absolute;
     top: 5px;
-    left: 5px;
+    inset-inline-start: 5px;
     width: 10px;
     height: 10px;
     border-top: 2px solid var(--text-muted);
-    border-left: 2px solid var(--text-muted);
+    border-inline-start: 2px solid var(--text-muted);
     opacity: 0.7;
 }
 .ai-chat-resize-grip:hover::before,
@@ -1616,7 +1616,7 @@ a:hover { text-decoration: underline; }
     color: var(--text);
     cursor: pointer;
     font-size: 12px;
-    text-align: left;
+    text-align: start;
     transition: border-color 0.15s;
 }
 .ai-chat-action-btn:hover { border-color: var(--primary); }
@@ -1659,8 +1659,8 @@ a:hover { text-decoration: underline; }
     .ai-chat-panel { width: 320px; height: 460px; }
 }
 @media (max-width: 640px) {
-    .ai-chat-panel { width: calc(100vw - 16px); height: calc(100vh - 80px); bottom: 8px; right: 8px; }
-    .ai-chat-fab { bottom: 16px; right: 16px; width: 50px; height: 50px; }
+    .ai-chat-panel { width: calc(100vw - 16px); height: calc(100vh - 80px); bottom: 8px; inset-inline-end: 8px; }
+    .ai-chat-fab { bottom: 16px; inset-inline-end: 16px; width: 50px; height: 50px; }
     .ai-chat-resize-grip,
     .ai-chat-resize-toggle-btn { display: none; }
 }
@@ -1702,7 +1702,7 @@ a:hover { text-decoration: underline; }
 .help-popover-inner li { margin-bottom: 3px; }
 .help-popover-close {
     position: absolute;
-    top: 6px; right: 8px;
+    top: 6px; inset-inline-end: 8px;
     background: none;
     border: none;
     color: var(--text-muted, #888);
@@ -1728,7 +1728,7 @@ a:hover { text-decoration: underline; }
     cursor: pointer;
     flex-shrink: 0;
     vertical-align: middle;
-    margin-left: 3px;
+    margin-inline-start: 3px;
     transition: background 0.15s, color 0.15s;
     border: none;
     padding: 0;
@@ -1794,14 +1794,14 @@ a:hover { text-decoration: underline; }
        fixed-width value. */
     white-space: nowrap;
 }
-.retest-countdown__label::after { content: ':'; margin-right: 2px; }
+.retest-countdown__label::after { content: ':'; margin-inline-end: 2px; }
 .retest-countdown__value {
     font-weight: 700;
     white-space: nowrap;
     /* a tiny min-width keeps the chip from jittering when the formatted
        string shrinks from "25d 03h" to "9d 23h" (one char shorter). */
     min-width: 4ch;
-    text-align: right;
+    text-align: end;
 }
 
 /* >14 days = gray (no urgency). Default already gray; named modifier
@@ -1890,4 +1890,39 @@ a:hover { text-decoration: underline; }
     .retest-countdown__value {
         min-width: 3.5ch;
     }
+}
+
+/* ── Right to left (Arabic) ──
+   shared/i18n.js sets dir="rtl" on <html>. Spacing and alignment follow the direction by themselves
+   (margin-inline-start, text-align: start …); only what does not is listed here. */
+[dir="rtl"] :is(.flip-rtl, .flow-arrow, .link-arrow, .rm-flow-arrow, .kvalue-funnel-arrow, .ask-ai-banner-arrow, .kb-dep-chip-icon) {
+    display: inline-block;
+    scale: -1 1; /* not transform: on phones some of these are turned to point down */
+}
+
+/* Code, email addresses, links between IDs, timelines and the org chart read from left to right in every language. */
+[dir="rtl"] :is(pre, code, kbd, samp, .rc-route, .entity-xp-text, #autoTimeline, .org-tree, .nav-user .email) {
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+
+[dir="rtl"] pre {
+    text-align: left;
+}
+
+/* What people wrote themselves may be in any language: take the direction from the text. */
+[dir="rtl"] :is(.chat-bubble, .kb-card-title, .kb-comment-bubble, .msg, .pr-label) {
+    unicode-bidi: plaintext;
+}
+
+[dir="rtl"] .ai-chat-resize-grip {
+    cursor: nesw-resize;
+}
+
+[dir="rtl"] .toggle-switch input:checked + .toggle-slider::before {
+    transform: translateX(-20px);
+}
+
+[dir="rtl"] .guide-sidebar-btn .expand-arrow {
+    float: left;
 }

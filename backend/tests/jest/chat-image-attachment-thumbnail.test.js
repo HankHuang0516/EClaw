@@ -84,7 +84,7 @@ describe('chat/card image rendering', () => {
             const boxBlock = (html.match(/#entityPreviewModal \.modal-box\s*\{[\s\S]*?\}/) || [''])[0];
             expect(boxBlock).toMatch(/position:\s*relative/);
             const hdrBlock = (html.match(/#entityPreviewModal \.entity-modal-header\s*\{[\s\S]*?\}/) || [''])[0];
-            expect(hdrBlock).toMatch(/padding-right:\s*44px/);
+            expect(hdrBlock).toMatch(/padding-inline-end:\s*44px/);
         });
     });
 });

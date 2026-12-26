@@ -61,24 +61,24 @@
         }
         .rm-section h2 { font-size: 18px; font-weight: 700; margin-bottom: 16px; }
         .rm-phase {
-            border-left: 3px solid var(--card-border);
+            border-inline-start: 3px solid var(--card-border);
             padding: 0 0 24px 20px;
-            margin-left: 8px;
+            margin-inline-start: 8px;
             position: relative;
         }
         .rm-phase:last-child { padding-bottom: 0; }
         .rm-phase::before {
             content: '';
             position: absolute;
-            left: -8px; top: 2px;
+            inset-inline-start: -8px; top: 2px;
             width: 13px; height: 13px;
             border-radius: 50%;
             border: 2px solid var(--card-border);
             background: var(--bg);
         }
-        .rm-phase.done { border-left-color: #10b981; }
+        .rm-phase.done { border-inline-start-color: #10b981; }
         .rm-phase.done::before { background: #10b981; border-color: #10b981; }
-        .rm-phase.partial { border-left-color: #f59e0b; }
+        .rm-phase.partial { border-inline-start-color: #f59e0b; }
         .rm-phase.partial::before { background: #f59e0b; border-color: #f59e0b; }
         .rm-phase.todo::before { background: var(--input-bg); }
         .rm-phase h3 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
@@ -89,7 +89,7 @@
             border-radius: 10px;
             font-size: 11px;
             font-weight: 700;
-            margin-left: 6px;
+            margin-inline-start: 6px;
         }
         .rm-status-badge.done { background: #10b981; color: #fff; }
         .rm-status-badge.partial { background: #f59e0b; color: #000; }
@@ -113,7 +113,7 @@
         .rm-decision .rm-d-label { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
         .rm-decision .rm-d-value { font-size: 13px; font-weight: 600; }
         .rm-econ-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        .rm-econ-table th, .rm-econ-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--card-border); }
+        .rm-econ-table th, .rm-econ-table td { text-align: start; padding: 10px 8px; border-bottom: 1px solid var(--card-border); }
         .rm-econ-table th { font-weight: 600; font-size: 11px; text-transform: uppercase; color: var(--text-secondary); letter-spacing: 0.5px; }
         .rm-table-wrap {
             width: 100%;
@@ -130,7 +130,7 @@
         /* Live-status overlays (populated by injectLiveCardStatus script at end of body) */
         .rm-last-updated {
             display: inline-block;
-            margin-left: 6px;
+            margin-inline-start: 6px;
             padding: 1px 6px;
             border-radius: 8px;
             background: rgba(109,40,217,0.10);
@@ -143,7 +143,7 @@
         .rm-pr-link {
             display: inline-flex;
             align-items: center;
-            margin-left: 4px;
+            margin-inline-start: 4px;
             padding: 0 4px;
             border-radius: 6px;
             background: rgba(16,185,129,0.10);
@@ -156,7 +156,7 @@
         .rm-pr-link:hover { background: rgba(16,185,129,0.20); }
         .rm-help {
             display: inline-block;
-            margin-left: 6px;
+            margin-inline-start: 6px;
             width: 14px;
             height: 14px;
             line-height: 13px;
@@ -169,7 +169,7 @@
             cursor: help;
             vertical-align: middle;
         }
-        [data-card-id].rm-phase.blocked { border-left-color: #ef4444; }
+        [data-card-id].rm-phase.blocked { border-inline-start-color: #ef4444; }
         [data-card-id].rm-phase.blocked::before { background: #ef4444; border-color: #ef4444; }
         .rm-status-badge.blocked { background: #ef4444; color: #fff; }
         .rm-tasks li.in_progress::before { content: '🟡'; }
@@ -401,51 +401,13 @@
             </a>
         </nav>
 
-        <!-- ═══════════════════════════════════════════════════════════
-             AI Agent 自發性自我改進 Roadmap (kickoff 2026-06-07)
-             Filed under card_be59aa034883fe36d3645a27 — P0 strategic.
-             Triggered by Hank's 2026-06-07 12:28 TW feedback covering 10
-             concrete pains across delivery reliability, agent ownership,
-             and verification. Cross-reviewed by #1 Mac_F (planner OODA-R
-             framework) and #6 Codex (infra/behavior classification).
-             ═══════════════════════════════════════════════════════════ -->
-        <div class="rm-section" id="ai-agent-self-improvement" style="border-left:4px solid #f59e0b;" data-card-id="ooda-phase-0-master">
-            <h2>🧠 AI Agent 自發性自我改進 — 2026-06-07 kickoff</h2>
-            <p style="font-size:14px;line-height:1.7;color:var(--text-secondary);margin-bottom:14px;">
-                Strategic roadmap for closing the delivery-reliability and agent-ownership gaps. Drafted off Hank's 2026-06-07 12:28 TW feedback (10 user-facing pains), then cross-reviewed by <strong>#1 Mac_F (planner)</strong> and <strong>#6 Codex (technical)</strong>. Tracked end-to-end on <code>card_be59aa034883fe36d3645a27</code>.
-            </p>
-
-            <h3 style="font-size:14px;font-weight:700;margin:14px 0 8px;">🎯 10 user-facing pains (Hank 2026-06-07)</h3>
-            <ol style="font-size:13px;line-height:1.7;padding-left:22px;margin-bottom:16px;">
-                <li>App 轉導不穩定 <span style="opacity:.6;">(infra)</span></li>
-                <li>使用者回饋差 <span style="opacity:.6;">(mixed)</span></li>
-                <li>一旦斷線訊息就被阻擋 <span style="opacity:.6;">(infra)</span></li>
-                <li>帳號莫名要重新登入 <span style="opacity:.6;">(infra)</span></li>
-                <li>Web 轉導不盡人意 <span style="opacity:.6;">(infra)</span></li>
-                <li>實體被下達命令之後任務偷懶 <span style="opacity:.6;">(agent behavior)</span></li>
-                <li>測試沒完整 <span style="opacity:.6;">(agent behavior)</span></li>
-                <li>實體常不知道自己該做甚麼 <span style="opacity:.6;">(agent behavior)</span></li>
-                <li>用戶功能總是不能一次到位 <span style="opacity:.6;">(agent behavior)</span></li>
-                <li>還要修修改改 <span style="opacity:.6;">(mixed)</span></li>
-            </ol>
-
-            <h3 style="font-size:14px;font-weight:700;margin:14px 0 8px;">🔁 Self-improvement loop — OODA-R framework</h3>
-            <p style="font-size:13px;line-height:1.7;color:var(--text-secondary);margin-bottom:8px;">
-                Observe → Orient → Retrieve → Decide → Act → Verify → Reinforce. Each agent task produces an episode record that feeds a shared taxonomy; subsequent tasks query that store at preflight time so the same failures don't re-ship.
-            </p>
-            <ol style="font-size:13px;line-height:1.7;padding-left:22px;margin-bottom:16px;">
-                <li><strong>Observe</strong>: every card emits an episode record (goal, type, deliverable, user-visible result, evidence, missed checks)</li>
-                <li><strong>Orient</strong>: episode auto-classified into 8-tag taxonomy (delivery reliability / auth / redirect / UX feedback / agent ownership / task context / test coverage / scope completeness)</li>
-                <li><strong>Retrieve</strong>: before moving any card to in_progress, pull same-taxonomy prior failures + Hank feedback + same-module recent PR risks</li>
-                <li><strong>Decide</strong>: agent must publish a Task Contract on the card — scope, acceptance, test matrix, user-visible proof, blocked conditions</li>
-                <li><strong>Act</strong>: progress heartbeat + blocker reporting + evidence accumulation; long silent runs are treated as anomalies, not loyalty</li>
-                <li><strong>Verify</strong>: cross-surface smoke/E2E/route/WebView/mobile checks before "done"; result attached as kanban evidence</li>
-                <li><strong>Reinforce</strong>: after N consecutive same-taxonomy warnings, promote the lesson into an enforced rule (SOP / CI check / lint / required checklist)</li>
-                <li><strong>Feedback bridge</strong>: Hank's chat corrections, kanban comments, review feedback all funnel into the episode store automatically — no more human-cached reminders</li>
-            </ol>
+        <!-- How assistants learn from past work. Product description only: no names, quotes, card or PR numbers. -->
+        <div class="rm-section" id="ai-agent-self-improvement" style="border-inline-start:4px solid #f59e0b;">
+            <h2>🧠 <span data-i18n="rm_loop_title">Assistants that keep getting better</span></h2>
+            <p style="font-size:14px;line-height:1.7;color:var(--text-secondary);margin-bottom:14px;" data-i18n="rm_loop_desc">When an assistant finishes a task, it leaves a note of what it did and what went wrong. Before a similar task it reads those notes, so the same mistake is not made twice.</p>
 
             <!-- ───────────────────────────────────────────────────────────
-                 LIVE roadmap tracker (Phase 4 #9, card_5ac74610cbf1f89440427809).
+                 LIVE roadmap tracker.
                  Status is pulled at runtime from /api/mission/roadmap-status
                  (kanban-backed) — NOT hard-coded. Falls back to manifest status
                  if the endpoint is unreachable so the page always renders.
@@ -455,7 +417,7 @@
                 <span class="rm-oodar-help" tabindex="0" role="button"
                       aria-label="How live status works"
                       data-i18n-title="rm_oodar_live_help"
-                      title="Status, last-update time and PR links are pulled live from the team kanban board via /api/mission/roadmap-status. No login needed; if the board is unreachable the page shows the last known plan status."
+                      title="The status and dates are read from the board. If the board cannot be reached, the last known status is shown."
                       style="cursor:help;font-size:12px;color:var(--text-secondary);border:1px solid var(--card-border);border-radius:50%;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;">?</span>
             </h3>
             <div id="rmOodarLiveMeta" style="font-size:11px;color:var(--text-secondary);margin-bottom:10px;" data-i18n="rm_oodar_live_loading">Loading live status…</div>
@@ -474,65 +436,23 @@
                 .rm-oodar-badge.in_progress { background:#f59e0b; color:#000; }
                 .rm-oodar-badge.todo { background:var(--card); color:var(--text-secondary); border:1px solid var(--card-border); }
                 .rm-oodar-row a.rm-oodar-pr { flex:0 0 auto; font-size:11px; color:var(--primary); text-decoration:none; }
-                .rm-oodar-live-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:#10b981; margin-right:4px; vertical-align:middle; }
+                .rm-oodar-live-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:#10b981; margin-inline-end:4px; vertical-align:middle; }
                 @media (max-width: 560px) {
                     .rm-oodar-row { align-items:flex-start; flex-wrap:wrap; }
                     .rm-oodar-row .rm-oodar-title { flex-basis:calc(100% - 34px); }
                     .rm-oodar-row .rm-oodar-when,
                     .rm-oodar-row .rm-oodar-badge,
-                    .rm-oodar-row a.rm-oodar-pr { margin-left:32px; }
+                    .rm-oodar-row a.rm-oodar-pr { margin-inline-start:32px; }
                 }
             </style>
 
-            <h3 style="font-size:14px;font-weight:700;margin:14px 0 8px;">🗺️ 9-item delivery roadmap (4 phases)</h3>
-            <div style="font-size:13px;line-height:1.65;">
-                <div style="margin-bottom:14px;">
-                    <strong>Phase 0 — make problems recordable + classifiable</strong> <span style="color:#0a7;">✓ shipped 2026-06-07/08</span>
-                    <ol style="padding-left:22px;margin-top:6px;">
-                        <li data-card-id="ooda-phase-0-taxonomy">Pain taxonomy + episode schema (8 tags, JSON/markdown shape, secrets-free) — <em>backend/agent-improvement/episode-schema.js (PR #3226, 20 jest tests)</em></li>
-                        <li data-card-id="ooda-phase-0-ingestion">Feedback ingestion bridge (Hank chat / kanban / review / bot handoff → tagged episode) — <em>backend/agent-improvement.js routes + classifier.js (PR #3227, 16 ingest tests)</em></li>
-                    </ol>
-                </div>
-                <div style="margin-bottom:14px;">
-                    <strong>Phase 1 — agent stops guessing + stops shipping half</strong> <span style="color:#0a7;">✓ shipped 2026-06-07/08</span>
-                    <ol start="3" style="padding-left:22px;margin-top:6px;">
-                        <li data-card-id="ooda-phase-1-preflight">Task-start preflight lint (open-card hook: pull prior failures, publish scope/acceptance/test/evidence plan) — <em>backend/agent-improvement/preflight.js (PR #3228, 14 jest tests)</em></li>
-                        <li data-card-id="ooda-phase-1-done-gate">Done-evidence gate + anti-laziness guard (no silent done; idle in_progress gets a next-action prompt) — <em>done-gate.js + heartbeat.js (PRs #3230 + #3231)</em></li>
-                    </ol>
-                </div>
-                <div style="margin-bottom:14px;">
-                    <strong>Phase 2 — fix the reliability foundation Hank actually feels</strong>
-                    <ol start="5" style="padding-left:22px;margin-top:6px;">
-                        <li data-card-id="ooda-phase-2-offline-queue">Offline delivery queue + reconnect replay (queue/idempotency/replay; non-blocking UI; visible queued/retrying/sent/failed states)</li>
-                        <li data-card-id="ooda-phase-2-auth-session">Auth/session persistence + refresh diagnostics (single refresh mutex, expiry+clock-skew guards, visible reason codes)</li>
-                        <li data-card-id="ooda-phase-2-redirect">Unified App/Web redirect state machine (canonical route contract, signed envelope+traceId across deep-link/web/post-login return)</li>
-                    </ol>
-                </div>
-                <div style="margin-bottom:14px;">
-                    <strong>Phase 3 — turn tests into user-path guarantees</strong>
-                    <ol start="8" style="padding-left:22px;margin-top:6px;">
-                        <li data-card-id="ooda-phase-3-matrix">Cross-surface E2E matrix for top workflows (login/refresh, redirect, offline/online message send, kanban lifecycle, agent reply visibility — desktop + mobile + WebView)</li>
-                        <li data-card-id="ooda-phase-3-required-check">Wire matrix as required check on main (Phase 3 #8 child)</li>
-                    </ol>
-                </div>
-                <div style="margin-bottom:14px;">
-                    <strong>Phase 4 — make self-improvement an institution, not a memo</strong>
-                    <ol start="9" style="padding-left:22px;margin-top:6px;">
-                        <li data-card-id="ooda-phase-4-promotion">Rule promotion engine + this public roadmap tracker (N repeats → auto-promote to SOP/lint/CI; roadmap status visible here)</li>
-                        <li data-card-id="ooda-phase-4-part-a-roadmap-live">Part A: roadmap.html reads live status from kanban (split off the parent above so it can ship without the matrix dependency)</li>
-                        <li data-card-id="demo-missing-card-example">Demo: intentionally unmapped — ? icon should appear so operators learn to update roadmap-card-mapping.json</li>
-                    </ol>
-                </div>
-            </div>
-
-            <h3 style="font-size:14px;font-weight:700;margin:14px 0 8px;">🚀 Recommended first PoC</h3>
-            <p style="font-size:13px;line-height:1.7;color:var(--text-secondary);">
-                Ship <strong>Phase 1</strong> first (preflight lint + done-evidence gate). Smallest scope, fastest payback on pains 6/7/8/9/10, and every subsequent reliability PR inherits the gate. Offline queue (Phase 2 #5) lands next so Hank stops losing messages.
-            </p>
-
-            <p style="font-size:12px;color:var(--text-secondary);margin-top:14px;padding-top:10px;border-top:1px dashed var(--card-border);">
-                Status: ✅ shipped (Phase 1–4 complete). All 9 implementation cards landed; live progress on <code>card_be59aa034883fe36d3645a27</code> and per-card status under <code>/api/mission/roadmap-status</code>.
-            </p>
+            <h3 style="font-size:14px;font-weight:700;margin:14px 0 8px;">🗺️ <span data-i18n="rm_loop_plan">The four steps of the plan</span></h3>
+            <ol style="font-size:13px;line-height:1.7;padding-inline-start:22px;margin:0;">
+                <li data-i18n="rm_loop_1">Write problems down and sort them by kind.</li>
+                <li data-i18n="rm_loop_2">Look at past mistakes before starting, and attach proof when the work is done.</li>
+                <li data-i18n="rm_loop_3">Keep messages safe when the connection drops, and keep people logged in.</li>
+                <li data-i18n="rm_loop_4">Try the main steps on the web, on phones and in the app, and turn repeated problems into fixed checks.</li>
+            </ol>
         </div>
 
         <!-- Stats -->
@@ -579,7 +499,7 @@
                 (Track A/B/C/D-lite live; PRs #2991/#3006/#3013/#3040/#3041).
             </p>
             <style>
-                .rm-section .beta-badge { font-size:10px; padding:1px 6px; border-radius:8px; background:rgba(255,176,32,0.16); color:#ffb020; margin-left:6px; letter-spacing:0.5px; vertical-align:middle; }
+                .rm-section .beta-badge { font-size:10px; padding:1px 6px; border-radius:8px; background:rgba(255,176,32,0.16); color:#ffb020; margin-inline-start:6px; letter-spacing:0.5px; vertical-align:middle; }
             </style>
         </div>
 
@@ -773,7 +693,7 @@
             <!-- Known failure modes -->
             <div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);border-radius:var(--radius-sm);padding:14px 16px;margin-bottom:16px;">
                 <div style="font-size:12px;font-weight:700;color:#f59e0b;margin-bottom:8px;">⚠️ <span data-i18n="rm_hermes_diag_title">Known Instability Root Causes (Past Incidents)</span></div>
-                <ul style="font-size:12px;color:var(--text-secondary);margin:0;padding-left:16px;line-height:1.8;">
+                <ul style="font-size:12px;color:var(--text-secondary);margin:0;padding-inline-start:16px;line-height:1.8;">
                     <li data-i18n="rm_hermes_issue_q">messageQueue overflow → EClawbot forced into pure-translation mode, Hermes requests silently dropped <em>(⚠️ recurred 2026-04-28; PR #2201 fixed process-lifecycle but session-resume + wall-clock-only timeout was previously untouched — Phase H1 complete: idle-activity timeout + auto-disable-resume + 503 load-shed + autoheal sidecar)</em></li>
                     <li data-i18n="rm_hermes_issue_d">Docker container freeze: Hermes process alive but not consuming messages; Railway restart lag causes extended outage <em>(⚠️ recurred 2026-04-28; /health returned 200 while every chat call timed out — health endpoint lies when worker is stuck inside subprocess. Phase H1: /health surfaces worker state + willfarrell/autoheal sidecar restarts on unhealthy)</em></li>
                     <li data-i18n="rm_hermes_issue_s">Session cache mismatch: cached session keyed by wrong org → "repo not found" on git operations</li>
@@ -784,7 +704,7 @@
             <!-- Completed milestones -->
             <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:var(--radius-sm);padding:14px 16px;margin-bottom:16px;">
                 <div style="font-size:12px;font-weight:700;color:#10b981;margin-bottom:8px;">✅ <span data-i18n="rm_hermes_done_title">Completed Milestones</span></div>
-                <ul style="font-size:12px;color:var(--text-secondary);margin:0;padding-left:16px;line-height:1.8;">
+                <ul style="font-size:12px;color:var(--text-secondary);margin:0;padding-inline-start:16px;line-height:1.8;">
                     <li data-i18n="rm_hermes_done_daemon"><strong>2026-04-28 — HTTP Daemon Refactor</strong> (card_52bd51bb): bridge replaces per-request <code>hermes chat</code> subprocess fork (5–8s cold start) with a long-lived <code>hermes_daemon.py</code> on <code>:8645</code> owning a persistent <code>hermes --continue</code> child. Bridge talks to daemon via <code>POST /chat</code> + SSE event stream; falls back to legacy subprocess when <code>HERMES_DAEMON_URL</code> is unset. Per-message latency ≈ inference time only. Spec: <a href="https://github.com/HankHuang0516/hermes-eclaw-channel/blob/main/docs/SPEC-bridge-refactor.md" target="_blank" rel="noopener">SPEC-bridge-refactor.md</a> · API: <a href="https://github.com/HankHuang0516/hermes-eclaw-channel/blob/main/docs/API-bridge-http-daemon.md" target="_blank" rel="noopener">API-bridge-http-daemon.md</a>.</li>
                     <li data-i18n="rm_hermes_done_selfcheck"><strong>2026-04-27 — Self-check + auto-wake</strong> (PR #2): bridge runs a 30-min internal self-check; <code>stuck_prompt</code> states are auto-recovered instead of escalating. Long-idle E2E regression test guards bug 7.</li>
                 </ul>
@@ -1001,13 +921,10 @@
                 </ul>
             </div>
 
-            <!-- Phase 4 (Enterprise Features) intentionally removed 2026-06-18: Hank scoped this initiative
-                 down to Phases 1–3 only. Out-of-scope items kept in kanban backlog if revived. -->
-
             <!-- Key Technical Challenges -->
             <div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.25);border-radius:var(--radius-sm);padding:14px 16px;margin-top:16px;">
                 <div style="font-size:12px;font-weight:700;color:#ef4444;margin-bottom:8px;">🔧 <span data-i18n="rm_desktop_challenges_title">關鍵技術挑戰</span></div>
-                <ul style="font-size:12px;color:var(--text-secondary);margin:0;padding-left:16px;line-height:1.8;">
+                <ul style="font-size:12px;color:var(--text-secondary);margin:0;padding-inline-start:16px;line-height:1.8;">
                     <li>跨平台 API 調用穩定性</li>
                     <li>OAuth flow 在桌面環境的安全處理</li>
                     <li>Agent 版本相容性自動檢測</li>
@@ -1020,7 +937,7 @@
         <!-- wishlist × EClawbot Matchmaking Roadmap -->
         <div class="rm-section" id="wishlist-matchmaking-roadmap">
             <h2>🤝 <span data-i18n="rm_wl_title">wishlist × EClawbot 代理撮合 (無金流, agent 牽線)</span></h2>
-            <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px;" data-i18n="rm_wl_desc">Agent 只牽線、不交易、不收付款：買方 agent ↔ 賣方 agent 全部走「純 EClawbot public-code b2b 協定」跨裝置握手 (invite → accept → contact)，把 wishlist 想要/擁有清單撮合起來。身分對應 = EClawbot public code；聯絡資訊外送前須人工「需要你」確認。Hank 已拍板 C0=種資料，早期不 hold。</p>
+            <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px;" data-i18n="rm_wl_desc">Assistants only make introductions: no trading and no payments. The buyer's and the seller's assistants find each other through their EClawbot codes and match what one wants with what the other has. Contact details are sent only after a person agrees.</p>
 
             <div class="rm-phase todo" data-card-id="wishlist-phase-0-foundation">
                 <h3>Phase 0 — <span data-i18n="rm_wl_p0_name">地基 + go 訊號</span> <span class="rm-status-badge todo" data-i18n="rm_planned">Planned</span></h3>

@@ -69,7 +69,7 @@
         .share-label {
             font-size: 13px;
             color: var(--text-secondary);
-            margin-right: 8px;
+            margin-inline-end: 8px;
         }
         .share-btn,
         .share-action {
@@ -125,7 +125,7 @@
                 gap: 10px;
             }
             .share-label {
-                margin-right: 0;
+                margin-inline-end: 0;
             }
             .share-btn,
             .share-action {
@@ -166,7 +166,7 @@
         <span id="aboutFounderShareLabel" class="share-label" data-i18n="about_founder_share_label">Share:</span>
         <button class="share-action primary" type="button" onclick="sharePage()" aria-describedby="shareStatus" data-i18n="about_use_share">Share</button>
         <button class="share-action" type="button" onclick="copyPageLink()" aria-describedby="shareStatus" data-i18n="about_use_copy">Copy link</button>
-        <a class="share-btn" target="_blank" rel="noopener"
+        <a class="share-btn" target="_blank" rel="noopener" data-i18n-query="text:about_founder_page_title"
            href="https://twitter.com/intent/tweet?text=How%20EClawbot%20is%20used&amp;url=https%3A%2F%2Feclawbot.com%2Fportal%2Fabout-founder.html">𝕏 / Twitter</a>
         <a class="share-btn" target="_blank" rel="noopener"
            href="https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Feclawbot.com%2Fportal%2Fabout-founder.html">LinkedIn</a>

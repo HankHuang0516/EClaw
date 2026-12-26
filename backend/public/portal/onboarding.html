@@ -176,7 +176,7 @@
 
         .ob-quickwin-eta {
             flex: 0 0 auto;
-            text-align: right;
+            text-align: end;
             font-weight: 700;
             color: var(--text-primary, inherit);
         }
@@ -212,7 +212,7 @@
         .ob-progress-step::before {
             content: attr(data-step-index);
             position: absolute;
-            left: 9px;
+            inset-inline-start: 9px;
             top: 50%;
             transform: translateY(-50%);
             width: 18px;
@@ -251,7 +251,7 @@
         }
 
         .ob-template-btn {
-            text-align: left;
+            text-align: start;
             border: 1px solid var(--card-border);
             border-radius: 14px;
             background: var(--card);
@@ -453,7 +453,7 @@
             }
 
             .ob-quickwin-eta {
-                text-align: left;
+                text-align: start;
             }
 
             .ob-progress,

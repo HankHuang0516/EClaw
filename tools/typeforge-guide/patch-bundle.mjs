@@ -30,6 +30,12 @@ const openResult=(view,layer,id)=>{if(!layer){navigate(view);return}const now=gu
 return{route,open,close,navigate,openResult}}
 `.replace(/\n/g, '');
 
+// 選單沒選時要寫清楚是哪一種「全部」；值照舊是「全部」，篩選程式不用動
+const everyOption = (next, label) => [
+  `c.jsx("option",{children:"全部"}),c.jsx("option",{children:"${next}"})`,
+  `c.jsx("option",{value:"全部",children:"${label}"}),c.jsx("option",{children:"${next}"})`,
+];
+
 const JS = [
   // 1. 返回：明細、搜尋、手機選單各自是一筆瀏覽紀錄
   ['function zh(){const[f,x]=il.useState(ld),[p,r]=il.useState(!1),[z,E]=il.useState(!1),[K,R]=il.useState(""),[D,y]=il.useState(null),[k,U]=il.useState(null),[ll,sl]=il.useState(null),G=Y=>{window.location.hash=Y,x(Y),r(!1),window.scrollTo({top:0,behavior:"smooth"})};il.useEffect(()=>{const Y=()=>x(ld());return window.addEventListener("hashchange",Y),()=>window.removeEventListener("hashchange",Y)},[]),il.useEffect(',
@@ -60,6 +66,14 @@ const JS = [
   // 戰場圖先留好高度，返回總覽時才不會因為圖還沒到而捲錯位置
   ['src:"./assets/battle-gameplay.png"', 'src:"./assets/battle-gameplay.webp",width:1080,height:1920'],
   ['c.jsx("span",{children:"遊戲版本 1.2.14"}),', ''],
+  // 5. 篩選選單：並排的兩個「全部」分不出在選什麼
+  everyOption('東方', '全部陣營'),
+  ['children:R.map(y=>c.jsx("option",{children:y},y))', 'children:R.map(y=>c.jsx("option",{value:y,children:y==="全部"?"全部兵種":y},y))'],
+  everyOption('戰鬥', '全部分類'),
+  everyOption('陸地', '全部目標'),
+  everyOption('主動', '全部類型'),
+  everyOption('一般', '全部品質'),
+  everyOption('基礎', '全部配方'),
 ];
 const CSS = [
   // 兵種圖只留原本就只會看到的第一格，所以不用再放大 6×4 倍

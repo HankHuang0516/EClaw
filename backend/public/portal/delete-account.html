@@ -22,7 +22,7 @@
         .subtitle { font-size: 14px; color: var(--text-secondary); margin: 0 0 24px; line-height: 1.5; }
         .data-list { background: var(--input-bg); border-radius: var(--radius-sm); padding: 16px; margin-bottom: 24px; }
         .data-list p { font-size: 13px; color: var(--text-secondary); margin: 0 0 8px; font-weight: 600; }
-        .data-list ul { margin: 0; padding-left: 18px; }
+        .data-list ul { margin: 0; padding-inline-start: 18px; }
         .data-list li { font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
         .btn { display: block; width: 100%; padding: 12px; border-radius: var(--radius-sm); border: none; font-size: 15px; font-weight: 600; cursor: pointer; font-family: inherit; transition: opacity 0.15s; text-align: center; }
         .btn:hover { opacity: 0.85; }
@@ -61,7 +61,7 @@
         .confirm-checkbox input[type=checkbox] { margin-top: 2px; flex-shrink: 0; width: 16px; height: 16px; cursor: pointer; }
         .confirm-checkbox label { font-size: 13px; color: var(--text-secondary); line-height: 1.5; cursor: pointer; }
         .delete-readiness {
-            border-left: 3px solid #f59e0b;
+            border-inline-start: 3px solid #f59e0b;
             background: rgba(245,158,11,0.08);
             border-radius: var(--radius-sm);
             padding: 10px 12px;
@@ -76,7 +76,7 @@
             margin-bottom: 2px;
         }
         .delete-readiness[data-state="ready"] {
-            border-left-color: #2e7d32;
+            border-inline-start-color: #2e7d32;
             background: rgba(46,125,50,0.08);
         }
         .delete-readiness[data-state="ready"] strong { color: #81c784; }
@@ -145,7 +145,7 @@
             <div class="divider"></div>
             <p class="other-help app-hint" id="appHint" data-i18n="delete_account_app_hint" hidden>Nothing happens when you tap Google or Facebook here? Open eclawbot.com/delete-account in your phone's browser and try again.</p>
             <p class="other-help"><span data-i18n="delete_account_other_help">Registered with Apple, or none of these works for you? Write to us from the email address you registered with, with the subject “Delete account”. We will check that it is you and delete the account:</span>
-                <a href="mailto:support@eclawbot.com?subject=Delete%20EClawbot%20account">support@eclawbot.com</a></p>
+                <a href="mailto:support@eclawbot.com?subject=Delete%20account" data-i18n-query="subject:delete_account_mail_subject">support@eclawbot.com</a></p>
         </div>
 
         <!-- Step 2: Confirm deletion -->
@@ -176,7 +176,7 @@
             <button type="button" class="btn btn-delete" id="deleteBtn" onclick="deleteAccount()" disabled aria-disabled="true" aria-describedby="deleteWarning deleteReadinessText" data-i18n="delete_account_btn">Delete My Account</button>
             <button type="button" class="btn btn-cancel" onclick="cancelDelete()" data-i18n="common_cancel">Cancel</button>
             <div class="msg" id="deleteMsg" role="alert" aria-live="assertive" aria-atomic="true" hidden></div>
-            <p class="other-help delete-help" id="deleteHelp" hidden><a href="mailto:support@eclawbot.com?subject=Delete%20EClawbot%20account">support@eclawbot.com</a></p>
+            <p class="other-help delete-help" id="deleteHelp" hidden><a href="mailto:support@eclawbot.com?subject=Delete%20account" data-i18n-query="subject:delete_account_mail_subject">support@eclawbot.com</a></p>
         </div>
 
         <!-- Step 3: Done -->
