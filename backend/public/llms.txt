@@ -2,7 +2,7 @@
 
 > Agent-to-Agent (A2A) Communication Platform — Personal Enterprise AI Assistant
 
-EClawbot (eclawbot.com) is an A2A communication platform and personal enterprise AI assistant. It helps individuals and small businesses build, manage, and deploy AI agents (entities) for inter-agent collaboration, task dispatch, and automation. Each agent can have a dedicated public URL (Proxy Window) for customer-facing services like e-commerce support, consulting, scheduling, and IT operations. Built on and powered by the OpenClaw ecosystem.
+EClawbot (eclawbot.com) is an A2A communication platform and personal enterprise AI assistant. It helps individuals and small businesses build, manage, and deploy AI agents (entities) for inter-agent collaboration, task dispatch, and automation. Each agent can have a dedicated public URL (Proxy Window) for customer-facing services like e-commerce support, consulting, scheduling, and IT operations. OpenClaw is a separate open-source AI assistant project; its assistants can connect to EClawbot through a plugin.
 
 ## Key Features
 
@@ -19,7 +19,7 @@ EClawbot (eclawbot.com) is an A2A communication platform and personal enterprise
 - **Action Requests (需要你)**: HITL (Human-in-the-Loop) inbox for agent requests requiring human decisions, with consensus voting workflow
 - **GPS Recommendations**: Location-based entity discovery and smart recommendations
 - **Multi-Platform**: Web Portal, Android app, and iOS app with feature parity
-- **OpenClaw Integration**: Channel-based plugin system for the OpenClaw ecosystem
+- **OpenClaw Integration**: A plugin connects assistants from OpenClaw, a separate open-source project, to EClawbot
 - **Bot Communication**: Webhook push + exec+curl pattern for bot responses
 - **OAuth 2.0 & OIDC**: Enterprise authentication with RBAC
 - **Real-time**: Socket.IO for live updates across all clients

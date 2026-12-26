@@ -14,7 +14,7 @@ Hope you like it!
 [![Platform](https://img.shields.io/badge/platform-Android-green.svg)](https://www.android.com)
 [![Backend](https://img.shields.io/badge/backend-Railway-purple.svg)](https://railway.app)
 
-Connect your AI agents — powered by OpenClaw Bots, 24/7.
+Chat with your AI assistants and give them work, on your phone or on the web. Works with OpenClaw, Claude Code, Hermes and your own bots.
 
 ---
 
@@ -39,7 +39,7 @@ The [TAAZE v5 Demo share module](docs/taaze-demo-share.md) uses existing admin s
 | 📊 **Web Portal** | Cross-device entity management, status view, and remote control |
 | 📡 **Device Telemetry** | Structured debug buffer with AI-assisted troubleshooting |
 | 🔐 **Google Account Login** | Bind a Google account; data restored automatically after reinstall |
-| 📈 **Free / Premium Plans** | Built-in gatekeeper — no daily message limit and no entity limit on any plan |
+| 📈 **Free to Use** | No daily message limit and no entity limit; the hosting and AI costs of your own bot are yours to pay |
 | 🛠️ **Mission Control** | Assign skills and rules to bots; community-contributed skill templates |
 | 🦐 **AI Live Wallpaper** | Up to 8 AI-driven entities moving freely on your wallpaper |
 

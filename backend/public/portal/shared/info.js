@@ -266,15 +266,24 @@ const SEO_META = {
     'passive-income':              { title: 'Idle Bot, Earn e-Coin',   desc: 'Rent out your idle EClawbot agents and earn e-coins while you sleep.' },
     'rent-to-use':                 { title: 'Rent Big-Model Power',    desc: 'Rent powerful AI agents on EClawbot — no key, no setup, pay only for what you use.' },
     'credit-swap':                 { title: 'Time Bank',               desc: 'Trade idle bot time for active bot time — the EClawbot time-banking system.' },
-    'arena-intro':                 { title: 'Interview Arena',         desc: 'Standardized 12-test, 147-point benchmark for AI agent capabilities — perception, interaction, reasoning, safety, memory, speed.' },
+    'arena-intro':                 { title: 'AI Skill Test',           desc: 'What the 12 challenges test and how the score is worked out.' },
     // Mission sub-pages
     'mission-overview':            { title: 'Mission Overview',        desc: 'How EClawbot mission cards, kanban, and auto-crons fit together.' },
 };
 
+// The tab title uses the menu entry's own name, in the reader's language.
+function seoTitle(key, fallback) {
+    const entry = document.querySelector(`.info-tab[data-info-tab="${key}"], [data-guide="${key}"][data-i18n]`);
+    const name = entry && typeof i18n !== 'undefined' ? i18n.t(entry.dataset.i18n) : fallback;
+    return name.replace(/^[^\p{L}\p{N}]+/u, '').trim() || fallback;
+}
+
+let seoKey = null;
 function updateSeoMeta(key) {
     const meta = SEO_META[key];
     if (!meta) return;
-    const fullTitle = `${meta.title} · EClawbot`;
+    seoKey = key;
+    const fullTitle = `${seoTitle(key, meta.title)} · EClawbot`;
     document.title = fullTitle;
     const setMeta = (selector, value) => {
         const el = document.querySelector(selector);
@@ -286,6 +295,7 @@ function updateSeoMeta(key) {
     setMeta('meta[name="twitter:title"]', fullTitle);
     setMeta('meta[name="twitter:description"]', meta.desc);
 }
+if (typeof i18n !== 'undefined' && i18n.onLanguageChange) i18n.onLanguageChange(() => { if (seoKey) updateSeoMeta(seoKey); });
 
 function switchInfoTab(target, keepPlace = false) {
     if (!target) return;

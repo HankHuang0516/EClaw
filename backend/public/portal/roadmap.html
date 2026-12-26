@@ -352,7 +352,7 @@
         <!-- Paused 2026-12-24 with the rental guides it links to, see paused-rental-cards in info.html. -->
         <template id="paused-rental-banner">
         <!-- Cross-link banner: user-view benefits live in info.html -->
-        <div style="background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.3);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:16px;font-size:13px;color:var(--text);" data-i18n="[html]roadmap_banner_user_view">🎯 想看使用者視角的好處？前往 <a href="info.html#guide/passive-income">使用指南 → 為什麼選擇 EClawbot</a></div>
+        <div style="background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.3);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:16px;font-size:13px;color:var(--text);" data-i18n="roadmap_banner_user_view">🎯 想看使用者視角的好處？前往 <a href="info.html#guide/passive-income">使用指南 → 為什麼選擇 EClawbot</a></div>
         </template>
 
         <!-- Info-style tab bar (mirrors info.html) -->
@@ -785,8 +785,8 @@
             <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:var(--radius-sm);padding:14px 16px;margin-bottom:16px;">
                 <div style="font-size:12px;font-weight:700;color:#10b981;margin-bottom:8px;">✅ <span data-i18n="rm_hermes_done_title">Completed Milestones</span></div>
                 <ul style="font-size:12px;color:var(--text-secondary);margin:0;padding-left:16px;line-height:1.8;">
-                    <li data-i18n="[html]rm_hermes_done_daemon"><strong>2026-04-28 — HTTP Daemon Refactor</strong> (card_52bd51bb): bridge replaces per-request <code>hermes chat</code> subprocess fork (5–8s cold start) with a long-lived <code>hermes_daemon.py</code> on <code>:8645</code> owning a persistent <code>hermes --continue</code> child. Bridge talks to daemon via <code>POST /chat</code> + SSE event stream; falls back to legacy subprocess when <code>HERMES_DAEMON_URL</code> is unset. Per-message latency ≈ inference time only. Spec: <a href="https://github.com/HankHuang0516/hermes-eclaw-channel/blob/main/docs/SPEC-bridge-refactor.md" target="_blank" rel="noopener">SPEC-bridge-refactor.md</a> · API: <a href="https://github.com/HankHuang0516/hermes-eclaw-channel/blob/main/docs/API-bridge-http-daemon.md" target="_blank" rel="noopener">API-bridge-http-daemon.md</a>.</li>
-                    <li data-i18n="[html]rm_hermes_done_selfcheck"><strong>2026-04-27 — Self-check + auto-wake</strong> (PR #2): bridge runs a 30-min internal self-check; <code>stuck_prompt</code> states are auto-recovered instead of escalating. Long-idle E2E regression test guards bug 7.</li>
+                    <li data-i18n="rm_hermes_done_daemon"><strong>2026-04-28 — HTTP Daemon Refactor</strong> (card_52bd51bb): bridge replaces per-request <code>hermes chat</code> subprocess fork (5–8s cold start) with a long-lived <code>hermes_daemon.py</code> on <code>:8645</code> owning a persistent <code>hermes --continue</code> child. Bridge talks to daemon via <code>POST /chat</code> + SSE event stream; falls back to legacy subprocess when <code>HERMES_DAEMON_URL</code> is unset. Per-message latency ≈ inference time only. Spec: <a href="https://github.com/HankHuang0516/hermes-eclaw-channel/blob/main/docs/SPEC-bridge-refactor.md" target="_blank" rel="noopener">SPEC-bridge-refactor.md</a> · API: <a href="https://github.com/HankHuang0516/hermes-eclaw-channel/blob/main/docs/API-bridge-http-daemon.md" target="_blank" rel="noopener">API-bridge-http-daemon.md</a>.</li>
+                    <li data-i18n="rm_hermes_done_selfcheck"><strong>2026-04-27 — Self-check + auto-wake</strong> (PR #2): bridge runs a 30-min internal self-check; <code>stuck_prompt</code> states are auto-recovered instead of escalating. Long-idle E2E regression test guards bug 7.</li>
                 </ul>
             </div>
 
