@@ -578,6 +578,9 @@ describe('#1087 portfolio language switcher sits on the title row', () => {
     expect(engine).not.toContain('.coop-lang-row{display:flex;margin:10px 0 2px}');
     /* Title keeps clear of the corner switcher in every language. */
     expect(engine).toContain('.hero.coop-lang-hero h1{padding-inline-end:110px}');
+    /* Wide layout: switcher lifted clear of the right-hand stats card. */
+    expect(engine).toContain('@media (min-width:900px){.coop-lang-row .coop-lang-switch{top:-22px}}');
+    expect(engine).toContain('@media (min-width:601px) and (max-width:899px){.coop-lang-row .coop-lang-switch{top:-12px}}');
   });
 
   test('coop-i18n.js ?v= bumped past the pre-#1087 version on all pages', () => {

@@ -232,6 +232,12 @@
       '.coop-lang-row{display:contents}' +
       '.coop-lang-row .coop-lang-switch{position:absolute;top:0;inset-inline-end:0;z-index:5}' +
       '@media (max-width:600px){.coop-lang-row .coop-lang-switch{top:-2px}}' +
+      /* Wide layout puts the stats card on the right, its top edge under
+         the switcher; lift the switcher clear of it by 12px or more. */
+      '@media (min-width:900px){.coop-lang-row .coop-lang-switch{top:-22px}}' +
+      /* Tablet single column: translated titles wrap and the first chip
+         row rises under the switcher, so lift it there too. */
+      '@media (min-width:601px) and (max-width:899px){.coop-lang-row .coop-lang-switch{top:-12px}}' +
       'html.coop-i18n-pending body{visibility:hidden}' +
       '.coop-i18n-note{margin:12px auto;max-width:760px;padding:10px 14px;border:1px solid #e3d5bd;border-radius:10px;' +
       'background:#fff8ec;color:#5c4a2f;font-size:14px;line-height:1.6}';
