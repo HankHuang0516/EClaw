@@ -64,6 +64,6 @@ describe('the settings page and the wishlist part of the guide', () => {
         const spoken = [...settings.matchAll(/<[^>]*\baria-label="[^"$]*[A-Za-z][^"$]*"[^>]*>/g)].map(m => m[0]);
         expect(spoken.length).toBeGreaterThan(50);
         expect(spoken.filter(tag => !tag.includes('data-i18n-aria-label'))).toEqual([]);
-        expect(settings).not.toMatch(/(textContent = |alert\(|showToast\()['`][A-Z][a-z]/);
+        expect(settings).not.toMatch(/(textContent = |alert\(|showToast\(|PolicyStatus\()['`][A-Z][a-z]/);
     });
 });

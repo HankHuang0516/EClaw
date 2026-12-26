@@ -3330,7 +3330,7 @@
             const { scope, entityId } = getPromptPolicyScope();
             if (scope !== 'entity') return;
             document.getElementById('promptPolicyPreviewEntity').value = entityId;
-            setPromptPolicyStatus(`Editing entity #${entityId} override.`);
+            setPromptPolicyStatus(i18n.t('prompt_policy_editing_entity', { id: entityId }));
         }
 
         function applyAgentPolicyDeepLink(user = currentUser) {
@@ -3369,9 +3369,9 @@
                 const data = await apiCall('GET', request.getPath);
                 const policy = data.promptPolicy || {};
                 applyPromptPolicyToForm(policy);
-                setPromptPolicyStatus(policy.updatedAt ? `Loaded ${request.label} policy updated ${policy.updatedAt}` : `No saved ${request.label.toLowerCase()} policy yet.`);
+                setPromptPolicyStatus(policy.updatedAt ? i18n.t('prompt_policy_loaded', { time: new Date(policy.updatedAt).toLocaleString() }) : i18n.t('prompt_policy_preview_empty'));
             } catch (e) {
-                setPromptPolicyStatus('Failed to load prompt policy', true);
+                setPromptPolicyStatus(i18n.t('toast_load_failed'), true);
             }
         }
 
