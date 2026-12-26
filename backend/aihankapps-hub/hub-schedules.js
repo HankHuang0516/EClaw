@@ -89,7 +89,7 @@
       const stale = now - m.readAt > STALE_MS, read = readText(m.readAt, now) + (stale ? '，可能不是最新' : '');
       const later = i => i.on && i.once && i.nextAt && i.nextAt > now + LATER_MS;
       const social = m.items.filter(i => i.on && i.social);
-      if (!social.length) { out.none.push({ id, read, stale }); continue; }
+      if (!social.length) { out.none.push({ id, read, stale, readAt: m.readAt }); continue; }
       out.social.push({ id, read, stale, rows: groupItems(social.filter(i => !later(i))),
         more: [['later', '之後要跑的', m.items.filter(later)], ['other', '其他排程', m.items.filter(i => i.on && !i.social && !later(i))], ['off', '停用的', m.items.filter(i => !i.on)]]
           .filter(x => x[2].length).map(([key, label, items]) => ({ key, label: label + ' ' + items.length + ' 個', rows: groupItems(items) })) });
@@ -169,10 +169,16 @@
     }
     return node;
   }
-  function names(title, list, text) {
+  function names(title, list, text, tail) {
     const p = h('p', '', h('b', '', title));
-    list.forEach((x, i) => p.append(h('span', x.stale ? 'is-warn' : '', x.id + text(x) + (i < list.length - 1 ? '、' : ''))));
+    list.forEach((x, i) => p.append(h('span', x.stale ? 'is-warn' : '', x.id + text(x) + (i < list.length - 1 ? '、' : (tail || '')))));
     return p;
+  }
+  // 沒有社群排程的有二三十隻：剛讀過的只寫名字，時間合起來寫一次；放太久的才一隻一隻寫
+  function noneNodes(list) {
+    const fresh = list.filter(x => !x.stale), stale = list.filter(x => x.stale), times = fresh.map(x => x.readAt).sort((a, z) => a - z).map(hm);
+    return [fresh.length ? names('沒有社群排程：', fresh, () => '', '（' + [...new Set([times[0], times[times.length - 1]])].join('～') + ' 讀到）') : null,
+      stale.length ? names(fresh.length ? '上次讀到時沒有社群排程：' : '沒有社群排程：', stale, x => '（' + x.read + '）') : null].filter(Boolean);
   }
   function paint(host, data, now, error, retry) {
     const box = h('div', 'ag ags', h('h2', '', '社群排程'), h('p', 'ags-sub', '每隻 muse 自己正在跑的排程，台灣時間。工作總站約每小時讀一次。'));
@@ -184,8 +190,8 @@
       m.social.forEach(x => box.append(museNode(x, now)));
       const foot = h('div', 'ags-foot');
       if (m.unread.length) foot.append(names('還沒讀到：', m.unread, x => (x.why ? '（' + x.why + '）' : '')));
-      foot.append(m.none.length ? names('沒有社群排程：', m.none, x => '（' + x.read + '）') : h('p', '', '讀到的 muse 都有社群排程。'));
-      box.append(foot);
+      foot.append(...noneNodes(m.none));
+      if (foot.firstChild) box.append(foot);
     } else if (!error) box.append(h('p', 'ags-note', data === null ? '工作總站還沒有送排程過來。' : '讀取中…'));
     host.replaceChildren(box);
   }

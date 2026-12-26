@@ -132,7 +132,7 @@ describe('#1151 page', () => {
         const m = S.model(body([item()], { 'muse-2': { readAt: null, why: '有等批准的卡片', items: [] }, 'muse-3': { readAt: NOW - 4 * HOUR, why: null, items: [] },
             'muse-10': { readAt: NOW - 2 * DAY, why: null, items: [item()] } }), NOW);
         expect(plain(m.unread)).toEqual([{ id: 'muse-2', why: '有等批准的卡片' }]);
-        expect(plain(m.none)).toEqual([{ id: 'muse-3', read: '16:00 讀到，可能不是最新', stale: true }]);
+        expect(plain(m.none)).toEqual([{ id: 'muse-3', read: '16:00 讀到，可能不是最新', stale: true, readAt: NOW - 4 * HOUR }]);
         expect(plain(m.social.map(x => [x.id, x.read, x.stale]))).toEqual([['muse-1', '19:59 讀到', false], ['muse-10', '12/24 20:00 讀到，可能不是最新', true]]);
         expect(m.old).toBe(false);
         expect(S.model({ ...body(), at: NOW - DAY - 1 }, NOW).old).toBe(true);
@@ -166,6 +166,13 @@ describe('#1151 page', () => {
         key(el, 'muse-1:all').click(); key(el, 'muse-1:off').click();
         expect(el.querySelector('.ags-m').classList.contains('is-all')).toBe(false);
         expect(el.querySelector('.ags-panel').hidden).toBe(true);
+    });
+
+    test('muses with no social schedule are named once with one time range; old ones keep their own time', async () => {
+        const none = ago => ({ readAt: NOW - ago, why: null, items: [] });
+        answer = body([item()], { 'muse-2': none(30 * MIN), 'muse-3': none(10 * MIN), 'muse-4': none(5 * HOUR), 'muse-5': { readAt: null, why: '還沒讀過', items: [] } });
+        expect((await show()).querySelector('.ags-foot').querySelectorAll('p').map(p => p.textContent))
+            .toEqual(['還沒讀到：muse-5（還沒讀過）', '沒有社群排程：muse-2、muse-3（19:30～19:50 讀到）', '上次讀到時沒有社群排程：muse-4（15:00 讀到，可能不是最新）']);
     });
 
     test('no data yet and a failed read each say what happened', async () => {
