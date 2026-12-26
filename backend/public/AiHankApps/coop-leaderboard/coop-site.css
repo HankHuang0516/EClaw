@@ -26,7 +26,8 @@ a { color: var(--teal); }
 .nav { display: flex; gap: 4px; }
 .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 16px; border-radius: 10px; }
 .nav a:hover { background: var(--cream-d); }
-.menu { display: none; position: relative; }
+/* ☰ 一直都在右上角：手機收導覽連結，桌機收設定類控制（如語言，#1080） */
+.menu { display: block; position: relative; flex: none; }
 .menu summary { list-style: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; color: var(--teal-d); cursor: pointer; }
 .menu summary::-webkit-details-marker { display: none; }
 .menu[open] summary { background: var(--cream-d); }
@@ -61,7 +62,10 @@ a { color: var(--teal); }
 
 @media (max-width: 860px) {
   .nav { display: none; }
-  .menu { display: block; }
+}
+@media (min-width: 861px) {
+  /* 桌機 nav 已在頂欄，☰ 裡只留設定列，連結不重複出現 */
+  .menu-list a { display: none; }
 }
 @media (max-width: 560px) {
   body { font-size: 16px; }
