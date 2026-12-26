@@ -9458,6 +9458,21 @@ setInterval(() => {
     }
 }, 30 * 60 * 1000).unref();
 
+// Board 1081: the store Dream Buddy 1.2.0 build registers a bare
+// appVersion ("1.2.0") instead of the "dream-buddy-" marker newer builds
+// send, so bind-free/speak could not recognise it. Its React Native fetch
+// stack identifies itself as okhttp/4.9.2 (observed in production logs);
+// the EClaw Android app ships okhttp 4.12.0, so even a future EClaw 1.2.0
+// does not match. Normalise only that exact combination at slot 0 to the
+// existing marker; everything else is stored verbatim.
+function normalizeRegisteredAppVersion(req, entityId, appVersion) {
+    if (entityId === 0 && appVersion === '1.2.0' &&
+        (req.get('user-agent') || '') === 'okhttp/4.9.2') {
+        return 'dream-buddy-1.2.0';
+    }
+    return appVersion;
+}
+
 /**
  * POST /api/device/register
  * Android app registers a specific entity slot and gets binding code.
@@ -9506,18 +9521,20 @@ app.post('/api/device/register', deviceRegisterRateLimit, async (req, res) => {
     const code = generateBindingCode();
     const expires = Date.now() + (5 * 60 * 1000); // 5 minutes
 
+    const registeredAppVersion = normalizeRegisteredAppVersion(req, eId, appVersion);
+
     // Store pending binding (include appVersion for tracking)
     pendingBindings[code] = {
         deviceId: deviceId,
         entityId: eId,
         expires: expires,
-        appVersion: appVersion || null,
+        appVersion: registeredAppVersion || null,
         previousEntity: getPreviousEntityForBind(deviceId, eId, device.entities[eId])
     };
 
     // Store appVersion on entity (update even if already bound)
-    if (appVersion) {
-        device.entities[eId].appVersion = appVersion;
+    if (registeredAppVersion) {
+        device.entities[eId].appVersion = registeredAppVersion;
     }
 
     console.log(`[Register] Device ${deviceId} Entity ${eId}: Code ${code} (app v${appVersion || 'unknown'})`);
@@ -9559,7 +9576,7 @@ app.post('/api/device/status', async (req, res) => {
 
     // Update app version on entity (track latest version seen)
     if (appVersion) {
-        entity.appVersion = appVersion;
+        entity.appVersion = normalizeRegisteredAppVersion(req, eId, appVersion);
     }
 
     res.json({
