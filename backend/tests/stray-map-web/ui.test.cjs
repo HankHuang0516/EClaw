@@ -655,6 +655,46 @@ test('whole: while the server is still counting, or cannot, the map does what it
     });
 });
 
+// ---- from an animal in the list to its place on the map ----
+test('show on the map: from the list, from a search and from the map itself, the map is there, at that animal, and Back returns', async () => {
+    const taipei = markAt(25.04, 121.53, 1), tainan = markAt(22.99, 120.2, 2, { type: 'dog' });
+    const at = page => page.evaluate(() => { const map = window.StrayMapMarks.map(), { lat, lng } = map.getCenter(); return { lat, lng, zoom: map.getZoom(), width: map.getSize().x }; });
+    const press = async (page, animal, message) => {
+        await page.locator('.mark-place').click();
+        await until(async () => await page.locator('#map-view').isVisible() && !await page.locator('#list-view').isVisible(), `${message}: the map is on screen`);
+        await until(async () => { const { lat, lng, zoom } = await at(page); return zoom >= 16 && Math.abs(lat - animal.latitude) < 0.002 && Math.abs(lng - animal.longitude) < 0.002; }, `${message}: it is at the animal`);
+        assert.equal(await page.locator('#show-map').getAttribute('aria-pressed'), 'true');
+        assert.ok((await at(page)).width > 200);
+    };
+    for (const width of [390, 820, 1280]) await withElsewhere([taipei, tainan], { width, before: () => {
+        state.whole = question => honestAnswer([taipei, tainan].filter(item => inBox(question, item)));
+        state.list = question => listAnswer([taipei, tainan].filter(item => !question.words.length || item.type === 'dog'));
+        state.records = [taipei, tainan];
+    } }, async ({ page }) => {
+        await page.locator('#show-list').click();
+        await page.locator(`[data-id="${tainan.id}"]`).click();
+        await press(page, tainan, `${width} list`);
+        await page.goBack();
+        await until(async () => await page.locator('#list-view').isVisible() && !await page.locator('#map-view').isVisible(), `${width}: Back is the list again`);
+        await page.locator('#search').fill('狗');
+        await until(async () => await page.locator('.mark-card').count() === 1, `${width}: the search`);
+        await page.locator(`[data-id="${tainan.id}"]`).click();
+        await press(page, tainan, `${width} search`);
+        await page.evaluate(id => window.StrayMapMarks.openAnimal(id), taipei.id);
+        await press(page, taipei, `${width} map`);
+    });
+});
+test('show on the map: a visit that starts in the list', async () => {
+    const tainan = markAt(22.99, 120.2, 2);
+    await withElsewhere([tainan], { before: () => { state.whole = question => honestAnswer(inBox(question, tainan) ? [tainan] : []); state.list = () => listAnswer([tainan]); state.records = [tainan]; } }, async ({ page }) => {
+        await page.locator('#show-list').click(); await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.locator(`[data-id="${tainan.id}"]`).click(); await page.locator('.mark-place').click();
+        await page.waitForSelector('.leaflet-container');
+        await until(async () => { const centre = await page.evaluate(() => { const map = window.StrayMapMarks.map(); return map && [map.getCenter().lat, map.getCenter().lng, map.getZoom()]; }); return centre && centre[2] >= 16 && Math.abs(centre[0] - 22.99) < 0.002 && Math.abs(centre[1] - 120.2) < 0.002; }, 'at the animal');
+        assert.equal(await page.locator('#map-view').isVisible(), true);
+    });
+});
+
 // ---- what is old is not shown as new, and the list holds what the map holds ----
 const notice = (n, lostDate, extra = {}) => markAt(25.03 + n / 1000, 121.5 + n / 500, n, { status: 'recently_seen', condition: 'possibly_lost_pet', notice: true, lostDate, old: !lostDate || lostDate < '2026-09-25', city: '台北市', district: '大安區', description: `協尋 ${n}`, ...extra });
 const honestAnswer = (marks, more = {}) => ({ complete: true, animals: marks, cells: [], total: marks.filter(item => !item.old).length, older: marks.filter(item => item.old).length, partial: false, world: 2108, worldOlder: 13085, kinds: ['DOG', 'CAT', 'BIRD', 'OTHER'], refreshSeconds: 60, ...more });

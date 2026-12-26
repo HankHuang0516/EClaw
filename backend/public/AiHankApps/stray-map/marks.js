@@ -231,7 +231,9 @@
         const kinds = new Map();
         let stack = [], leaving = false, leavingTimer = null, settledWaiters = [];
         // Steps the page takes by itself (closing a sheet after a write) wait for a step under way to finish.
-        function settle() { const list = settledWaiters; settledWaiters = []; for (const resolve of list) resolve(); }
+        // Not within the popstate event itself: the page behind these sheets answers the same event after this script, and
+        // whatever a waiter did before that (the map in place of the list) would be undone by it.
+        function settle() { const list = settledWaiters; settledWaiters = []; if (list.length) setTimeout(() => { for (const resolve of list) resolve(); }, 0); }
         const triggers = new Map();
         const same = (a, b) => a.t === b.t && (a.id || '') === (b.id || '') && (a.k || '') === (b.k || '') && (a.target || '') === (b.target || '');
         function tidy(layer) {
@@ -851,7 +853,13 @@
     function showSpot(latitude, longitude) {
         if (!marksMap.api) { pendingSpot = { latitude, longitude }; return; }
         marksMap.map.getContainer().scrollIntoView({ block: 'center', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
-        requestAnimationFrame(() => { marksMap.map.invalidateSize({ animate: false }); marksMap.api.showSpot(latitude, longitude); });
+        // Only a map that is on screen has a size, and without one there is no way to work out the flight.
+        const fly = tries => requestAnimationFrame(() => {
+            marksMap.map.invalidateSize({ animate: false });
+            const size = marksMap.map.getSize();
+            if (size.x && size.y) marksMap.api.showSpot(latitude, longitude); else if (tries) setTimeout(() => fly(tries - 1), 100);
+        });
+        fly(20);
     }
     async function sawToo() {
         const animal = shown;
