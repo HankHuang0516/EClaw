@@ -1953,7 +1953,7 @@ describe('commander chat (#43)', () => {
         releaseStale(); // old 200 arrives after the loss
         await flush();
         expect(root.textContent).not.toContain('晚到的舊訊息'); // stale response dropped
-        expect(root.textContent).toContain('還沒有訊息');
+        expect(root.textContent).toContain('這個身分看不到值班對話');
         expect(store.get('hub-draft:muse-5:task-note-70')).toBe('看板草稿'); // board unaffected
         expect(drafts.get('task-note-70')).toBe('看板草稿');
     });
