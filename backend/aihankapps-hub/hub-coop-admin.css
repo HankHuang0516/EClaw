@@ -2,15 +2,17 @@
 .coop-admin { font-family: "Noto Sans TC", sans-serif; max-width: 1100px; margin: 0 auto; padding: 16px; }
 .coop-summary { display: flex; flex-wrap: wrap; gap: 12px 20px; padding: 14px 16px; border: 1px solid var(--line, #ddd); border-radius: 12px; margin: 12px 0; }
 .coop-ok { font-weight: 700; }
-.coop-row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; width: 100%; min-height: 56px; text-align: left; padding: 10px 14px; margin: 6px 0; border: 1px solid var(--line, #ddd); border-radius: 10px; background: var(--surface, #fff); color: inherit; cursor: pointer; font: inherit; }
+.coop-row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; width: 100%; min-height: 56px; text-align: left; padding: 10px 14px; margin: 0; border: 1px solid var(--line, #ddd); border-radius: 10px; background: var(--surface, #fff); color: inherit; cursor: pointer; font: inherit; }
 .coop-attn { border-left: 5px solid #d97706; }
 .coop-name { font-weight: 700; }
 .coop-reason { color: #b45309; font-weight: 700; }
-.coop-toggle { min-height: 56px; width: 100%; margin: 8px 0; border: 1px dashed var(--line, #ccc); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
-.coop-ledger { display: grid; gap: 8px; }
-.coop-card { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 10px 14px; overflow-wrap: anywhere; }
+.coop-toggle { display: block; min-height: 56px; width: 100%; margin: 0 0 12px; border: 1px dashed var(--line, #ccc); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.coop-admin h3 { margin: 24px 0 12px; }
+/* 卡片之間 12px，標題上方 24px */
+.coop-card { margin: 0 0 12px; border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 10px 14px; overflow-wrap: anywhere; }
 .coop-meta { opacity: .75; font-size: .9em; margin-top: 4px; }
 .coop-empty { padding: 24px 0; }
+.coop-admin h3 + .coop-empty { padding: 0; }
 @media (max-width: 480px) {
   .coop-admin { padding: 10px; }
   .coop-row, .coop-card { flex-direction: column; align-items: flex-start; }
@@ -22,11 +24,11 @@
 .coop-row { flex-direction: column; align-items: flex-start; gap: 4px; }
 .coop-attn { border-color: #e5a3a3; border-left: 1px solid #e5a3a3; }
 /* 改名稱：疊在那一列右邊，原本的列和按鈕位置、大小不變 */
-.coop-row-wrap { position: relative; }
+.coop-row-wrap { position: relative; margin: 0 0 12px; }
 .coop-can-rename .coop-row { padding-right: 104px; }
 .coop-rename, .coop-rename-btns button { min-height: 56px; padding: 0 14px; border: 1px solid var(--line, #ccc); border-radius: 10px; background: var(--surface, #fff); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .coop-rename { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
-.coop-rename-form { display: grid; gap: 10px; margin: 0 0 10px; padding: 12px 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
+.coop-rename-form { display: grid; gap: 10px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
 .coop-rename-form label { display: grid; gap: 4px; }
 .coop-rename-form input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line, #ccc); border-radius: 8px; background: var(--surface, #fff); color: inherit; font: inherit; font-size: 16px; }
 .coop-rename-msg { margin: 0; color: #b91c1c; font-weight: 700; }
@@ -35,9 +37,8 @@
 .coop-review-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; line-height: 1.6; }
 /* 停核：卡在哪一筆、怎麼解除 */
 .coop-halt { margin: 12px 0; padding: 14px 16px; border: 1px solid #e5a3a3; border-radius: 12px; }
-.coop-halt h3 { margin: 0 0 6px; color: #b91c1c; }
+.coop-admin .coop-halt h3 { margin: 0 0 6px; color: #b91c1c; }
 .coop-halt p { margin: 0 0 10px; }
-.coop-halt .coop-card { margin: 0 0 10px; }
 .coop-unhalt { display: block; min-height: 56px; margin-top: 10px; padding: 0 16px; border: 1px solid var(--line, #ccc); border-radius: 10px; background: var(--surface, #fff); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .coop-halt .coop-rename-msg { margin: 10px 0 0; }
 .coop-toggle { padding: 0 14px; }

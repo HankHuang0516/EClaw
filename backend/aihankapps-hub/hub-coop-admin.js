@@ -5,7 +5,12 @@
 (function () {
   'use strict';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
-  var TYPE = { grant: '入會／每月點數', feedback: '合格回饋', reserve: '投稿預留', spend: '投稿扣點', release: '退回預留', reversal: '扣回', refund: '退回投稿點數' };
+  var TYPE = { grant: '入會／每月點數', feedback: '合格回饋', reserve: '投稿預留', spend: '投稿扣點', release: '退回預留', reversal: '扣回', refund: '退回點數', forfeit: '退出，點數作廢' };
+  // 後端的狀態代碼一律寫成白話；沒列到的寫「其他狀態」，不把英文代碼放上畫面
+  var SUBMISSION = { queued: '等 muse-1 看過', approved: '已刊出', rejected: '已退回', cancelled_left: '退出社團，已取消', cancelled_reversal: '已取消，點數還他了' };
+  var APPEAL = { appeal_pending: '等處理' };
+  var APPEAL_KIND = { self: '回饋自己的作品', mutual: '兩個人固定互相回饋' };
+  var plain = function (map, v) { return map[v] || '其他狀態'; };
   var state = { data: null, showNormal: false, showLeft: false, detail: null, rename: null, unhalt: null, generation: 0 };
 
   function api(path, opts) {
@@ -19,6 +24,11 @@
       .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
     return p;
   }
+  // 完整時間也用台北時間：2026-12-20 09:00
+  function timeText(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? String(iso || '') : new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  }
   function updatedText(iso) {
     var d = new Date(iso);
     if (isNaN(d)) return '更新 ' + String(iso).slice(0, 16).replace('T', ' ');
@@ -28,7 +38,7 @@
   }
   function deltaText(e) {
     if (e.type === 'reversal') return '扣回 ' + Math.abs(e.delta) + ' 點' + (e.reason ? '：' + e.reason : '');
-    var sign = (e.type === 'reserve' || e.type === 'spend') ? '-' : (e.delta >= 0 ? '+' : '');
+    var sign = (e.type === 'reserve' || e.type === 'spend' || e.type === 'forfeit') ? '-' : (e.delta >= 0 ? '+' : '');
     return sign + e.delta + ' 點';
   }
   function summaryHtml(s) {
@@ -89,7 +99,7 @@
   function ledgerCard(e) {
     return '<div class="coop-card"><div><b>' + esc(e.displayName) + '</b> <small>' + esc(e.memberCode) + '</small> '
       + (e.type === 'reversal' ? '' : esc(TYPE[e.type] || e.type) + ' ') + esc(deltaText(e)) + '</div>'
-      + '<div class="coop-meta">#' + e.id + ' · ' + esc(String(e.at || '').slice(0, 16).replace('T', ' '))
+      + '<div class="coop-meta">#' + e.id + ' · ' + esc(timeText(e.at))
       + (e.commentId ? ' · 原始回饋 ' + esc(e.commentId) : '') + (e.reviewer ? ' · 審核 ' + esc(e.reviewer) : '') + '</div></div>';
   }
   function render(el) {
@@ -119,13 +129,13 @@
         + (m.entries || []).map(ledgerCard).join('') + '</section>';
     }
     html += '<h3>投稿（看過時間與理由）</h3>' + ((d.submissions || []).map(function (x) {
-      return '<div class="coop-card"><div><b>' + esc(x.displayName) + '</b> ' + esc(x.workId) + '・' + esc(x.host ? '主辦人投稿，不扣點' : x.status) + '</div>'
-        + (x.approvedAt ? '<div class="coop-meta">' + esc(x.approvedBy || 'muse-1') + ' 看過 ' + esc(String(x.approvedAt).slice(0, 16).replace('T', ' ')) + '・理由：' + esc(x.approveReason || '') + '</div>' : '')
+      return '<div class="coop-card"><div><b>' + esc(x.displayName) + '</b> ' + esc(x.workId) + '・' + esc(x.host ? '主辦人投稿，不扣點' : plain(SUBMISSION, x.status)) + '</div>'
+        + (x.approvedAt ? '<div class="coop-meta">' + esc(x.approvedBy || 'muse-1') + ' 看過 ' + esc(timeText(x.approvedAt)) + '・理由：' + esc(x.approveReason || '') + '</div>' : '')
         + (x.rejectReason ? '<div class="coop-meta">退回理由：' + esc(x.rejectReason) + '</div>' : '')
-        + (x.sourceUrl ? '<div class="coop-meta">原始來源 ' + esc(x.sourceUrl) + (x.occurredAt ? '・原始時間 ' + esc(x.occurredAt) : '') + '</div>' : '')
+        + (x.sourceUrl ? '<div class="coop-meta">原始來源 ' + esc(x.sourceUrl) + (x.occurredAt ? '・原始時間 ' + esc(timeText(x.occurredAt)) : '') + '</div>' : '')
         + '</div>'; }).join('') || '<p class="coop-empty">尚無投稿。</p>');
     html += '<h3>申訴</h3>' + ((d.appeals || []).map(function (a) {
-      return '<div class="coop-card">申訴 ' + esc(a.id) + '・' + esc(a.memberId) + '・' + esc(a.kind || '') + '・' + esc(a.status) + '</div>';
+      return '<div class="coop-card">申訴 ' + esc(a.id) + '・' + esc(a.memberId) + '・' + esc(plain(APPEAL_KIND, a.kind)) + '・' + esc(plain(APPEAL, a.status)) + '</div>';
     }).join('') || '<p class="coop-empty">目前沒有申訴。</p>');
     html += '<h3>內部檢討：muse-1 各項進度（只有內部看得到）</h3>' + ((d.internalReview || []).map(function (x) {
       return '<div class="coop-card"><div><b>' + esc(x.label) + '</b></div>'

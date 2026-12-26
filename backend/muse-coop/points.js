@@ -38,6 +38,7 @@ function createCoop(saved, config = {}) {
       if (e.type === 'reserve') { available -= e.delta; reserved += e.delta; }
       if (e.type === 'release') { available += e.delta; reserved -= e.delta; }
       if (e.type === 'spend') reserved -= e.delta;
+      if (e.type === 'forfeit') available -= e.delta;
     }
     return { available, reserved };
   }
@@ -46,6 +47,13 @@ function createCoop(saved, config = {}) {
     flagList.push(f); return f;
   };
   const active = id => members.has(id) && !members.get(id).left;
+  // 退出：剩下的點數作廢，寫成一筆流水；舊的流水留著
+  const forfeit = (memberId, { reason, reviewer } = {}) => {
+    const { available } = balance(memberId);
+    if (available <= 0) return 0;
+    append({ type: 'forfeit', memberId, delta: available, reason: reason || null, reviewer: reviewer || null });
+    return available;
+  };
 
   function validCompleted(s) {
     return new Set(s.tasks.filter(t => {
@@ -80,6 +88,7 @@ function createCoop(saved, config = {}) {
       if (!m || m.left) return { ok: false, reason: 'not_active_member' };
       period = String(period || '').trim();
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return { ok: false, reason: 'invalid_period' };
+      if (m.noGrantThrough && period <= m.noGrantThrough) return { ok: false, reason: 'before_rejoin' };
       m.grants = m.grants || [];
       if (m.grants.includes(period)) return { ok: false, reason: 'duplicate_period' };
       if (!Number.isInteger(cfg.monthlyPoints) || cfg.monthlyPoints < 0) return { ok: false, reason: 'invalid_config' };
@@ -110,6 +119,8 @@ function createCoop(saved, config = {}) {
       if (!orig) throw new Error('entry not found');
       if (reversed.has(entryId)) throw new Error('already reversed');
       if (!reviewer) throw new Error('reviewer required');
+      const lastForfeit = entries.filter(e => e.type === 'forfeit' && e.memberId === orig.memberId && !reversed.has(e.id)).pop();
+      if (lastForfeit && lastForfeit.id > entryId) throw new Error('entry forfeited');
       if (orig.type === 'release') throw new Error('release cannot be reversed directly');
       if (orig.type === 'reserve' && entries.some(x => (x.type === 'spend' || x.type === 'release') && x.workId === orig.workId && x.id > orig.id))
         throw new Error('reserve already settled');
@@ -130,7 +141,7 @@ function createCoop(saved, config = {}) {
         processQueue();
         return rel;
       }
-      if (orig.type === 'spend')
+      if (orig.type === 'spend' || orig.type === 'forfeit')
         return append({ type: 'refund', memberId: orig.memberId, workId: orig.workId, delta: orig.delta, reverses: entryId, reason, reviewer });
       const row = append({ type: 'reversal', memberId: orig.memberId, delta: -orig.delta, reverses: entryId, reason, reviewer });
       if (orig.type === 'feedback' && orig.commentId) {
@@ -256,6 +267,16 @@ function createCoop(saved, config = {}) {
       }
       processQueue();
       return { reservedReleased, queuedCancelled, tasksRemoved };
+    },
+    forfeit,
+    // 退出後再加入：原本的編號，點數從 0 開始，不再送入會點；through（YYYY-MM）那個月以前的每月點數都不補。
+    rejoin(memberId, { through, reason, reviewer } = {}) {
+      const m = members.get(memberId);
+      if (!m || !m.left) return { ok: false, reason: 'not_left' };
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(through || '')) return { ok: false, reason: 'invalid_period' };
+      forfeit(memberId, { reason, reviewer });
+      m.left = false; m.noGrantThrough = through;
+      return { ok: true };
     },
     reconcile() {
       const mismatches = [];
