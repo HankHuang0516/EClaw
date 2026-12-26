@@ -1247,7 +1247,12 @@
   // ---- 繪製 ----------------------------------------------------------------------
   // Agent 動態（共用渲染器 shared/agents-constellation.js）：資料跟著 /data 一起來，這一頁不另外讀取
   function viewAgents(el) {
-    if (window.HubAgents) disposeAgents = window.HubAgents.mount(el);
+    if (window.HubAgents) {
+      const disposeStars = window.HubAgents.mount(el);
+      // 看板 #1151：每隻 muse 自己的社群排程，接在星圖下面（只有登入後的中樞有，共用的星圖不碰）
+      const disposeSchedules = window.HubSchedules ? window.HubSchedules.mount(el) : () => {};
+      disposeAgents = () => { disposeStars(); disposeSchedules(); };
+    }
     else el.innerHTML = '<section class="card"><p class="muted">Agent 動態的畫面沒有載入，請重新整理。</p></section>';
   }
   function viewTasks(el) {
