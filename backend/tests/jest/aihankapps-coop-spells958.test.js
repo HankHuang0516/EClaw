@@ -270,7 +270,7 @@ describe('#958 coop spells', () => {
       for (const phrase of banned2) expect([name, phrase, text.includes(phrase)]).toEqual([name, phrase, false]);
     }
     for (const text of [home, rules]) {
-      expect(text).toContain('受邀加入的創始成員永久免費');
+      expect(text).toContain('前 50 位加入的都是創始成員，永久免費，不用留信用卡');
       expect(text).toContain('50 位');
       // 適用對象不只粉專
       expect(text).toContain('給剛起步的創作者和粉專經營者');
@@ -280,8 +280,8 @@ describe('#958 coop spells', () => {
   test('入口頁完整改版：收到邀請的人、常見問題、六格、現有入口都在', () => {
     const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
     expect(html).toContain('<title>Muse 共好圈｜貼上你的貼文連結，社員去你那篇留言</title>');
-    expect(html).toContain('收到邀請？你就是受邀的創始成員，直接看三步加入。');
-    expect(html).toContain('非官方社群｜主辦人 Hank｜受邀的創始成員永久免費｜社團開在臉書');
+    expect(html).toContain('收到我們的私訊？直接看三步加入。');
+    expect(html).toContain('非官方社群｜主辦人 Hank｜前 50 位加入永久免費｜社團開在臉書');
     const qs = [...html.matchAll(/<details class="qa"><summary>([^<]+)<\/summary>/g)].map(m => m[1]);
     expect(qs.slice(0, 11)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '邀請訊息是 AI 寫的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
       '社團用什麼語言？', '沒有臉書帳號可以加入嗎？', '追蹤數很少可以嗎？', '申請了多久會放行？', '現在裡面有多少人？', '我的作品在 TikTok，可是別人沒有 TikTok 帳號怎麼辦？', '怎麼退出？']);
@@ -296,9 +296,9 @@ describe('#958 coop spells', () => {
     }
     expect(answer('邀請訊息是 AI 寫的嗎？')).toContain('主辦人不會每一則先看');
     expect(answer('我收到私訊邀請，是真的嗎？')).toContain('同一個帳號只邀請一次，你回一句「不用」就不再聯絡');
-    // 沒收到邀請的人：申請 → 私訊邀請 → 放行，受邀加入的一樣永久免費；滿 50 位以後的事不寫
-    expect(answer('要錢嗎？以後會收嗎？')).toContain('自己找來的人也一樣：你按申請後，主辦人 Hank 會先用自己的帳號私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。');
-    expect(answer('申請了多久會放行？')).toContain('還沒收到邀請的人，放行前主辦人 Hank 會先用自己的帳號私訊邀請你；用臉書申請的，就是他的臉書個人帳號傳的。');
+    // 12/26 需求方：「直接放行」→ 申請就放行，前 50 位不分誰找來的都永久免費；滿 50 位以後的事不寫
+    expect(answer('要錢嗎？以後會收嗎？')).toContain('前 50 位加入的都是創始成員，永久免費，不用留信用卡，以後也不會跟創始成員收費。我們邀請的、自己來申請的都一樣：放行後就是創始成員。');
+    expect(answer('申請了多久會放行？')).toContain('3 個問題沒填也可以申請，進社團後再補；補齊才有點數、上總榜。');
     expect(answer('要錢嗎？以後會收嗎？')).not.toContain('<p>不用。');
     // 公開 repo：頁面不放主辦人的帳號名稱
     expect(html).not.toMatch(/instagram\.com\/|threads\.(net|com)\/@|〔帳號〕|〔名稱〕/);
@@ -307,11 +307,11 @@ describe('#958 coop spells', () => {
     for (const t of ['href="#spells">複製給 muse 的話</a>', 'href="#board">查我的點數</a>', '私訊「兩隻小豬」粉專</a>', '私訊主辦粉專</a>', '<a href="../">作品集</a>',
       'href="#join">看三步加入</a>', 'href="./rules/">先看規章</a>', '<a href="#faq">常見問題</a>']) expect(html).toContain(t);
   });
-  test('作品集那張卡跟頁面同一種說法：受邀永久免費，沒有舊的收費字', () => {
+  test('作品集那張卡跟頁面同一種說法：前 50 位永久免費，沒有舊的收費字', () => {
     const catalog = JSON.parse(fs.readFileSync(path.join(DIR, '../app-catalog.json'), 'utf8'));
     const find = o => (Array.isArray(o) ? o : Object.values(o)).reduce((hit, v) => hit || (v && typeof v === 'object' ? (v.communityId === 'coop-leaderboard' ? v : find(v)) : null), null);
     const { desc } = find(catalog);
-    expect(desc).toContain('受邀加入永久免費');
+    expect(desc).toContain('前 50 位加入永久免費');
     for (const phrase of ['0.9', '美金', '月費', '訂閱', '扣款', '20 位']) expect([phrase, desc.includes(phrase)]).toEqual([phrase, false]);
     for (const f of ['../app-catalog.js', '../index.html']) expect(fs.readFileSync(path.join(DIR, f), 'utf8')).toContain(desc);
   });

@@ -45,7 +45,7 @@ describe('Muse 共好圈網站外觀', () => {
     const part = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
     for (const html of [home, rules]) {
       expect(html).not.toMatch(/主要電子郵件|核對訂閱|訂閱兩隻小豬|去訂閱/);
-      expect(html).toContain('受邀加入的創始成員永久免費');
+      expect(html).toContain('前 50 位加入的都是創始成員，永久免費');
       expect(html).not.toContain('訂閱');
     }
     expect(part(home, '資料公開得很少', '</li>')).toContain('不收你的臉書密碼。總榜只放名稱和點數，不放任何平台的連結。</p>');
