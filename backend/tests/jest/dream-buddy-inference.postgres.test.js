@@ -848,16 +848,52 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect((await muse('get', '/muse/next', server)).status).toBe(200);
     });
 
-    test('#988 Muse has priority on test devices, unclaimed after 60s goes only to MiniMax', async () => {
+    // #1079: unclaimed for 35s hands over to MiniMax (was 60s, so the
+    // fallback reply always landed after 60s); after handover Muse can
+    // neither claim nor submit, so the guest gets exactly one reply.
+    // Removing the 35s window (back to 60s) fails this case.
+    test('#1079 Muse has priority on test devices, unclaimed after 35s goes only to MiniMax', async () => {
         const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         expect((await next(server)).status).toBe(204);
-        clock += 60_000;
+        clock += 34_999;
+        expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(1);
+        expect((await next(server)).status).toBe(204); // still Muse's before 35s
+        clock += 1; // 35s unclaimed: hand over
         expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(0);
         expect((await muse('get', '/muse/next', server)).status).toBe(204);
         const claimed = await next(server);
         expect(claimed.body.jobId).toBe(job.jobId);
+        // Muse arriving after handover cannot submit over the MiniMax lease.
+        const lateSubmit = await muse('post', '/muse/jobs/' + job.jobId + '/result', server)
+            .send({ leaseToken: 'x'.repeat(43), status: 'completed', reply: 'synthetic late muse reply' });
+        expect(lateSubmit.status).toBe(409);
+        expect(await count('chat_messages')).toBe(1); // user message only
         expect((await result(claimed.body, {}, server)).status).toBe(200);
+        // Nor after MiniMax completed: no second reply is ever written.
+        const afterDone = await muse('post', '/muse/jobs/' + job.jobId + '/result', server)
+            .send({ leaseToken: 'x'.repeat(43), status: 'completed', reply: 'synthetic late muse reply' });
+        expect([403, 409]).toContain(afterDone.status);
+        expect(await count('chat_messages')).toBe(2);
+        expect(await usage()).toBe(1);
+    });
+
+    // #1079: a job claimed inside the 35s window keeps the full 60s from
+    // claim time, even when that runs past 35s/60s from enqueue.
+    test('#1079 claimed inside 35s still gets the full 60s from claim', async () => {
+        const server = await museApp();
+        const job = await enqueue({}, 'owner', server);
+        clock += 30_000;
+        const claim = await muse('get', '/muse/next', server);
+        expect(claim.status).toBe(200);
+        expect(claim.body.deadlineAt - claim.body.claimedAt).toBe(60_000);
+        clock += 59_999; // 89.999s after enqueue, 59.999s after claim
+        expect((await next(server)).status).toBe(204); // MiniMax must not take it
+        const done = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
+            .send({ leaseToken: claim.body.leaseToken, status: 'completed', reply: '月亮上的貓很溫柔。' });
+        expect(done.status).toBe(200);
+        expect(done.body.status).toBe('completed');
+        expect(await count('chat_messages')).toBe(2);
         expect(await usage()).toBe(1);
     });
 

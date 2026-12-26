@@ -29,10 +29,14 @@ describe('guest text is data, not instruction', () => {
 });
 
 describe('hook wake dedup / backoff decision (15s poll)', () => {
-    const { shouldWake, MUSE_POLL_MS, MUSE_DEADLINE_MS } = createInference;
+    const { shouldWake, MUSE_POLL_MS, MUSE_DEADLINE_MS, MUSE_CLAIM_WINDOW_MS } = createInference;
     test('poll interval is 15s and muse deadline is 60s', () => {
         expect(MUSE_POLL_MS).toBe(15_000);
         expect(MUSE_DEADLINE_MS).toBe(60_000);
+    });
+    // #1079: unclaimed jobs hand over to MiniMax at 35s, not 60s.
+    test('unclaimed claim window is 35s', () => {
+        expect(MUSE_CLAIM_WINDOW_MS).toBe(35_000);
     });
     test('never wakes on zero pending (no empty-run usage)', () => {
         expect(shouldWake({ count: 0, lastCount: 0, lastWakeAt: 0, now: 10 ** 12 })).toBe(false);

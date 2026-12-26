@@ -11,6 +11,12 @@ const LEASE_MS = 120_000;
 const EXPIRY_MS = 180_000;
 const CAPACITY = 10;
 const MUSE_DEADLINE_MS = 60_000;
+// #1079: a queued job nobody claimed hands over to MiniMax after 35s, so
+// the fallback reply is not guaranteed to land after 60s. A claimed job
+// keeps the full MUSE_DEADLINE_MS from claim time. After handover the
+// muse_route flag is cleared, so a late Muse claim finds nothing (204)
+// and a late submit is refused (409) without writing a second reply.
+const MUSE_CLAIM_WINDOW_MS = 35_000;
 const MUSE_POLL_MS = 15_000;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const digest = value => crypto.createHash('sha256').update(value).digest();
@@ -240,13 +246,13 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
              WHERE status='leased' AND lease_owner='muse'
              AND (muse_deadline_at <= $1 OR NOT (device_id=ANY($2::text[])))`,
             [at, allowed]);
-        // No agent wakes in time: permit MiniMax after the 60s wake window.
-        // The original 180s queued expiry still applies.
+        // No agent claims in time: permit MiniMax after the 35s claim
+        // window (#1079). The original 180s queued expiry still applies.
         await client.query(
             `UPDATE dream_buddy_inference_jobs SET muse_route=FALSE,muse_prompt=NULL
              WHERE status='queued' AND muse_route=TRUE
              AND (created_at <= $1 OR NOT (device_id=ANY($2::text[])))`,
-            [new Date(now() - MUSE_DEADLINE_MS), allowed]);
+            [new Date(now() - MUSE_CLAIM_WINDOW_MS), allowed]);
         const expired = await client.query(
             `SELECT * FROM dream_buddy_inference_jobs WHERE status IN ('queued','leased')
              AND (expires_at <= $1 OR (status='leased' AND lease_expires_at <= $1))
@@ -382,13 +388,14 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                 AND NOT EXISTS (SELECT 1 FROM dream_buddy_inference_jobs
                     WHERE status='leased' AND lease_owner='muse' AND muse_deadline_at > $3
                     AND device_id=ANY($1::text[]))`,
-            [museDevices(), new Date(at.getTime() - MUSE_DEADLINE_MS), at]);
+            [museDevices(), new Date(at.getTime() - MUSE_CLAIM_WINDOW_MS), at]);
             res.json({ success: true, enabled: true, pending: found.rows[0].n > 0, count: found.rows[0].n });
         } catch { unavailable(res); }
     });
 
-    // Narrow claim: exactly one queued dream, 60s deadline, raw timestamps
-    // so a verifier can recompute every interval.
+    // Narrow claim: exactly one queued dream inside the 35s claim window,
+    // 60s deadline from claim, raw timestamps so a verifier can recompute
+    // every interval.
     router.get('/muse/next', muse, async (req, res) => {
         res.set('Cache-Control', 'no-store');
         try {
@@ -405,7 +412,7 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                 if (!found.rows.length) return null;
                 const job = found.rows[0];
                 const claimedAt = now();
-                if (claimedAt - new Date(job.created_at).getTime() >= MUSE_DEADLINE_MS) {
+                if (claimedAt - new Date(job.created_at).getTime() >= MUSE_CLAIM_WINDOW_MS) {
                     await maintain(client);
                     return null;
                 }
@@ -576,4 +583,5 @@ module.exports.validateMuseReply = validateMuseReply;
 module.exports.museCredential = museCredential;
 module.exports.shouldWake = shouldWake;
 module.exports.MUSE_DEADLINE_MS = MUSE_DEADLINE_MS;
+module.exports.MUSE_CLAIM_WINDOW_MS = MUSE_CLAIM_WINDOW_MS;
 module.exports.MUSE_POLL_MS = MUSE_POLL_MS;
