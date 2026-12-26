@@ -1226,6 +1226,9 @@
     }
     .guide-sub-btn.active { border-inline-start: none; border-bottom-color: var(--primary); }
     .guide-sidebar-btn .expand-arrow { display: none; }
+    /* A long first column used to push the last one off the screen, where nobody could reach it. */
+    .guide-content table { display: block; max-width: 100%; overflow-x: auto; }
+    .guide-content .feature-table td:first-child { white-space: normal; }
     .info-tabs { display: none; }
     .info-tab-picker {
         display: grid;
