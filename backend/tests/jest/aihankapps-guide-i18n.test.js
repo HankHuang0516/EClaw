@@ -154,7 +154,8 @@ const STORE_NAMES = {
     '活字戰紀：雙城烽火': { en: 'Typeforge: Twin Cities', ja: 'タイプフォージ：双城戦記', ko: '타입포지: 두 도시의 전쟁', vi: 'Typeforge: Song Thành', id: 'Typeforge: Kota Kembar', ms: 'Typeforge: Kota Kembar' },
     '活字戰紀：巔峰之戰': { en: 'Typeforge: Summit Battle', ja: '活字戦記：頂上決戦', ko: '활자전기: 정상 결전', vi: 'Typeforge: Đỉnh Phong' },
     錢錢長大了: { en: 'Piggy Growth' },
-    拾光AI雲端相簿: { en: 'Timehut AI Cloud Album' }
+    拾光AI雲端相簿: { en: 'Timehut AI Cloud Album' },
+    'REBOUND：元素戰機': { en: 'REBOUND: Elemental Fighter' }
 };
 const plainName = text => text.replace(/[\u2066-\u2069]/g, '').replace(/\s*[(（][^()（）]*[)）]\s*$/, '');
 
@@ -170,6 +171,19 @@ test('App 名稱跟商店一樣，商店沒有的語言用英文名；介紹頁�
         }
     }
     expect(wrong).toEqual([]);
+});
+
+test('App 畫面只有中文的兩頁，每種語言都先講清楚；紙上彈兵不再指向另一段英文說明', () => {
+    for (const code of CODES) {
+        const text = guide => Object.values(readDictionary(path.join(root, `guides/${guide}/i18n`, `${code}.js`)));
+        const language = /中文|中国語|중국어|จีน|Trung|Tionghoa|Cina|chino|chinois|Chinesisch|chinês|Chinese|चीनी|الصينية/;
+        const app = /\bapp\b|アプリ|앱|แอป|ứng dụng|aplikasi|ऐप|التطبيق/i;
+        for (const guide of ['timehut', 'weesh']) {
+            expect([code, guide, text(guide).some(value => value.split(/[.。।]\s*/).some(part => language.test(part) && app.test(part)))]).toEqual([code, guide, true]);
+        }
+        expect(text('paper-flick-soldiers').filter(value => value.includes('English support information is at the end'))).toEqual([]);
+    }
+    expect(readDictionary(path.join(root, 'guides/timehut/i18n/en.js'))['把成長，慢慢收好。']).toBe('Every stage of growing up, kept in one place.');
 });
 
 test('每一頁的工具列名稱講的是那一頁的 App', () => {
