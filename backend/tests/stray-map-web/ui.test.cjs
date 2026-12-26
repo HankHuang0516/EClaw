@@ -113,11 +113,11 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'Asia/Taipei', leaflet = true, holdLibrary = null, brokenPhotos = [], touch = false, init = null } = {}) {
+async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'Asia/Taipei', leaflet = true, holdLibrary = null, holdCards = null, brokenPhotos = [], touch = false, init = null } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, locale, timezoneId: timezone, hasTouch: touch });
     // A test may change these while the page is open. holdLibrary, holdCards and holdPhoto.until are promises the
     // matching requests wait for, so a test decides when (or whether) a slow answer arrives.
-    const net = { leaflet, holdLibrary, holdCards: null, holdPhoto: null };
+    const net = { leaflet, holdLibrary, holdCards, holdPhoto: null };
     await context.route('**/*', async route => {
         const url = new URL(route.request().url());
         if (url.origin === base) {
@@ -146,7 +146,7 @@ async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'A
     });
     // Not the load event: that also waits for the map library, which the page itself does not wait for.
     await page.goto(`${base}/AiHankApps/stray-map/`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => /\d/.test(document.getElementById('status').textContent));
+    if (!holdCards) await page.waitForFunction(() => /\d/.test(document.getElementById('status').textContent));
     return { context, page, errors, photos, flickr, net };
 }
 const text = (page, selector) => page.locator(selector).innerText();
@@ -624,7 +624,7 @@ test('whole: while the server is still counting, or cannot, the map does what it
     const counting = () => ({ complete: false, animals: marks, cells: [], total: null, partial: true, world: null, kinds: ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], refreshSeconds: stopped ? 60 : 3 });
     await withElsewhere(marks, { before: () => { state.whole = query => ready ? wholeOf([cell('a', 25.04, 121.53, 1481), cell('c', 22.63, 120.35, 868)], 15102)(query) : counting(); } }, async ({ page }) => {
         // Two of the 2,349 have been found so far: that is not how many there are, and every kind can still turn out to be there.
-        await statusIs(page, '正在讀取… · 其他國家協尋照片 15 隻', 'still counting'); assert.doesNotMatch(await text(page, '#marks-legend-text'), /\d/); assert.equal((await bubbles(page)).length, 2, 'what was found is on the map');
+        await statusIs(page, '動物資料還在整理，好了會自動更新 · 其他國家協尋照片 15 隻', 'still counting'); assert.doesNotMatch(await text(page, '#marks-legend-text'), /\d/); assert.equal((await bubbles(page)).length, 2, 'what was found is on the map');
         assert.deepEqual(await page.locator('.chip').evaluateAll(nodes => nodes.map(node => node.dataset.kind)), ['', 'DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], 'all of them, before it is known');
         await noteIs(page, ['', '看全世界'], 'no number that is not known');
         ready = true;
@@ -653,6 +653,46 @@ test('whole: while the server is still counting, or cannot, the map does what it
         await page.locator('#search').fill('');
         await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'all again');
     });
+});
+
+// ---- while the server has just started ----
+test('starting: while the animals are still being read, the page says so in words and shows the numbers by itself', async () => {
+    let ready = false;
+    const marks = [markAt(25.04, 121.53, 1)], full = wholeOf([cell('a', 25.04, 121.53, 1481)], 15102);
+    const before = () => {
+        state.whole = question => ready ? full(question) : { complete: false, animals: marks, cells: [], total: null, older: null, partial: true, world: null, worldOlder: null, kinds: ['DOG', 'CAT'], refreshSeconds: 3 };
+        state.list = () => listAnswer(ready ? marks : [], { complete: ready, partial: !ready, refreshSeconds: ready ? 60 : 3 });
+    };
+    await withElsewhere(marks, { before }, async ({ page }) => {
+        await statusIs(page, '動物資料還在整理，好了會自動更新 · 其他國家協尋照片 15 隻', 'on the map');
+        await page.locator('#show-list').click();
+        await until(async () => await text(page, '#marks-list-empty') === '動物資料還在整理，好了會自動更新', 'in the list');
+        await page.locator('#show-map').click();
+        ready = true;
+        await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'by itself');
+    });
+});
+test('starting: a read refused with 503 is asked again within seconds, and nothing has to be pressed', async () => {
+    const asked = [];
+    const before = () => { state.down = true; state.whole = question => { asked.push(Date.now()); return state.down ? 503 : wholeOf([cell('a', 25.04, 121.53, 1481)], 15102)(question); }; };
+    try {
+        await withElsewhere([], { before }, async ({ page }) => {
+            await until(async () => /起連不上，會自動重新讀取/.test(await text(page, '#status')), 'says what is wrong');
+            await until(async () => asked.length >= 2, 'asked again');
+            assert.ok(asked[1] - asked[0] < 3500, `the second read came after ${asked[1] - asked[0]} ms`);
+            state.down = false;
+            await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'by itself');
+        });
+    } finally { state.down = false; }
+});
+test('starting: a first answer that takes long is not just "loading"', async () => {
+    const cards = gate(), { context, page, net } = await open({ holdCards: cards.until });
+    try {
+        assert.equal(await text(page, '#status'), '正在讀取…', 'at first');
+        await until(async () => await text(page, '#status') === '連線比較慢，連上會自動顯示', 'after some seconds');
+        net.holdCards = null; cards.release();
+        await until(async () => /123|隻/.test(await text(page, '#status')) && !/連線比較慢/.test(await text(page, '#status')), 'by itself');
+    } finally { await context.close(); }
 });
 
 // ---- what is old is not shown as new, and the list holds what the map holds ----
@@ -1005,10 +1045,10 @@ test('still counting: how many older ones there are, and that nothing matches, i
             state.whole = () => honestAnswer([recent, old], ready ? { older: 3167, animals: [recent], cells: [cell('o', 24, 121, 3167, { old: true })] } : { complete: false, total: null, older: null, partial: true, world: null, worldOlder: null, refreshSeconds: 3 });
             state.list = question => question.words.length ? listAnswer(ready ? [recent] : [], { complete: ready, partial: !ready, refreshSeconds: 3 }) : listAnswer([recent], { complete: ready, older: ready ? 3167 : 212, partial: !ready, refreshSeconds: 3 });
         } }, async ({ page }) => {
-            await statusIs(page, '正在讀取… · 其他國家協尋照片 15 隻', 'still counting'); assert.equal(await text(page, '#older'), '也看以前的協尋');
-            await page.locator('#show-list').click(); await statusIs(page, '正在讀取… · 協尋照片 15 隻', 'the list too'); assert.equal(await text(page, '#older'), '也看以前的協尋');
+            await statusIs(page, '動物資料還在整理，好了會自動更新 · 其他國家協尋照片 15 隻', 'still counting'); assert.equal(await text(page, '#older'), '也看以前的協尋');
+            await page.locator('#show-list').click(); await statusIs(page, '動物資料還在整理，好了會自動更新 · 協尋照片 15 隻', 'the list too'); assert.equal(await text(page, '#older'), '也看以前的協尋');
             // Nothing found among those read so far is not nothing.
-            await page.locator('#search').fill('台北'); await until(async () => (await text(page, '#marks-list-empty').catch(() => '')) === '正在讀取…' && /^正在讀取…/.test(await text(page, '#status')), 'none so far');
+            await page.locator('#search').fill('台北'); await until(async () => (await text(page, '#marks-list-empty').catch(() => '')) === '動物資料還在整理，好了會自動更新' && /^動物資料還在整理/.test(await text(page, '#status')), 'none so far');
             ready = true;
             await statusIs(page, '符合 1 隻', 'by itself, once it is known'); assert.equal(await page.locator('#marks-list-empty').isVisible(), false);
             await page.locator('#search').fill(''); await until(async () => await text(page, '#older') === '也看以前的協尋（3,167）', 'the real number');

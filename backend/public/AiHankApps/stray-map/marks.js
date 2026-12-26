@@ -11,7 +11,7 @@
     // Flickr allows an application at most 30 of its users' photos on one page: the map shows up to 20 and an open
     // sheet up to 10. A sheet that covers another hides it, so two sheets never add up.
     const MAP_PHOTOS = 20, SHEET_PHOTOS = 10;
-    const READ_PAD = 0.25, REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000, MERGE_PX = 52, STREET_ZOOM = 16, MAX_ZOOM = 18;
+    const READ_PAD = 0.25, REFRESH_MS = 60000, RETRY_FIRST_MS = 2000, RETRY_MAX_MS = 30000, MERGE_PX = 52, STREET_ZOOM = 16, MAX_ZOOM = 18;
     const COOLDOWN_MS = 10 * 60000;
 
     const { ANIMALS, STATUSES, CONDITIONS, ANSWERS, RINGS, URGENT, KIND_OF } = window.StrayMapAnimals;

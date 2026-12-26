@@ -1,6 +1,6 @@
 # 浪浪地圖網頁版的八語介面文字
 
-`backend/public/AiHankApps/stray-map-i18n/` 放照片頁和設定頁共用的介面文字：繁體中文、簡體中文、英文、日文、韓文、泰文、越南文、印尼文，每種語言 354 個鍵。
+`backend/public/AiHankApps/stray-map-i18n/` 放照片頁和設定頁共用的介面文字：繁體中文、簡體中文、英文、日文、韓文、泰文、越南文、印尼文，每種語言 359 個鍵。
 
 - `catalog.json` 是唯一要改的地方。改完後重新產生 `catalog-data.js`，內容是 `window.StrayMapCatalog = <同一份 JSON>;`，頁面靠它一開始就有文字，不必另外下載。
 - `i18n.js` 負責選語言和代入參數。鍵不存在、少給參數、參數型別不對都會直接丟錯；不認得的語言退回繁體中文。

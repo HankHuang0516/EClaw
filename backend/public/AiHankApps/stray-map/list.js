@@ -85,7 +85,7 @@
         }
         // None among those read so far is not none: the rest are still being read, and asked for again soon.
         const far = now === 'ready' && !answer.partial && !total() ? elsewhere(asked) : null;
-        el.empty.hidden = list.length > 0; el.empty.textContent = answer.partial ? T.t('loading') : far ? far.line : T.t(chosen || asked.kind ? 'emptyFiltered' : 'listQuiet');
+        el.empty.hidden = list.length > 0; el.empty.textContent = answer.partial ? T.t('gathering') : far ? far.line : T.t(chosen || asked.kind ? 'emptyFiltered' : 'listQuiet');
         el.world.hidden = !far; if (far) el.world.textContent = far.button;
         const next = list.map(tile), have = [...el.grid.children];
         // Only more at the end, or a change somewhere: what is already on screen stays where it is.

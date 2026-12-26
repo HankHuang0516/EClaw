@@ -17,7 +17,7 @@
     const PAGE_SIZE = 200, PAGE_BATCH = 5, AUTO_PAGES = 20, MAX_PAGES = 50, GRID_BATCH = 30;
     // Only renditions Flickr itself serves, as the Stray Map API reported them.
     const FLICKR_PHOTO = /^https:\/\/live\.staticflickr\.com\/\d{1,6}\/\d{1,20}_[a-f0-9]{6,40}(?:_[a-z0-9]{1,2})?\.jpg$/;
-    const REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000, READ_TIMEOUT_MS = 15000, STALE_MS = 15000, MAP_WAIT_MS = 8000, MAP_STALL_MS = 30000;
+    const REFRESH_MS = 60000, RETRY_FIRST_MS = 2000, RETRY_MAX_MS = 30000, READ_TIMEOUT_MS = 15000, STALE_MS = 15000, MAP_WAIT_MS = 8000, MAP_STALL_MS = 30000, SLOW_MS = 4000;
     const CACHE_KEY = 'stray-map.cards.v1', CACHE_MAX_AGE = 10 * 60 * 1000, CACHE_MAX_CHARS = 2000000;
     const KINDS = { DOG: ['dog', '🐶'], CAT: ['cat', '🐱'], BIRD: ['bird', '🐦'], RABBIT: ['rabbit', '🐰'], OTHER: ['otherAnimal', '🐾'] };
     const TYPES = { FOUND: 'found', LOST: 'lost', SIGHTING: 'sighting' };
@@ -353,7 +353,7 @@
         if (list?.phase === 'loading' || list?.phase === 'failed') return [...(filtered.length ? [T.t('photosCount', { count: countText(filtered.length) })] : []), ...(list.phase === 'loading' ? [T.t('loading')] : [])];
         if (list?.known) {
             const parts = [];
-            if (list.reading || (list.partial && !list.total)) parts.push(T.t('loading'));   // what was found so far is not how many there are
+            if (list.reading || (list.partial && !list.total)) parts.push(T.t('gathering'));   // what was found so far is not how many there are
             else if (filters.search.trim() || county()) parts.push(T.t(list.partial ? 'foundAtLeast' : 'foundCount', { count: countText(list.total) }));
             else if (list.total) parts.push(T.t(list.partial ? 'hereAtLeast' : 'hereCount', { count: countText(list.total) }));
             else if (!filtered.length) parts.push(T.t('hereNone'));
@@ -366,7 +366,7 @@
         const total = marks.world === null ? null : marks.world + filtered.length - map.unplacedCount();
         const rest = map.cardsOffScreen(), here = filtered.length - map.unplacedCount() - rest.length + marks.count;
         const parts = [];
-        if (marks.reading) parts.push(T.t('loading'));
+        if (marks.reading) parts.push(T.t('gathering'));
         else if (here) parts.push(T.t(marks.partial ? 'hereAtLeast' : 'hereCount', { count: countText(here) }));
         if (total !== null) { if (total > here) parts.push(T.t('worldCount', { count: countText(total) })); }
         else if (rest.length) {
@@ -378,6 +378,8 @@
     }
     const connectionText = () => navigator.onLine ? T.t('connectionLost', { time: clock(failureAt) }) : T.t('offline');
     const unknownList = () => Boolean(failureAt) && items.length === 0;
+    let slow = false;   // the first answer has not come for some seconds: the page says why nothing is there yet
+    setTimeout(() => { slow = true; if (!lastUpdated && !failureAt) try { renderStatus(); } catch (error) { console.error(error); } }, SLOW_MS);
     function renderStatus() {
         const parts = [], spoken = [];
         const say = (text, aloud = true) => { parts.push(text); if (aloud) spoken.push(text); };
@@ -387,7 +389,7 @@
         else if (lastUpdated) {
             say(T.t('updated', { time: clock(lastUpdated) }), false);   // the clock changes every minute; not worth reading aloud
             if (cursor) say(T.t(reading && pagesLoaded < wantedPages() ? 'loadingMore' : 'moreHint'));
-        } else say(T.t('loading'));
+        } else say(T.t(slow ? 'slowConnection' : 'loading'));
         if (mapState === 'failed') say(T.t('mapNoMap'));
         // Each part stays in one piece where it fits, so a narrow screen breaks the line between parts.
         const line = parts.join(' · ');
