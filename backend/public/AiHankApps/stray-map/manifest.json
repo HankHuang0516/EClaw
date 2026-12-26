@@ -1,0 +1,11 @@
+{
+  "name": "浪浪地圖",
+  "short_name": "浪浪地圖",
+  "lang": "zh-Hant",
+  "start_url": "/AiHankApps/stray-map/",
+  "scope": "/AiHankApps/stray-map/",
+  "icons": [
+    { "src": "../icons/home-stray-map-192-4c65867a0b93.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../icons/home-stray-map-512-60c5093006b4.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
