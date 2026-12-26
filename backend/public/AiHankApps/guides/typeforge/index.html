@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=lang-20261226">
+  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=lang2-20261226">
   <script src="../../app-catalog.js?v=itch-links-20261022"></script><script defer src="../../intro-toolbar-v2.js?v=lang-20261226"
     data-intro-toolbar
     data-app="活字戰紀：雙城烽火"
@@ -89,7 +89,7 @@
     .eyebrow { color: var(--vermillion); font-size: 11px; font-weight: 700; letter-spacing: .2em; }
     .app-lockup strong { display: block; margin-top: 4px; font-family: "Noto Serif TC", serif; font-size: 20px; }
     h1, h2, h3 { font-family: "Noto Serif TC", serif; }
-    h1 { margin: 32px 0 25px; font-size: clamp(54px, 8.8vw, 126px); line-height: .94; letter-spacing: -.065em; }
+    h1 { margin: 32px 0 25px; font-size: clamp(54px, 8.8vw, 126px); line-height: 1.12; letter-spacing: -.065em; }
     h1 span { color: var(--vermillion); }
     .hero-lede { max-width: 680px; margin: 0; font-size: clamp(17px, 2vw, 22px); }
     .hero-actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 34px; }
@@ -100,7 +100,7 @@
     .poster { position: absolute; width: min(290px, 72%); overflow: hidden; border: 8px solid #242018; border-radius: 30px; background: #242018; box-shadow: var(--shadow); }
     .poster img { width: 100%; height: auto; border-radius: 20px; }
     .poster:first-child { left: 0; top: 0; transform: rotate(-5deg); }
-    .poster:last-child { right: 0; bottom: 0; transform: rotate(6deg); }
+    .poster:nth-child(2) { right: 0; bottom: 0; transform: rotate(6deg); }
     .seal { position: absolute; left: 44%; top: 45%; z-index: 4; display: grid; width: 94px; height: 94px; place-items: center; border: 2px solid #f6dfb4; background: var(--vermillion); color: #fff5dc; font-family: "Noto Serif TC", serif; font-size: 25px; font-weight: 900; transform: rotate(-8deg); box-shadow: 0 14px 35px rgba(98,36,25,.28); }
     /* 同一段字重複 24 次、每輪走一半：半段約 6000px，寬螢幕右邊也不會空；字的速度和原本一樣 */
     .ticker { overflow: hidden; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.15); background: var(--ink); color: #f6ebd2; white-space: nowrap; }
@@ -292,15 +292,15 @@
       footer { flex-direction: column; }
     }
     /* 外語標題比中文長：讓它折行、字小一點，欄寬不跟著標題撐開 */
-    html:not([lang^="zh"]) h1 { font-size: clamp(44px, 6.4vw, 92px); line-height: 1.04; letter-spacing: -.03em; }
-    html:not([lang^="zh"]) .section h2 { font-size: clamp(32px, 4.2vw, 56px); line-height: 1.16; letter-spacing: -.02em; white-space: normal; text-wrap: balance; }
+    html:not([lang^="zh"]) h1 { font-size: clamp(44px, 6.4vw, 92px); letter-spacing: -.03em; }
+    html:not([lang^="zh"]) .section h2 { font-size: clamp(32px, 4.2vw, 56px); letter-spacing: -.02em; white-space: normal; text-wrap: balance; }
     html:not([lang^="zh"]) .seal { font-size: clamp(14px, 1.6vw, 19px); line-height: 1.2; text-align: center; }
     html:not([lang^="zh"]) .download h2 { font-size: clamp(32px, 4.2vw, 56px); letter-spacing: -.02em; }
     @media (min-width: 1051px) {
       html:not([lang^="zh"]) .section-head, html:not([lang^="zh"]) .gameplay { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     }
   </style>
-  <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226i" data-dict="i18n/{lang}.js?v=1226a"></script>
+  <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226i" data-dict="i18n/{lang}.js?v=1226b"></script>
 </head>
 <body>
   <header class="hero" id="top">
