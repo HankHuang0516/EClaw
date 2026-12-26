@@ -27,8 +27,8 @@
             const img = M.h('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'strict-origin-when-cross-origin' });
             img.addEventListener('error', none, { once: true }); img.src = animal.photoUrl; photo.append(img);
         } else none();
-        const place = M.placeText(animal), when = M.whenText(animal), kind = `${M.emojiOf(animal.type)} ${M.typeName(animal.type)}`;
-        const node = M.h('button', { type: 'button', class: 'card mark-card', 'data-id': animal.id, 'aria-label': [M.typeName(animal.type), M.statusText(animal), place, when, M.veiled(animal) ? T.t('photoVeiled') : ''].filter(Boolean).join(' · '), onclick: () => M.openAnimal(animal.id) },
+        const place = M.placeText(animal), when = M.whenText(animal), kind = `${M.emojiOf(animal.type)} ${M.calledText(animal)}`;
+        const node = M.h('button', { type: 'button', class: 'card mark-card', 'data-id': animal.id, 'aria-label': [M.calledText(animal), M.statusText(animal), place, when, M.veiled(animal) ? T.t('photoVeiled') : ''].filter(Boolean).join(' · '), onclick: () => M.openAnimal(animal.id) },
             photo, M.h('span', { class: 'card-kind', text: kind }), M.h('span', { class: 'card-when', text: when }), M.h('span', { class: 'card-region', text: place }));
         nodes.set(animal.id, { words, node });
         return node;

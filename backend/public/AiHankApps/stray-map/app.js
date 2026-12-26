@@ -353,7 +353,7 @@
         if (list?.phase === 'loading' || list?.phase === 'failed') return [...(filtered.length ? [T.t('photosCount', { count: countText(filtered.length) })] : []), ...(list.phase === 'loading' ? [T.t('loading')] : [])];
         if (list?.known) {
             const parts = [];
-            if (list.reading || (list.partial && !list.total)) parts.push(T.t('gathering'));   // what was found so far is not how many there are
+            if ((list.reading || list.partial) && !list.total) parts.push(T.t('gathering'));   // none found so far is not none; some are at least that many
             else if (filters.search.trim() || county()) parts.push(T.t(list.partial ? 'foundAtLeast' : 'foundCount', { count: countText(list.total) }));
             else if (list.total) parts.push(T.t(list.partial ? 'hereAtLeast' : 'hereCount', { count: countText(list.total) }));
             else if (!filtered.length) parts.push(T.t('hereNone'));

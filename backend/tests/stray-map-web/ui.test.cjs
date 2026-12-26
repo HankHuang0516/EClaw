@@ -752,7 +752,7 @@ test('old notices: the map and every number leave them out until the visitor ask
         assert.equal((await bubbles(page)).reduce((sum, count) => sum + count, 0), 4); assert.equal(state.asked.length, asked, 'it asks for nothing more');
         await page.reload({ waitUntil: 'domcontentloaded' }); await statusIs(page, '這個範圍 4 隻 · 全世界 15,208 隻', 'still on after a reload');
         // Each one opened says when it was lost, and what it is.
-        for (const [animal, when, status, line] of [[old, '📅 走失日期 2016-06-25', '很久以前的協尋', '整理上網'], [undated, '📅 走失日期 6月3日（沒寫年份）', '日期不明的協尋', '整理上網'], [recent, '📅 走失日期 2026-12-08', '最近的協尋', '整理上網'], [seen, null, '最近出沒', '最後目擊']]) {
+        for (const [animal, when, status, line] of [[old, '📅 走失日期 2016-06-25', '很久以前的協尋', '整理上網'], [undated, '📅 走失日期 6月3日（沒寫年份）', '很久以前的協尋', '整理上網'], [recent, '📅 走失日期 2026-12-08', '最近的協尋', '整理上網'], [seen, null, '最近出沒', '最後目擊']]) {
             await page.evaluate(id => window.StrayMapMarks.openAnimal(id), animal.id);
             const sheet = page.locator('.mark-meta'); await sheet.waitFor();
             await until(async () => (await page.locator('.mark-facts').innerText()).includes(status), status);
@@ -917,15 +917,22 @@ test('list: it says that it is reading, or cannot be read; only an answer says t
 });
 test('when: "last seen" is written only of a sighting; what was copied says the day in its words or when it was put here, and nobody is called Anonymous', async () => {
     const twoWeeks = new Date(Date.now() - 14 * 86400000).toISOString(), base = { collected: true, sighted: false, notice: false, old: false, status: 'recently_seen', lastSeenAt: twoWeeks, city: '台北市', district: '南港區', reporterName: 'Anonymous', photoUrl: null };
+    // Without a day in its words, the day it was put here; or, where the original's address says it, the month that was posted in.
+    const added = `沒寫日期，${new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', ...(new Date(twoWeeks).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), month: 'long', day: 'numeric' }).format(new Date(twoWeeks))}整理`, posted = '沒寫日期，原文 2026年12月刊登';
     const cases = [
-        [markAt(25.01, 121.51, 1, { ...base }), '整理上網 · 2 週前', ['◷ 整理上網 · 2 週前'], '不確定'],
+        [markAt(25.01, 121.51, 1, { ...base }), added, [`📅 ${added}`], '不確定'],
+        [markAt(25.11, 121.61, 11, { ...base, notice: true, lostDate: null }), added, [`📅 ${added}`], '日期不明的協尋'],
+        [markAt(25.12, 121.62, 12, { ...base, notice: true, lostDate: null, posted: '2026-12' }), posted, [`📅 ${posted}`, '◷ 整理上網 · 2 週前'], '日期不明的協尋'],
+        [markAt(25.13, 121.63, 13, { ...base, notice: true, lostDate: null, posted: '2024-03', old: true }), '沒寫日期，原文 2024年3月刊登', ['📅 沒寫日期，原文 2024年3月刊登', '◷ 整理上網 · 2 週前'], '很久以前的協尋'],
+        [markAt(25.14, 121.64, 14, { ...base, notice: true, lostDate: null, lostDay: '12' }), '走失日期 12月（沒寫年份）', ['📅 走失日期 12月（沒寫年份）', '◷ 整理上網 · 2 週前'], '最近的協尋'],
+        [markAt(25.15, 121.65, 15, { ...base, notice: true, lostDate: null, collected: false, sighted: true }), '走失日期不明', ['📅 走失日期不明', '◷ 最後目擊 · 2 週前'], '日期不明的協尋'],
         [markAt(25.02, 121.52, 2, { ...base, writtenDay: '09-02' }), '原文日期 9月2日（沒寫年份）', ['📅 原文日期 9月2日（沒寫年份）', '◷ 整理上網 · 2 週前'], '不確定'],
         [markAt(25.03, 121.53, 3, { ...base, writtenDate: '2026-12-15' }), '原文日期 2026-12-15', ['📅 原文日期 2026-12-15', '◷ 整理上網 · 2 週前'], '最近出沒'],
         [markAt(25.04, 121.54, 4, { ...base, notice: true, lostDate: '2026-12-01' }), '走失日期 2026-12-01', ['📅 走失日期 2026-12-01', '◷ 整理上網 · 2 週前'], '最近的協尋'],
         // Somebody met it: the day it was seen is not said to be the day an owner lost it.
         [markAt(25.08, 121.58, 8, { ...base, spotted: true, seenDate: '2026-12-24' }), '有人看到 2026-12-24', ['📅 有人看到 2026-12-24', '◷ 整理上網 · 2 週前'], '最近出沒'],
         [markAt(25.09, 121.59, 9, { ...base, spotted: true, seenDate: null, seenDay: '11-02', old: true }), '有人看到 11月2日（沒寫年份）', ['📅 有人看到 11月2日（沒寫年份）', '◷ 整理上網 · 2 週前'], '一段時間沒看到'],
-        [markAt(25.1, 121.6, 10, { ...base, spotted: true, seenDate: null, old: true }), '有人看到，日期不明', ['📅 有人看到，日期不明', '◷ 整理上網 · 2 週前'], '不確定'],
+        [markAt(25.1, 121.6, 10, { ...base, spotted: true, seenDate: null }), added, [`📅 ${added}`], '不確定'],
         [markAt(25.05, 121.55, 5, { ...base, sighted: true }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
         [markAt(25.06, 121.56, 6, { ...base, collected: false, sighted: true, reporterName: '小美' }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
         // An App API that does not say: as before.
@@ -943,6 +950,37 @@ test('when: "last seen" is written only of a sighting; what was copied says the 
             assert.equal((await meta.innerText()).includes('最後目擊位置'), when.startsWith('最後目擊'));
             await page.goBack(); await meta.waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
         }
+    });
+});
+test('one animal: called by its name where there is one, its day written once, and nothing said of what nobody knows', async () => {
+    const base = { type: 'cat', collected: true, sighted: false, notice: true, old: false, lostDate: '2026-12-20', status: 'recently_seen', condition: 'possibly_lost_pet', city: '台北市', district: '大安區', photoUrl: null, description: '走失日期 2026-12-20。虎斑公貓兩津，膽小' };
+    const cases = [
+        [{ name: '兩津', earTipped: null, sterilizationStatus: 'unknown' }, '🐱 貓 · 兩津', '虎斑公貓兩津，膽小', []],
+        [{ earTipped: true, sterilizationStatus: 'yes', description: '虎斑公貓，12月20日走失' }, '🐱 貓', '虎斑公貓，12月20日走失', ['有剪耳？', '已結紮？']],
+        [{ earTipped: false, sterilizationStatus: 'unknown', lostDate: '2026-12-19' }, '🐱 貓', '走失日期 2026-12-20。虎斑公貓兩津，膽小', ['有剪耳？']],   // another day than the one above: both stay
+        [{ notice: false, spotted: true, lostDate: undefined, seenDate: '2026-12-20', description: '看到日期 2026-12-20。橘貓被目擊' }, '🐱 貓', '橘貓被目擊', []],
+    ], animals = cases.map(([extra], n) => markAt(25 + n / 100, 121.5 + n / 100, n + 1, { ...base, ...extra }));
+    for (const width of [390, 820, 1280]) await withElsewhere([], { width, before: () => { state.whole = () => honestAnswer(animals); state.list = () => listAnswer(animals); state.records = animals; } }, async ({ page }) => {
+        await page.locator('#show-list').click();
+        const tiles = page.locator('#marks-list-grid .card'); await until(async () => await tiles.count() === cases.length, 'the list');
+        for (const [index, [, title, words, facts]] of cases.entries()) {
+            assert.equal(await tiles.nth(index).locator('.card-kind').innerText(), title);
+            await tiles.nth(index).click(); await page.locator('.mark-facts').waitFor();
+            assert.equal(await page.locator('#mark-detail h2').innerText(), title); assert.equal(await page.locator('.mark-description').innerText(), words);
+            assert.deepEqual((await page.locator('.mark-facts dt').allInnerTexts()).filter(term => /剪耳|結紮/.test(term)), facts);
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
+            await page.goBack(); await page.locator('.mark-facts').waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
+        }
+    });
+});
+test('search, then the list at once, while the server is still reading everything: what was found is on screen, and the line says how many so far', async () => {
+    const found = notice(1, '2026-12-20'), counting = { complete: false, partial: true, refreshSeconds: 4 };
+    await withElsewhere([], { width: 390, before: () => { state.whole = () => honestAnswer([found], { ...counting, world: null, worldOlder: null }); state.list = body => listAnswer(body.words.length ? [found] : [], counting); } }, async ({ page }) => {
+        await page.locator('#search').fill('大安'); await page.locator('#show-list').click();
+        await until(async () => await page.locator('#marks-list-grid .card').count() === 1, 'found');
+        await until(async () => /^符合 1 隻以上/.test(await text(page, '#status')), 'as many as were found so far'); assert.doesNotMatch(await text(page, '#status'), /正在讀取/);
+        // None found so far is not none.
+        state.list = () => listAnswer([], counting); await page.locator('#search').fill('大安區'); await until(async () => /還在整理/.test(await text(page, '#status')), 'still reading');
     });
 });
 test('an owner looking for a lost pet: "lost", not "may be lost"; an animal somebody only saw stays "may be lost"', async () => {

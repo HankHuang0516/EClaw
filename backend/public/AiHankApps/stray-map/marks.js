@@ -34,18 +34,27 @@
     const seenBySomebody = animal => typeof animal.sighted === 'boolean' ? animal.sighted : !((animal.notice || animal.spotted) && !(Number(animal.sightingsCount) > 1));
     const statusText = animal => {
         const open = OPEN.includes(animal.status);
-        if (animal.notice && open) return T.t(NOTICES[!animal.lostDate ? 'undated' : animal.old ? 'old' : 'recent']);
+        if (animal.notice && open) return T.t(NOTICES[animal.old ? 'old' : animal.lostDate || animal.lostDay ? 'recent' : 'undated']);
         if (copied(animal) && open && !animal.writtenDate && !animal.seenDate && !animal.seenDay) return statusName('unknown');   // nobody says when it was there
         return statusName(animal.old && animal.status === 'recently_seen' ? 'not_seen_recently' : animal.status);
     };
     const ringOf = animal => (animal.old && OPEN.includes(animal.status) ? null : RINGS[animal.status]) || RINGS.unknown;
-    // "9月2日", for a day written without its year.
+    // "9月2日", for a day written without its year; "9月" when only the month is.
     function dayText(value) {
-        const day = /^(\d\d)-(\d\d)$/.exec(value || '');
-        return day ? new Intl.DateTimeFormat(T.locale, { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2000, day[1] - 1, day[2])) : '';
+        const day = /^(\d\d)(?:-(\d\d))?$/.exec(value || '');
+        return day ? new Intl.DateTimeFormat(T.locale, { month: 'long', ...(day[2] ? { day: 'numeric' } : {}), timeZone: 'UTC' }).format(Date.UTC(2000, day[1] - 1, day[2] || 1)) : '';
+    }
+    // Of a copied record whose words name no day at all: the month its original was posted in, or the day it was put here.
+    function undatedText(animal) {
+        const month = /^(\d{4})-(\d\d)$/.exec(animal.posted || ''), added = new Date(animal.lastSeenAt);
+        if (month) return T.t('undatedPosted', { date: new Intl.DateTimeFormat(dateLocale(), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(month[1], month[2] - 1, 1)) });
+        if (!Number.isFinite(added.getTime())) return '';
+        const year = added.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+        return T.t('undatedAdded', { date: new Intl.DateTimeFormat(dateLocale(), { ...year, month: 'long', day: 'numeric' }).format(added) });
     }
     // The day the words themselves name: when a pet was lost, or, of a copied report, the date in the original.
     function namedDay(animal) {
+        if (copied(animal) && !['lostDate', 'lostDay', 'seenDate', 'seenDay', 'writtenDate', 'writtenDay'].some(key => animal[key])) return undatedText(animal);
         if (animal.notice) return animal.lostDate ? T.t('lostOn', { date: animal.lostDate }) : dayText(animal.lostDay) ? T.t('lostDayOnly', { date: dayText(animal.lostDay) }) : T.t('lostUnknown');
         // Somebody met it, and it may be lost: the day is when it was seen, which is not when an owner lost it.
         if (animal.spotted) return animal.seenDate ? T.t('seenOn', { date: animal.seenDate }) : dayText(animal.seenDay) ? T.t('seenDayOnly', { date: dayText(animal.seenDay) }) : T.t('seenUnknown');
@@ -62,6 +71,15 @@
         return h('div', { class: 'mark-origin' }, h('p', { text: animal.notice ? T.t('copiedNotice') : animal.spotted ? T.t('copiedSeen') : T.t('copiedPost') }),
             animal.inTaiwan === true ? h('a', { href: 'tel:1959', text: `📞 ${T.t('hotlineTaiwan')}` }) : null);
     }
+    // Whether that line already says when the record was put here.
+    const saysAdded = animal => copied(animal) && !animal.posted && namedDay(animal) === undatedText(animal);
+    // "貓 · 兩津": the kind, and the name where the words give one.
+    const calledText = animal => [typeName(animal.type), clean(animal.name)].filter(Boolean).join(' · ');
+    // The words without the day they begin with, where that very day is written above them already.
+    const saidOf = animal => {
+        const words = clean(animal.description), day = animal.lostDate || animal.seenDate, first = /^(?:走失日期|看到日期)\s*([\d-]+)\s*[。，,．.；;]?\s*/.exec(words);
+        return first && day && first[1] === day && words.length > first[0].length ? words.slice(first[0].length) : words;
+    };
     const sinceText = animal => `${T.t(seenBySomebody(animal) ? 'lastSeen' : 'addedHere')} · ${ago(animal.lastSeenAt)}`;
     // When: that day, or how long ago somebody saw the animal or it was put here.
     const whenText = animal => namedDay(animal) || sinceText(animal);
@@ -634,7 +652,7 @@
     }
     function labelMark(entry) {
         const { group } = entry, lead = group.members[0];
-        if (group.single) entry.button.setAttribute('aria-label', `${typeName(lead.type)} · ${statusText(lead)}`);
+        if (group.single) entry.button.setAttribute('aria-label', `${calledText(lead)} · ${statusText(lead)}`);
         else {
             const total = group.total;
             entry.count.textContent = total > 9999 ? new Intl.NumberFormat(T.locale, { notation: 'compact' }).format(total) : number(total);
@@ -795,7 +813,7 @@
             detail.body.replaceChildren(h('p', { class: 'detail-removed', text: line }));
             return;
         }
-        detail.title.textContent = `${emojiOf(animal.type)} ${typeName(animal.type)}`;
+        detail.title.textContent = `${emojiOf(animal.type)} ${calledText(animal)}`;
         const photos = (Array.isArray(animal.photos) ? animal.photos : []).filter(photo => photo && !hidden.has(photo.id) && (photo.url || photo.thumbnailUrl)).slice(0, SHEET_PHOTOS);
         const media = photos.length
             ? h('div', { class: 'mark-photos', role: 'group', 'aria-label': T.t('photosLabel') }, photos.map((photo, index) => photoSlide(photo, index, photos.length)))
@@ -803,13 +821,13 @@
         showButton.replaceChildren(h('span', { text: `📍 ${placeText(animal)}` }), h('span', { class: 'mark-place-action', text: T.t(seenBySomebody(animal) && !animal.notice ? 'showOnMap' : 'showPlace') }));
         const meta = h('div', { class: 'mark-meta' },
             namedDay(animal) ? h('p', { class: 'mark-lost', text: `📅 ${namedDay(animal)}` }) : null,
-            h('p', { class: 'mark-seen', text: `◷ ${sinceText(animal)}` }), showButton,
+            saysAdded(animal) ? null : h('p', { class: 'mark-seen', text: `◷ ${sinceText(animal)}` }), showButton,
             URGENT.has(animal.condition) ? h('p', { class: 'mark-alert', text: `🚨 ${conditionName(animal.condition)}` }) : null);
         const ear = animal.earTipped === true ? 'yes' : animal.earTipped === false ? 'no' : 'unknown';
         const sterile = has(ANSWERS, animal.sterilizationStatus) ? animal.sterilizationStatus : 'unknown';
         const facts = h('dl', { class: 'mark-facts' },
             ...[[T.t('statusLabel'), statusText(animal)], [T.t('conditionLabel'), conditionText(animal)],
-                [T.t('earTippedLabel'), T.t(ANSWERS[ear])], [T.t('sterilizedLabel'), T.t(ANSWERS[sterile])],
+                [T.t('earTippedLabel'), ear === 'unknown' ? '' : T.t(ANSWERS[ear])], [T.t('sterilizedLabel'), sterile === 'unknown' ? '' : T.t(ANSWERS[sterile])],   // nobody knows: nothing to say
                 [T.t('sightingsLabel'), seenBySomebody(animal) ? number(Number(animal.sightingsCount) || 0) : ''], [T.t('reporterLabel'), personName(animal.reporterName)]]
                 .filter(([, value]) => value).map(([term, value]) => h('div', {}, h('dt', { text: term }), h('dd', { text: value }))));
         renderSaw();
@@ -827,7 +845,7 @@
             : h('p', { class: 'mark-note', text: T.t('commentsNone') });
         const strip = detail.body.querySelector('.mark-photos'), stripX = strip ? strip.scrollLeft : 0, bodyY = detail.body.scrollTop;
         fill(detail.body, media, meta,
-            h('p', { class: 'mark-description', dir: 'auto', text: clean(animal.description) }), originOf(animal), facts, actions, sawLine,
+            h('p', { class: 'mark-description', dir: 'auto', text: saidOf(animal) }), originOf(animal), facts, actions, sawLine,
             h('section', { class: 'mark-comments-section' }, h('h3', { text: `${T.t('commentsLabel')} · ${number(comments.length)}` }), commentList,
                 h('p', { class: 'mark-note' }, h('span', { text: T.t('commentInApp') }), ' ', h('a', { href: '../guides/stray-map/', text: T.t('download') }))));
         const again = detail.body.querySelector('.mark-photos');
@@ -959,8 +977,8 @@
         spot.body.replaceChildren(h('p', { class: 'mark-note', text: T.t('overlapBody') }), h('ul', { class: 'mark-choices' }, members.map(animal => {
             const photo = thumb(animal, Boolean(animal.photoUrl) && budget-- > 0);
             return h('li', {}, h('button', { type: 'button', class: 'mark-choice', onclick: () => openAnimal(animal.id) }, photo,
-                h('span', { class: 'mark-choice-text' }, h('strong', { text: `${typeName(animal.type)} · ${statusText(animal)}` }),
-                    h('span', { dir: 'auto', text: clean(animal.description) }), h('span', { class: 'mark-choice-seen', text: whenText(animal) }), veiled(animal) ? h('span', { text: T.t('photoVeiled') }) : null),
+                h('span', { class: 'mark-choice-text' }, h('strong', { text: `${calledText(animal)} · ${statusText(animal)}` }),
+                    h('span', { dir: 'auto', text: saidOf(animal) }), h('span', { class: 'mark-choice-seen', text: whenText(animal) }), veiled(animal) ? h('span', { text: T.t('photoVeiled') }) : null),
                 h('span', { class: 'mark-chevron', 'aria-hidden': 'true', text: '›' })));
         })));
         if (!members.length) spot.body.append(h('p', { class: 'mark-note', text: marksMap.state === 'ready' ? T.t('emptyFiltered') : T.t('loading') }));
@@ -1089,7 +1107,7 @@
         call, deviceId, ensureTerms, writeWithTerms, unknownOutcome, transient, laterText, refusalText, retryAfter, toast, say, h, Layers, sheet, reveal, focusFirst,
         openAnimal, refreshMarks, moveMap, thumb,
         map: () => marksMap.map,
-        typeName, emojiOf, statusName, conditionName, ago, placeText, countText, number, clockText,
+        typeName, calledText, emojiOf, statusName, conditionName, ago, placeText, countText, number, clockText,
     });
     window.StrayRegionMap?.onCreate(attach);
     renderLegend();
