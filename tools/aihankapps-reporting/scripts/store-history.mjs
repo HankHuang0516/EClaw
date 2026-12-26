@@ -97,6 +97,15 @@ function vitalsDate(row) {
   return isoDate(`${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
 }
 
+// Google rounds distinctUsers, and 10 is the lowest it reports: every app gets it, an app nobody can install yet too, with
+// a rate of 0.0000 next to it. That says too few people used it to tell, not that it never crashed.
+const FEWEST_USERS_REPORTED = 10;
+function tooFewUsers(row) {
+  const metric = (row.metrics || []).find(item => item.metric === 'distinctUsers');
+  const users = numeric(metric?.decimalValue?.value ?? metric?.decimalValue ?? metric?.decimal_value?.value ?? metric?.decimal_value);
+  return users !== null && users <= FEWEST_USERS_REPORTED;
+}
+
 function vitalsValue(row, type) {
   const expected = `${type}Rate`;
   const metric = (row.metrics || []).find(item => item.metric === expected);
@@ -104,7 +113,7 @@ function vitalsValue(row, type) {
   const raw = metric.decimalValue?.value ?? metric.decimalValue ?? metric.decimal_value?.value ?? metric.decimal_value;
   const value = numeric(raw);
   if (value === null || value < 0) throw new Error('Invalid Google vitals rate');
-  return value;
+  return tooFewUsers(row) ? null : value;
 }
 
 export function aggregateGoogleVitals(snapshots, catalog) {

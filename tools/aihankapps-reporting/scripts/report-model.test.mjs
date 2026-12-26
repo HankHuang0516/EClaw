@@ -58,3 +58,14 @@ test('frozen build is reproducible and does not turn absent stability into money
   assert.equal(result.totals.crashRate.historyMax, null);
   assert.equal(result.totals.anrRate.historyMax, null);
 });
+test('days with too few users have no rate: neither drawn, nor the latest, nor a maximum of zero', () => {
+  const day = index => { const end = fixture().end; return new Date(Date.parse(`${end}T00:00:00Z`) - index * 86400000).toISOString().slice(0, 10); };
+  const point = (index, value) => ({ id: 'one', type: 'crash', date: day(index), value });
+  const none = fixture(); none.history.googleVitals = { points: [point(1, null), point(0, null)] };
+  const empty = buildReportModel(none);
+  assert.deepEqual(empty.apps.find(app => app.id === 'one').crashRate, { points: [], historyLatest: null, historyMax: null, historyStart: null, historyEnd: null, last7: { value: null, coveredDays: 0, expectedDays: 7, complete: false } });
+  assert.deepEqual([empty.totals.crashRate.historyMax, empty.totals.crashRate.last7.value], [null, null]);
+  const some = fixture(); some.history.googleVitals = { points: [point(2, 0), point(1, 0.4), point(0, null)] };
+  const rate = buildReportModel(some).apps.find(app => app.id === 'one').crashRate;
+  assert.deepEqual([rate.points.length, rate.historyLatest, rate.historyMax, rate.last7.coveredDays], [2, 0.4, 0.4, 2]);
+});

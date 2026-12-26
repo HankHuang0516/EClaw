@@ -48,9 +48,10 @@ function rateMetric(points, start, end) {
   const sorted = points.map(point => ({ date: point.date, value: point.value })).sort((a, b) => a.date.localeCompare(b.date));
   if (new Set(sorted.map(point => point.date)).size !== sorted.length) throw new Error('Duplicate rate date');
   for (const point of sorted) if (point.date > end || (point.value !== null && (!Number.isFinite(point.value) || point.value < 0))) throw new Error('Invalid rate observation');
-  const recent = sorted.filter(point => point.date >= start && point.date <= end && point.value !== null);
-  return { points: sorted, historyLatest: sorted.at(-1)?.value ?? null, historyMax: sorted.length ? Math.max(...sorted.map(point => point.value)) : null,
-    historyStart: sorted[0]?.date || null, historyEnd: sorted.at(-1)?.date || null,
+  // A day with too few users to tell has no rate: it is left out, never drawn or counted as 0.
+  const known = sorted.filter(point => point.value !== null), recent = known.filter(point => point.date >= start && point.date <= end);
+  return { points: known, historyLatest: known.at(-1)?.value ?? null, historyMax: known.length ? Math.max(...known.map(point => point.value)) : null,
+    historyStart: known[0]?.date || null, historyEnd: known.at(-1)?.date || null,
     last7: { value: recent.length ? Math.max(...recent.map(point => point.value)) : null, coveredDays: recent.length, expectedDays: 7, complete: recent.length === 7 } };
 }
 
@@ -134,7 +135,7 @@ export function buildReportModel({ catalog, history, inventory, reviews = null, 
       'Google daily user installs and Apple first-download units are separate metrics, not unique people across platforms.',
       'Totals are observed values only; missing days remain unknown, not zero. Historical totals cover collected reports, not guaranteed lifetime totals.',
       'AdMob estimated revenue is TWD. Unallocated legacy revenue remains visible in account totals rather than being guessed or discarded.',
-      'Crash rate and ANR rate are Google Play percentages of distinct users. Small samples may produce no official row and must remain unknown, not zero.',
+      'Crash rate and ANR rate are Google Play percentages of distinct users. Too few users, with or without an official row, remain unknown, not zero.',
     ],
   };
   return { ...model, contentHash: fingerprint(model) };
