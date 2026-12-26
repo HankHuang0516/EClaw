@@ -4182,7 +4182,7 @@
                             aria-controls="sendtoPickerDialog"
                             data-i18n-title="chat_sendto_picker_title"
                             title="Select recipients"
-                            onclick="openSendtoPicker()"><span class="sendto-picker-btn-label" id="sendtoPickerBtnLabel" data-i18n="chat_sendto_button_label_all">傳送給 ALL</span><span class="sendto-picker-btn-caret" aria-hidden="true">▾</span></button>
+                            onclick="openSendtoPicker()"><span class="sendto-picker-btn-label" id="sendtoPickerBtnLabel" data-i18n="chat_sendto_button_label_all">Send to ALL</span><span class="sendto-picker-btn-caret" aria-hidden="true">▾</span></button>
                 </div>
                 <!-- Picker overlay: dropdown on desktop, bottom-sheet on touch.
                      Hidden by default; openSendtoPicker() unhides + populates. -->
@@ -9268,13 +9268,11 @@
             const label = document.getElementById('sendtoPickerBtnLabel');
             if (!btn || !label) return;
             const checks = getSendtoUnderlyingChecks();
-            const PREFIX_ZH = '傳送給 ';
             const t = (k, p) => ((typeof i18n !== 'undefined' && i18n && i18n.t) ? i18n.t(k, p) : null);
-            // Static prefix used regardless of locale string — kept verbatim
-            // before the avatar stack so the visual reads "傳送給 [avatars]".
-            // The i18n strings still own the all/single/multi WORDS; here we
-            // build the HTML so we can splice avatars in.
-            const allText = t('chat_sendto_button_label_all') || '傳送給 ALL';
+            // The words around the avatars: "傳送給 [avatars]", or "[avatars] に送信".
+            const [before, after] = (t('chat_sendto_button_label_single', { target: '\u0000' }) || '傳送給 \u0000').split('\u0000');
+            const word = (text) => text ? '<span class="sendto-btn-prefix">' + safe(text) + '</span>' : '';
+            const allText = t('chat_sendto_button_label_all') || '傳送給全部';
             const safe = (s) => (typeof escapeHtml === 'function') ? escapeHtml(String(s)) : String(s);
 
             // Helper: build aria-label that lists all selected entity names —
@@ -9282,14 +9280,14 @@
             // hear the same intent the visible text conveys.
             function ariaLabelFor(state, selectedIds) {
                 if (state === 'all') return allText;
-                if (state === 'none') return t('chat_sendto_button_label_multi', { count: 0 }) || '傳送給 0 entities';
+                if (state === 'none') return t('chat_sendto_button_label_multi', { count: 0 }) || '傳送給 0 個 AI 助手';
                 const names = selectedIds.map(id => {
                     return (typeof getEntityDisplayName === 'function') ? getEntityDisplayName(id) : ('#' + id);
                 });
-                if (state === 'single') return (t('chat_sendto_button_label_single', { target: names[0] })) || (PREFIX_ZH + names[0]);
+                if (state === 'single') return before + names[0] + after;
                 // few/many → "傳送給 Name1, Name2, Name3" so screen-readers
                 // hear the full recipient list instead of "+N more".
-                return PREFIX_ZH + names.join(', ');
+                return before + names.join(', ') + after;
             }
 
             // No bound entities yet (boot before /api/entities resolves) → keep "ALL" affordance.
@@ -9313,7 +9311,7 @@
             } else if (checked.length === 0) {
                 // Zero recipients is a real (unsendable) state — show count
                 // so users understand why the send button errors.
-                label.textContent = t('chat_sendto_button_label_multi', { count: 0 }) || '傳送給 0 entities';
+                label.textContent = t('chat_sendto_button_label_multi', { count: 0 }) || '傳送給 0 個 AI 助手';
                 btn.setAttribute('data-sendto-state', 'none');
                 btn.setAttribute('aria-label', ariaLabelFor('none', []));
             } else if (checked.length === 1) {
@@ -9322,17 +9320,17 @@
                 const name = (typeof getEntityDisplayName === 'function') ? getEntityDisplayName(eid) : ('#' + eid);
                 const avatarHtml = _sendtoBtnAvatarHtml(eid);
                 label.innerHTML =
-                    '<span class="sendto-btn-prefix">' + safe(PREFIX_ZH) + '</span>'
+                    word(before)
                     + '<span class="sendto-btn-avatar-stack sendto-btn-avatar-stack--single">' + avatarHtml + '</span>'
-                    + '<span class="sendto-btn-name">' + safe(name) + '</span>';
+                    + '<span class="sendto-btn-name">' + safe(name) + '</span>' + word(after);
                 btn.setAttribute('data-sendto-state', 'single');
                 btn.setAttribute('aria-label', ariaLabelFor('single', checkedIds));
             } else if (checked.length <= 4) {
                 // Few (2-4): stacked overlap, no name.
                 const stack = checkedIds.map(_sendtoBtnAvatarHtml).join('');
                 label.innerHTML =
-                    '<span class="sendto-btn-prefix">' + safe(PREFIX_ZH) + '</span>'
-                    + '<span class="sendto-btn-avatar-stack sendto-btn-avatar-stack--few">' + stack + '</span>';
+                    word(before)
+                    + '<span class="sendto-btn-avatar-stack sendto-btn-avatar-stack--few">' + stack + '</span>' + word(after);
                 btn.setAttribute('data-sendto-state', 'few');
                 btn.setAttribute('aria-label', ariaLabelFor('few', checkedIds));
             } else {
@@ -9342,9 +9340,9 @@
                 const moreText = t('chat_sendto_button_label_many_more', { count: moreCount })
                     || ('+' + moreCount + ' more');
                 label.innerHTML =
-                    '<span class="sendto-btn-prefix">' + safe(PREFIX_ZH) + '</span>'
+                    word(before)
                     + '<span class="sendto-btn-avatar-stack sendto-btn-avatar-stack--many">' + first + '</span>'
-                    + '<span class="sendto-btn-more">' + safe(moreText) + '</span>';
+                    + '<span class="sendto-btn-more">' + safe(moreText) + '</span>' + word(after);
                 btn.setAttribute('data-sendto-state', 'many');
                 btn.setAttribute('aria-label', ariaLabelFor('many', checkedIds));
             }

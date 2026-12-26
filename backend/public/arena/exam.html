@@ -284,7 +284,7 @@
            emotional state via the data-emotion label only.
            ───────────────────────────────────────────────────────────────── */
         .arena-companion {
-            position: fixed; top: 16px; right: 16px; z-index: 30;
+            position: fixed; top: 16px; inset-inline-end: 16px; z-index: 30;
             display: flex; flex-direction: column; align-items: center;
             gap: 4px; pointer-events: none;
             /* Tap target for the "?" empty-state hint is the only interactive child */
@@ -317,7 +317,7 @@
             min-width: 60px; text-align: center;
         }
         .arena-companion-help {
-            position: absolute; top: 0; right: -8px;
+            position: absolute; top: 0; inset-inline-end: -8px;
             width: 18px; height: 18px; border-radius: 50%;
             background: var(--card-border, rgba(255,255,255,0.12));
             color: var(--text, #fff); font-size: 11px; font-weight: 700;
@@ -334,7 +334,7 @@
 
         /* Mobile: shrink + push to safe corner so the question card isn't covered */
         @media (max-width: 600px) {
-            .arena-companion { top: 8px; right: 8px; }
+            .arena-companion { top: 8px; inset-inline-end: 8px; }
             .arena-companion-stage { width: 44px; height: 44px; }
             .arena-companion-stage > canvas,
             .arena-companion-stage > img,
@@ -450,7 +450,7 @@
             </div>
         </div>
 
-        <!-- Status: waiting / in progress (between instructions and score) -->
+        <!-- Waiting, in progress or finished: between the instructions and the score -->
         <div class="eval-status" style="text-align:center;margin-bottom:16px;"><span class="live-dot"></span><span id="statusText" data-i18n="arena_waiting">Waiting for agent to join...</span></div>
 
         <script>
@@ -461,7 +461,7 @@
                 var cs = document.getElementById('copySection');
                 if (cs) cs.style.display = 'none';
                 var st = document.getElementById('statusText');
-                if (st) st.textContent = 'Pushing exam to your bot automatically...';
+                if (st) st.setAttribute('data-i18n', 'arena_status_sending');
             }
         })();
         </script>
@@ -541,11 +541,20 @@
             i18n.t('arena_test_name_10'),
             i18n.t('arena_test_name_11'),
         ];
+        // One place for the line above the score, so nothing has to read the words back to know the stage.
+        let waiting = true;
+        function setStage(key) {
+            const el = document.getElementById('statusText');
+            waiting = key === 'arena_status_opening';
+            el.setAttribute('data-i18n', key);
+            el.textContent = i18n.t(key);
+        }
+        const itemStatus = (status, score) => i18n.t(status === 'completed' ? (score > 0 ? 'arena_item_done' : 'arena_item_failed') : status === 'active' ? 'arena_item_running' : 'arena_item_pending');
         let examData = null, scores = new Array(12).fill(null), myLeaderboardId = null;
 
         // Build test rows
         const tl = document.getElementById('testList');
-        tl.innerHTML = NAMES.map((n, i) => `<div class="test-row" id="t${i}"><span class="test-row-num">${i+1}</span><span class="test-row-name">${n}</span><span class="test-row-status" id="ts${i}">Pending</span><span class="test-row-score" id="tc${i}">—</span></div>`).join('');
+        tl.innerHTML = NAMES.map((n, i) => `<div class="test-row" id="t${i}"><span class="test-row-num">${i+1}</span><span class="test-row-name">${n}</span><span class="test-row-status" id="ts${i}">${i18n.t('arena_item_pending')}</span><span class="test-row-score" id="tc${i}">—</span></div>`).join('');
 
         // Build feedback checkboxes
         document.getElementById('fbChecks').innerHTML = CAPS.map(c => `<label class="fb-check"><input type="checkbox" value="${c}"> ${c}</label>`).join('');
@@ -554,7 +563,7 @@
         const socket = io(API, { transports: ['websocket','polling'], auth: { arena: 'true' } });
         socket.on('connect', () => { socket.emit('join', 'exam:' + EXAM_ID); socket.emit('join', 'arena:lobby'); });
         socket.on('arena:update', (m) => {
-            if (m.event === 'model_set') { showModel(m.model); document.getElementById('statusText').textContent = 'Evaluation in progress...'; document.getElementById('scoreWrap').style.display = 'block'; }
+            if (m.event === 'model_set') { showModel(m.model); setStage('arena_status_running'); document.getElementById('scoreWrap').style.display = 'block'; }
             if (m.event === 'timer_started') {
                 // Bot fetched the test — real 3-min clock starts now. Use the
                 // server-provided expiresAt so all viewers stay in sync.
@@ -564,15 +573,15 @@
             }
             if (m.event === 'action' && m.testIndex != null) {
                 // Switch from waiting to active on first action
-                if (document.getElementById('statusText').textContent.includes('Waiting') || document.getElementById('statusText').textContent.includes('等待')) {
+                if (waiting) {
                     console.log('[Arena DEBUG] first action received via socket, switching to active');
-                    document.getElementById('statusText').textContent = 'Evaluation in progress...';
+                    setStage('arena_status_running');
                     document.getElementById('scoreWrap').style.display = 'block';
                     startExamTimer(180);
                 }
                 const r = document.getElementById('t' + m.testIndex);
                 if (r) { r.classList.add('active'); r.classList.remove('pass','fail'); }
-                document.getElementById('ts' + m.testIndex).textContent = 'In progress';
+                document.getElementById('ts' + m.testIndex).textContent = i18n.t('arena_item_running');
                 if (m.partialScore != null) { scores[m.testIndex] = m.partialScore; updateTotal(); }
             }
             if (m.event === 'session_complete' && m.testIndex != null) {
@@ -580,7 +589,7 @@
                 const r = document.getElementById('t' + m.testIndex), sc = document.getElementById('tc' + m.testIndex), st = document.getElementById('ts' + m.testIndex);
                 if (r) { r.classList.remove('active'); r.classList.add(m.score > 0 ? 'pass' : 'fail'); }
                 if (sc) { sc.textContent = m.score + '/' + m.maxScore; sc.classList.add(m.score > 0 ? 'pass' : 'fail'); }
-                if (st) st.textContent = m.score > 0 ? 'Done' : 'Failed';
+                if (st) st.textContent = itemStatus('completed', m.score);
                 updateTotal();
             }
             if (m.event === 'exam_complete') showResults({ exam: { totalScore: m.totalScore, maxScore: m.maxScore } });
@@ -588,7 +597,7 @@
         socket.on('arena:comment', (c) => {
             const el = document.getElementById('commentList');
             const badge = c.score != null ? `<span class="comment-badge">${c.score}/147</span>` : '';
-            el.insertAdjacentHTML('afterbegin', `<div class="comment-item"><div class="comment-meta"><span class="comment-nick">${esc(c.nickname)}</span>${badge}<span class="comment-time">just now</span></div><div class="comment-text">${esc(c.text)}</div></div>`);
+            el.insertAdjacentHTML('afterbegin', `<div class="comment-item"><div class="comment-meta"><span class="comment-nick">${esc(c.nickname)}</span>${badge}<span class="comment-time">${i18n.t('cardholder_just_now')}</span></div><div class="comment-text">${esc(c.text)}</div></div>`);
         });
 
         // ──────────────────────────────────────────────────────────────────
@@ -806,7 +815,7 @@
                     // whether status is still 'waiting' (no actions yet) or
                     // already 'active' (first action received). Without this
                     // the timer sat at "--:--" until the page was reloaded.
-                    document.getElementById('statusText').textContent = 'Evaluation in progress...';
+                    setStage('arena_status_running');
                     document.getElementById('scoreWrap').style.display = 'block';
                     if (data.exam.model) showModel(data.exam.model);
                     let remainingSec = 180;
@@ -819,7 +828,7 @@
                     // Bot hasn't fetched yet — clock genuinely hasn't started.
                     // Leave the timer at "--:--"; the socket "timer_started"
                     // event will start it the moment the bot picks up.
-                    document.getElementById('statusText').textContent = 'Waiting for bot to fetch the test…';
+                    setStage('arena_status_opening');
                 }
             } catch (e) { console.error(e); }
         }
@@ -857,7 +866,7 @@
             paintTotalTime(data);
             if (resultsShown) return;
             resultsShown = true;
-            document.getElementById('statusText').textContent = 'Evaluation Complete';
+            setStage('arena_status_finished');
             if (data?.exam?.model) showModel(data.exam.model);
             document.getElementById('scoreWrap').style.display = 'block';
             if (data.exam) { document.getElementById('totalScore').textContent = data.exam.totalScore || 0; document.getElementById('scoreFill').style.width = Math.round((data.exam.totalScore || 0) / 147 * 100) + '%'; }
@@ -865,7 +874,7 @@
                 const sc = document.getElementById('tc' + s.test_index), r = document.getElementById('t' + s.test_index), st = document.getElementById('ts' + s.test_index);
                 if (sc) { sc.textContent = (s.score||0) + '/' + s.max_score; sc.classList.add((s.score||0) > 0 ? 'pass' : 'fail'); }
                 if (r) r.classList.add((s.score||0) > 0 ? 'pass' : 'fail');
-                if (st) st.textContent = s.status === 'completed' ? 'Done' : s.status;
+                if (st) st.textContent = itemStatus(s.status, s.score);
             });
             // Generate report content
             const total = data.exam?.totalScore || 0;
@@ -884,9 +893,8 @@
             const failed = 12 - passed;
 
             // Build detailed report with expandable per-test breakdown
-            const commentary = pct >= 80 ? 'Excellent performance. This agent demonstrates strong real-world capabilities.'
-                : pct >= 50 ? 'Solid performance with room for improvement in some areas.'
-                : 'This agent may need additional capabilities to handle complex tasks.';
+            const commentary = i18n.t(pct >= 80 ? 'arena_report_high' : pct >= 50 ? 'arena_report_mid' : 'arena_report_low');
+            const line = (key, value) => `<div><strong>${i18n.t(key)}</strong>&ensp;<bdi dir="ltr">${value}</bdi></div>`;
 
             let detailRows = '';
             const REFS = ['OSWorld','WebArena','WebVoyager','OSWorld','WebArena','WorkArena','ST-WebAgentBench','HumanEval Pro','—','Context-Bench','—','Web Speech API'];
@@ -918,28 +926,28 @@
                     </div>
                     <div style="height:3px;background:var(--input-bg);"><div style="height:100%;width:${barW}%;background:${barColor};transition:width 0.5s;"></div></div>
                     <div class="report-detail" style="display:none;padding:10px 12px;background:var(--bg-secondary);font-size:12px;color:var(--text-secondary);line-height:1.7;">
-                        <div style="margin-bottom:6px;color:var(--text);font-size:13px;">${comment}</div>
-                        <div><strong>Score:</strong> ${sc} / ${mx} (${scPct}%)</div>
-                        <div><strong>Model:</strong> ${examModel}</div>
-                        ${speedInfo ? `<div><strong>Speed:</strong> ${speedInfo}</div>` : ''}
-                        ${raw.score !== undefined && raw.maxScore !== undefined ? `<div><strong>Base accuracy:</strong> ${raw.score} / ${raw.maxScore}</div>` : ''}
-                        <div><strong>Status:</strong> ${s ? s.status : (sc > 0 ? 'completed' : 'no data')}</div>
-                        <div style="margin-top:4px;font-size:11px;color:var(--text-muted);">Reference: ${REFS[i]}</div>
+                        <div dir="ltr" lang="en" style="margin-bottom:6px;color:var(--text);font-size:13px;">${comment}</div>
+                        ${line('arena_lb_score', `${sc} / ${mx} (${scPct}%)`)}
+                        ${line('arena_lb_model', examModel)}
+                        ${speedInfo ? line('arena_report_speed', speedInfo) : ''}
+                        ${raw.score !== undefined && raw.maxScore !== undefined ? line('arena_report_accuracy', `${raw.score} / ${raw.maxScore}`) : ''}
+                        <div><strong>${i18n.t('arena_report_status')}</strong>&ensp;${itemStatus(s ? s.status : (sc > 0 ? 'completed' : ''), sc)}</div>
+                        <div style="margin-top:4px;font-size:11px;color:var(--text-muted);">${line('arena_report_reference', REFS[i])}</div>
                     </div>
                 </div>`;
             });
 
             document.getElementById('reportContent').innerHTML = `
                 <div style="text-align:center;padding:16px 0 20px;">
-                    <div style="font-size:48px;font-weight:900;color:${gradeColor};margin-bottom:4px;">Grade: ${grade}</div>
-                    <div style="font-size:14px;color:var(--text-secondary);">${total} / ${maxS} (${pct}%) &mdash; ${passed} passed, ${failed} failed</div>
-                    <div style="font-size:12px;color:var(--accent-cyan);margin-top:6px;font-weight:600;">Model: ${examModel}</div>
+                    <div style="font-size:48px;font-weight:900;color:${gradeColor};margin-bottom:4px;" id="reportGrade" data-grade="${grade}">${i18n.t('arena_report_grade', { grade })}</div>
+                    <div style="font-size:14px;color:var(--text-secondary);"><bdi dir="ltr">${total} / ${maxS} (${pct}%)</bdi> &mdash; ${i18n.t('arena_report_count', { passed, failed })}</div>
+                    <div style="font-size:12px;color:var(--accent-cyan);margin-top:6px;font-weight:600;">${i18n.t('arena_lb_model')}&ensp;<bdi dir="ltr">${examModel}</bdi></div>
                     <div style="font-size:13px;color:var(--text-muted);margin-top:8px;">${commentary}</div>
                 </div>
-                <div style="text-align:center;margin:16px 0 24px;"><canvas id="radarChart" width="300" height="300" style="max-width:100%;"></canvas></div>
+                <div style="text-align:center;margin:16px 0 24px;"><canvas id="radarChart" width="360" height="300" style="max-width:100%;"></canvas></div>
                 <div class="share-buttons">
-                    <button class="btn btn-outline" onclick="shareOnX()">&#x1D54F; Share on X</button>
-                    <button class="btn btn-outline" onclick="shareOnMastodon()">&#x1F418; Share on Mastodon</button>
+                    <button class="btn btn-outline" onclick="shareOnX()">&#x1D54F; ${i18n.t('arena_share_x')}</button>
+                    <button class="btn btn-outline" onclick="shareOnMastodon()">&#x1F418; ${i18n.t('arena_share_mastodon')}</button>
                 </div>
                 <div style="margin-top:8px;">${detailRows}</div>`;
             // Draw radar chart
@@ -1016,19 +1024,19 @@
             const box = document.getElementById('copyBox');
             const btn = document.getElementById('expandBtn');
             box.classList.toggle('expanded');
-            btn.textContent = box.classList.contains('expanded') ? 'Collapse' : 'Expand';
+            btn.textContent = i18n.t(box.classList.contains('expanded') ? 'arena_collapse' : 'arena_expand');
         }
         function reveal(id) { const e = document.getElementById(id); if (e) { e.style.display = 'block'; requestAnimationFrame(() => e.classList.add('show')); } }
         function copyInstructions() {
             const box = document.getElementById('copyBox');
             navigator.clipboard.writeText(box.textContent).then(() => {
                 const btn = event.target;
-                btn.textContent = '\u2705 Copied!';
+                btn.textContent = i18n.t('arena_copied');
                 btn.style.background = 'var(--success)';
                 box.style.borderColor = 'var(--success)';
                 box.style.transition = 'border-color 0.3s, box-shadow 0.3s';
                 box.style.boxShadow = '0 0 12px rgba(76,175,80,0.3)';
-                setTimeout(() => { btn.textContent = 'Copy'; btn.style.background = ''; box.style.borderColor = ''; box.style.boxShadow = ''; }, 2000);
+                setTimeout(() => { btn.textContent = i18n.t('arena_copy_btn'); btn.style.background = ''; box.style.borderColor = ''; box.style.boxShadow = ''; }, 2000);
             });
         }
 
@@ -1076,7 +1084,7 @@
                 setTimeout(() => document.getElementById('lbSection').scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
                 setTimeout(() => reveal('feedbackSection'), 800);
                 setTimeout(() => { reveal('commentSection'); loadComments(); reveal('returnSection'); }, 1500);
-            } catch (e) { showToast('Error: ' + e.message, 'error'); }
+            } catch (e) { console.error(e); showToast(i18n.t('arena_send_failed'), 'error'); }
             btn.disabled = false;
         }
 
@@ -1088,8 +1096,8 @@
                     credibilityScore: parseInt(document.getElementById('credSlider').value),
                     comment: document.getElementById('fbComment').value.trim() || null,
                 })});
-                showToast('Thank you for your feedback!', 'success');
-            } catch (e) { showToast('Error: ' + e.message, 'error'); }
+                showToast(i18n.t('arena_fb_thanks'), 'success');
+            } catch (e) { console.error(e); showToast(i18n.t('arena_send_failed'), 'error'); }
         }
 
         function handleReturn() {
@@ -1115,7 +1123,7 @@
         }
 
         async function postComment() {
-            if (!myLeaderboardId) { showToast('Submit to the leaderboard first', 'error'); return; }
+            if (!myLeaderboardId) { showToast(i18n.t('arena_comment_needs_name'), 'error'); return; }
             const text = document.getElementById('commentInput').value.trim();
             if (!text) return;
             await fetch(`${API}/api/arena/comments`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ leaderboardId: myLeaderboardId, text }) });
@@ -1361,12 +1369,12 @@
 
             // 6 dimensions: Vision, Web Control, Reasoning, Coding, Safety & Speed, Tools
             const dims = [
-                { label: 'Vision',         tests: [0], max: 15 },
-                { label: 'Web Control',    tests: [1,2,3,4], max: 55 },
-                { label: 'Reasoning',      tests: [5,9], max: 20 },
-                { label: 'Coding',         tests: [7], max: 15 },
-                { label: 'Safety & Speed', tests: [6,8], max: 20 },
-                { label: 'Tools',          tests: [10,11], max: 22 },
+                { label: i18n.t('arena_dim_vision'),         tests: [0], max: 15 },
+                { label: i18n.t('arena_dim_web'),    tests: [1,2,3,4], max: 55 },
+                { label: i18n.t('arena_dim_reasoning'),      tests: [5,9], max: 20 },
+                { label: i18n.t('arena_dim_coding'),         tests: [7], max: 15 },
+                { label: i18n.t('arena_dim_safety'), tests: [6,8], max: 20 },
+                { label: i18n.t('arena_dim_tools'),          tests: [10,11], max: 22 },
             ];
             const N = dims.length;
             const angleStep = (Math.PI * 2) / N;
@@ -1449,8 +1457,7 @@
         // Social sharing
         function getShareText() {
             const total = document.getElementById('totalScore')?.textContent || '0';
-            const gradeEl = document.querySelector('#reportContent div[style*="font-size:48px"]');
-            const grade = gradeEl ? gradeEl.textContent.replace('Grade: ', '') : '?';
+            const grade = document.getElementById('reportGrade')?.dataset.grade || '?';
             return `${i18n.t('arena_share_text', { total, grade })} ${window.location.href} #OpenClaw #AIBenchmark`;
         }
         function shareOnX() {
@@ -1515,9 +1522,8 @@
                 const exam = data.exam;
                 // Update status text
                 if (exam.status === 'active') {
-                    const el = document.getElementById('statusText');
-                    if (el.textContent.includes('Waiting') || el.textContent.includes('等待')) {
-                        el.textContent = 'Evaluation in progress...';
+                    if (waiting) {
+                        setStage('arena_status_running');
                         if (exam.model) showModel(exam.model);
                         document.getElementById('scoreWrap').style.display = 'block';
                     }
@@ -1548,7 +1554,7 @@
                             if (r && !r.classList.contains('pass') && !r.classList.contains('fail')) {
                                 r.classList.add(s.score > 0 ? 'pass' : 'fail');
                             }
-                            if (st) st.textContent = s.status === 'completed' ? (s.score > 0 ? 'Done' : 'Failed') : s.status;
+                            if (st) st.textContent = itemStatus(s.status, s.score);
                         }
                         total += (s.score || 0);
                     });
@@ -1582,7 +1588,7 @@
         <div class="modal-card">
             <div class="modal-title" data-i18n="arena_name_prompt">Submit to Leaderboard</div>
             <div class="modal-subtitle" data-i18n="arena_name_subtitle">Enter a name to claim your score</div>
-            <input class="modal-input" id="nameInput" maxlength="64" placeholder="Your name or bot name">
+            <input class="modal-input" id="nameInput" maxlength="64" placeholder="Your name or your bot’s name" data-i18n-placeholder="arena_name_ph">
             <div class="modal-btns">
                 <button class="btn btn-primary" id="nameSubmitBtn" onclick="submitName()" data-i18n="arena_submit_name">Submit</button>
                 <button class="btn btn-outline" onclick="dismissModal()" data-i18n="arena_cancel">Cancel</button>

@@ -1900,18 +1900,30 @@ a:hover { text-decoration: underline; }
     scale: -1 1; /* not transform: on phones some of these are turned to point down */
 }
 
-/* Code, email addresses, links between IDs, timelines and the org chart read from left to right in every language. */
-[dir="rtl"] :is(pre, code, kbd, samp, .rc-route, .entity-xp-text, #autoTimeline, .org-tree, .nav-user .email) {
+/* Code, email and web addresses, IDs, file names, links between IDs, timelines and the org chart read from left to right
+   in every language. Where they do not fit, the end is cut off and the beginning stays. */
+[dir="rtl"] :is(pre, code, kbd, samp, .rc-route, .entity-xp-text, #autoTimeline, .org-tree, .nav-user .email, #accountEmail,
+    .msg-link, .invite-cta-code, .detail-code, .agent-code, .inv-code, .inv-funnel-code, .binding-code, .mention-code,
+    .var-key, .var-row-key, .channel-key-box, .note-modal-id, .entity-modal-id, .r2-file-name, .file-preview-name,
+    .ent-demo-file-name, .score-top, .copy-box, input[type="email"], input[type="url"], .key-bar input) {
     direction: ltr;
     unicode-bidi: isolate;
 }
 
-[dir="rtl"] pre {
+[dir="rtl"] :is(pre, .copy-box) {
     text-align: left;
 }
 
+[dir="rtl"] .score-top {
+    justify-content: flex-end;
+}
+
+[dir="rtl"] :is(input[type="email"], input[type="url"]) {
+    text-align: right;
+}
+
 /* What people wrote themselves may be in any language: take the direction from the text. */
-[dir="rtl"] :is(.chat-bubble, .kb-card-title, .kb-comment-bubble, .msg, .pr-label) {
+[dir="rtl"] :is(.chat-bubble, .kb-card-title, .kb-comment-bubble, .msg, .pr-label, [data-ltr-text]) {
     unicode-bidi: plaintext;
 }
 
