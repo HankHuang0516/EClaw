@@ -2,7 +2,7 @@
  * Subscription Plans & Top-up Tiers Tests (Jest)
  *
  * Tests:
- * - GET /api/subscription/plans returns all plan tiers
+ * - GET /api/subscription/plans returns an empty list (paid plans are closed)
  * - GET /api/wallet/topup/tiers returns 5 tiers with bonuses
  * - subscription_grant ledger type is valid
  * - Plan constants are consistent
@@ -203,36 +203,14 @@ describe('GET /plans endpoint', () => {
         app.use('/api/subscription', mod.router);
     });
 
-    test('returns plan list with correct structure', async () => {
+    test('returns an empty list in the same shape', async () => {
         const request = require('supertest');
         const res = await request(app).get('/api/subscription/plans');
 
         expect(res.status).toBe(200);
         expect(res.body.success).toBe(true);
         expect(Array.isArray(res.body.plans)).toBe(true);
-        expect(res.body.plans.length).toBe(4); // free + starter + pro + business
+        expect(res.body.plans).toHaveLength(0);
         expect(res.body.officialBotMonthlyEcoin).toBe(30000);
-
-        // Check each plan has required fields
-        for (const plan of res.body.plans) {
-            expect(plan).toHaveProperty('id');
-            expect(plan).toHaveProperty('name');
-            expect(plan).toHaveProperty('priceUsd');
-            expect(plan).toHaveProperty('monthlyEcoinGrant');
-            expect(plan).toHaveProperty('messageLimit');
-            expect(plan).toHaveProperty('maxConcurrentRentals');
-            expect(plan).toHaveProperty('marketplaceDiscountBps');
-        }
-    });
-
-    test('free plan is included with messageLimit 15', async () => {
-        const request = require('supertest');
-        const res = await request(app).get('/api/subscription/plans');
-
-        const free = res.body.plans.find(p => p.id === 'free');
-        expect(free).toBeDefined();
-        expect(free.messageLimit).toBe(15);
-        expect(free.monthlyEcoinGrant).toBe(0);
-        expect(free.googlePlayProductId).toBeNull();
     });
 });

@@ -9,7 +9,8 @@ const { tappayPayment } = require('./payment-formality');
  *
  * Endpoints:
  * GET  /status         - Get subscription status
- * POST /tappay/pay     - Process TapPay payment
+ * GET  /plans          - Plans on sale (always empty: paid plans are closed)
+ * POST /tappay/pay     - Card payment (closed: always refuses paid plans)
  * POST /cancel         - Cancel subscription
  * POST /verify-google  - Report the plan a device already has (from Android APP)
  */
@@ -97,6 +98,17 @@ const _GOOGLE_PLAY_TO_PLAN = Object.freeze({
     'e_claw_borrow_personal': 'starter',
 });
 
+/**
+ * Paid plans are closed (2026-12-25). Nothing new is sold; plans that are
+ * already running keep their status, cancel, expiry and renewal handling.
+ * E-coin top-up lives in wallet.js and does not go through this module.
+ */
+const PAID_PLANS_CLOSED = Object.freeze({
+    success: false,
+    code: 'paid_plans_unavailable',
+    error: 'Paid plans are no longer offered. E-coin top-up is still available.',
+});
+
 /** Official bot monthly rental cost (e幣) — MiniMax 2.5/2.7 */
 const OFFICIAL_BOT_MONTHLY_ECOIN = 30000;
 
@@ -157,20 +169,10 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
     });
 
     // ============================================
-    // GET /plans — list available subscription plans
+    // GET /plans — plans on sale. None are; the shape stays for older clients.
     // ============================================
     router.get('/plans', (_req, res) => {
-        const plans = Object.values(SUBSCRIPTION_PLANS).map(p => ({
-            id: p.id,
-            name: p.name,
-            priceUsd: p.priceUsd,
-            monthlyEcoinGrant: p.monthlyEcoinGrant,
-            messageLimit: p.messageLimit,
-            maxConcurrentRentals: p.maxConcurrentRentals,
-            marketplaceDiscountBps: p.marketplaceDiscountBps,
-            googlePlayProductId: p.googlePlayProductId,
-        }));
-        res.json({ success: true, plans, officialBotMonthlyEcoin: OFFICIAL_BOT_MONTHLY_ECOIN });
+        res.json({ success: true, plans: [], officialBotMonthlyEcoin: OFFICIAL_BOT_MONTHLY_ECOIN });
     });
 
     // ============================================
@@ -178,7 +180,16 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
     // ============================================
     router.post('/tappay/pay', authMiddleware, async (req, res) => {
         try {
-            const { prime, type } = req.body;
+            const { prime, type } = req.body || {};
+
+            const isBorrow = type === 'borrow';
+            // Monthly official bot plan closed: never charge for it (see official-personal-borrow-flag.js).
+            if (isBorrow && !personalBorrowFlag.isPersonalBorrowEnabled()) {
+                return res.status(410).json(personalBorrowFlag.disabledPayload());
+            }
+            if (!isBorrow) {
+                return res.status(410).json(PAID_PLANS_CLOSED);
+            }
 
             if (!prime) {
                 return res.status(400).json({ success: false, error: 'Missing prime token' });
@@ -188,14 +199,8 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
                 return res.status(500).json({ success: false, error: 'TapPay not configured' });
             }
 
-            // Determine amount based on type
-            const isBorrow = type === 'borrow';
-            // Monthly official bot plan closed: never charge for it (see official-personal-borrow-flag.js).
-            if (isBorrow && !personalBorrowFlag.isPersonalBorrowEnabled()) {
-                return res.status(410).json(personalBorrowFlag.disabledPayload());
-            }
-            const amount = isBorrow ? BORROW_AMOUNT : SUBSCRIPTION_AMOUNT;
-            const details = isBorrow ? 'EClawbot Official Bot Rental' : 'EClawbot Premium Subscription';
+            const amount = BORROW_AMOUNT;
+            const details = 'EClawbot Official Bot Rental';
 
             // Get user info
             const userResult = await pool.query(

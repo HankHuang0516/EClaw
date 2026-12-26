@@ -354,6 +354,24 @@ describe('wallet: POST /topup/verify-google (integration)', () => {
         expect(orderRow.external_txn_id).not.toBe('user-facing-token-0001');
     });
 
+    test('top-up still credits while paid plans are closed', async () => {
+        makeFetchMock({
+            onProductsGet: () => ({ ok: true, status: 200, json: async () => ({ purchaseState: 0, orderId: 'GPA.TOPUP-ONLY-0001' }) }),
+        });
+        const { app } = buildApp();
+        const timers = [jest.spyOn(global, 'setInterval').mockReturnValue(0), jest.spyOn(global, 'setTimeout').mockReturnValue(0)];
+        const signedIn = (req, _res, next) => { req.user = { userId: ALICE }; next(); };
+        app.use('/api/subscription', require('../../subscription')({}, signedIn).router);
+        timers.forEach((timer) => timer.mockRestore());
+
+        await supertest(app).post('/api/subscription/tappay/pay').send({ prime: 'example' }).expect(410);
+        expect((await supertest(app).get('/api/wallet/topup/tiers').expect(200)).body.tiers).toHaveLength(5);
+        const res = await supertest(app).post('/api/wallet/topup/verify-google')
+            .send({ productId: 'ec.topup.starter', purchaseToken: 'topup-only-token-0001' })
+            .expect(200);
+        expect(res.body.order).toMatchObject({ status: 'paid', ecoinTotal: 9450 });
+    });
+
     test('case 2: canceled purchase → 402 purchase_not_verified', async () => {
         makeFetchMock({
             onProductsGet: () => ({

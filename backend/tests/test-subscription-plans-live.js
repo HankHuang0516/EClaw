@@ -3,7 +3,7 @@
  * P4: Production Live Verification — Subscription Plans + Wallet + UI/UX Routes
  *
  * Tests:
- * P4-1: GET /api/subscription/plans returns 4 plans
+ * P4-1: GET /api/subscription/plans returns an empty list (paid plans are closed)
  * P4-2: GET /api/wallet/topup/tiers returns 5 tiers
  * P4-3: GET /api/wallet/balance requires auth (401)
  * P4-4: GET /api/rental/marketplace is publicly accessible
@@ -58,36 +58,15 @@ async function run() {
         assert(body.success === true, 'success not true');
     });
 
-    await test('plans array has 4 tiers (free/starter/pro/business)', async () => {
+    await test('plans array is empty', async () => {
         const { body } = await fetchJson('/api/subscription/plans');
         assert(Array.isArray(body.plans), 'plans is not array');
-        assert(body.plans.length === 4, `plans.length=${body.plans.length}`);
-        const ids = body.plans.map(p => p.id);
-        assert(ids.includes('free'), 'missing free');
-        assert(ids.includes('starter'), 'missing starter');
-        assert(ids.includes('pro'), 'missing pro');
-        assert(ids.includes('business'), 'missing business');
+        assert(body.plans.length === 0, `plans.length=${body.plans.length}`);
     });
 
     await test('officialBotMonthlyEcoin = 30000', async () => {
         const { body } = await fetchJson('/api/subscription/plans');
         assert(body.officialBotMonthlyEcoin === 30000, `got ${body.officialBotMonthlyEcoin}`);
-    });
-
-    await test('starter plan has correct values', async () => {
-        const { body } = await fetchJson('/api/subscription/plans');
-        const starter = body.plans.find(p => p.id === 'starter');
-        assert(starter.priceUsd === 2.99, `priceUsd=${starter.priceUsd}`);
-        assert(starter.monthlyEcoinGrant === 2000, `grant=${starter.monthlyEcoinGrant}`);
-        assert(starter.messageLimit === null, `limit=${starter.messageLimit}`);
-        assert(starter.googlePlayProductId === 'ec.sub.starter', `gpId=${starter.googlePlayProductId}`);
-    });
-
-    await test('free plan has messageLimit 15', async () => {
-        const { body } = await fetchJson('/api/subscription/plans');
-        const free = body.plans.find(p => p.id === 'free');
-        assert(free.messageLimit === 15, `limit=${free.messageLimit}`);
-        assert(free.monthlyEcoinGrant === 0, `grant=${free.monthlyEcoinGrant}`);
     });
 
     // ============================================
