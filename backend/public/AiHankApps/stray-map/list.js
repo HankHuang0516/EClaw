@@ -25,7 +25,8 @@
             photo.append(M.h('span', { class: 'photo-kind', 'aria-hidden': 'true', text: M.emojiOf(animal.type) }), M.h('span', { class: 'photo-veil', text: T.t('photoVeiled') }));
         } else if (animal.photoUrl) {
             const img = M.h('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'strict-origin-when-cross-origin' });
-            img.addEventListener('error', none, { once: true }); img.src = animal.photoUrl; photo.append(img);
+            const whole = window.StrayMapAnimals.wholePhoto(animal.photoUrl);
+            img.addEventListener('error', () => { if (img.src === animal.photoUrl) none(); else img.src = animal.photoUrl; }); img.src = whole; photo.append(img);
         } else none();
         const place = M.placeText(animal), when = M.whenText(animal), kind = `${M.emojiOf(animal.type)} ${M.calledText(animal)}`;
         const node = M.h('button', { type: 'button', class: 'card mark-card', 'data-id': animal.id, 'aria-label': [M.calledText(animal), M.statusText(animal), place, when, M.veiled(animal) ? T.t('photoVeiled') : ''].filter(Boolean).join(' · '), onclick: () => M.openAnimal(animal.id) },
