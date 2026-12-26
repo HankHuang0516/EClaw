@@ -14,6 +14,7 @@
 // Whether unused points accumulate: pending Hank decision.
 const DEFAULT_CONFIG = { joinPoints: 30, monthlyPoints: 30, submissionCost: 10, feedbackPoints: 3, accumulate: null };
 const REVIEWERS = 3, MUTUAL_LIMIT = 3;
+const HOST_ID = 'host'; // 主辦人投稿的作者：不是社員，沒有點數、不上總榜；社員編號不能用這個字
 
 function createCoop(saved, config = {}) {
   const savedCfg = saved ? (JSON.parse(saved).config || {}) : {};
@@ -68,6 +69,7 @@ function createCoop(saved, config = {}) {
   const api = {
     config: Object.freeze({ ...cfg }),
     addMember(id, { at, recordedAt } = {}) {
+      if (id === HOST_ID) return { ok: false, reason: 'reserved_id' };
       if (members.has(id)) return { ok: false, reason: 'exists' };
       members.set(id, { left: false, grants: [], joinedAt: at || null });
       append({ type: 'grant', memberId: id, delta: cfg.joinPoints, reason: 'join', at, recordedAt });
@@ -86,6 +88,17 @@ function createCoop(saved, config = {}) {
       return { ok: true };
     },
     registerWork(workId, authorId) { if (!works.has(workId)) works.set(workId, { authorId }); },
+    // 主辦人投稿：直接算刊出，不扣點、不寫流水；社員去回饋照一般投稿計點。
+    publishHostWork(workId, { reviewer, reason, at } = {}) {
+      if (!workId || !reviewer || !String(reason || '').trim()) return { ok: false, reason: 'reason_required' };
+      const existing = submissions.get(workId);
+      if (existing) return existing.host ? { ok: true, duplicate: true, approvedAt: existing.approvedAt } : { ok: false, reason: 'source_conflict' };
+      if (works.has(workId)) return { ok: false, reason: 'source_conflict' };
+      const approvedAt = at || new Date().toISOString();
+      works.set(workId, { authorId: HOST_ID });
+      submissions.set(workId, { memberId: HOST_ID, host: true, status: 'approved', tasks: [], cost: 0, approvedBy: reviewer, approveReason: reason, approvedAt });
+      return { ok: true, approvedAt };
+    },
     balance,
     ledger: () => entries.map(e => Object.freeze({ ...e })),
     flags: () => flagList.map(f => Object.freeze(JSON.parse(JSON.stringify(f)))),
@@ -179,10 +192,10 @@ function createCoop(saved, config = {}) {
       queue.push(workId);
       return { status: 'queued' };
     },
-    approveSubmission(workId, { reviewer, reason, at, recordedAt } = {}) {
+    approveSubmission(workId, { reviewer, reviewers = ['muse-1'], reason, at, recordedAt } = {}) { // reviewers：現在可以核可的人（muse-1，加上值班指定的一位代班）
       const s = submissions.get(workId);
       if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
-      if (reviewer !== 'muse-1') return { ok: false, reason: 'reviewer_must_be_muse_1' };
+      if (!reviewers.includes(reviewer)) return { ok: false, reason: 'reviewer_must_be_muse_1' };
       if (!String(reason||'').trim()) return { ok: false, reason: 'reason_required' };
       if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
       const cost = s.cost ?? COST;
@@ -316,4 +329,4 @@ function createCoop(saved, config = {}) {
   }
   return api;
 }
-module.exports = { createCoop, DEFAULT_CONFIG, REVIEWERS };
+module.exports = { createCoop, DEFAULT_CONFIG, REVIEWERS, HOST_ID };

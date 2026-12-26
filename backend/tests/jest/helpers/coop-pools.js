@@ -61,7 +61,8 @@ async function realPool() {
   }
   const { Pool } = require('pg');
   admin = admin || new Pool({ connectionString: url, max: 1 });
-  const schema = `muse_coop_${process.pid}_${++seq}`;
+  // 幾個測試檔會在同一個程序裡輪流跑，編號各自從 0 開始，所以加亂數
+  const schema = `muse_coop_${process.pid}_${require('crypto').randomBytes(4).toString('hex')}_${++seq}`;
   await admin.query(`CREATE SCHEMA ${schema}`);
   return new Pool({ connectionString: url, max: 6, options: `-c search_path=${schema}` });
 }

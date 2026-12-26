@@ -143,6 +143,9 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
       refused(await call(MAC, 'POST', `/ledger/${n}/cancel-reverse`, {}), 400, 'reason_required');
       refused(await call(MAC, 'POST', '/ledger/999/cancel-reverse', { reason: 'x' }), 404, 'unresolved_reversal_not_found');
       expect((await call(MAC, 'POST', `/ledger/${n}/cancel-reverse`, { reason: '點數不夠，不扣了' })).status).toBe(200);
+      s = await summary();
+      expect(s).toMatchObject({ halted: true, unresolvedList: [] });
+      expect(s.needsAttention).toBeGreaterThan(0); // 還差一步恢復，不可以寫成今天沒事
       expect((await call(H, 'POST', '/approvals/resume', { reason: '查過了' })).status).toBe(200);
       s = await summary();
       expect(s).toMatchObject({ halted: false, unresolvedList: [], reconcileOk: true });

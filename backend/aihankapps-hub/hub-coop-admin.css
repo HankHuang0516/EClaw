@@ -33,3 +33,9 @@
 .coop-rename-btns { display: flex; gap: 10px; }
 
 .coop-review-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; line-height: 1.6; }
+/* 停核：卡在哪一筆、怎麼解除 */
+.coop-halt { margin: 12px 0; padding: 14px 16px; border: 1px solid #e5a3a3; border-radius: 12px; }
+.coop-halt h3 { margin: 0 0 6px; color: #b91c1c; }
+.coop-halt p { margin: 0 0 10px; }
+.coop-halt .coop-card { margin: 0 0 10px; }
+.coop-unhalt { display: block; min-height: 56px; margin-top: 10px; padding: 0 16px; border: 1px solid var(--line, #ccc); border-radius: 10px; background: var(--surface, #fff); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
