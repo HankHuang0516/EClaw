@@ -318,10 +318,22 @@ describe('#958 coop spells', () => {
   test('靜態檔有 7 天快取：改到的檔都換了版本字串', () => {
     const home = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
     const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
-    for (const t of ['rules-config.js?v=1226a', 'rules.js?v=1225b', 'coop-spells.js?v=1225d', 'coop-leaderboard.css?v=1225a', 'coop-leaderboard.js?v=1225a']) expect(home).toContain(t);
-    for (const t of ['rules-config.js?v=1226a', 'rules.js?v=1225b']) expect(rules).toContain(t);
-    // 規章版本寫在各語言字典裡：字典換了版本字串，來過的人才不會拿舊字典、整行變回中文
-    for (const page of [home, rules, fs.readFileSync(path.join(DIR, '../index.html'), 'utf8')]) expect(page).toContain('coop-i18n.js?v=1226b');
-    expect(fs.readFileSync(path.join(DIR, 'coop-i18n.js'), 'utf8')).toContain("DICT_BASE + code + '.js?v=1226b'");
+    // 不寫死版本字串（寫死的話，每次改檔換版本都會誤紅）：同一個檔在每一頁都要帶版本、而且一致
+    const top = fs.readFileSync(path.join(DIR, '../index.html'), 'utf8');
+    const versions = (file, pages) => pages.map((html) => (html.match(new RegExp('/' + file.replace(/\./g, '\\.') + '\\?v=(\\w+)"')) || [])[1]);
+    const same = (file, pages) => {
+      const v = versions(file, pages);
+      expect({ file, missing: v.includes(undefined), kinds: new Set(v).size }).toEqual({ file, missing: false, kinds: 1 });
+      return v[0];
+    };
+    for (const f of ['rules-config.js', 'rules.js']) same(f, [home, rules]);
+    for (const f of ['coop-spells.js', 'coop-leaderboard.css', 'coop-leaderboard.js']) same(f, [home]);
+    // 規章版本寫在各語言字典裡：字典也要帶版本字串，來過的人才不會拿舊字典、整行變回中文。
+    // 1226b 以前的版本已經在訪客的瀏覽器裡，不可以再用
+    const dict = fs.readFileSync(path.join(DIR, 'coop-i18n.js'), 'utf8').match(/DICT_BASE \+ code \+ '\.js\?v=(\w+)'/);
+    for (const v of [same('coop-i18n.js', [home, rules, top]), dict && dict[1]]) {
+      expect(v).toBeTruthy();
+      expect(['1225a', '1225b', '1225c', '1225d', '1226a']).not.toContain(v);
+    }
   });
 });
