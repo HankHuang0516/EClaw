@@ -500,10 +500,10 @@ describe('ten-lab 返回與進度', () => {
     expect([at('sub', 13, 5), at('add', 8, 5)]).toEqual([true, false]);
     expect(fs.readFileSync(path.join(dir, 'ten-lab.css'), 'utf8')).toContain('.arrowRow[hidden]{display:none}');
   });
+  const lit = tab => tab.get('frame').children.map((c, i) => (c.classList.contains('flash') ? i : -1)).filter(i => i >= 0);
+  /* 只跑亮的那幾個計時器，配音的先不動 */
+  const run = (tab, ms) => { const due = tab.timers.filter(t => t.ms === ms); tab.timers = tab.timers.filter(t => t.ms !== ms); due.forEach(t => t.fn()); };
   test('減法第一次提示：問題留在畫面上，還要拿走的那幾格一格一格亮；孩子一動手就停', () => {
-    const lit = tab => tab.get('frame').children.map((c, i) => (c.classList.contains('flash') ? i : -1)).filter(i => i >= 0);
-    /* 只跑亮的那幾個計時器，配音的先不動 */
-    const run = (tab, ms) => { const due = tab.timers.filter(t => t.ms === ms); tab.timers = tab.timers.filter(t => t.ms !== ms); due.forEach(t => t.fn()); };
     const tab = openAt('sub', 2, 63, 4); const dots = tab.get('frame').querySelectorAll('.blue');
     dots[0].click(); settle(tab); tab.spoken.length = 0;
     hint(tab, 1);
@@ -518,8 +518,23 @@ describe('ten-lab 返回與進度', () => {
     const second = openAt('sub', 2, 63, 4); hint(second, 2); settle(second); // 第二次提示整框亮，不會被第一次的收掉
     expect(lit(second)).toHaveLength(10);
   });
+  test('加法第一次提示：問題留在畫面上，空格一格一格亮；孩子一動手就停；三句配音照舊', () => {
+    const tab = openAt('add', 1, 6, 7); const tray = t => t.get('tray').children[0];
+    tray(tab).click(); settle(tab); tab.spoken.length = 0;
+    hint(tab, 1);
+    const seenCells = []; for (let i = 0; i < 4; i++) { run(tab, i * 450); seenCells.push(...lit(tab)); run(tab, 520); }
+    expect(seenCells).toEqual([7, 8, 9]); expect(lit(tab)).toEqual([]);
+    settle(tab);
+    expect(text(tab, 'bubble')).toBe('先把十格框湊滿，還差幾個？'); expect(text(tab, 'needText')).toBe('還差 3 個');
+    expect(tab.spoken).toEqual(['hint', 'need', 'need-3']);
+    const again = openAt('add', 2, 28, 5); hint(again, 1); run(again, 0); expect(lit(again)).toEqual([8]);
+    tray(again).click(); expect(lit(again)).toEqual([]);
+    settle(again); expect(lit(again)).toEqual([]);
+    const second = openAt('add', 1, 8, 5); hint(second, 2); settle(second); // 第二次提示空格一起亮，不會被第一次的收掉
+    expect(lit(second)).toEqual([8, 9]);
+  });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1226e"'); expect(html).toContain('ten-lab.css?v=1226c"');
+    expect(html).toContain('ten-lab.js?v=1226f"'); expect(html).toContain('ten-lab.css?v=1226c"');
   });
 });
 

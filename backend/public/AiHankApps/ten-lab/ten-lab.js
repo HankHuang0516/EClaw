@@ -291,7 +291,9 @@ function drop(d){
 }
 function place(d){
   const need=10-q().a%10;
-  if(done||placed>=need||!drop(d))return;
+  if(done||placed>=need)return;
+  stopFlash();
+  if(!drop(d))return;
   if(placed<need){$('needText').textContent=`還差 ${need-placed} 個`;say(`need-${need-placed}`,`還差 ${need-placed} 個。`);}
   else synthesize();
   saveCur();
@@ -409,8 +411,9 @@ function hint(){
     return;
   }
   if(hints===1){say('hint','看看空格，還差幾個？');say('need','先把十格框湊滿，還差幾個？');
-    if(need-placed>0)say(`need-${need-placed}`,`還差 ${need-placed} 個。`);replay();}
-  else if(hints===2){[...$('frame').children].filter(c=>c.classList.contains('empty')).forEach(c=>c.classList.add('flash'));
+    say(`need-${need-placed}`);   // 只念出來：「還差幾個」十格框右上角已經寫著，問題留在畫面上；空格一格一格亮
+    replay();}
+  else if(hints===2){stopFlash();[...$('frame').children].filter(c=>c.classList.contains('empty')).forEach(c=>c.classList.add('flash'));
     say(`split-${a}-${b}`,`${a} 加 ${b}，先把 ${b} 分成 ${need} 跟 ${rest}。`);}
   else{say('together','老師陪你做一顆，剩下的換你。');const d=$('tray').firstChild;const mine=turn;if(d)setTimeout(()=>{if(mine===turn&&at==='game'&&d.parentElement&&d.parentElement.id==='tray')place(d);},700);}
 }
