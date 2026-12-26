@@ -189,6 +189,22 @@ test('App 畫面只有中文的兩頁，每種語言都先講清楚；紙上彈�
     expect(readDictionary(path.join(root, 'guides/timehut/i18n/en.js'))['把成長，慢慢收好。']).toBe('Every stage of growing up, kept in one place.');
 });
 
+test('房東投報快算只有 Android 版：目錄、介紹頁和各語言都不再說 iPhone 版開發中', () => {
+    const app = require('../../public/AiHankApps/app-catalog.json').apps.find(item => item.communityId === 'property-roi');
+    expect(app.iosStatus).toBe('沒有 iPhone 版');
+    const html = fs.readFileSync(path.join(root, 'guides/property/index.html'), 'utf8');
+    expect(html).toContain('目前只有 Android 版。');
+    expect(html).toContain(`data-apple-status="${app.iosStatus}"`);
+    expect(html).not.toContain('開發中');
+    for (const code of CODES) {
+        const page = readDictionary(path.join(root, 'guides/property/i18n', `${code}.js`));
+        const home = readDictionary(path.join(root, 'coop-leaderboard/i18n', `${code}.js`));
+        expect(page[app.iosStatus]).toMatch(/iPhone/);
+        expect(home[app.iosStatus]).toBe(page[app.iosStatus]);
+        expect(Object.keys(page).filter(key => key.includes('開發中'))).toEqual([]);
+    }
+});
+
 test('每一頁的工具列名稱講的是那一頁的 App', () => {
     const wrong = [];
     for (const page of GUIDES.filter(page => page !== '/guides/stray-map/')) {

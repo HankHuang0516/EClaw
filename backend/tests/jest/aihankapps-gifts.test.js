@@ -397,7 +397,7 @@ describe('published portfolio data', () => {
     expect(data.apps).toEqual(['rebound', 'typeforge-twin-cities']);
     for (const locale of copy.LOCALES) {
       expect(data.copy[locale].upcoming).toHaveLength(6);
-      expect(data.copy[locale].active).toHaveLength(6);
+      expect(data.copy[locale].active).toHaveLength(5);
       expect(data.copy[locale].ended.length).toBeGreaterThan(0);
     }
     expect(data.copy['zh-TW'].upcoming).toEqual([
@@ -408,8 +408,7 @@ describe('published portfolio data', () => {
       '開始寄送：2026/12/25 10:00（台北時間）。',
       '領取截止：2027/01/25 10:00（台北時間），到期後無法領取。'
     ]);
-    // Before any receipt the page says the count is pending instead of inventing one.
-    expect(data.copy['zh-TW'].active[5]).toBe('寄送數量核對後會更新在這裡。');
+    expect(data.copy['zh-TW'].active.at(-1)).toBe('領取截止：2027/01/25 10:00（台北時間），到期後無法領取。');
     expect(data.copy['zh-TW'].ended).toBe('2026/12/25 – 2027/01/25');
     expect(data.copy.en.upcoming[1]).toBe('REBOUND: Elemental Fighter: 3,000 Sparks, fighter revive ×1, 1-hour double loot card ×1. Approximate listed item value: NT$150. No cash value.');
     expect(JSON.stringify(data)).not.toMatch(/deliveryKey|gift-christmas|projectId|railway|approval|frozenSha256/);
@@ -423,31 +422,30 @@ describe('published portfolio data', () => {
     expect(validateCampaign(campaign, { games })).toEqual([]);
     for (const locale of copy.LOCALES) {
       const lines = data.copy[locale].eligibilityEnded;
-      expect(lines).toHaveLength(7);
+      expect(lines).toHaveLength(5);
       expect(lines[0]).toContain('2027/01/01 10:00');
       expect(lines).toContain(campaign.copy[locale].deadline);
       for (const game of campaign.copy[locale].games) {
         expect(lines.join('\n')).toContain(game.line);
         if (game.note) expect(lines.join('\n')).not.toContain(game.note);
       }
-      expect(lines.slice(-2)).toEqual(data.copy[locale].active.slice(-2));
+      expect(lines.at(-1)).toBe(data.copy[locale].active.at(-1));
     }
   });
-  test('verified receipts appear as delivery counts, never as claim counts', () => {
-    const [data] = build.buildPublicData([withReceipts(approvedChristmas())]);
-    expect(data.copy['zh-TW'].active.slice(4)).toEqual([
-      '領取截止：2027/01/25 10:00（台北時間），到期後無法領取。',
-      '《REBOUND：元素戰機》已寄出 150 封（2026/12/25 10:07 核對）；這是寄送數，不代表領取數。',
-      '《活字戰紀：雙城烽火》已寄出 1,234 封（2026/12/25 10:08 核對）；這是寄送數，不代表領取數。'
-    ]);
-    expect(data.copy['zh-TW'].ended).toBe('2026/12/25 – 2027/01/25｜共寄出 1,384 封');
-    expect(data.copy.en.active[5]).toBe('REBOUND: Elemental Fighter: 150 mails delivered (verified 2026/12/25 10:07). This is a delivery count, not a claim count.');
+  // 寄出幾封是我們自己的紀錄，玩家用不到：回條寫進活動檔之後，公告一個字都不變。
+  test('receipts never add a line to the running announcement, in any language', () => {
+    const [before] = build.buildPublicData([approvedChristmas()]);
+    const [after] = build.buildPublicData([withReceipts(approvedChristmas())]);
+    for (const locale of copy.LOCALES) {
+      for (const state of ['upcoming', 'active', 'eligibilityEnded']) expect(after.copy[locale][state]).toEqual(before.copy[locale][state]);
+      expect(after.copy[locale].active).toHaveLength(5);
+    }
+    expect(after.copy['zh-TW'].ended).toBe('2026/12/25 – 2027/01/25｜共寄出 1,384 封');
   });
   test('a later receipt for the same game replaces the earlier one', () => {
     const campaign = withReceipts(approvedChristmas());
     campaign.receipts.push({ gameId: 'rebound', verifiedAt: '2027-01-01T02:10:00.000Z', mails: 163, claimed: 40, final: true });
     const [data] = build.buildPublicData([campaign]);
-    expect(data.copy['zh-TW'].active[5]).toContain('已寄出 163 封（2027/01/01 10:10 核對）');
     expect(data.copy['zh-TW'].ended).toContain('共寄出 1,397 封');
   });
   test('the campaigns that ran before this tool keep their published record', () => {
