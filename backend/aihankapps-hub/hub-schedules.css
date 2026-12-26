@@ -32,7 +32,9 @@
 .ags .ags-retry{margin-left:8px;color:#93c5fd}
 .ags-foot{padding:14px 16px;border:1px solid var(--ag-line);border-radius:12px;color:var(--ag-ink-2);font-size:14px;line-height:1.8}
 .ags-foot p{margin:0}.ags-foot p+p{margin-top:8px}.ags-foot b{color:var(--ag-ink)}.ags-foot span{display:inline-block}
-@media (max-width:900px){
+/* 看這一區自己有多寬，不看視窗：雙頁面時視窗很寬、這一區只有一半 */
+.ags-host{container-type:inline-size}
+@container (max-width:860px){
   .ags{padding:16px 12px}
   .ags h2{font-size:22px}
   .ags-head{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
