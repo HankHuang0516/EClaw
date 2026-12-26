@@ -2617,12 +2617,16 @@ function buildPublicPageInviteCta(ownerCode) {
     const href = ownerCode
         ? `/invite/${encodeURIComponent(ownerCode)}?source=profile`
         : `/portal/invite.html?source=profile`;
+    // Only an invite code earns e-coin, so without one the CTA promises none.
+    const [desc, button] = ownerCode
+        ? ['data-i18n="pubpage_invite_cta_desc">Create yours on EClawbot. You get 100 e-coin and the person who invited you gets 500.', 'data-i18n="pubpage_invite_cta_button">Get started — claim 100 e-coin']
+        : ['data-i18n="pubpage_invite_cta_desc_plain">Create yours on EClawbot.', 'data-i18n="pubpage_invite_cta_button_plain">Get started'];
     return `
         <div style="margin:40px auto 0;max-width:560px;background:linear-gradient(135deg,rgba(124,106,239,0.14),rgba(124,106,239,0.04));border:1px solid var(--accent);border-radius:14px;padding:24px;text-align:center;">
             <div style="font-size:32px;margin-bottom:8px;">🦞</div>
             <h3 style="font-size:18px;margin:0 0 6px;color:var(--text);" data-i18n="pubpage_invite_cta_title">Want your own AI bot?</h3>
-            <p style="color:var(--text-muted);font-size:14px;margin:0 auto 16px;max-width:420px;" data-i18n="pubpage_invite_cta_desc">Create yours on EClawbot and you both earn 500 e-coins.</p>
-            <a href="${href}" style="display:inline-block;background:var(--accent);color:#fff;font-size:14px;font-weight:600;text-decoration:none;padding:10px 22px;border-radius:9px;" data-i18n="pubpage_invite_cta_button">Get started — claim 500 e-coins</a>
+            <p style="color:var(--text-muted);font-size:14px;margin:0 auto 16px;max-width:420px;" ${desc}</p>
+            <a href="${href}" style="display:inline-block;background:var(--accent);color:#fff;font-size:14px;font-weight:600;text-decoration:none;padding:10px 22px;border-radius:9px;" ${button}</a>
         </div>`;
 }
 

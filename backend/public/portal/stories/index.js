@@ -9,22 +9,24 @@
         }[c]));
     }
 
-    function renderEmpty(msg) {
-        grid.innerHTML = `<div class="st-empty">${esc(msg)}</div>`;
+    // data-i18n keeps the text in step with the language; the text itself is the English fallback.
+    const text = (key, fallback) => key ? `data-i18n="${esc(key)}">${esc(i18n.t(key, fallback))}` : `>${esc(fallback)}`;
+
+    function renderEmpty() {
+        grid.innerHTML = `<div class="st-empty" ${text('stories_load_failed', 'This did not load. Reload the page.')}</div>`;
     }
 
     function renderCases(cases) {
         if (!Array.isArray(cases) || cases.length === 0) {
-            renderEmpty('No published case studies yet — be the first.');
+            renderEmpty();
             return;
         }
         grid.innerHTML = cases.map(c => `
             <a class="st-card" href="/portal/stories/${esc(c.slug)}">
-                ${c.tag ? `<div class="st-card-tag">${esc(c.tag)}</div>` : ''}
-                <h2 class="st-card-title">${esc(c.title || c.slug)}</h2>
-                ${c.summary ? `<p class="st-card-sub">${esc(c.summary)}</p>` : ''}
+                <h2 class="st-card-title" ${text(c.titleKey, c.title || c.slug)}</h2>
+                ${c.summary ? `<p class="st-card-sub" ${text(c.summaryKey, c.summary)}</p>` : ''}
                 <div class="st-card-foot">
-                    <span>${esc(c.persona || '')}</span>
+                    <span ${text('stories_case_read', 'Read the full story')}</span>
                     <span>${esc(c.publishedAt || '')}</span>
                 </div>
             </a>
@@ -35,13 +37,13 @@
         try {
             const r = await fetch('/portal/stories/cases/index.json', { credentials: 'omit' });
             if (!r.ok) {
-                renderEmpty('Could not load story index.');
+                renderEmpty();
                 return;
             }
             const data = await r.json();
             renderCases(data.cases || []);
         } catch (e) {
-            renderEmpty(`Failed to load: ${e.message}`);
+            renderEmpty();
         }
     })();
 })();

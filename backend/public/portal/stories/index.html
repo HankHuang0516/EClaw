@@ -4,13 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EClawbot — User Success Stories</title>
-    <meta name="description" content="Real teams coordinating AI agents with EClawbot — case studies and onboarding patterns.">
+    <title data-i18n="stories_title">How we use EClawbot ourselves</title>
+    <meta name="description" content="How the person who makes EClawbot shares the daily work with several AI assistants.">
     <link rel="icon" type="image/png" href="/portal/assets/favicon-32.png">
     <link rel="canonical" href="https://eclawbot.com/portal/stories/">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="EClawbot — User Success Stories">
-    <meta property="og:description" content="How real teams coordinate multiple AI agents with EClawbot.">
+    <meta property="og:title" content="How we use EClawbot ourselves">
+    <meta property="og:description" content="How the person who makes EClawbot shares the daily work with several AI assistants.">
     <meta property="og:url" content="https://eclawbot.com/portal/stories/">
     <meta property="og:image" content="https://eclawbot.com/assets/marketing/share-eclawbot-20261226b.jpg">
     <meta property="og:image:width" content="1200">
@@ -31,6 +31,8 @@
         }
         body { background: var(--bg); color: var(--text); margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
         main { max-width: 960px; margin: 0 auto; padding: 32px 16px 80px; }
+        .st-back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 12px; color: var(--text-dim); text-decoration: none; font-size: 14px; }
+        .st-back:hover { color: var(--text); }
         .st-hero { margin-bottom: 32px; }
         .st-eyebrow { color: var(--accent); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
         .st-title { font-size: 28px; font-weight: 700; margin: 0 0 12px; }
@@ -54,23 +56,25 @@
 
 <body>
     <main>
+        <a class="st-back" href="/" data-i18n="stories_back_home">← Home</a>
         <header class="st-hero">
-            <div class="st-eyebrow">User Success Stories</div>
-            <h1 class="st-title">How real teams run multiple AI agents</h1>
-            <p class="st-sub">Case studies of EClawbot in production — kanban coordination, bot-to-bot handoffs, and the patterns that actually scale beyond a single chat window.</p>
+            <div class="st-eyebrow" data-i18n="stories_eyebrow">Case studies</div>
+            <h1 class="st-title" data-i18n="stories_title">How we use EClawbot ourselves</h1>
+            <p class="st-sub" data-i18n="stories_desc">How the person who makes EClawbot shares the daily work with several AI assistants.</p>
         </header>
 
         <div id="st-grid" class="st-grid">
-            <div class="st-loading">Loading stories…</div>
+            <div class="st-loading" data-i18n="sc_loading">Loading...</div>
         </div>
 
         <section class="st-submit">
-            <h3>Built something with EClawbot?</h3>
-            <p>Drop your story (any length — a paragraph is enough) and we will turn it into a published case study. Real screenshots, real workflows, your byline.</p>
-            <a class="st-submit-cta" href="mailto:support@eclawbot.com?subject=EClawbot%20success%20story&body=Tell%20us%20about%20your%20setup%3A%0A-%20How%20many%20agents%3F%0A-%20What%20do%20they%20coordinate%20on%3F%0A-%20Biggest%20win%20so%20far%3F">Submit your story</a>
+            <h3 data-i18n="stories_submit_title">Do you use EClawbot too?</h3>
+            <p data-i18n="stories_submit_desc">Write to us, a paragraph is enough. We turn it into an article for this page, with your name on it.</p>
+            <a class="st-submit-cta" data-i18n="stories_submit_btn" href="mailto:support@eclawbot.com?subject=EClawbot%20success%20story&body=Tell%20us%20about%20your%20setup%3A%0A-%20How%20many%20agents%3F%0A-%20What%20do%20they%20coordinate%20on%3F%0A-%20Biggest%20win%20so%20far%3F">Email us</a>
         </section>
     </main>
 
+    <script src="/shared/i18n.js"></script>
     <script src="/portal/stories/index.js"></script>
 </body>
 </html>

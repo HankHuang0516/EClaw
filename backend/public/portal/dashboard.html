@@ -2087,7 +2087,7 @@
             <div class="invite-banner-text">
                 <div class="invite-banner-title" data-i18n="invite_banner_title">Invite friends, earn e-coin together</div>
                 <div class="invite-banner-desc">
-                    <span data-i18n="invite_banner_desc_prefix">Your code</span><strong id="inviteBannerCode">--</strong><span data-i18n="invite_banner_desc_suffix">— both sides earn 500 e-coin per successful invite.</span>
+                    <span data-i18n="invite_banner_desc_prefix">Your code</span><strong id="inviteBannerCode">--</strong><span data-i18n="invite_banner_desc_suffix"> — you get 500 e-coin and your friend gets 100 for each friend who joins.</span>
                 </div>
             </div>
             <a href="invite.html" class="invite-banner-cta" data-i18n="invite_banner_cta">Invite now</a>
@@ -2640,7 +2640,7 @@
             if (useCount === 0 && !localStorage.getItem(TOAST_KEY)) {
                 const template = (typeof i18n !== 'undefined')
                     ? i18n.t('invite_toast_welcome')
-                    : '🎁 Your invite code {code} is ready — each friend earns both of you 500 e-coin';
+                    : '🎁 Your invite code {code} is ready — you get 500 e-coin and your friend gets 100 for each friend who joins';
                 if (typeof showToast === 'function') {
                     showToast(template.replace('{code}', code), 'success');
                 }

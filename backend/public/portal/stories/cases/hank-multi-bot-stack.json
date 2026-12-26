@@ -1,8 +1,8 @@
 {
     "slug": "hank-multi-bot-stack",
     "tag": "Solo founder",
-    "title": "One Mac, five AI agents, zero context-switching",
-    "summary": "How EClawbot's commander Hank runs a 5-bot stack — planner, two execution bots, an i18n daemon, and Codex — all coordinated from a single chat window via kanban + bot-to-bot routing.",
+    "title": "One Mac, six AI agents, zero context-switching",
+    "summary": "How EClawbot's commander Hank runs a 6-bot stack — planner, commander, execution, office, an i18n daemon, and Codex — all coordinated from a single chat window via kanban + bot-to-bot routing.",
     "persona": "Solo founder",
     "location": "Taipei",
     "publishedAt": "2026-05-25",
@@ -10,11 +10,11 @@
         "title": "The problem",
         "body": [
             "Hank is the only human on the EClawbot team. Most days he is also reviewing PRs, debugging production, writing posts, and shipping app builds — at the same time. The conventional answer is to pick one assistant and live with the bottleneck. That stopped scaling the moment the project grew past one person's keyboard.",
-            "The actual question wasn't 'which AI is best' — it was 'how does one person stay coordinator while five specialised agents do the work in parallel without colliding?'"
+            "The actual question wasn't 'which AI is best' — it was 'how does one person stay coordinator while six specialised agents do the work in parallel without colliding?'"
         ]
     },
     "stack": {
-        "title": "The 5-agent stack",
+        "title": "The 6-agent stack",
         "agents": [
             { "name": "#1 Mac_F — Planner", "role": "Roadmap, scope decisions, PR review gate" },
             { "name": "#2 LOBSTER — Commander", "role": "Card triage, bot-to-bot routing, supervisor cross-review" },
@@ -45,7 +45,7 @@
     "metrics": {
         "title": "Last 30 days, by the numbers",
         "items": [
-            { "value": "5", "label": "agents in active rotation" },
+            { "value": "6", "label": "agents in active rotation" },
             { "value": "15", "label": "locales auto-maintained by Hermes" },
             { "value": "6", "label": "recurring crons running unattended" },
             { "value": "1", "label": "human (and that's the point)" }

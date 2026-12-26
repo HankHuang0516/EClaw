@@ -90,7 +90,7 @@ describe('menu on pages that need no login', () => {
 
 describe('login page', () => {
     const html = read('index.html');
-    const script = html.slice(html.indexOf('const RETURN_PAGES = {'), html.indexOf('// Check URL params'));
+    const script = html.slice(html.indexOf('let termsAccepted = false;'), html.indexOf('// Check URL params'));
     const run = (search, language = 'zh-TW') => {
         const banner = { textContent: '', style: { display: 'none' } };
         const window = { location: { search, replace: to => { window.wentTo = to; } } };
@@ -107,6 +107,7 @@ describe('login page', () => {
         [from('no_token', '/portal/my-rentals.html'), 'zh-CN', '先登录才能打开“我的租赁”', '/portal/my-rentals.html'],
         [from('no_token', '/portal/settings.html#x'), 'en-US', 'Log in first to open Settings', '/portal/settings.html#x'],
         [from('no_token', '/portal/feedback.html'), 'zh-TW', '請登入後繼續', '/portal/feedback.html'],
+        [from('no_token', '/portal/invite.html?redeem=ABCD23'), 'zh-TW', '朋友邀請你來 EClawbot，註冊後你會拿到 100 e幣', '/portal/invite.html?redeem=ABCD23'],
         [from('comment', '/portal/community.html?bot=abc'), 'zh-TW', '先登入才能留言', '/portal/community.html?bot=abc'],
         [from('token_expired', '/portal/kanban.html'), 'zh-TW', '登入已過期，請重新登入', '/portal/kanban.html'],
         ['?return_to=' + encodeURIComponent('/portal/info.html'), 'zh-TW', null, 'dashboard.html'],
@@ -119,7 +120,7 @@ describe('login page', () => {
     });
     test('every page that sends visitors to log in is on the list, with a name that exists', () => {
         const { TRANSLATIONS } = loadI18n();
-        const list = vm.runInNewContext(script.slice(0, script.indexOf('// \'/portal/chat')) + '; RETURN_PAGES');
+        const list = vm.runInNewContext(script.slice(script.indexOf('const RETURN_PAGES = {'), script.indexOf('// \'/portal/chat')) + '; RETURN_PAGES');
         const senders = pages.filter(f => /await checkAuth\(\)/.test(read(f))).map(f => f.replace('.html', ''));
         expect(senders.length).toBeGreaterThan(15);
         expect(senders.filter(name => !(name in list))).toEqual([]);

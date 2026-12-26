@@ -785,6 +785,9 @@
 
         function translateRedeemError(code) {
             const map = {
+                'Invalid invite code': tt('inv_error_not_found', 'Invalid invite code.'),
+                'Invite code already used': tt('inv_error_already', 'This code has already been used.'),
+                'Cannot redeem your own invite code': tt('inv_error_self', 'You cannot use your own invite code.'),
                 'self_invite': tt('inv_error_self', 'You cannot use your own invite code.'),
                 'self_invite_forbidden': tt('inv_error_self', 'You cannot use your own invite code.'),
                 'invite_code_already_used': tt('inv_error_already', 'This code has already been used.'),
@@ -817,6 +820,7 @@
             try {
                 const data = await apiCall('POST', '/api/invite/redeem', { code });
                 if (data?.success) {
+                    forgetInviteCode();
                     const walletRewards = data.wallet_rewards || {};
                     const inviteeReward = data.inviteeRewardEcoin
                         ?? data.invitee_reward_ecoin
@@ -850,7 +854,16 @@
                     const translated = translateRedeemError(err);
                     showToast(translated || err, 'error');
                 }
-            } catch (err) { showToast(err.message || 'Failed', 'error'); }
+            } catch (err) {
+                const refused = translateRedeemError(err.message);
+                if (refused) forgetInviteCode();
+                showToast(refused || err.message || 'Failed', 'error');
+            }
+        }
+
+        // Login brings people back here for as long as this is set, so drop it once the code has been dealt with.
+        function forgetInviteCode() {
+            try { localStorage.removeItem('pendingInviteCode'); } catch (_) {}
         }
 
         /* ── K-Value Tracker (§7 k-Value Metric) ── */
