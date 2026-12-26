@@ -409,4 +409,12 @@ describe('#1113 內部檢討', () => {
     expect(r.status).toBe(403);
     expect(JSON.stringify(publicRows)).not.toContain('成員4位');
   });
+  test('前端：台北時間、標題白話、沒寫過寫還沒有進度', () => {
+    const js = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-coop-admin.js'), 'utf8');
+    expect(js).toContain("timeZone: 'Asia/Taipei'");
+    expect(js).toContain('muse-1 各項進度（只有內部看得到）');
+    expect(js).toContain('還沒有進度');
+    expect(js).not.toContain('各類別動態進度');
+    expect(js).not.toContain("+ ' UTC'");
+  });
 });
