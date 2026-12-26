@@ -185,6 +185,13 @@
         border-color: rgba(88, 117, 95, 0.5);
       }
 
+      .portfolio-traffic-summary { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin-top: 18px; color: #425849; font-size: 14px; }
+      .portfolio-traffic-summary strong { display: inline-block; min-width: 1.9em; }
+      .portfolio-traffic-summary strong[data-total] { min-width: 3.3em; }
+      .portfolio-traffic-summary small { display: grid; color: #6d716a; font-size: 12px; }
+      .portfolio-traffic-summary small > span { grid-area: 1 / 1; }
+      .portfolio-traffic-summary [data-size] { visibility: hidden; padding-inline-end: 3em; }
+
       .topline {
         margin-top: 20px;
         display: grid;
@@ -571,6 +578,8 @@
           <section>
             <h1>我的APP作品集</h1>
             <div class="chips" id="categoryChips"></div>
+            <!-- 瀏覽次數由 portfolio-analytics.js 填。先放在這裡、佔好最長那句的高度，讀到、讀不到或很慢，下面都不會被推動 -->
+            <div class="portfolio-traffic-summary" id="portfolio-traffic-summary"><span><span data-today-label>今日瀏覽</span> <strong data-today>--</strong></span><span><span data-total-label>累計瀏覽</span> <strong data-total>--</strong></span><small><span data-size aria-hidden="true">台灣時間 {date} · 瀏覽次數，非不重複人數</span><span data-note>統計載入中</span></small></div>
           </section>
           <section>
             <section class="stats" id="stats"></section>
@@ -1497,7 +1506,7 @@
     </script>
     <script src="gift-campaigns.js?v=6252df4f7e13"></script>
     <script src="gift-sidebar.js?v=gift-store-links-20261225-i18n1069c"></script>
-    <script src="community-v6.js?v=1226b"></script>
+    <script src="community-v6.js?v=1226c"></script>
     <script src="./coop-leaderboard/coop-i18n.js?v=1226m"></script>
     <div class="portfolio-shortcuts">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->

@@ -14,14 +14,13 @@
   let catalog = window.AIHANK_APP_CATALOG?.apps || (typeof appList !== 'undefined' ? appList : []);
   let data = null;
   let fetching = false;
+  let asked = false; // the first answer (or failure) is in
   let refreshTimer;
   const pending = new Map();
   const displays = new Map();
   const eye = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
   const style = document.createElement('style');
   style.textContent = `
-    .portfolio-traffic-summary{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:18px;color:#425849;font-size:14px}
-    .portfolio-traffic-summary small{color:#6d716a;font-size:12px}
     .card.has-traffic::after{display:none!important}
     .card.has-traffic .card-head{position:relative;display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:16px;min-height:0;padding-right:0}
     .card.has-traffic .guide-actions{position:static;grid-column:1/-1;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:7px;z-index:6}
@@ -50,9 +49,9 @@
       summary.querySelector('[data-total]').textContent = count(data?.site.total);
       summary.querySelector('[data-today-label]').textContent = t('今日瀏覽');
       summary.querySelector('[data-total-label]').textContent = t('累計瀏覽');
-      summary.querySelector('small').textContent = data
+      summary.querySelector('[data-note]').textContent = data
         ? t('台灣時間 {date} · 瀏覽次數，非不重複人數').replace('{date}', data.day) + (production ? '' : ' · ' + t('本機預覽不計數'))
-        : t('統計暫不可用，稍後重試');
+        : t(asked ? '統計暫不可用，稍後重試' : '統計載入中');
     }
     for (const [id, entries] of displays) {
       const value = data?.apps[id];
@@ -75,7 +74,7 @@
       if (!response.ok || value.success !== true || value.schemaVersion !== 1) throw new Error('Unavailable');
       data = value;
     } catch { data = null; }
-    finally { fetching = false; render(); }
+    finally { fetching = false; asked = true; render(); }
   }
   function scheduleRefresh() {
     clearTimeout(refreshTimer);
@@ -116,10 +115,8 @@
       const summary = document.createElement('div');
       summary.id = 'portfolio-traffic-summary';
       summary.className = 'portfolio-traffic-summary';
-      summary.innerHTML = '<span><span data-today-label></span> <strong data-today>--</strong></span><span><span data-total-label></span> <strong data-total>--</strong></span><small></small>';
-      summary.querySelector('[data-today-label]').textContent = t('今日瀏覽');
-      summary.querySelector('[data-total-label]').textContent = t('累計瀏覽');
-      summary.querySelector('small').textContent = t('統計載入中');
+      summary.innerHTML = '<span><span data-today-label></span> <strong data-today>--</strong></span><span><span data-total-label></span> <strong data-total>--</strong></span><small><span data-size aria-hidden="true"></span><span data-note></span></small>';
+      summary.querySelector('[data-size]').textContent = t('台灣時間 {date} · 瀏覽次數，非不重複人數'); // keeps the room for the longest note
       title.parentElement.appendChild(summary);
     }
     for (const card of document.querySelectorAll('.card, .app-card')) {
