@@ -14,11 +14,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // 畫面、明細、選單、搜尋共用一份瀏覽紀錄：一層一筆，返回一次退一層。
+// 嵌在介紹頁時，有東西打開或關掉會告訴外頁，外頁才能把整個框捲到工具列下面。
 const HISTORY_HOOK = `
 function guideRoute(){const s=(window.history.state||{}).guide||{};return{view:ld(),layer:s.layer||"",id:s.id||"",wave:s.wave||null}}
 function useGuideHistory(){
 const[route,setRoute]=il.useState(guideRoute),closing=il.useRef(!1),toTop=il.useRef(!1);
 il.useEffect(()=>{const sync=()=>{closing.current=!1;setRoute(guideRoute());toTop.current&&(toTop.current=!1,setTimeout(()=>window.scrollTo({top:0,behavior:"instant"}),0))};window.addEventListener("popstate",sync);window.addEventListener("hashchange",sync);return()=>{window.removeEventListener("popstate",sync);window.removeEventListener("hashchange",sync)}},[]);
+const layered=route.layer!=="";
+il.useEffect(()=>{window.parent!==window&&window.parent.postMessage({guideLayer:layered},window.location.origin)},[layered]);
 const write=(replace,next)=>{const state=next.layer||next.wave?{guide:{layer:next.layer,id:next.id,wave:next.wave}}:null,url=next.view===ld()?void 0:"#"+next.view;replace?window.history.replaceState(state,"",url):window.history.pushState(state,"",url);setRoute(next)};
 const close=()=>{if(closing.current||!guideRoute().layer)return;closing.current=!0;window.history.back();setTimeout(()=>{closing.current&&(closing.current=!1,write(!0,{...guideRoute(),layer:"",id:""}))},800)};
 const open=(layer,id="")=>{const now=guideRoute();now.layer===layer&&now.id===id||write(!1,{...now,layer,id})};
@@ -48,6 +51,10 @@ const JS = [
   // 4. 圖：縮小、webp、滑到才載；拿掉對不上的版本號
   ['f.id==="Quickstring"?"./assets/items/quickstring.png":`./assets/items/${f.id}.png`', '`./assets/items/${f.id}.webp`'],
   ['c.jsx("img",{src:od(D),alt:"",onError:', 'c.jsx("img",{src:od(D),alt:"",width:100,height:100,loading:"lazy",decoding:"async",onError:'],
+  // 英雄卡片只放靜態圖，動圖等點開明細才載；載好之前先墊著同一張靜態圖
+  ['function md(f){', 'function heroStill(f){return md(f).replace(/gif$/,"webp")}function md(f){'],
+  ['src:md(y),alt:`${y.name}待機、行走與攻擊動畫`,loading:"lazy"', 'src:heroStill(y),alt:y.name,width:256,height:256,loading:"lazy",decoding:"async"'],
+  ['src:md(f),alt:`${f.name}待機、行走與攻擊動畫`', 'src:md(f),style:{background:`#fff url(${heroStill(f)}) center/contain no-repeat`},alt:`${f.name}待機、行走與攻擊動畫`'],
   ['`./assets/units/${f.id}.png`', '`./assets/units/${f.id}.webp`'],
   ['./assets/app-icon.png', './assets/app-icon-192.png', 3],
   // 戰場圖先留好高度，返回總覽時才不會因為圖還沒到而捲錯位置
