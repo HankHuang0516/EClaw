@@ -97,6 +97,23 @@ test('the links of the guide follow the chosen language and keep their address',
     for (const [, k, built] of lines) for (const l of LANGS) expect([l, k, href(T[l][k])]).toEqual([l, k, href(built)]);
 });
 
+test('no page says that an official bot can be bought: no plan is sold any more', () => {
+    const cost = ['landing_faq_a6', 'faq_a_free', 'cmp_eclaw_cost_desc'];
+    const officialBot = /official bot|官方 ?(機器人|机器人|bot)|公式ボット|공식 봇|บอททางการ|bot chính thức|bot (resmi|rasmi)|bot oficial|bot officiel|offizieller Bot|आधिकारिक बॉट|البوت الرسمي|بوتًا رسمي/i;
+    for (const l of LANGS) for (const k of cost) expect([l, k, officialBot.test(T[l][k])]).toEqual([l, k, false]);
+    for (const p of ['landing.html', 'portal/info.html', 'portal/compare.html']) expect(read(p)).not.toMatch(/dedicated official bot/i);
+});
+
+test('the roadmap lines follow the chosen language and keep their links', () => {
+    const html = read('portal/roadmap.html');
+    expect(html).not.toContain('data-i18n="[html]');
+    for (const l of LANGS) {
+        expect([l, T[l].roadmap_banner_user_view]).toEqual([l, expect.stringMatching(/<a href="info\.html#guide\/passive-income">[^<]+<\/a>/)]);
+        expect(T[l].rm_hermes_done_daemon).toMatch(/SPEC-bridge-refactor\.md<\/a>.*API-bridge-http-daemon\.md<\/a>/);
+        expect(T[l].rm_hermes_done_selfcheck).toContain('<code>stuck_prompt</code>');
+    }
+});
+
 test('the guide page title uses the menu name in the chosen language', () => {
     const js = read('portal/shared/info.js');
     expect(js).toContain('seoTitle(key, meta.title)');
