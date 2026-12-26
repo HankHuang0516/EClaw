@@ -39,3 +39,5 @@
 .coop-halt p { margin: 0 0 10px; }
 .coop-halt .coop-card { margin: 0 0 10px; }
 .coop-unhalt { display: block; min-height: 56px; margin-top: 10px; padding: 0 16px; border: 1px solid var(--line, #ccc); border-radius: 10px; background: var(--surface, #fff); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.coop-halt .coop-rename-msg { margin: 10px 0 0; }
+.coop-toggle { padding: 0 14px; }
