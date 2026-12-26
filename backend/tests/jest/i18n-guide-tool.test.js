@@ -156,3 +156,104 @@ describe('Codex Channel guide page has no hardcoded Chinese', () => {
         }
     });
 });
+
+// ── No hardcoded Chinese anywhere in the guide (board #1186) ─────────────────
+// Every Chinese string in info.html — prose, code blocks, flowcharts and
+// alt/title/placeholder attributes — must sit behind a data-i18n* key so
+// switching language never leaves Chinese behind. Script/style/comments are
+// not shown to readers and are excluded. An <input data-i18n> has its
+// placeholder translated by the i18n apply() handler.
+describe('whole guide has no hardcoded Chinese', () => {
+    const loadI18n = require('./helpers/load-i18n');
+    const LANGS = ['en', 'zh', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'fr', 'es', 'de', 'pt', 'ms', 'hi', 'ar'];
+    const HAN = /[㐀-鿿]/;
+    const html = fs.readFileSync(path.join(__dirname, '../../public/portal/info.html'), 'utf8');
+    const { TRANSLATIONS } = loadI18n();
+
+    function uncoveredChinese(source) {
+        const blank = m => m.replace(/[^\n]/g, ' ');
+        const clean = source
+            .replace(/<script\b[\s\S]*?<\/script>/g, blank)
+            .replace(/<style\b[\s\S]*?<\/style>/g, blank)
+            .replace(/<!--[\s\S]*?-->/g, blank);
+        const lineAt = pos => clean.slice(0, pos).split('\n').length;
+        const stack = [];
+        const uncovered = [];
+        let pos = 0;
+        for (const tok of clean.split(/(<[^>]+>)/)) {
+            const start = pos;
+            pos += tok.length;
+            if (!tok) continue;
+            if (tok.startsWith('<')) {
+                if (tok.startsWith('</')) {
+                    const name = tok.slice(2).split(/[\s>]/)[0].toLowerCase();
+                    for (let i = stack.length - 1; i >= 0; i--) {
+                        if (stack[i].name === name) { stack.length = i; break; }
+                    }
+                    continue;
+                }
+                if (tok.startsWith('<!')) continue;
+                const name = (tok.match(/^<([a-zA-Z0-9-]+)/) || [])[1];
+                if (!name) continue;
+                for (const m of tok.matchAll(/\b(alt|title|placeholder|aria-label)="([^"]*)"/g)) {
+                    if (!HAN.test(m[2])) continue;
+                    const covered = new RegExp(`data-i18n-${m[1]}=`).test(tok)
+                        || (m[1] === 'placeholder' && /data-i18n=/.test(tok));
+                    if (!covered) uncovered.push(`${lineAt(start)} ${m[1]}="${m[2]}"`);
+                }
+                if (!/^(img|br|hr|input|meta|link|source)$/.test(name) && !tok.endsWith('/>')) {
+                    stack.push({ name, covered: /data-(mermaid-)?i18n/.test(tok) });
+                }
+            } else if (HAN.test(tok) && !stack.some(el => el.covered)) {
+                uncovered.push(`${lineAt(start)} ${tok.trim().replace(/\s+/g, ' ').slice(0, 80)}`);
+            }
+        }
+        return uncovered;
+    }
+
+    test('no Chinese outside data-i18n elements in the whole guide', () => {
+        expect(uncoveredChinese(html)).toEqual([]);
+    });
+
+    test('the check itself can fail on uncovered Chinese', () => {
+        expect(uncoveredChinese('<div><p>中文</p><span data-i18n="x">中文</span></div>')).toHaveLength(1);
+        expect(uncoveredChinese('<img alt="截圖">')).toHaveLength(1);
+        expect(uncoveredChinese('<img alt="截圖" data-i18n-alt="x">')).toEqual([]);
+    });
+
+    test('keys added for board #1186 exist in all 15 languages', () => {
+        const keys = ["guide_agentcard_example_cap_logistics", "guide_agentcard_example_cap_orders", "guide_agentcard_example_cap_recommend", "guide_agentcard_example_desc", "guide_agentcard_example_tag_ecommerce", "guide_agentcard_example_tag_support", "guide_bridge_terminal_name", "guide_cc_health_comment_expected", "guide_cc_health_comment_fakechat", "guide_cc_tmux_comment_consent", "guide_cc_tmux_comment_session1", "guide_cc_tmux_comment_sleep", "guide_channel_api_comment_bind", "guide_channel_api_comment_message", "guide_channel_api_comment_register", "guide_channel_api_comment_unregister", "guide_channel_config_entity_comment", "guide_channel_config_name_comment", "guide_channel_config_name_example", "guide_channel_config_url_example", "guide_comment_response", "guide_comment_response_slashes", "guide_crossdevice_example_preinject", "guide_crossdevice_example_reject", "guide_ec_catalog_example", "guide_ec_conv_customer", "guide_envvars_flow", "guide_gk_example_forbidden_ads", "guide_gk_example_forbidden_free", "guide_gk_example_forbidden_scam", "guide_gps_example_restaurant", "guide_hermes_bind_steps", "guide_hermes_comment_deliver", "guide_hermes_comment_env", "guide_hermes_comment_keychain_after", "guide_hermes_comment_or", "guide_hermes_comment_tunnel_names", "guide_hermes_comment_tunnel_output", "guide_hermes_key_placeholder", "guide_hermes_start_steps", "guide_hermes_teardown_steps", "guide_hermes_token_placeholder", "guide_identity_example_boundaries", "guide_identity_example_instructions", "guide_identity_example_role", "guide_identity_example_tone", "guide_kanban_example_comment", "guide_kanban_example_title", "guide_mdone_td_completed_at", "guide_mention_example_ask_bob", "guide_mention_name_designer", "guide_mention_name_engineer", "guide_mention_name_stock", "guide_mg_agent_artist", "guide_mg_agent_commander", "guide_mg_agent_designer", "guide_mg_agent_qa", "guide_mg_sched_daily", "guide_mg_sched_every_10h", "guide_mg_sched_every_19h", "guide_mg_sched_every_2h", "guide_mg_sched_pipeline_check", "guide_mg_sched_qa_playtest", "guide_mg_sched_self_improve", "guide_mg_sched_self_improve_art", "guide_mission_overview_alt", "guide_notes_td_categories", "guide_remote_example_flow", "guide_remote_td_per_binding", "guide_rules_td_enabled", "guide_schedule_alt", "guide_skills_td_url", "guide_soul_td_active", "guide_soul_td_templates", "guide_usecase_rotate_comment_api", "guide_voice_code_comment_reply", "guide_voice_code_comment_send", "guide_voice_code_comment_tts", "guide_voice_example_text", "guide_voice_flow_steps", "guide_channel_config_key_example", "guide_hermes_comment_bearer", "guide_cc_arch_flow", "guide_cc_approval_flow", "guide_hermes_flow", "guide_mg_mermaid_flow", "guide_bridge_mermaid_flow"];
+        expect(keys.length).toBeGreaterThan(0);
+        for (const key of keys) {
+            expect(html).toContain(`"${key}"`);
+            for (const lang of LANGS) {
+                expect(TRANSLATIONS[lang][key]).toBeDefined();
+            }
+        }
+    });
+
+    // apply() puts translations in with innerHTML, so a translation like
+    // "<your CF TOKEN>" is parsed as a tag and the whole placeholder
+    // vanishes from the page (board #1186, Mac review). The text a reader
+    // sees must match the translation, allowing only intended markup.
+    test('applied translations lose no visible text in any language', () => {
+        // The keys this board added (same list as the 15-language test above).
+        const listed = ["guide_agentcard_example_cap_logistics", "guide_agentcard_example_cap_orders", "guide_agentcard_example_cap_recommend", "guide_agentcard_example_desc", "guide_agentcard_example_tag_ecommerce", "guide_agentcard_example_tag_support", "guide_bridge_terminal_name", "guide_cc_health_comment_expected", "guide_cc_health_comment_fakechat", "guide_cc_tmux_comment_consent", "guide_cc_tmux_comment_session1", "guide_cc_tmux_comment_sleep", "guide_channel_api_comment_bind", "guide_channel_api_comment_message", "guide_channel_api_comment_register", "guide_channel_api_comment_unregister", "guide_channel_config_entity_comment", "guide_channel_config_name_comment", "guide_channel_config_name_example", "guide_channel_config_url_example", "guide_comment_response", "guide_comment_response_slashes", "guide_crossdevice_example_preinject", "guide_crossdevice_example_reject", "guide_ec_catalog_example", "guide_ec_conv_customer", "guide_envvars_flow", "guide_gk_example_forbidden_ads", "guide_gk_example_forbidden_free", "guide_gk_example_forbidden_scam", "guide_gps_example_restaurant", "guide_hermes_bind_steps", "guide_hermes_comment_deliver", "guide_hermes_comment_env", "guide_hermes_comment_keychain_after", "guide_hermes_comment_or", "guide_hermes_comment_tunnel_names", "guide_hermes_comment_tunnel_output", "guide_hermes_key_placeholder", "guide_hermes_start_steps", "guide_hermes_teardown_steps", "guide_hermes_token_placeholder", "guide_identity_example_boundaries", "guide_identity_example_instructions", "guide_identity_example_role", "guide_identity_example_tone", "guide_kanban_example_comment", "guide_kanban_example_title", "guide_mdone_td_completed_at", "guide_mention_example_ask_bob", "guide_mention_name_designer", "guide_mention_name_engineer", "guide_mention_name_stock", "guide_mg_agent_artist", "guide_mg_agent_commander", "guide_mg_agent_designer", "guide_mg_agent_qa", "guide_mg_sched_daily", "guide_mg_sched_every_10h", "guide_mg_sched_every_19h", "guide_mg_sched_every_2h", "guide_mg_sched_pipeline_check", "guide_mg_sched_qa_playtest", "guide_mg_sched_self_improve", "guide_mg_sched_self_improve_art", "guide_mission_overview_alt", "guide_notes_td_categories", "guide_remote_example_flow", "guide_remote_td_per_binding", "guide_rules_td_enabled", "guide_schedule_alt", "guide_skills_td_url", "guide_soul_td_active", "guide_soul_td_templates", "guide_usecase_rotate_comment_api", "guide_voice_code_comment_reply", "guide_voice_code_comment_send", "guide_voice_code_comment_tts", "guide_voice_example_text", "guide_voice_flow_steps", "guide_channel_config_key_example", "guide_hermes_comment_bearer", "guide_cc_arch_flow", "guide_cc_approval_flow", "guide_hermes_flow", "guide_mg_mermaid_flow", "guide_bridge_mermaid_flow"];
+        const decode = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+        const visible = t => decode(t.replace(/<[^>]+>/g, ''));
+        const expected = t => decode(t.replace(/<\/?(strong|code|em|br|a|span|b|i)(\s[^>]*)?>/g, ''));
+        const losses = [];
+        for (const key of listed) {
+            for (const lang of LANGS) {
+                const v = TRANSLATIONS[lang][key];
+                if (v === undefined) { losses.push(`${lang} ${key} missing`); continue; }
+                if (visible(v) !== expected(v)) losses.push(`${lang} ${key}: ${JSON.stringify(v.slice(0, 60))}`);
+            }
+        }
+        expect(losses).toEqual([]);
+        // The check itself can fail: an unescaped placeholder loses its text.
+        expect(visible('<your CF TOKEN>')).not.toBe(expected('<your CF TOKEN>'));
+        expect(visible('&lt;your CF TOKEN&gt;')).toBe(expected('&lt;your CF TOKEN&gt;'));
+    });
+});

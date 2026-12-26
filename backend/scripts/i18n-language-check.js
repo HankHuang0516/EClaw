@@ -44,6 +44,7 @@ const ALLOWED = {
     ...Object.fromEntries(['id', 'de', 'pt', 'ms'].flatMap(lang => ['kb_label_status', 'kb_auto_filter_status'].map(key => [`web.${lang}.${key}`, 'the word is "Status" there too']))),
     'web.*.settings_device_id': 'the guides and the sign-in form call it Device ID too', 'web.*.settings_device_secret': 'the guides and the sign-in form call it Device Secret too',
     'web.de.kb_tab_screenshots': 'the German word',
+    'web.fr.guide_hermes_comment_or': 'the word for "or" is "ou" in both', 'web.pt.guide_hermes_comment_or': 'the word for "or" is "ou" in both',
     'web.ar.info_guide_passive_income_solution_li2': 'price wording', 'web.ar.info_guide_why_eclaw_b5_desc': 'price wording',
 };
 
