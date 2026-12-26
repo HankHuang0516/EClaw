@@ -360,7 +360,7 @@
             html += `<div class="test-item" onclick="this.classList.toggle('open')">
                 <div class="test-num">${i + 1}</div>
                 <span class="test-name">${t.name}</span>
-                <span class="test-pts">${t.pts}pt</span>
+                <span class="test-pts">${i18n.t('arena_points', { n: t.pts }, `${t.pts} pts`)}</span>
                 <span class="test-arrow">&#x25B8;</span>
                 <div class="test-detail"><div class="test-detail-inner">${t.desc}${refLink ? '<br>' + refLink : ''}</div></div>
             </div>`;

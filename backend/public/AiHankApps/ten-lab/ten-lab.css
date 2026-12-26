@@ -172,7 +172,8 @@ button.dot{cursor:pointer}
 /* 手機橫放放不下圓點和按鈕：請孩子把手機轉直（樣子比照國小版）。只看觸控的矮螢幕，平板和電腦不會出現。 */
 .rotate{display:none}
 .rotateCard{width:min(94vw,400px);padding:20px 24px;text-align:center}
-.rotateCard h2{margin:10px 0 0;font-size:28px;color:#1d2b3a}
+.rotateCard h2{margin:10px 0 14px;font-size:28px;color:#1d2b3a}
+.rotateCard button{padding:8px 28px;font-size:22px}
 @media(orientation:landscape) and (max-height:499px) and (pointer:coarse){
  .rotate{display:grid;place-items:center;position:fixed;inset:0;z-index:50;background:rgba(56,43,33,.73)}
  .app{visibility:hidden}
