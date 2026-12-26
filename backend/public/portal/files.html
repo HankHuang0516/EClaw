@@ -1422,9 +1422,10 @@
             const file = allFiles[idx];
             if (!file) return;
 
+            const name = 'EClawbot ' + i18n.t(file.type === 'photo' ? 'files_type_photo' : 'files_type_voice');
             const shareData = {
-                title: 'EClawbot ' + (file.type === 'photo' ? 'Photo' : 'Voice'),
-                text: file.text || ('EClawbot ' + file.type),
+                title: name,
+                text: file.text || name,
                 url: file.url
             };
 
@@ -1683,7 +1684,7 @@
         function quoteFileToChat(idx) {
             const file = allFiles[idx];
             if (!file) return;
-            const typeLabel = file.type === 'photo' ? '📷 照片' : '🎙️ 語音';
+            const typeLabel = file.type === 'photo' ? '📷 ' + i18n.t('files_type_photo') : '🎙️ ' + i18n.t('files_type_voice');
             const entityName = getEntityName(file.entityId || 0);
             const title = typeLabel + ' — ' + entityName;
             const excerpt = file.text ? file.text.slice(0, 80) : file.url.split('/').pop().slice(0, 60);

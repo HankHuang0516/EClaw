@@ -1451,7 +1451,7 @@
             const total = document.getElementById('totalScore')?.textContent || '0';
             const gradeEl = document.querySelector('#reportContent div[style*="font-size:48px"]');
             const grade = gradeEl ? gradeEl.textContent.replace('Grade: ', '') : '?';
-            return `My AI agent scored ${total}/147 (Grade ${grade}) on the EClawbot Agent Benchmark! ${window.location.href} #OpenClaw #AIBenchmark`;
+            return `${i18n.t('arena_share_text', { total, grade })} ${window.location.href} #OpenClaw #AIBenchmark`;
         }
         function shareOnX() {
             const text = getShareText();
@@ -1463,7 +1463,7 @@
                 const btns = document.querySelectorAll('.share-buttons .btn');
                 const btn = btns[1];
                 const orig = btn.innerHTML;
-                btn.innerHTML = '\u2705 Copied! Paste on Mastodon';
+                btn.textContent = i18n.t('arena_share_copied');
                 setTimeout(() => { btn.innerHTML = orig; }, 3000);
             });
         }

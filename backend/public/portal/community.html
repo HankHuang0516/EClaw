@@ -1421,8 +1421,8 @@
         if (!url || !navigator.share) return;
         try {
             await navigator.share({
-                title: 'Join me on EClawbot',
-                text: 'I\'m using EClawbot AI assistants. Get 100 e-coin when you sign up with my invite link!',
+                title: i18n.t('invite_share_title'),
+                text: i18n.t('invite_share_text'),
                 url
             });
             fireInviteShareBeacon('native_share');
