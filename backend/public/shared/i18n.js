@@ -95987,6 +95987,7 @@ const I18N_LANGUAGES = [
     ['fr', 'Français'], ['de', 'Deutsch'], ['pt', 'Português'], ['hi', 'हिन्दी'], ['ar', 'العربية'],
 ];
 const I18N_HTML_LANG = { zh: 'zh-TW' }; // <html lang> where it differs from our code
+const I18N_RTL = ['ar']; // written from right to left
 
 class I18n {
     // Every language the site offers, in menu order. All language menus are built from this list.
@@ -96145,6 +96146,7 @@ class I18n {
             }
         });
         document.documentElement.lang = I18N_HTML_LANG[this.lang] || this.lang;
+        document.documentElement.dir = I18N_RTL.includes(this.lang) ? 'rtl' : 'ltr';
     }
 
     onLanguageChange(cb) {
