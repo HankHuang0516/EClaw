@@ -513,3 +513,33 @@ describe('#1080 language switcher lives in the top-right menu', () => {
     }
   });
 });
+
+describe('#1080 cache-busting versions and desktop divider', () => {
+  test('coop-site.css / coop-i18n.js ?v= bumped and consistent across pages', () => {
+    const entry = read(path.join(COOP, 'index.html'));
+    const rules = read(path.join(COOP, 'rules', 'index.html'));
+    const portfolio = read(path.join(PUB, 'index.html'));
+    const versionOf = (html, file) => {
+      const m = html.match(new RegExp(file.replace('.', '\\.') + '\\?v=([A-Za-z0-9]+)'));
+      expect(m).not.toBeNull();
+      return m[1];
+    };
+    /* Both coop pages must agree, and neither may keep the pre-#1080
+       version: a stale cached stylesheet hides the desktop menu button
+       while the new script moves the switcher inside it. */
+    expect(versionOf(entry, 'coop-site.css')).toBe(versionOf(rules, 'coop-site.css'));
+    expect(versionOf(entry, 'coop-site.css')).not.toBe('1224a');
+    expect(versionOf(entry, 'coop-site.css')).not.toBe('1224b');
+    const jsVersions = [entry, rules, portfolio].map((h) => versionOf(h, 'coop-i18n.js'));
+    expect(new Set(jsVersions).size).toBe(1);
+    expect(jsVersions[0]).not.toBe('1069d');
+  });
+
+  test('menu divider only on phones, where links sit above the language row', () => {
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    expect(engine).toContain('@media (max-width:860px){.menu-list .coop-lang-switch{border-top:');
+    const base = engine.match(/\.menu-list \.coop-lang-switch\{[^}]*\}/);
+    expect(base).not.toBeNull();
+    expect(base[0]).not.toContain('border-top');
+  });
+});

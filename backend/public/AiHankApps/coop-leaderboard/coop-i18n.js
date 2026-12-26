@@ -219,7 +219,10 @@
          device, so it lives inside the top-right menu instead of taking a
          whole topbar row of its own on phones. */
       '.menu-list .coop-lang-switch{display:flex;width:100%;box-sizing:border-box;margin-top:6px;' +
-      'padding:2px 14px;border:0;border-top:1px solid #e6dccd;border-radius:0;background:transparent;font-size:16px}' +
+      'padding:2px 14px;border:0;border-radius:0;background:transparent;font-size:16px}' +
+      /* Divider only where nav links sit above it (phones); on desktop the
+         menu holds just this row. */
+      '@media (max-width:860px){.menu-list .coop-lang-switch{border-top:1px solid #e6dccd}}' +
       '.menu-list .coop-lang-switch select{flex:1;max-width:none;min-width:0;font-weight:600}' +
       '.coop-lang-row{display:flex;margin:10px 0 2px}' +
       'html.coop-i18n-pending body{visibility:hidden}' +
