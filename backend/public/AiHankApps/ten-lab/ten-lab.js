@@ -28,6 +28,20 @@ function makeRound(level,rng,op){
   }
   return round;
 }
+/* 算式只能在 + − = 前面換行：符號和後面的數字黏在一起（不斷行空格），第二行才不會被看成另一題。 */
+function eqText(t){return t.replace(/([+−=]) /g,'$1\u00a0');}
+/* 減法的拆法，跟圖一樣是「幾個十＋十格框的 10＋個位」；\n 在手機上換行，寬螢幕接成一行。 */
+function subFormula(a,b){
+  const tens=Math.floor(a/10)-1,ones=a%10;
+  return `${a} − ${b}\n= ${tens?tens*10+' + ':''}10 − ${b}${ones?' + '+ones:''}`;
+}
+function subFormulaNote(a,b){
+  const tens=Math.floor(a/10)-1,ones=a%10,add=[];
+  if(ones)add.push(`個位 ${ones}`);
+  if(tens)add.push(`${tens} 個十`);
+  const say=add.map((x,i)=>`，${i===add.length-1?'再加':'加'}${/^\d/.test(x)?' ':''}${x}`).join('');
+  return `從 10 裡拿走 ${b}，剩下 ${10-b}${say}`.replace(/ /g,'\u00a0'); /* 只在逗號後面換行 */
+}
 /* 湊滿十之後的三個選項：正解、差 1、再一個算法上的錯（少進位、多進位、忘了扣掉拿去湊的那幾個）。順序隨機。 */
 function makeChoices(a,b,rng,op){
   rng=rng||Math.random;
@@ -59,7 +73,7 @@ function validCur(c){
   if(c.mode==='challenge'&&!(c.left>0&&c.left<=60000))return null;
   return c;
 }
-const TenLab={questionPool,makeRound,makeChoices,starsFor,validCur,answerOf,targetOf};
+const TenLab={questionPool,makeRound,makeChoices,starsFor,validCur,answerOf,targetOf,eqText,subFormula,subFormulaNote};
 if(typeof module!=='undefined'&&module.exports)module.exports=TenLab;
 if(typeof document!=='undefined'){
 const $=id=>document.getElementById(id);
@@ -135,7 +149,7 @@ function setOp(n){
   const sub=n==='sub';
   $('homeSub').textContent=sub?'拆出 1 個十，再點走圓點！':'把 10 個 1，變成 1 根十棒！';
   $('demoCard').setAttribute('aria-label',sub?'示範：13 減 5 等於 10 減 5 加 3 等於 8':'示範：8 加 5 等於 10 加 3 等於 13');
-  $('demoEq').textContent=sub?'13 − 5 = 10 − 5 + 3 = 8':'8 + 5 = 10 + 3 = 13';
+  $('demoEq').textContent=eqText(sub?'13 − 5 = 10 − 5 + 3 = 8':'8 + 5 = 10 + 3 = 13');
   $('lv1Main').textContent=sub?'20 以內破十':'20 以內湊十';
   $('lv1Sub').textContent=sub?'十幾 − 一位數（退位）':'一位數 + 一位數（進位）';
   $('lv1Ex').textContent=sub?'13−5':'8+5';
@@ -197,11 +211,11 @@ function renderQ(from){
   const frame=$('frame'),tray=$('tray');frame.innerHTML='';tray.innerHTML='';
   if(op==='sub'){
     const ones=a%10,tens=Math.floor(a/10)-1; /* 拆出一個十：剩下 tens 根十棒＋十格框 10 顆＋個位 ones 顆 */
-    $('equation').textContent=`${a} − ${b} = ?`;
+    $('equation').textContent=eqText(`${a} − ${b} = ?`);
     $('needText').textContent=`還要拿走 ${need} 個`;
     $('trayHint').textContent=`個位 ${ones} 個先放著`;
-    $('formulaMain').textContent=tens?`${a} − ${b} = ${tens*10} + 10 − ${b} + ${ones}`:`${a} − ${b} = 10 − ${b} + ${ones}`;
-    $('formulaSub').textContent=`從 10 裡拿走 ${b}，剩下 ${10-b}，再加 ${a-10}`;
+    $('formulaMain').textContent=eqText(subFormula(a,b));
+    $('formulaSub').textContent=subFormulaNote(a,b);
     for(let i=0;i<10;i++){const c=document.createElement('div');c.className='cell';c.dataset.i=i;
       const d=document.createElement('button');d.className='dot blue';d.setAttribute('aria-label','藍色圓點，點一下拿走');
       d.onclick=()=>toggleRemove(d);c.appendChild(d);frame.appendChild(c);}
@@ -218,10 +232,10 @@ function renderQ(from){
     say(`sub-q-${a}-${b}`,`先拆出 10，點走 ${b} 個圓點！`);
     return;
   }
-  $('equation').textContent=`${a} + ${b} = ?`;
+  $('equation').textContent=eqText(`${a} + ${b} = ?`);
   $('needText').textContent=`還差 ${need} 個`;
   $('trayHint').textContent=`拖 ${need} 個上去，或點一下`;
-  $('formulaMain').textContent=`${a} + ${need} + ${rest}`;
+  $('formulaMain').textContent=eqText(`${a} + ${need} + ${rest}`);
   $('formulaSub').textContent=`先拿 ${need} 個湊十，剩下 ${rest} 個`;
   for(let i=0;i<10;i++){const c=document.createElement('div');c.className='cell'+(i>=a%10?' empty':'');c.dataset.i=i;
     if(i<a%10)c.appendChild(bead('blue'));else c.textContent='?';frame.appendChild(c);}
@@ -243,6 +257,7 @@ function renderQ(from){
 function sumId(n){return n>=11&&n%10>=1&&n%10<=8?`sum-${n}`:`sub-sum-${n}`;} /* 已有老師錄音的答案沿用，缺的列清單交 Mac */
 function toggleRemove(d){
   if(done)return;
+  stopFlash();
   const need=q().b;
   if(d.classList.contains('removed')){d.classList.remove('removed');placed--;
     $('needText').textContent=`還要拿走 ${need-placed} 個`;
@@ -340,9 +355,7 @@ function pick(c,n){
 /* 選對之後：等式寫完整、換成「下一題」 */
 function reveal(){
   const{a,b}=q(),need=10-a%10;
-  $('doneEq').textContent=op==='sub'
-    ?`${a} − ${b} = ${Math.floor(a/10)>1?(Math.floor(a/10)-1)*10+' + ':''}10 − ${b} + ${a%10} = ${a-b}`
-    :`${a} + ${b} = ${a+need} + ${b-need} = ${a+b}`;
+  $('doneEq').textContent=eqText(op==='sub'?`${subFormula(a,b)} = ${a-b}`:`${a} + ${b} = ${a+need} + ${b-need} = ${a+b}`);
   $('doneEq').classList.remove('asking');
   $('choices').hidden=true;$('nextBtn').hidden=false;tapFrom=Date.now()+400;stars();
 }
@@ -354,6 +367,7 @@ function showDone(){
     const df=$('doneFrame');df.innerHTML='';
     const bars=$('tensBars');bars.innerHTML='';
     const ones=$('onesRest');ones.innerHTML='';
+    $('arrowRow').hidden=op==='sub';/* 十個一飛到十位是加法的動作，減法沒有 */
     if(op==='sub'){
       const onesLeft=(10-b)+a%10;
       $('doneTitle').textContent='破十成功！';
@@ -363,7 +377,7 @@ function showDone(){
       $('doneSub').textContent=Math.floor(a/10)>1?`還有 ${Math.floor(a/10)-1} 個十，再加個位 ${a%10} 個！`:`再加個位 ${a%10} 個！`;
       addBars(bars,Math.floor(a/10)-1);
       for(let i=0;i<onesLeft;i++)ones.appendChild(bead('orange'));
-      $('doneEq').textContent=`${a} − ${b} = ?`;
+      $('doneEq').textContent=eqText(`${a} − ${b} = ?`);
     }else{
       const rest=b-(10-a%10);
       $('doneTitle').textContent='湊滿 10 了！';
@@ -373,7 +387,7 @@ function showDone(){
       addBars(bars,Math.floor(a/10));
       const nb=document.createElement('div');nb.className='bar new';nb.setAttribute('aria-label','新合成的十棒，十格');bars.appendChild(nb);
       for(let i=0;i<rest;i++)ones.appendChild(bead('orange'));
-      $('doneEq').textContent=`${a} + ${b} = ?`;
+      $('doneEq').textContent=eqText(`${a} + ${b} = ?`);
     }
     ['tensBox','onesBox'].forEach(id=>$(id).classList.remove('blink'));$('confetti').innerHTML='';
     $('doneEq').classList.add('asking');$('askText').textContent='';
@@ -385,8 +399,9 @@ function hint(){
   const{a,b}=q(),need=targetOf(a,b,op),rest=op==='sub'?a%10:b-need;
   if(op==='sub'){
     if(hints===1){say('sub-hint','看看十格框，還要拿走幾個？');
-      if(need-placed>0)say(`sub-need-${need-placed}`,`還要拿走 ${need-placed} 個。`);}
-    else if(hints===2){[...$('frame').querySelectorAll('.dot:not(.removed)')].forEach(d=>d.parentElement.classList.add('flash'));
+      say(`sub-need-${need-placed}`);   // 只念出來：「還要拿走幾個」十格框右上角已經寫著，問題留在畫面上；要拿的那幾格一格一格亮
+      replay();}
+    else if(hints===2){stopFlash();[...$('frame').querySelectorAll('.dot:not(.removed)')].forEach(d=>d.parentElement.classList.add('flash'));
       say(`sub-split-${a}-${b}`,`${a} 減 ${b}，先拆出 10，從 10 裡拿走 ${b}，再加 ${a-10}。`);}
     else{say('together','老師陪你做一顆，剩下的換你。');
       const d=[...$('frame').querySelectorAll('.dot:not(.removed)')][0];const mine=turn;
@@ -399,9 +414,14 @@ function hint(){
     say(`split-${a}-${b}`,`${a} 加 ${b}，先把 ${b} 分成 ${need} 跟 ${rest}。`);}
   else{say('together','老師陪你做一顆，剩下的換你。');const d=$('tray').firstChild;const mine=turn;if(d)setTimeout(()=>{if(mine===turn&&at==='game'&&d.parentElement&&d.parentElement.id==='tray')place(d);},700);}
 }
+/* 一格一格亮：加法亮空格；減法亮還要拿走的那幾格（從後面算，跟答完的圖一樣） */
+let flashRun=0;/* 換下一種亮法或孩子動手了，前面排的就不再亮 */
+function stopFlash(){flashRun++;[...$('frame').children].forEach(c=>c.classList.remove('flash'));}
 function replay(){
-  const cells=[...$('frame').children].filter(c=>c.classList.contains('empty'));
-  cells.forEach((c,i)=>setTimeout(()=>{c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),520);},i*450));
+  stopFlash();
+  const run=flashRun,all=[...$('frame').children];
+  const cells=op==='sub'?all.filter(c=>!c.firstChild.classList.contains('removed')).slice(placed-q().b):all.filter(c=>c.classList.contains('empty'));
+  cells.forEach((c,i)=>setTimeout(()=>{if(run!==flashRun)return;c.classList.add('flash');setTimeout(()=>{if(run===flashRun)c.classList.remove('flash');},520);},i*450));
 }
 $('hintBtn').onclick=hint;
 $('listenBtn').onclick=()=>{const{a,b}=q();say('listen','請聽題目。');if(op==='sub')say(`sub-q-${a}-${b}`,`先拆出 10，點走 ${b} 個圓點！`);else say(`q-${a}-${b}`,'把圓點拖進十格框，湊滿 10！');};

@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { createHash } = require('crypto');
-const { questionPool, makeRound, starsFor, validCur, makeChoices, answerOf, targetOf } = require('../../public/AiHankApps/ten-lab/ten-lab.js');
+const { questionPool, makeRound, starsFor, validCur, makeChoices, answerOf, targetOf, eqText, subFormula, subFormulaNote } = require('../../public/AiHankApps/ten-lab/ten-lab.js');
 const { openTab } = require('./helpers/mini-dom');
 const dir = path.join(__dirname, '../../public/AiHankApps/ten-lab');
 
@@ -84,6 +84,14 @@ describe('ten-lab #912', () => {
     const app = cat.apps.find(a => a.communityId === 'ten-lab');
     expect(app).toBeTruthy();
     expect(app.webUrl).toBe('https://eclawbot.com/AiHankApps/ten-lab/');
+    // 遊戲已經有減法：介紹要寫到，首頁搜「減法」才找得到；三處同一句，每種語言都有翻譯
+    expect(app.desc).toMatch(/加減法/);
+    expect(app.desc).toContain('減法');
+    for (const file of ['../index.html', '../app-catalog.js']) expect(fs.readFileSync(path.join(dir, file), 'utf8')).toContain(app.desc);
+    const i18n = path.join(dir, '../coop-leaderboard/i18n');
+    const files = fs.readdirSync(i18n).filter(f => f.endsWith('.js'));
+    expect(files.length).toBeGreaterThanOrEqual(14);
+    for (const file of files) expect(fs.readFileSync(path.join(i18n, file), 'utf8')).toContain(JSON.stringify(app.desc) + ':');
   });
 
   test('Mac review fixes: layout, ten-bar, voice queue, every line used', () => {
@@ -223,7 +231,7 @@ describe('ten-lab 返回與進度', () => {
     expect(lines.find(l => l.id === `need-${left + 1}`).text.replace(/\s/g, '')).toMatch(/^還差.個。$/);
   });
   const hint = (tab, times) => { for (let i = 0; i < times; i++) tab.get('hintBtn').click(); };
-  const text = (tab, id) => tab.get(id).textContent;
+  const text = (tab, id) => tab.get(id).textContent.replace(/\u00a0/g, ' '); // 不斷行空格當一般空格比
 
   test('湊滿十之後答案不會自己出現：等孩子從三個裡選，選對才有下一題', () => {
     for (const level of [1, 2]) {
@@ -440,8 +448,11 @@ describe('ten-lab 返回與進度', () => {
       const cur = { mode: 'round', level, op: 'sub', round: [{ a, b }], idx: 0, placed: 0, hints: 0, solved: 0, right: 0, retry: 0, coach: 0, used: 0, choices: [], wrong: [], answered: false, left: 0 };
       const tab = visit(openTab({ ids, now: () => clock, stored: { 'ten-lab-v1': JSON.stringify({ cur }) } }));
       tab.get('resumeBtn').click(); settle(tab);
-      const shown = +text(tab, 'formulaSub').match(/再加 (\d+)$/)[1];
-      expect(10 - b + shown).toBe(a - b); // 舊寫法再加個位：二年級會少算十位而失敗
+      /* 小字的拆法跟圖一樣：十格框剩下的＋個位幾個＋幾個十 */
+      const note = text(tab, 'formulaSub'), num = re => +(note.match(re) || [0, 0])[1];
+      expect(note).toMatch(level === 1 ? /^從 10 裡拿走 \d，剩下 \d，再加個位 \d$/ : /^從 10 裡拿走 \d，剩下 \d，加個位 \d，再加 \d 個十$/);
+      expect([num(/個位 (\d)/), num(/再加 (\d) 個十/)]).toEqual([tab.get('tray').children.length, tab.get('tensNow').querySelectorAll('.bar').length]);
+      expect(num(/剩下 (\d)/) + num(/個位 (\d)/) + num(/再加 (\d) 個十/) * 10).toBe(a - b);
       hint(tab, 2); settle(tab);
       expect(text(tab, 'bubble')).toBe(`${a} 減 ${b}，先拆出 10，從 10 裡拿走 ${b}，再加 ${a - 10}。`);
       expect(voice.get(`sub-split-${a}-${b}`)).toContain(`再加${cn(a - 10)}。`);
@@ -451,8 +462,64 @@ describe('ten-lab 返回與進度', () => {
     for (let b = 2; b <= 9; b++) expect(voice.get(`sub-done-${b}`)).toMatch(/^拿完了！/);
     expect(code).not.toContain('拿走完了');
   });
+  /* 從存檔直接開到某一題 */
+  const openAt = (op, level, a, b, more = {}) => {
+    const cur = { mode: 'round', level, op, round: [{ a, b }], idx: 0, placed: 0, hints: 0, solved: 0, right: 0, retry: 0, coach: 0, used: 0, choices: [], wrong: [], answered: false, left: 0, ...more };
+    const tab = visit(openTab({ ids, now: () => clock, stored: { 'ten-lab-v1': JSON.stringify({ cur }) } }));
+    tab.get('resumeBtn').click(); settle(tab); clock += 1000;
+    return tab;
+  };
+  test('算式不會斷在 + − = 後面：每一題的題目、拆法、答對後的等式，符號都和後面的數字黏在一起', () => {
+    let checked = 0;
+    const glued = (tab, id) => { const t = tab.get(id).textContent; expect(t).toMatch(/[+−]/); expect([id, t]).toEqual([id, expect.not.stringMatching(/[+−=](?!\u00a0)/)]); checked++; };
+    for (const op of ['sub', 'add']) for (const level of [1, 2]) for (const { a, b } of questionPool(level, op)) {
+      const tab = openAt(op, level, a, b); glued(tab, 'equation'); glued(tab, 'formulaMain');
+      const ans = answerOf(a, b, op), done = openAt(op, level, a, b, { placed: targetOf(a, b, op), choices: makeChoices(a, b, undefined, op) });
+      glued(done, 'doneEq'); done.get('choices').children.find(c => +c.textContent === ans).click(); glued(done, 'doneEq');
+      if (op === 'sub') { // 手機上第一行是題目，第二行從「=」開始
+        expect(text(tab, 'formulaMain').split('\n')).toEqual([`${a} − ${b}`, expect.stringMatching(/^= [^=]+$/)]);
+        expect(text(done, 'doneEq').split('\n')).toEqual([`${a} − ${b}`, expect.stringMatching(new RegExp(`^= .+ = ${ans}$`))]);
+      }
+    }
+    expect(checked).toBe(4 * [1, 2].reduce((n, l) => n + questionPool(l, 'sub').length + questionPool(l, 'add').length, 0));
+    const tab = start(); for (const i of [0, 1]) { tab.document.querySelectorAll('.op')[i].click(); glued(tab, 'demoEq'); }
+    const css = fs.readFileSync(path.join(dir, 'ten-lab.css'), 'utf8');
+    expect(css).toContain('@media(max-width:599px){.formulaMain,.doneEq{white-space:pre-line}');
+    expect(css).not.toMatch(/\.(formulaMain|doneEq|equation|demoEq)[^{}]*\{[^}]*(word-break|overflow-wrap)/);
+  });
+  test('拆法的小字：整十、個位 0、十幾都念得通', () => {
+    const note = (a, b) => subFormulaNote(a, b).replace(/\u00a0/g, ' ');
+    expect(note(63, 4)).toBe('從 10 裡拿走 4，剩下 6，加個位 3，再加 5 個十');
+    expect(note(13, 5)).toBe('從 10 裡拿走 5，剩下 5，再加個位 3');
+    expect(note(40, 7)).toBe('從 10 裡拿走 7，剩下 3，再加 3 個十');
+    expect(note(10, 3)).toBe('從 10 裡拿走 3，剩下 7');
+    expect(eqText(subFormula(40, 7)).replace(/\u00a0/g, ' ')).toBe('40 − 7\n= 30 + 10 − 7');
+  });
+  test('減法答完沒有「十個一飛到十位」的箭頭，加法照舊', () => {
+    const at = (op, a, b) => openAt(op, 1, a, b, { placed: targetOf(a, b, op), choices: makeChoices(a, b, undefined, op) }).get('arrowRow').hidden;
+    expect([at('sub', 13, 5), at('add', 8, 5)]).toEqual([true, false]);
+    expect(fs.readFileSync(path.join(dir, 'ten-lab.css'), 'utf8')).toContain('.arrowRow[hidden]{display:none}');
+  });
+  test('減法第一次提示：問題留在畫面上，還要拿走的那幾格一格一格亮；孩子一動手就停', () => {
+    const lit = tab => tab.get('frame').children.map((c, i) => (c.classList.contains('flash') ? i : -1)).filter(i => i >= 0);
+    /* 只跑亮的那幾個計時器，配音的先不動 */
+    const run = (tab, ms) => { const due = tab.timers.filter(t => t.ms === ms); tab.timers = tab.timers.filter(t => t.ms !== ms); due.forEach(t => t.fn()); };
+    const tab = openAt('sub', 2, 63, 4); const dots = tab.get('frame').querySelectorAll('.blue');
+    dots[0].click(); settle(tab); tab.spoken.length = 0;
+    hint(tab, 1);
+    const seenCells = []; for (let i = 0; i < 4; i++) { run(tab, i * 450); seenCells.push(...lit(tab)); run(tab, 520); }
+    expect(seenCells).toEqual([7, 8, 9]); expect(lit(tab)).toEqual([]);
+    settle(tab);
+    expect(text(tab, 'bubble')).toBe('看看十格框，還要拿走幾個？'); expect(text(tab, 'needText')).toBe('還要拿走 3 個');
+    expect(tab.spoken).toEqual(['sub-hint', 'sub-need-3']);
+    const again = openAt('sub', 2, 63, 4); hint(again, 1); run(again, 0); expect(lit(again)).toEqual([6]);
+    again.get('frame').children[9].firstChild.click(); expect(lit(again)).toEqual([]);
+    settle(again); expect(lit(again)).toEqual([]);
+    const second = openAt('sub', 2, 63, 4); hint(second, 2); settle(second); // 第二次提示整框亮，不會被第一次的收掉
+    expect(lit(second)).toHaveLength(10);
+  });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1226d"'); expect(html).toContain('ten-lab.css?v=1226b"');
+    expect(html).toContain('ten-lab.js?v=1226e"'); expect(html).toContain('ten-lab.css?v=1226c"');
   });
 });
 
