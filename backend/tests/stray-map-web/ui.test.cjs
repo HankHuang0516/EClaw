@@ -92,7 +92,7 @@ before(async () => {
         const answer = await state.list(req.body);
         return typeof answer === 'number' ? res.status(answer).json({ error: 'upstream_unavailable' }) : res.json(answer);
     });
-    app.get('/api/aihankapps/stray-map/app/animals/:id([0-9a-f-]{36})', (req, res, next) => { const found = state.records.find(item => item.id === req.params.id); return found ? res.json({ sightingsCount: 1, photos: [], comments: [], isMine: false, ...found }) : next(); });
+    app.get('/api/aihankapps/stray-map/app/animals/:id([0-9a-f-]{36})', (req, res, next) => { const found = state.records.find(item => item.id === (state.sameAs?.[req.params.id] || req.params.id)); return found ? res.json({ sightingsCount: 1, photos: [], comments: [], isMine: false, ...found }) : next(); });
     app.all('/api/aihankapps/stray-map/app/animals/view', express.json(), (req, res, next) => {
         if (!state.whole) return next();
         const question = req.method === 'POST' ? req.body : req.query;
@@ -113,7 +113,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'Asia/Taipei', leaflet = true, holdLibrary = null, holdCards = null, brokenPhotos = [], touch = false, init = null } = {}) {
+async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'Asia/Taipei', leaflet = true, holdLibrary = null, holdCards = null, brokenPhotos = [], touch = false, init = null, query = '' } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, locale, timezoneId: timezone, hasTouch: touch });
     // A test may change these while the page is open. holdLibrary, holdCards and holdPhoto.until are promises the
     // matching requests wait for, so a test decides when (or whether) a slow answer arrives.
@@ -145,7 +145,7 @@ async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'A
         else if (request.url().startsWith(`${FLICKR}/`)) flickr.push(request.url());
     });
     // Not the load event: that also waits for the map library, which the page itself does not wait for.
-    await page.goto(`${base}/AiHankApps/stray-map/`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${base}/AiHankApps/stray-map/${query}`, { waitUntil: 'domcontentloaded' });
     if (!holdCards) await page.waitForFunction(() => /\d/.test(document.getElementById('status').textContent));
     return { context, page, errors, photos, flickr, net };
 }
@@ -384,7 +384,7 @@ const withElsewhere = async (marks, options, run) => {
         options.before?.();
         const opened = await open(options);
         try { await opened.page.waitForSelector('.leaflet-container'); await run(opened); assert.deepEqual(opened.errors, []); } finally { await opened.context.close(); }
-    } finally { state.cards = before; state.marks = null; state.partial = false; state.whole = null; state.asked = []; state.list = null; state.listed = []; state.records = []; }
+    } finally { state.cards = before; state.marks = null; state.partial = false; state.whole = null; state.asked = []; state.list = null; state.listed = []; state.records = []; state.sameAs = null; }
 };
 // The part of the world on the map, once it has stopped moving.
 const mapView = async page => {
@@ -971,6 +971,56 @@ test('one animal: called by its name where there is one, its day written once, a
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
             await page.goBack(); await page.locator('.mark-facts').waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
         }
+    });
+});
+// ---- one animal has an address of its own ----
+const shareable = markAt(25.04, 121.53, 1, { name: '兩津', city: '台北市', district: '大安區', notice: true, old: false, lostDate: '2026-12-20', status: 'recently_seen', condition: 'possibly_lost_pet', collected: true, sighted: false, description: '走失日期 2026-12-20。虎斑公貓兩津，膽小' });
+const withShareable = (options, run) => withElsewhere([], { ...options, before: () => { state.whole = () => honestAnswer([shareable]); state.list = () => listAnswer([shareable]); state.records = [shareable]; } }, run);
+const addressIs = (page, id) => until(async () => new URL(page.url()).searchParams.get('animal') === id, `the address is ${id ? 'that of the animal' : 'the map\'s'}: ${page.url()}`);
+const sheetIs = (page, title) => until(async () => await page.locator('#mark-detail').isVisible() && await page.locator('#mark-detail h2').innerText() === title, title);
+test('an address of its own: opened in a new window it is that animal, Back and the close button lead to the map, and a reload keeps it', async () => {
+    for (const width of [390, 820, 1280]) await withShareable({ width, query: `?animal=${shareable.id.toUpperCase()}` }, async ({ page, errors }) => {
+        await sheetIs(page, '🐱 貓 · 兩津'); await addressIs(page, shareable.id); await noOverflow(page, `the animal at ${width}`);
+        await page.reload({ waitUntil: 'domcontentloaded' }); await sheetIs(page, '🐱 貓 · 兩津'); await addressIs(page, shareable.id);
+        await page.goBack(); await page.locator('#mark-detail').waitFor({ state: 'hidden' }); await addressIs(page, null);
+        assert.equal(await page.locator('#map-view').isVisible(), true); assert.equal(new URL(page.url()).pathname, '/AiHankApps/stray-map/');
+        // From the list too, and the list is what is under it.
+        await page.locator('#show-list').click(); await page.locator('#marks-list-grid .card').first().click(); await sheetIs(page, '🐱 貓 · 兩津'); await addressIs(page, shareable.id);
+        await page.locator('#mark-detail .icon-button').click(); await page.locator('#mark-detail').waitFor({ state: 'hidden' }); await addressIs(page, null);
+        assert.equal(await page.locator('#list-view').isVisible(), true); assert.deepEqual(errors, []);
+    });
+});
+test('share: the address is copied on a computer; a phone offers its own apps, and closing those does nothing', async () => {
+    const stub = answer => ({ script: kind => { window.shared = []; window.copied = [];
+        Object.defineProperty(navigator, 'share', { configurable: true, value: async data => { window.shared.push(data); if (kind === 'closed') throw new DOMException('', 'AbortError'); if (kind === 'broken') throw new DOMException('', 'NotAllowedError'); } });
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { if (kind === 'nothing') throw new DOMException('', 'NotAllowedError'); window.copied.push(text); } } });
+        if (kind === 'nothing') document.execCommand = () => false; }, arg: answer });
+    const said = page => page.evaluate(() => ({ shared: window.shared, copied: window.copied, toast: document.querySelector('.marks-toast.shown')?.textContent || '' }));
+    for (const [kind, touch] of [['computer', false], ['phone', true], ['closed', true], ['broken', true], ['nothing', false]]) await withShareable({ width: touch ? 390 : 1280, touch, init: stub(kind) }, async ({ page }) => {
+        const address = `${base}/AiHankApps/stray-map/?animal=${shareable.id}`, wanted = { title: '貓 · 兩津｜台北市 大安區', text: '貓 · 兩津｜台北市 大安區', url: address };
+        await page.evaluate(id => window.StrayMapMarks.openAnimal(id), shareable.id); await sheetIs(page, '🐱 貓 · 兩津');
+        // The test browser calls every pointer a fine one.
+        await page.evaluate(coarse => { const real = window.matchMedia.bind(window); window.matchMedia = query => query === '(pointer: coarse)' ? { matches: coarse } : real(query); }, touch);
+        const button = page.locator('.mark-share'); assert.equal(await button.innerText(), '🔗 分享'); await button.click(); await page.waitForTimeout(200);
+        const { shared, copied, toast } = await said(page), copies = ['computer', 'broken'].includes(kind);
+        assert.deepEqual(shared, touch ? [wanted] : []); assert.deepEqual(copied, copies ? [address] : []); assert.equal(toast, copies ? '連結已複製，可以貼給別人了。' : '');
+        assert.equal(await page.locator('.mark-address-text').count(), kind === 'nothing' ? 1 : 0); if (kind === 'nothing') assert.equal(await page.locator('.mark-address-text').innerText(), address);
+        await noOverflow(page, kind);
+    });
+});
+test('an address of an animal that was taken down says so and leads to the map; one that became another record opens that one', async () => {
+    const gone = 'aaaaaaaa-0000-4000-8000-0000000000ff', merged = 'aaaaaaaa-0000-4000-8000-0000000000ee';
+    for (const width of [390, 820, 1280]) await withShareable({ width, query: `?animal=${gone}` }, async ({ page }) => {
+        const body = page.locator('#mark-detail .sheet-body'); await until(async () => /這筆已經收起來了/.test(await body.innerText()), 'taken down'); await noOverflow(page, `gone at ${width}`);
+        await body.locator('button', { hasText: '回地圖' }).click(); await page.locator('#mark-detail').waitFor({ state: 'hidden' }); await addressIs(page, null);
+        assert.equal(await page.locator('#map-view').isVisible(), true);
+        // From the list the same button leads to the map as well.
+        await page.locator('#show-list').click(); await page.evaluate(id => window.StrayMapMarks.openAnimal(id), gone);
+        await body.locator('button', { hasText: '回地圖' }).click(); await until(async () => await page.locator('#map-view').isVisible(), 'the map');
+    });
+    await withElsewhere([], { width: 390, query: `?animal=${merged}`, before: () => { state.whole = () => honestAnswer([shareable]); state.records = [shareable]; state.sameAs = { [merged]: shareable.id }; } }, async ({ page }) => {
+        await sheetIs(page, '🐱 貓 · 兩津'); await addressIs(page, shareable.id);
+        await page.goBack(); await page.locator('#mark-detail').waitFor({ state: 'hidden' }); await addressIs(page, null);
     });
 });
 test('search, then the list at once, while the server is still reading everything: what was found is on screen, and the line says how many so far', async () => {
