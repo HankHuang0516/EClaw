@@ -218,7 +218,7 @@
     return root;
   }
 
-  function mount(el) {
+  function mount(el, linkedId) {
     const controller = new AbortController();
     let tasks = [], selected = 'open', opener, detailSeq = 0, schedQ = '', schedFilter = 'all';
     const schedOpen = new Set();
@@ -680,6 +680,14 @@
     // 權限照既有 GET /tasks/:id，未授權讀不到內容）。
     const openTask=(id,target)=>{ if(Number.isSafeInteger(id)&&id>0) showDetail(id,target,true); };
     window.HubTasks.openTask=openTask;
+    // 從警示或通知的「看板 #N」連結進來（#tasks-N）：直接打開那張卡，和在看板上點它一樣。
+    // 關掉後網址回到 #tasks，重新整理不會再跳出來；瀏覽器返回仍回到原本那一頁。
+    if(Number.isSafeInteger(linkedId)&&linkedId>0){
+      dialog.addEventListener('close',()=>{
+        if(!controller.signal.aborted&&location.hash==='#tasks-'+linkedId) history.replaceState(history.state,'','#tasks');
+      });
+      showDetail(linkedId);
+    }
     window.HubTasks.isTaskOpen=()=>dialog.open;
     window.HubTasks.closeTask=closeTask;
     // 新增任務選的照片，視窗關掉還留著（#243）；中樞改版要重新整理前先問這裡，有照片就等。

@@ -35,10 +35,10 @@
   function isExternal(href) { return /^https?:\/\//i.test(href); }
   function isExpiring(href) { return /\/files\//.test(href) || /[?&](expires|exp|token)=/i.test(href); }
   // 辨識順序：程式碼（不轉）、Markdown 連結、裸網址、www、email、站內路徑、看板 #N。
-  var PATTERN = /(```[\s\S]*?```|`[^`\n]+`)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"'，。、；：！？「」『』【】]+|www\.[^\s<>"'，。、；：！？「」『』【】]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\/(?:api\/aihankapps\/hub|AiHankApps|portal)[^\s<>"'，。、；：！？「」『』【】]*)|(看板\s*#(\d+))/gi;
+  var PATTERN = /(```[\s\S]*?```|`[^`\n]+`)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"'，。、；：！？「」『』【】（）]+|www\.[^\s<>"'，。、；：！？「」『』【】（）]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\/(?:api\/aihankapps\/hub|AiHankApps|portal)[^\s<>"'，。、；：！？「」『』【】（）]*)|(看板\s*#(\d+))/gi;
   function tokenize(text) {
     var source = String(text == null ? '' : text);
-    var tokens = [], last = 0, m;
+    var tokens = [], last = 0, m, board = null;
     PATTERN.lastIndex = 0;
     while ((m = PATTERN.exec(source)) !== null) {
       if (m.index > last) tokens.push({ type: 'text', text: source.slice(last, m.index) });
@@ -49,9 +49,11 @@
         if (mdHref) { tokens.push({ type: 'link', text: m[2], href: mdHref, copy: m[3] }); continue; }
         tokens.push({ type: 'text', text: m[0] }); continue;
       }
-      if (m[5]) { tokens.push({ type: 'link', text: m[5], href: '#tasks', copy: m[5] }); continue; }
+      if (m[5]) { tokens.push({ type: 'link', text: m[5], href: '#tasks-' + m[6], copy: m[5] }); board = { id: m[6], end: last }; continue; }
       var raw = trimTrailing(m[4]);
       var href = safeHref(raw);
+      // 舊警示寫「看板 #N（/AiHankApps/hub/#tasks）」：緊接在卡號後面的看板網址也開同一張卡。
+      if (board && raw === '/AiHankApps/hub/#tasks' && /^[（(]\s*$/.test(source.slice(board.end, m.index))) href = '#tasks-' + board.id;
       if (!href) { tokens.push({ type: 'text', text: m[0] }); continue; }
       tokens.push({ type: 'link', text: raw, href: href, copy: raw });
       if (raw.length < m[4].length) tokens.push({ type: 'text', text: m[4].slice(raw.length) });

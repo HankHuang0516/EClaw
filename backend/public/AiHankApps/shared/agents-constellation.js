@@ -1340,7 +1340,7 @@
         (e.note ? '：' + esc(String(e.note).split('\n')[0].slice(0, 120)) : '') + '</span></li>').join('') + '</ol>'
         : '<p class="ag-empty">還沒有事件</p>') +
       // 公開頁沒有看板可連：只有返回（公開明細裡的標題與留言本來就是後端遮蔽過的亂碼）。
-      '<div class="ag-rels">' + (mode === 'public' ? '' : '<a class="ag-rel" href="#tasks">到任務看板看這張卡</a>') +
+      '<div class="ag-rels">' + (mode === 'public' ? '' : '<a class="ag-rel" href="#tasks' + (/^[1-9]\d{0,8}$/.test(String(t.id)) ? '-' + t.id : '') + '">到任務看板看這張卡</a>') +
       '<button type="button" class="ag-rel" data-ag="back">返回</button></div>';
   }
 
@@ -1879,7 +1879,7 @@
     if (hasUni) window.addEventListener('popstate', onPop);
     const onClick = e => {
       if (Date.now() < suppressUntil) { suppressUntil = 0; return; } // 剛拖曳完的那一下點按不算點節點
-      const board = e.target && e.target.closest ? e.target.closest('a[href="#tasks"]') : null;
+      const board = e.target && e.target.closest ? e.target.closest('a[href^="#tasks"]') : null;
       if (board && board.tagName === 'A' && el.contains(board)) {
         // 去看板前記下位置與開著的任務；瀏覽器返回時還原、不重播
         try { window.sessionStorage.setItem('agents-constellation-return', JSON.stringify(
