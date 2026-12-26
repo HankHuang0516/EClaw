@@ -684,7 +684,7 @@
     // 關掉後網址回到 #tasks，重新整理不會再跳出來；瀏覽器返回仍回到原本那一頁。
     if(Number.isSafeInteger(linkedId)&&linkedId>0){
       dialog.addEventListener('close',()=>{
-        if(!controller.signal.aborted&&location.hash==='#tasks-'+linkedId) history.replaceState(history.state,'','#tasks');
+        if(!controller.signal.aborted&&window.location.hash==='#tasks-'+linkedId) window.history.replaceState(window.history.state,'','#tasks');
       });
       showDetail(linkedId);
     }
