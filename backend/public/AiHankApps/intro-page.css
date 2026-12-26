@@ -6,3 +6,5 @@
 /* 主圖兩側不留白：art-icon 只取中間的方形圖示，art-poster 照海報自己的比例。 */
 .hero-art img.art-icon{width:min(300px,72%);max-height:none;aspect-ratio:1;object-fit:cover}
 .hero-art img.art-poster{width:auto;max-width:82%}
+/* 外語大標後面還有中文原名：字小一點，整個原名放得進一行，括號不會自己掉到下一行 */
+html:not([lang^="zh"]) .intro-hero h1 { font-size: min(4.4rem, max(5.4vw, min(2.6rem, 11.5vw))); }

@@ -36,7 +36,7 @@
   var PAGE_DICT = (typeof document !== 'undefined' && document.currentScript && document.currentScript.dataset &&
     document.currentScript.dataset.dict) || '';
   /* Pages under /AiHankApps/ that follow the reader's language. */
-  var TRANSLATED = /^\/AiHankApps\/(coop-leaderboard\/(rules\/)?|guides\/(stray-map|eclawbot|weesh|dreambuddy|chumen|doomsday|paper-flick-soldiers|sleep-park|typeforge|piggy-growth|timehut)\/)?$/;
+  var TRANSLATED = /^\/AiHankApps\/(coop-leaderboard\/(rules\/)?|guides\/(stray-map|eclawbot|weesh|dreambuddy|chumen|doomsday|paper-flick-soldiers|sleep-park|typeforge|piggy-growth|timehut|property|anthill|summit-battle)\/)?$/;
   function dicts() { return window.COOP_I18N_DICT || (window.COOP_I18N_DICT = {}); }
   function spellDicts() { return window.COOP_I18N_SPELLS || (window.COOP_I18N_SPELLS = {}); }
 
@@ -58,7 +58,7 @@
       waiters.forEach(function (fn) { fn(ok && !!dicts()[code]); });
     }
     var script = document.createElement('script');
-    script.src = PAGE_DICT ? PAGE_DICT.replace('{lang}', code) : DICT_BASE + code + '.js?v=1226k';
+    script.src = PAGE_DICT ? PAGE_DICT.replace('{lang}', code) : DICT_BASE + code + '.js?v=1226m';
     script.onload = function () { finish(true); };
     script.onerror = function () { finish(false); };
     setTimeout(function () { finish(false); }, 6000);
@@ -209,7 +209,8 @@
     /* The narrow bar on guide pages only has room for the translated name. */
     var barName = document.querySelector('.portfolio-intro-toolbar__brand strong');
     if (barName && barName.firstChild && barName.firstChild.nodeType === 3 && current.indexOf('zh') !== 0) {
-      barName.firstChild.nodeValue = barName.firstChild.nodeValue.replace(/\s*[(（][^()（）]*[\u4e00-\u9fff][^()（）]*[)）]\s*$/, '');
+      barName.setAttribute('dir', 'auto');
+      barName.firstChild.nodeValue = barName.firstChild.nodeValue.replace(/[\u2066-\u2069]/g, '').replace(/\s*[(（][^()（）]*[\u4e00-\u9fff][^()（）]*[)）]\s*$/, '');
     }
 
     for (var j = 0; j < attrOriginals.length; j++) {

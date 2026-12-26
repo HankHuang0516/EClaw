@@ -124,3 +124,62 @@ test('手機選單放不下時有看得到的箭頭，可以按', () => {
     expect(toolbar).toContain('nav.scrollBy(');
     expect(read('intro-toolbar-v2.css')).toContain('.portfolio-intro-toolbar__nav.has-more');
 });
+
+test('按鈕和連結的箭頭跟前一個字黏在一起，不會自己掉到下一行', () => {
+    const loose = / (?:<span[^>]*>)?[↗→↓](?:<\/span>)?\s*$|^\s*← /;
+    for (const page of GUIDES) {
+        for (const link of read(`${page}index.html`).matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)) expect([page, loose.test(link[1])]).toEqual([page, false]);
+        for (const code of CODES) {
+            const dictionary = readDictionary(path.join(root, dictDir(page), `${code}.js`));
+            expect([page, code, Object.values(dictionary).filter(text => loose.test(text))]).toEqual([page, code, []]);
+        }
+    }
+    for (const code of CODES) {
+        const home = readDictionary(path.join(root, 'coop-leaderboard/i18n', `${code}.js`));
+        expect([code, Object.values(home).filter(text => /^\s*← /.test(text))]).toEqual([code, []]);
+    }
+});
+
+/* App 名稱跟商店上架的一樣（2026-12-26 查 App Store 和 Google Play）。商店沒有那個語言的就用英文名，不自己翻。
+   商店多了一個語言的名稱時，改這張表，字典沒跟著改就會紅。簡體中文是把中文名換成簡體字。 */
+const STORE_NAMES = {
+    浪浪地圖: { en: 'Stray Map', ja: 'Stray Map 迷子・野良動物マップ', ko: 'Stray Map 유실·유기동물 지도', th: 'Stray Map แผนที่สัตว์หลงทาง', vi: 'Stray Map Bản đồ thú thất lạc', id: 'Stray Map Peta Hewan Hilang', ms: 'Stray Map Peta Hewan Hilang' },
+    房東投報快算: { en: 'Landlord ROI Calculator' },
+    '螞蟻王國：築巢拓境': { en: 'Formicrown: Ant Kingdom' },
+    這樣出門: { en: 'Heading Out' },
+    世界末日了沒: { en: 'Is It Doomsday Yet?' },
+    夢話夥伴: { en: 'Dream Buddy', ja: '夢のともだち', ko: '꿈친구', th: 'เพื่อนในฝัน', vi: 'Bạn Mộng Mơ', id: 'Teman Mimpi', ms: 'Teman Mimpi', es: 'Compañero de sueños', fr: 'Compagnon de rêve', de: 'Traumfreund', pt: 'Companheiro de sonhos' },
+    紙上彈兵: { en: 'Paper Flick Soldiers' },
+    '睡公園：免費生存地圖': { en: 'Sleep in the Park: Free Survival Map' },
+    '活字戰紀：雙城烽火': { en: 'Typeforge: Twin Cities', ja: 'タイプフォージ：双城戦記', ko: '타입포지: 두 도시의 전쟁', vi: 'Typeforge: Song Thành', id: 'Typeforge: Kota Kembar', ms: 'Typeforge: Kota Kembar' },
+    '活字戰紀：巔峰之戰': { en: 'Typeforge: Summit Battle', ja: '活字戦記：頂上決戦', ko: '활자전기: 정상 결전', vi: 'Typeforge: Đỉnh Phong' },
+    錢錢長大了: { en: 'Piggy Growth' },
+    拾光AI雲端相簿: { en: 'Timehut AI Cloud Album' }
+};
+const plainName = text => text.replace(/[\u2066-\u2069]/g, '').replace(/\s*[(（][^()（）]*[)）]\s*$/, '');
+
+test('App 名稱跟商店一樣，商店沒有的語言用英文名；介紹頁和作品集首頁都是', () => {
+    const wrong = [];
+    for (const code of CODES.filter(code => code !== 'zh-CN')) {
+        const home = readDictionary(path.join(root, 'coop-leaderboard/i18n', `${code}.js`));
+        const guides = GUIDES.map(page => readDictionary(path.join(root, dictDir(page), `${code}.js`)));
+        for (const [zh, names] of Object.entries(STORE_NAMES)) {
+            const found = [home, ...guides].filter(dictionary => zh in dictionary).map(dictionary => plainName(dictionary[zh]));
+            expect([code, zh, found.length > 0]).toEqual([code, zh, true]);
+            for (const name of found) if (name !== (names[code] || names.en)) wrong.push([code, zh, name]);
+        }
+    }
+    expect(wrong).toEqual([]);
+});
+
+test('每一頁的工具列名稱講的是那一頁的 App', () => {
+    const wrong = [];
+    for (const page of GUIDES.filter(page => page !== '/guides/stray-map/')) {
+        for (const code of CODES) {
+            for (const [zh, text] of Object.entries(readDictionary(path.join(root, dictDir(page), `${code}.js`)))) {
+                if (/介紹頁工具列$/.test(zh) && /Stray[ -]?Map/.test(text)) wrong.push([page, code, text]);
+            }
+        }
+    }
+    expect(wrong).toEqual([]);
+});
