@@ -11,6 +11,10 @@
 //   verifier     { at, passed, failed, reasons: [string] }
 //   dot          { jobs: [{ title, status, at, reply }] }        (latest 3 kept, reply clipped 300)
 //   schedules    { schedules: [{ muse, name, enabled, lastRunAt }] }
+//   muse-schedules (#1151) { at, muses: { 'muse-N': { readAt, why, items: [{ name, what, platforms, social, kind,
+//                  card, rule, once, on, nextAt, lastAt, last }] } } }   (≤128KB; only the latest row is kept)
+//                  What the work console read from each muse's own "排定任務" list. Shown in the signed-in hub only:
+//                  GET /ops/muse-schedules (any hub identity), never part of /ops/summary or a public endpoint.
 // Times are epoch milliseconds. Only the latest payload per kind is shown; rows older than 24h are
 // deleted on write. Every string is control-stripped and secret-masked before it is stored.
 
@@ -21,6 +25,7 @@ const commander = require('./aihankapps-hub-commander');
 const OPS_TABLE = 'aihankapps_hub_ops_ingest';
 const KINDS = ['listing-pace', 'verifier', 'dot', 'schedules'];
 const BODY_MAX = '64kb';
+const MUSE_SCHEDULES = 'muse-schedules', MUSE_SCHEDULES_MAX = '128kb';
 const KEEP_MS = 24 * 3600000;
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${OPS_TABLE} (
@@ -89,6 +94,35 @@ const CLEANERS = Object.assign(Object.create(null), {
     },
 });
 
+// #1151: a wrong type or an oversize list rejects the whole body (the stored row stays); unknown fields are dropped.
+const bool = value => { if (typeof value !== 'boolean') fail('OPS_SHAPE'); return value; };
+const plainObject = value => { if (!value || typeof value !== 'object' || Array.isArray(value)) fail('OPS_SHAPE'); return value; };
+const optional = (value, max) => (value === null || value === undefined ? null : cleanString(value, max));
+function cleanMuseSchedules(body) {
+    const muses = {};
+    for (const [id, entry] of Object.entries(plainObject(plainObject(body).muses))) {
+        if (!mailbox.MUSE_IDS.includes(id)) fail('OPS_SHAPE');
+        plainObject(entry);
+        muses[id] = {
+            readAt: cleanTime(entry.readAt), why: optional(entry.why, 160),
+            items: cleanList(entry.items, 120, item => {
+                plainObject(item);
+                if (item.card !== null && item.card !== undefined && !(Number.isSafeInteger(item.card) && item.card > 0)) fail('OPS_SHAPE');
+                return {
+                    name: cleanString(item.name, 120), what: optional(item.what, 120),
+                    platforms: cleanList(item.platforms, 8, name => cleanString(name, 20)),
+                    social: bool(item.social), kind: optional(item.kind, 20), card: item.card ?? null,
+                    rule: optional(item.rule, 80), once: item.once === undefined ? false : bool(item.once), on: bool(item.on),
+                    nextAt: cleanTime(item.nextAt), lastAt: cleanTime(item.lastAt), last: optional(item.last, 20),
+                };
+            }),
+        };
+    }
+    const at = cleanTime(body.at);
+    if (at === null || !Object.keys(muses).length) fail('OPS_SHAPE');
+    return { at, muses };
+}
+
 // ---- storage ----------------------------------------------------------------------------------------------------
 const preparations = new WeakMap();
 function prepare(pool) {
@@ -112,6 +146,22 @@ async function ingest(pool, actor, kind, body, { now = Date.now } = {}) {
     // Keep the latest per kind plus the last 24 hours; older rows go on every write.
     await pool.query(`DELETE FROM ${OPS_TABLE} WHERE at < $1 AND id NOT IN (SELECT MAX(id) FROM ${OPS_TABLE} GROUP BY kind)`, [new Date(now() - KEEP_MS)]);
     return { kind, at: isoMs(row.at) };
+}
+
+async function ingestMuseSchedules(pool, actor, body, { now = Date.now } = {}) {
+    if (actor !== 'console') fail('OPS_FORBIDDEN');
+    const payload = cleanMuseSchedules(body);
+    await prepare(pool);
+    const row = (await pool.query(`INSERT INTO ${OPS_TABLE} (kind, payload, at) VALUES ($1, $2::jsonb, $3) RETURNING *`,
+        [MUSE_SCHEDULES, JSON.stringify(payload), new Date(now())])).rows[0];
+    // Only the latest is ever shown, so older rows of this kind go right away.
+    await pool.query(`DELETE FROM ${OPS_TABLE} WHERE kind = $1 AND id < $2`, [MUSE_SCHEDULES, row.id]);
+    return { kind: MUSE_SCHEDULES, at: isoMs(row.at) };
+}
+async function museSchedules(pool) {
+    await prepare(pool);
+    const row = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [MUSE_SCHEDULES])).rows[0];
+    return row ? { ...row.payload, ingestedAt: isoMs(row.at) } : null;
 }
 
 // Usage for every muse from the agents snapshot the hub already stores (same source as the seat
@@ -177,10 +227,16 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         if (!isReady()) return reply(res, 503, 'OPS_UNAVAILABLE');
         return next();
     });
-    const json = (req, res, next) => parseJson(req, res, error => {
+    const jsonWith = parse => (req, res, next) => parse(req, res, error => {
         if (error) return reply(res, error.type === 'entity.too.large' ? 413 : 400, 'OPS_SHAPE');
         return next();
     });
+    const json = jsonWith(parseJson);
+    // #1151: about 40 muses × their schedules need more than the 64KB of the other kinds; both routes sit before the shared parser.
+    api.get('/ops/muse-schedules', auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true,
+        schedules: await museSchedules(getPool()) })));
+    api.post('/ops/ingest/' + MUSE_SCHEDULES, auth, jsonWith(express.json({ limit: MUSE_SCHEDULES_MAX })), guard(async (req, res) =>
+        res.status(201).json({ success: true, ...(await ingestMuseSchedules(getPool(), req.opsActor, req.body, { now })) })));
     api.use('/ops', auth, json);
     api.get('/ops/summary', guard(async (req, res) => res.json({ success: true,
         summary: await summary(getPool(), req.opsActor, { now }) })));
@@ -189,4 +245,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, mount };
+module.exports = { SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, mount };
