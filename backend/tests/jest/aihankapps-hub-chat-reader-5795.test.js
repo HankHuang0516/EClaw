@@ -102,7 +102,7 @@ describe('任務看板頁問了什麼', () => {
         await page.remount();
         expect(PRIVATE.map(page.count)).toEqual([0, 0, 0]);
         expect(page.count('/commander/hourly')).toBeGreaterThanOrEqual(3);
-        expect(page.root.textContent).toContain('席位、指令和值班對話只有現任值班總指揮和管理者看得到。');
+        expect(page.root.textContent).toContain('席位、指令和對話只有值班總指揮和管理者看得到。');
         expect(page.root.textContent).toContain('這個身分看不到值班對話。');
         expect(page.root.textContent).not.toMatch(/讀取失敗|正在讀取席位|還沒有訊息/);
     });

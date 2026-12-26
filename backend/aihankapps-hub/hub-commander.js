@@ -110,7 +110,7 @@
   // 開著頁面時換班：每分鐘那次每小時回報會帶「我是誰、現任是誰」，跟著改。重畫這一頁也記得，所以放在外層。
   const notReader = document.querySelector && document.querySelector('meta[name="hub-commander-reader"]');
   let chatReader = !(notReader && notReader.getAttribute('content') === 'no');
-  const READERS_ONLY = '席位、指令和值班對話只有現任值班總指揮和管理者看得到。';
+  const READERS_ONLY = '席位、指令和對話只有值班總指揮和管理者看得到。';
   // Hank #309 (看板 #445): the whole hub page redraws in the background
   // (data refresh / alert change), which remounts this chat. Remember the
   // reader's scroll across remounts at module level: a scrolled-up reader
@@ -648,7 +648,7 @@
       for (const id of [...chatItemCache.keys()]) if (!live.has(id)) chatItemCache.delete(id);
       chatList.replaceChildren(...items);
       if (!ordered.length) chatList.append(node('p', 'commander-empty', chatReader ? '還沒有訊息。' : '這個身分看不到值班對話。'));
-      chatInput.setAttribute('placeholder', !chatReader ? '只有現任值班總指揮和管理者可以傳訊息' : chatHolder === null
+      chatInput.setAttribute('placeholder', !chatReader ? '只有值班總指揮和管理者可以傳訊息' : chatHolder === null
         ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
       if (force) savedChatScroll = null; // auth loss: forget position too
       if (stick) scrollChatBottom();
