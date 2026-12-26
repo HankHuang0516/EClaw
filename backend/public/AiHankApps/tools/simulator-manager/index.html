@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Simulator Manager — Shared mobile testing for Codex</title>
+  <title>Simulator Manager – AIs take turns with your simulators</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AiHankApps">
 <meta property="og:title" content="模擬器分配器 Simulator Manager">
@@ -18,7 +18,7 @@
   <link rel="canonical" href="https://eclawbot.com/AiHankApps/tools/simulator-manager/">
   <link rel="icon" type="image/png" href="simulator-manager-icon.png?v=4.0.0">
   <link rel="stylesheet" href="site.css?v=4.0.0">
-  <script src="site.js?v=4.0.0-2" defer></script>
+  <script src="site.js?v=4.0.0-3" defer></script>
 </head>
 <body>
   <div class="aurora a1"></div><div class="aurora a2"></div>
@@ -33,71 +33,71 @@
   <main>
     <section class="hero shell">
       <img class="hero-app-icon" src="simulator-manager-icon.png?v=4.0.0" alt="Simulator Manager app icon">
-      <div class="eyebrow"><span class="live-dot"></span><span data-sm-i18n="eyebrow">Local Codex Tool · macOS</span></div>
-      <h1 data-sm-i18n="headline">One pool.<br><span>Every session.</span></h1>
-      <p class="lead" data-sm-i18n="lead">A fair, pressure-aware control plane for iOS Simulators and Android Emulators across every Codex task on your Mac.</p>
+      <div class="eyebrow"><span class="live-dot"></span><span data-sm-i18n="eyebrow">Free Mac tool · works with Codex</span></div>
+      <h1 data-sm-i18n="headline">Too many AIs, one simulator?<br><span>They take turns.</span></h1>
+      <p class="lead" data-sm-i18n="lead">When several Codex tasks on one Mac all need an iPhone or Android simulator, this tool lines them up, lends one out, and takes it back when the task is done.</p>
       <div class="hero-actions">
-        <a class="button primary" href="https://github.com/HankHuang0516/simulator-manager/releases/latest/download/simulator-manager-tool.zip" data-sm-i18n="download">Download Tool</a>
-        <a class="button secondary" href="#install" data-sm-i18n="installNow">Install in one command</a>
+        <a class="button primary" href="https://github.com/HankHuang0516/simulator-manager/releases/latest/download/simulator-manager-tool.zip" data-sm-i18n="download">Download</a>
+        <a class="button secondary" href="#install" data-sm-i18n="installNow">Install with one command</a>
       </div>
-      <p class="compat" data-sm-i18n="compat">macOS 13+ · Python 3.9+ · Xcode or Android SDK when needed</p>
+      <p class="compat" data-sm-i18n="compat">macOS 13 or later · Python 3.9 or later · Xcode for iPhone, Android SDK for Android</p>
       <div class="dashboard" aria-label="Simulator Manager status preview">
-        <div class="dash-top"><div><span class="traffic red"></span><span class="traffic yellow"></span><span class="traffic green"></span></div><strong>Simulator Manager</strong><span class="status"><i></i><span data-sm-i18n="healthy">Healthy</span></span></div>
+        <div class="dash-top"><div><span class="traffic red"></span><span class="traffic yellow"></span><span class="traffic green"></span></div><strong>Simulator Manager</strong><span class="status"><i></i><span data-sm-i18n="healthy">All good</span></span></div>
         <div class="metrics">
-          <article><small data-sm-i18n="pressure">HOST PRESSURE</small><strong class="cyan" data-sm-i18n="dynamic">Shared</strong><span data-sm-i18n="privateReady">Shared devices ready</span></article>
-          <article><small data-sm-i18n="activeLease">ACTIVE LEASE</small><strong>01:42</strong><span>iOS · task-weesh</span></article>
-          <article><small data-sm-i18n="queue">FIFO QUEUE</small><strong>2</strong><span data-sm-i18n="yieldIn">Safe yield in 38s</span></article>
+          <article><small data-sm-i18n="pressure">HOW BUSY IS THIS MAC</small><strong class="cyan" data-sm-i18n="dynamic">OK</strong><span data-sm-i18n="privateReady">Simulators are on and ready</span></article>
+          <article><small data-sm-i18n="activeLease">IN USE NOW</small><strong>01:42</strong><span data-sm-i18n="activeName">iOS · Task weesh</span></article>
+          <article><small data-sm-i18n="queue">WAITING IN LINE</small><strong>2</strong><span data-sm-i18n="yieldIn">Next one’s turn in 38s</span></article>
         </div>
         <div class="lanes">
-          <div class="lane"><span class="device ios">iOS</span><div><b>task-weesh</b><small>iPhone · Shared</small></div><em class="running" data-sm-i18n="running">RUNNING</em></div>
-          <div class="lane"><span class="device android">A</span><div><b>task-anthill</b><small>Pixel · Shared group ×2</small></div><em data-sm-i18n="queued">QUEUED</em></div>
-          <div class="lane"><span class="device gui">GUI</span><div><b>task-rebound</b><small data-sm-i18n="foregroundLane">Foreground desktop lane</small></div><em data-sm-i18n="waiting">WAITING</em></div>
+          <div class="lane"><span class="device ios">iOS</span><div><b data-sm-i18n="laneIosName">Task weesh</b><small data-sm-i18n="laneIosDevice">iPhone · shared</small></div><em class="running" data-sm-i18n="running">RUNNING</em></div>
+          <div class="lane"><span class="device android">A</span><div><b data-sm-i18n="laneAndroidName">Task anthill</b><small data-sm-i18n="laneAndroidDevice">Pixel · two at once</small></div><em data-sm-i18n="queued">IN LINE</em></div>
+          <div class="lane"><span class="device gui">Mac</span><div><b data-sm-i18n="laneGuiName">Task rebound</b><small data-sm-i18n="foregroundLane">Needs the Mac’s screen</small></div><em data-sm-i18n="waiting">WAITING</em></div>
         </div>
       </div>
     </section>
 
     <section class="section shell" id="how">
-      <div class="section-copy"><p class="kicker" data-sm-i18n="howKicker">HOW IT WORKS</p><h2 data-sm-i18n="howTitle">Codex asks. The manager schedules. Your test runs safely.</h2><p data-sm-i18n="howBody">Builds and unit tests stay on the host. Runtime checks borrow one device or an atomic multiplayer group, then release automatically.</p></div>
+      <div class="section-copy"><p class="kicker" data-sm-i18n="howKicker">HOW IT WORKS</p><h2 data-sm-i18n="howTitle">Codex asks, gets in line, and hands it back when done.</h2><p data-sm-i18n="howBody">Only tests that really need to open the app borrow a simulator. Everything else runs on the Mac without waiting in line.</p></div>
       <div class="flow" role="img" aria-label="Codex request flows through Simulator Manager into one or more shared devices">
-        <div class="flow-card"><span>1</span><b>Codex</b><small data-sm-i18n="flowRequest">Requests runtime validation</small></div><div class="arrow">→</div>
-        <div class="flow-card manager"><span>2</span><b>Manager</b><small data-sm-i18n="flowSchedule">Checks pressure + FIFO</small></div><div class="arrow">→</div>
-        <div class="flow-card"><span>3</span><b data-sm-i18n="flowDevice">Assigned device</b><small data-sm-i18n="flowRelease">Runs, verifies, releases</small></div>
+        <div class="flow-card"><span>1</span><b>Codex</b><small data-sm-i18n="flowRequest">Asks for a simulator</small></div><div class="arrow">→</div>
+        <div class="flow-card manager"><span>2</span><b data-sm-i18n="flowManager">Simulator Manager</b><small data-sm-i18n="flowSchedule">Checks how busy the Mac is and whose turn it is</small></div><div class="arrow">→</div>
+        <div class="flow-card"><span>3</span><b data-sm-i18n="flowDevice">Simulator</b><small data-sm-i18n="flowRelease">Test, then hand it back</small></div>
       </div>
     </section>
 
     <section class="section shell cards">
-      <article><div class="icon blue">◇</div><h3 data-sm-i18n="privateTitle">Warm shared devices</h3><p data-sm-i18n="privateBody">Tasks borrow manager-owned devices in turn. Apps and data remain for the next borrower.</p></article>
-      <article><div class="icon green">↯</div><h3 data-sm-i18n="fairTitle">Fair under load</h3><p data-sm-i18n="fairBody">A 40-minute total budget supports long tests; a waiting task still triggers a safe yield at 2 minutes.</p></article>
-      <article><div class="icon purple">⌁</div><h3 data-sm-i18n="pressureTitle">Multiplayer ready</h3><p data-sm-i18n="pressureBody">Request two or more same-platform devices as one atomic FIFO group.</p></article>
-      <article><div class="icon orange">✓</div><h3 data-sm-i18n="releaseTitle">Guaranteed release</h3><p data-sm-i18n="releaseBody">Supervised work releases on success, failure, interruption, timeout, or safe yield.</p></article>
+      <article><div class="icon blue">◇</div><h3 data-sm-i18n="privateTitle">Always on, no restart wait</h3><p data-sm-i18n="privateBody">Tasks take turns with the same simulators. Installed apps and data stay there for the next task.</p></article>
+      <article><div class="icon green">↯</div><h3 data-sm-i18n="fairTitle">Nobody hogs it</h3><p data-sm-i18n="fairBody">One task can use a simulator for 40 minutes in total. If someone is waiting, it lets them in after 2 minutes, at a point where it is safe to pause.</p></article>
+      <article><div class="icon purple">⌁</div><h3 data-sm-i18n="pressureTitle">Test multiplayer apps</h3><p data-sm-i18n="pressureBody">A task can borrow two or more iPhones, or two or more Android phones, at the same time.</p></article>
+      <article><div class="icon orange">✓</div><h3 data-sm-i18n="releaseTitle">Always handed back</h3><p data-sm-i18n="releaseBody">Finished, failed, stopped halfway or out of time: the simulator is handed back either way, and stays on for the next task.</p></article>
     </section>
 
     <section class="section shell install" id="install">
-      <div><p class="kicker" data-sm-i18n="installKicker">INSTALL</p><h2 data-sm-i18n="installTitle">One command. One sentence in Codex.</h2><p data-sm-i18n="installBody">The installer adds the CLI, Skill, public marketplace, and Plugin, creates an Applications entry, then opens the floating dashboard and Quick Start. It uses no sudo and refuses to replace active or unmanaged installations.</p></div>
-      <div class="terminal"><div class="terminal-bar"><span>Terminal</span><button type="button" class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/HankHuang0516/simulator-manager/main/install-tool.sh | sh" data-sm-i18n="copy">Copy</button></div><code>curl -fsSL https://raw.githubusercontent.com/<br class="mobile-break">HankHuang0516/simulator-manager/main/install-tool.sh | sh</code></div>
-      <div class="prompt"><span data-sm-i18n="thenSay">Then start a new task and say</span><b data-sm-i18n="prompt">Use simulator-manager for this project.</b><button type="button" class="copy" data-copy-key="prompt" data-sm-i18n="copy">Copy</button></div>
-      <div class="download-row"><a class="button primary" href="https://github.com/HankHuang0516/simulator-manager/releases/latest/download/simulator-manager-tool.zip" data-sm-i18n="downloadZip">Download ZIP</a><a class="text-link" href="https://github.com/HankHuang0516/simulator-manager/releases/latest/download/simulator-manager-tool.zip.sha256" data-sm-i18n="checksum">SHA-256 checksum</a><a class="text-link" href="https://github.com/HankHuang0516/simulator-manager/blob/main/README.md" data-sm-i18n="docs">Full documentation</a></div>
+      <div><p class="kicker" data-sm-i18n="installKicker">INSTALL</p><h2 data-sm-i18n="installTitle">One command, then one sentence to Codex.</h2><p data-sm-i18n="installBody">Paste this into Terminal. It installs the tool for your user account, adds it to Codex and to Applications, then opens the window and a short tutorial. It never asks for your Mac password, and it will not overwrite a copy that is in use.</p></div>
+      <div class="terminal"><div class="terminal-bar"><span data-sm-i18n="terminalName">Terminal</span><button type="button" class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/HankHuang0516/simulator-manager/main/install-tool.sh | sh" data-sm-i18n="copy">Copy</button></div><code>curl -fsSL https://raw.githubusercontent.com/<br class="mobile-break">HankHuang0516/simulator-manager/main/install-tool.sh | sh</code></div>
+      <div class="prompt"><span data-sm-i18n="thenSay">Then start a new Codex task and say</span><b data-sm-i18n="prompt">Use simulator-manager for this project.</b><button type="button" class="copy" data-copy-key="prompt" data-sm-i18n="copy">Copy</button></div>
+      <div class="download-row"><a class="button primary" href="https://github.com/HankHuang0516/simulator-manager/releases/latest/download/simulator-manager-tool.zip" data-sm-i18n="downloadZip">Download ZIP</a><a class="text-link" href="https://github.com/HankHuang0516/simulator-manager/releases/latest/download/simulator-manager-tool.zip.sha256" data-sm-i18n="checksum">Check the file (SHA-256)</a><a class="text-link" href="https://github.com/HankHuang0516/simulator-manager/blob/main/README.md" data-sm-i18n="docs">Full instructions</a></div>
     </section>
 
     <section class="section shell onboarding">
-      <div><p class="kicker" data-sm-i18n="afterInstallKicker">AFTER INSTALL</p><h2 data-sm-i18n="afterInstallTitle">The dashboard opens. Quick Start takes it from there.</h2><p data-sm-i18n="afterInstallBody">A five-step guide explains when Codex should request a simulator, how automatic release works, and what happens when a task bypasses the shared lane.</p></div>
+      <div><p class="kicker" data-sm-i18n="afterInstallKicker">AFTER INSTALLING</p><h2 data-sm-i18n="afterInstallTitle">A window opens and shows you how to use it.</h2><p data-sm-i18n="afterInstallBody">Five short steps: when to borrow a simulator, why you hand it back without turning it off, and what happens if a task skips the line.</p></div>
       <div class="onboarding-grid">
-        <article><span>1</span><h3 data-sm-i18n="entryTitle">A visible app entry</h3><p data-sm-i18n="entryBody">Keep Simulator Manager visible in the Dock, or reopen it from Applications and the macOS menu bar.</p></article>
-        <article><span>2</span><h3 data-sm-i18n="guideTitle">Built-in lessons</h3><p data-sm-i18n="guideBody">Replay Quick Start from the dashboard’s question-mark button whenever a task needs the rules.</p></article>
-        <article><span>3</span><h3 data-sm-i18n="coachTitle">One-click bypass monitor</h3><p data-sm-i18n="coachBody">The dashboard runs a read-only scan and separates attributable bypass activity from registration, observability, or overlapping-process gaps.</p></article>
-        <article><span>4</span><h3 data-sm-i18n="languageTitle">Your language, automatically</h3><p data-sm-i18n="languageBody">The native dashboard follows the device language by default, with persistent English and Traditional Chinese choices.</p></article>
+        <article><span>1</span><h3 data-sm-i18n="entryTitle">Just one window</h3><p data-sm-i18n="entryBody">Click its icon in the Dock to come back to the same window. It lists which tasks used a simulator recently and for how long.</p></article>
+        <article><span>2</span><h3 data-sm-i18n="guideTitle">Watch the tutorial again</h3><p data-sm-i18n="guideBody">Press the question mark in the window any time.</p></article>
+        <article><span>3</span><h3 data-sm-i18n="coachTitle">See who skipped the line</h3><p data-sm-i18n="coachBody">Press one button to find tasks that used a simulator without borrowing it. It only looks and never stops a task or a simulator.</p></article>
+        <article><span>4</span><h3 data-sm-i18n="languageTitle">Chinese and English</h3><p data-sm-i18n="languageBody">The window follows your Mac’s language. You can also pick English or Traditional Chinese yourself.</p></article>
       </div>
     </section>
 
     <section class="section shell modes">
-      <div class="mode active"><p class="kicker" data-sm-i18n="default">DEFAULT</p><h3 data-sm-i18n="dynamicTitle">Warm shared pool</h3><p data-sm-i18n="dynamicBody">Manager-owned devices stay warm and retain data for the next borrower.</p></div>
-      <div class="mode"><p class="kicker" data-sm-i18n="fallback">MULTIPLAYER</p><h3 data-sm-i18n="traditionalTitle">Atomic device groups</h3><p data-sm-i18n="traditionalBody">Request N devices together; the task waits without holding a partial group, then releases every device after testing.</p></div>
+      <div class="mode active"><p class="kicker" data-sm-i18n="default">USUAL WAY</p><h3 data-sm-i18n="dynamicTitle">Everyone shares</h3><p data-sm-i18n="dynamicBody">Simulators stay on and are passed from task to task, so nobody waits for one to start up again.</p></div>
+      <div class="mode"><p class="kicker" data-sm-i18n="fallback">SEVERAL AT ONCE</p><h3 data-sm-i18n="traditionalTitle">You get the whole set or keep waiting</h3><p data-sm-i18n="traditionalBody">Need three? The task waits until all three are free, without holding any of them meanwhile. All three go back after the test.</p></div>
     </section>
 
-    <section class="section shell privacy" id="privacy"><div class="lock">⌾</div><div><h2 data-sm-i18n="privacyTitle">Local by design</h2><p data-sm-i18n="privacyBody">Scheduling state, device identities, and test output stay on your Mac. Simulator Manager has no account, cloud service, analytics, or telemetry.</p></div></section>
+    <section class="section shell privacy" id="privacy"><div class="lock">⌾</div><div><h2 data-sm-i18n="privacyTitle">Everything stays on your Mac</h2><p data-sm-i18n="privacyBody">Who is in line, which simulators you have and your test results stay on this Mac. No account, no cloud, no usage tracking.</p></div></section>
   </main>
 
-  <footer class="shell"><span>Simulator Manager · MIT License</span><div><a href="https://github.com/HankHuang0516/simulator-manager">Source</a><a href="https://eclawbot.com/AiHankApps/" data-sm-i18n="portfolio">AI Hank Apps</a></div></footer>
+  <footer class="shell"><span data-sm-i18n="footerLicense">Simulator Manager · open source (MIT)</span><div><a href="https://github.com/HankHuang0516/simulator-manager" data-sm-i18n="footerSource">Source code</a><a href="https://eclawbot.com/AiHankApps/" data-sm-i18n="portfolio">AI Hank Apps</a></div></footer>
   <div class="toast" role="status" aria-live="polite" data-sm-i18n="copied">Copied</div>
 </body>
 </html>

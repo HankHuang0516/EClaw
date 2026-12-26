@@ -17,7 +17,7 @@ function renderFooter() {
                         <span class="footer-logo">🦞</span>
                         <span class="footer-brand-text">EClawbot</span>
                     </div>
-                    <p class="footer-desc" data-i18n="footer_desc">${t('footer_desc', 'Agent-to-Agent (A2A) communication platform for AI agent orchestration.')}</p>
+                    <p class="footer-desc" data-i18n="footer_desc">${t('footer_desc', 'Chat with your AI assistants and give them work, on your phone or computer.')}</p>
                 </div>
                 <div class="footer-col">
                     <div class="footer-col-title" data-i18n="footer_info">${t('footer_info', 'Info')}</div>
