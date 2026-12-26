@@ -3,7 +3,7 @@ import { View, StyleSheet, Platform, KeyboardAvoidingView, ScrollView, Alert, Im
 import { Text, TextInput, Button, Divider, useTheme, ActivityIndicator } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { useRouter, Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuthStore, AuthUser, AuthProvider } from '../../store/authStore';
 import { authApi } from '../../services/api';
@@ -12,7 +12,7 @@ export default function LoginScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
   const router = useRouter();
-  const { setUserSession, setDeviceCredentials, deviceId, deviceSecret } = useAuthStore();
+  const { signIn, setUserSession, deviceId, deviceSecret, loginEnded } = useAuthStore();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -30,8 +30,8 @@ export default function LoginScreen() {
     const { user, authToken, user: { deviceId: dId, deviceSecret: dSecret } = {} } = data;
     // Backend returns authToken in cookie; for mobile we extract from response body when present
     const token = authToken || data.authToken || data.token;
-    if (token && user) {
-      const authUser: AuthUser = {
+    const authUser: AuthUser | null = token && user
+      ? {
         id: user.id,
         email: user.email,
         displayName: user.displayName,
@@ -41,16 +41,21 @@ export default function LoginScreen() {
         googleLinked: user.googleLinked,
         facebookLinked: user.facebookLinked,
         appleLinked: user.appleLinked,
-      };
+      }
+      : null;
+    // Also persist deviceId + deviceSecret returned by backend (for bot APIs)
+    // Leaving this page is up to AuthGate in app/_layout.tsx.
+    const ds = user?.deviceSecret || dSecret || deviceSecret;
+    if (user?.deviceId && ds) {
+      await signIn({ deviceId: user.deviceId, deviceSecret: ds, authToken: token, user: authUser });
+    } else if (authUser) {
       await setUserSession(token, authUser);
     }
-    // Also persist deviceId + deviceSecret returned by backend (for bot APIs)
-    if (user?.deviceId) {
-      const ds = user.deviceSecret || dSecret || deviceSecret || '';
-      if (ds) await setDeviceCredentials(user.deviceId, ds);
-    }
-    router.replace('/(tabs)');
   };
+
+  // Accounts made with Google or Facebook have no password until one is set by email.
+  const openForgotPassword = () =>
+    router.push({ pathname: '/(auth)/forgot-password', params: { email: email.trim() } });
 
   const handleEmailLogin = async () => {
     if (!email.trim() || !password) {
@@ -62,6 +67,13 @@ export default function LoginScreen() {
       const res = await authApi.login(email.trim().toLowerCase(), password);
       await handleLoginResponse(res.data, 'email');
     } catch (err: any) {
+      if (err.code === 'SOCIAL_ONLY_ACCOUNT') {
+        Alert.alert(t('auth.login_failed'), t('errors.no_password_yet'), [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('auth.send_reset_link', 'Send Reset Link'), onPress: openForgotPassword },
+        ]);
+        return;
+      }
       Alert.alert(t('auth.login_failed'), err.message || String(err));
     } finally {
       setLoading(false);
@@ -113,7 +125,6 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       const res = await authApi.deviceLogin(manualDeviceId.trim(), manualDeviceSecret.trim());
-      await setDeviceCredentials(manualDeviceId.trim(), manualDeviceSecret.trim());
       await handleLoginResponse(res.data, 'device');
     } catch (err: any) {
       Alert.alert(t('auth.login_failed'), err.message || String(err));
@@ -140,6 +151,11 @@ export default function LoginScreen() {
             <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
               {t('auth.login_tagline', 'Sign in to continue')}
             </Text>
+            {loginEnded && (
+              <Text variant="bodyMedium" accessibilityRole="alert" style={[styles.ended, { color: theme.colors.error }]}>
+                {t('errors.session_ended')}
+              </Text>
+            )}
           </View>
 
           {/* Apple Sign-In (top priority per Apple HIG) */}
@@ -261,6 +277,10 @@ export default function LoginScreen() {
               </Button>
             </View>
           )}
+
+          <Text accessibilityRole="link" onPress={openForgotPassword} style={[styles.noPassword, { color: theme.colors.primary }]}>
+            {t('errors.no_password_yet')}
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -272,6 +292,7 @@ const styles = StyleSheet.create({
   scroll: { padding: 24, paddingTop: 32 },
   header: { alignItems: 'center', marginBottom: 32 },
   title: { marginTop: 8, marginBottom: 4, fontWeight: 'bold' },
+  ended: { marginTop: 16, textAlign: 'center' },
   appleButton: { width: '100%', height: 48, marginBottom: 12 },
   divider: { flexDirection: 'row', alignItems: 'center', marginVertical: 16 },
   dividerText: { marginHorizontal: 12, opacity: 0.6 },
@@ -281,4 +302,5 @@ const styles = StyleSheet.create({
   link: { paddingHorizontal: 4 },
   advancedToggle: { alignSelf: 'center' },
   deviceSection: { marginTop: 12, gap: 8 },
+  noPassword: { marginTop: 12, padding: 12, textAlign: 'center' },
 });

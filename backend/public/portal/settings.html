@@ -2147,6 +2147,8 @@
                     localStorage.setItem('deviceSecret', data.user.deviceSecret || '');
                     if (data.authToken) localStorage.setItem('authToken', data.authToken);
                 } catch (_) { /* storage blocked */ }
+                // Inside the app: its own login follows this one.
+                if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'eclaw:signed-in' }));
                 // Land on dashboard so the user sees the new device's entities.
                 if (!(window.SmartRouter && window.SmartRouter.navigate('dashboard'))) {
                     window.location.href = 'dashboard.html';

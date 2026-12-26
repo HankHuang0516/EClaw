@@ -116,7 +116,14 @@ class DeviceManager private constructor(context: Context) {
             .remove(KEY_BINDING_CODE)
             .remove(KEY_BINDING_EXPIRY)
             .apply()
+        onCredentialsChanged?.invoke()
     }
+
+    /**
+     * Runs after a sign-in or a new secret was stored, so that the live connection
+     * and push use it without an app restart. Set once by ClawApplication.
+     */
+    @Volatile var onCredentialsChanged: (() -> Unit)? = null
 
     /**
      * Replace only the secret, keeping binding state, when the server reports
@@ -125,6 +132,7 @@ class DeviceManager private constructor(context: Context) {
     fun updateDeviceSecret(forDeviceId: String, newDeviceSecret: String) {
         if (newDeviceSecret.isBlank() || forDeviceId != deviceId) return
         prefs.edit().putString(KEY_DEVICE_SECRET, newDeviceSecret).apply()
+        onCredentialsChanged?.invoke()
     }
 
     /**

@@ -406,6 +406,9 @@
     "active_users": "使用中人數"
   },
   "errors": {
+    "session_ended": "登入已失效，請重新登入",
+    "no_password_yet": "用 Google 或 Facebook 註冊的嗎？收信設一組密碼，就能在這裡登入。",
+    "no_email_on_account": "帳號沒有電子郵件嗎？用瀏覽器打開 eclawbot.com 登入，到「設定」複製 Device ID 和 Device Secret，再回登入頁點「裝置登入（進階）」貼上。",
     "network": "網路錯誤，請檢查您的連線。",
     "server": "伺服器錯誤，請稍後再試。",
     "unauthorized": "認證失敗，請重新登入。",

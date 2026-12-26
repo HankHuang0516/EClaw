@@ -41,6 +41,7 @@ import org.junit.runners.Suite
     KanbanDoneDeepLinkTest::class,
     HttpLogRedactorTest::class,
     PersonalBorrowActionTest::class,
-    DeviceSecretRefresherTest::class
+    DeviceSecretRefresherTest::class,
+    SignInReconnectStaticTest::class
 )
 class UnitTestSuite

@@ -381,6 +381,9 @@
     "active_users": "Pengguna aktif"
   },
   "errors": {
+    "session_ended": "Login Anda sudah tidak berlaku. Silakan masuk lagi.",
+    "no_password_yet": "Mendaftar dengan Google atau Facebook? Buat kata sandi lewat email untuk masuk di sini.",
+    "no_email_on_account": "Akun tanpa email? Buka eclawbot.com di browser, masuk, salin Device ID dan Device Secret dari “Pengaturan”, lalu tempel di “Masuk perangkat (Lanjutan)” pada halaman masuk.",
     "network": "Kesalahan jaringan. Periksa koneksi Anda.",
     "server": "Kesalahan server. Coba lagi nanti.",
     "unauthorized": "Autentikasi gagal. Masuk kembali.",

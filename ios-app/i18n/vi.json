@@ -381,6 +381,9 @@
     "active_users": "Người dùng đang hoạt động"
   },
   "errors": {
+    "session_ended": "Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại.",
+    "no_password_yet": "Bạn đăng ký bằng Google hoặc Facebook? Đặt mật khẩu qua email để đăng nhập tại đây.",
+    "no_email_on_account": "Tài khoản không có email? Mở eclawbot.com trong trình duyệt, đăng nhập, sao chép Device ID và Device Secret trong “Cài đặt”, rồi dán vào “Đăng nhập thiết bị (Nâng cao)” ở trang đăng nhập.",
     "network": "Lỗi mạng. Vui lòng kiểm tra kết nối.",
     "server": "Lỗi máy chủ. Vui lòng thử lại sau.",
     "unauthorized": "Xác thực thất bại. Vui lòng đăng nhập lại.",
