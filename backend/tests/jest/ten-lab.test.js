@@ -568,8 +568,32 @@ describe('ten-lab 返回與進度', () => {
     const second = openAt('add', 1, 8, 5); hint(second, 2); settle(second); // 第二次提示空格一起亮，不會被第一次的收掉
     expect(lit(second)).toEqual([8, 9]);
   });
+  test('減法個位分成「剩下的藍色」和「原本的橘色」兩堆、中間空一點；選答案前後都一樣', () => {
+    const piles = (op, level, a, b, answered = false) => openAt(op, level, a, b, { placed: targetOf(a, b, op), choices: makeChoices(a, b, undefined, op), answered }).get('onesRest').children;
+    const colors = pile => pile.children.map(d => ['blue', 'orange'].find(c => d.classList.contains(c)));
+    for (const answered of [false, true]) for (const level of [1, 2]) for (const { a, b } of questionPool(level, 'sub')) {
+      const [left, own, ...more] = piles('sub', level, a, b, answered);
+      expect([a, b, colors(left), colors(own), more.length]).toEqual([a, b, Array(10 - b).fill('blue'), Array(a % 10).fill('orange'), 0]);
+      if (a > 40) break; // 二年級個位的分法跟一年級相同，看幾題就好
+    }
+    expect(piles('add', 1, 8, 5).map(d => d.classList.contains('orange'))).toEqual([true, true, true]); // 加法的藍色已經合成十棒，個位只有一種
+    const css = fs.readFileSync(path.join(dir, 'ten-lab.css'), 'utf8');
+    expect(css).toMatch(/\.onesRest \.pile\{display:flex;flex-wrap:wrap;gap:6px;[^}]*flex:0 0 100%[^}]*\}\n\.onesRest \.pile\+\.pile\{margin-top:10px\}/);
+  });
+  test('「限時挑戰打開了」只在剛打開的那一輪說；第二輪、重新整理後都不再說', () => {
+    const play = tab => { for (let i = 0; i < 10; i++) { solve(tab); next(tab); } expect(screen(tab)).toBe('result'); return text(tab, 'resultText').includes('限時挑戰打開了'); };
+    const tab = start(); tab.get('startBtn').click(); expect(play(tab)).toBe(true);
+    tab.get('againBtn').click(); expect(play(tab)).toBe(false);
+    clock += 1e6; const reopened = visit(openTab({ ids, now: () => clock, stored: tab.storage }));
+    expect(reopened.get('challengeBtn').disabled).toBe(false);
+    reopened.get('startBtn').click(); expect(play(reopened)).toBe(false);
+  });
+  test('一輪玩完的按鈕寫「回首頁」，畫面上沒有「選階」', () => {
+    expect(html).toMatch(/<button id="homeBtn" class="secondary big">回首頁<\/button>/);
+    expect(html).not.toContain('選階');
+  });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1226h"'); expect(html).toContain('ten-lab.css?v=1226e"');
+    expect(html).toContain('ten-lab.js?v=1226i"'); expect(html).toContain('ten-lab.css?v=1226f"');
   });
 });
 

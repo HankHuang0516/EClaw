@@ -107,6 +107,12 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 @keyframes fly{0%{transform:translate(90px,-70px) scale(.45);opacity:0}100%{transform:none;opacity:1}}
 .onesRest{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;min-height:110px;align-content:center}
 .onesRest .dot{flex:0 1 calc(25% - 6px);max-width:46px;height:auto;min-width:0;min-height:0;box-shadow:0 3px 6px rgba(180,100,0,.25)}
+/* 減法的個位分兩堆：一排 5 顆（跟十格框一樣），兩堆中間的空隙是顆與顆之間的 3 倍 */
+.onesRest{--bead:36px}
+.onesRest .pile{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;flex:0 0 100%;padding:0 max(0px,calc((100% - 5*var(--bead) - 24px)/2))}
+.onesRest .pile+.pile{margin-top:10px}
+.onesRest .pile .dot{flex-basis:calc(20% - 4.8px);max-width:var(--bead)}
+.onesRest .dot.blue{box-shadow:0 3px 6px rgba(20,90,160,.25)}
 .doneEq{text-align:center;font-size:min(31px,7.7vw);font-weight:900;margin:10px 0 2px;letter-spacing:1px}
 .doneEq.asking{font-size:42px;letter-spacing:2px;line-height:1.1}
 .askText{text-align:center;color:#7a5fc0;font-size:18px;font-weight:800;line-height:1.3;min-height:24px;margin:2px 0 0}
@@ -196,7 +202,7 @@ button.dot{cursor:pointer}
  .actions{margin-top:20px;gap:18px}.actions button{min-height:78px;font-size:28px}
  .doneTitle{font-size:46px;margin:2px 0 10px}.doneFrameCard .frame{max-width:440px}.tenOnes{font-size:24px}
  .arrowRow{margin-top:8px}.doneSub{font-size:27px}
- .placeBox h3{font-size:28px}.bar{height:132px;max-width:44px}.onesRest{min-height:132px}.onesRest .dot{max-width:58px}
+ .placeBox h3{font-size:28px}.bar{height:132px;max-width:44px}.onesRest{min-height:132px;--bead:48px}.onesRest .dot{max-width:58px}
  .doneEq{font-size:42px}.doneEq.asking{font-size:54px}.askText{font-size:24px}
  .choices{gap:18px;margin-top:12px}.choice{min-height:88px;font-size:46px}
  #resultTitle{font-size:52px}.stars{font-size:96px}#resultText{font-size:28px}
