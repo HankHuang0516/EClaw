@@ -8543,10 +8543,14 @@ app.get('/api/health', (req, res) => {
         productionRequiresPostgresql: Boolean(isProductionRuntime() && process.env.DATABASE_URL),
     };
     const persistenceSevere = persistenceHealth.productionRequiresPostgresql && !usePostgreSQL;
-    const httpStatus = deliveryHealth.severe || persistenceSevere ? 503 : 200;
+    // A new release is given the traffic as soon as this answers 200. Until the saved data is loaded the startup gate
+    // refuses every other API request, so saying "ok" earlier only takes the site away from the release still serving it.
+    const starting = !persistenceReady && process.env.NODE_ENV !== 'test';
+    const unhealthy = deliveryHealth.severe || persistenceSevere;
+    const httpStatus = unhealthy || starting ? 503 : 200;
 
     res.status(httpStatus).json({
-        status: deliveryHealth.severe || persistenceSevere ? 'unhealthy' : 'ok',
+        status: unhealthy ? 'unhealthy' : starting ? 'starting' : 'ok',
         timestamp: Date.now(),
         build: SERVER_BUILD_TAG,
         uptime: process.uptime(),
