@@ -31,7 +31,8 @@
   function findTarget() {
     const kept = history.state && history.state.portfolio;
     if (kept) return kept;
-    const id = decodeURIComponent(location.hash.slice(1));
+    let id = '';
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 網址壞掉就當成沒有指定卡片 */ }
     const card = id.startsWith(PREFIX) && document.getElementById(id);
     if (!card) return null;
     const last = memo();
