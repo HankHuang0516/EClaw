@@ -17,9 +17,16 @@
 <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Noto+Serif+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Noto+Serif+TC:wght@500..900&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Noto+Serif+TC:wght@500..900&display=swap"></noscript>
   <script src="../../intro-lang-boot.js?v=1226a"></script>
   <style>
+    /* 先用裝置裡的字，網路字型載好再換（<head> 裡的 media="print"）。這幾組把系統字的行高和英數寬度調成跟網路字型差不多，換字時版面不會跳。 */
+    @font-face{font-family:"AH Serif";font-weight:400 500;src:local("STSongti-TC-Regular"),local("Songti TC"),local("NotoSerifCJKtc-Regular"),local("PMingLiU");ascent-override:115.1%;descent-override:28.6%;line-gap-override:0%}
+    @font-face{font-family:"AH Serif";font-weight:600 900;src:local("STSongti-TC-Bold"),local("Songti TC Bold"),local("NotoSerifCJKtc-Bold"),local("PMingLiU");ascent-override:115.1%;descent-override:28.6%;line-gap-override:0%}
+    @font-face{font-family:"AH Serif";font-weight:400 500;src:local("TimesNewRomanPSMT"),local("Times New Roman"),local("NotoSerif");size-adjust:113%;ascent-override:101.9%;descent-override:25.3%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+    @font-face{font-family:"AH Serif";font-weight:600 900;src:local("TimesNewRomanPS-BoldMT"),local("Times New Roman Bold"),local("NotoSerif-Bold");size-adjust:116%;ascent-override:99.2%;descent-override:24.7%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+    @font-face{font-family:"AH Mono";font-weight:400 700;src:local("Menlo-Regular"),local("Menlo"),local("Consolas"),local("DroidSansMono");ascent-override:102.5%;descent-override:27.5%;line-gap-override:0%}
     :root {
       --ink: #10271b;
       --paper: #f1ead8;
@@ -41,7 +48,7 @@
         radial-gradient(circle at 8% 8%, rgba(114, 213, 143, .28), transparent 26rem),
         radial-gradient(circle at 90% 26%, rgba(242, 200, 102, .25), transparent 30rem),
         var(--paper);
-      font-family: "Noto Serif TC", serif;
+      font-family: "Noto Serif TC", "AH Serif", serif;
       line-height: 1.75;
     }
 
@@ -90,7 +97,7 @@
     }
 
     .eyebrow, .step-no, .mini-label {
-      font-family: "IBM Plex Mono", monospace;
+      font-family: "IBM Plex Mono", "AH Mono", monospace;
       font-size: 12px;
       font-weight: 600;
       letter-spacing: .14em;
@@ -156,7 +163,7 @@
       color: white;
       background: var(--leaf-dark);
       border-block: 1px solid var(--ink);
-      font-family: "IBM Plex Mono", monospace;
+      font-family: "IBM Plex Mono", "AH Mono", monospace;
       white-space: nowrap;
     }
     .ticker div { width: max-content; animation: marquee 160s linear infinite; }
@@ -236,7 +243,7 @@
     .lang-list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .lang-item { padding: 18px; border-bottom: 1px solid var(--line); }
     .lang-item b { display: block; font-size: 20px; }
-    .lang-item span { font-family: "IBM Plex Mono", monospace; font-size: 12px; opacity: .6; }
+    .lang-item span { font-family: "IBM Plex Mono", "AH Mono", monospace; font-size: 12px; opacity: .6; }
 
     .privacy-grid, .faq-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
     .note, details {
@@ -283,7 +290,7 @@
   </style>
   <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=lang3-20261226">
   <script src="../../app-catalog.js?v=catalog-sync-20260905"></script><script defer src="../../intro-toolbar-v2.js?v=lang-20261226" data-intro-toolbar data-shortcuts="快速開始:#start|找什麼:#features|語言:#language|常見問題:#faq" data-app="睡公園：免費生存地圖" data-google="https://play.google.com/store/apps/details?id=com.hankhuang.sleeppark" data-google-status="正式版" data-apple="https://apps.apple.com/tw/app/id6792406616" data-apple-status="已上架"></script>
-  <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226m" data-dict="i18n/{lang}.js?v=1226d"></script>
+  <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226p" data-dict="i18n/{lang}.js?v=1226d"></script>
 </head>
 <body>
   <div class="grain" aria-hidden="true"></div>

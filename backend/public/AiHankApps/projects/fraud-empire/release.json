@@ -3,7 +3,7 @@
   "version": "v4.18-startup-load-r22-20261018-r2",
   "date": "2026-10-18",
   "status": "公開手動試玩：求職開場、既有玩法、T02與獨立存讀；非完整主線或正式資源機制",
-  "contentHash": "ac6fad294bfad68a87566c50b382c8dfada773deba78d19f62cf585b46eb1123",
+  "contentHash": "4afb8e63085948643e57832dd59e250c996ec2f8f32f72ebb10d025b879885b7",
   "assets": [
     {
       "path": "art-catalog.json",
@@ -1697,8 +1697,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 12668,
-      "sha256": "24a5ae25ca155950546892b08d178dec782a5f96f7fa5c35631a9d23f716e6bf"
+      "bytes": 15202,
+      "sha256": "6920a7ed674a7b02ef2bc810fc90099a3f014989a95004dc5612d91541cdacff"
     },
     {
       "path": "interaction-coverage.json",

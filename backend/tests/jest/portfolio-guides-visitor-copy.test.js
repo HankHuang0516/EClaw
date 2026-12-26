@@ -156,7 +156,7 @@ describe('介紹頁的版面', () => {
     expect(css).toContain('@media(min-width:901px){.note-band article:last-child:nth-child(3n+1){grid-column:1/-1;min-height:0}.note-band article:last-child:nth-child(3n+2){grid-column:span 2}}');
     for (const page of fs.readdirSync(path.join(root, 'guides'))) {
       if (!fs.existsSync(path.join(root, 'guides', page, 'index.html'))) continue;
-      for (const [, version] of guide(page).matchAll(/intro-page\.css\?v=([\w-]+)/g)) expect([page, version]).toEqual([page, '20261226b']); // 舊版本號會拿到舊樣式
+      for (const [, version] of guide(page).matchAll(/intro-page\.css\?v=([\w-]+)/g)) expect([page, version]).toEqual([page, 'fonts-20261226']); // 舊版本號會拿到舊樣式
     }
   });
 });
