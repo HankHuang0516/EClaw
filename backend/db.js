@@ -8,6 +8,7 @@ const { isProductionRuntime } = require('./lib/runtime-env');
 const deviceSecretRotation = require('./device-secret-rotation');
 const sessionCutoff = require('./session-cutoff');
 const { sha256, withLiveCallback } = require('./lib/channel-key');
+const { MAX_TOTAL, OLD_MAX_TOTAL, currentCardScore, currentCapabilities } = require('./public/shared/arena-scoring');
 
 // Database connection pool
 let pool = null;
@@ -2500,7 +2501,7 @@ function extractArenaFieldsFromIdentity(identity) {
     if (!identity || typeof identity !== 'object') {
         return { arenaScore: null, arenaMaxScore: null, arenaNormalized: null, arenaPassed: null, lastInterviewAt: null };
     }
-    const ic = identity.interviewCapabilities;
+    const ic = currentCardScore(identity.interviewCapabilities, identity.public && identity.public.capabilities);
     if (!ic || typeof ic !== 'object') {
         return { arenaScore: null, arenaMaxScore: null, arenaNormalized: null, arenaPassed: null, lastInterviewAt: identity.lastInterviewAt || null };
     }
@@ -2517,6 +2518,16 @@ function extractArenaFieldsFromIdentity(identity) {
         lastInterviewAt: completedAt || identity.lastInterviewAt || null,
     };
 }
+
+// currentCardScore() in SQL, so sorting and filtering agree with the score on the card.
+const ARENA_PERCENT_SQL = (() => {
+    const score = `e.identity->'interviewCapabilities'`;
+    const code = `e.identity->'public'->'capabilities'->'python_exec'->'probes'->0`;
+    const codeScore = `CASE WHEN ${code}->>'id' = 'arena_coding' THEN (${code}->>'score')::numeric ELSE 0 END`;
+    return `(CASE WHEN ${score}->>'maxScore' = '${OLD_MAX_TOTAL}'
+        THEN ROUND(LEAST(${MAX_TOTAL}, GREATEST(0, (${score}->>'score')::numeric - ${codeScore})) * 100 / ${MAX_TOTAL})
+        ELSE (${score}->>'normalized')::numeric END)`;
+})();
 
 async function searchPublicCards({ q, tag, capability, minArenaScore, limit = 20, offset = 0, sort = 'newest' }) {
     try {
@@ -2544,7 +2555,7 @@ async function searchPublicCards({ q, tag, capability, minArenaScore, limit = 20
         // entities with no recorded interview.
         const minScoreNum = parseInt(minArenaScore, 10);
         if (Number.isFinite(minScoreNum) && minScoreNum > 0 && minScoreNum <= 100) {
-            conditions.push(`((e.identity->'interviewCapabilities'->>'normalized')::int >= $${paramIdx})`);
+            conditions.push(`${ARENA_PERCENT_SQL} >= $${paramIdx}`);
             params.push(minScoreNum);
             paramIdx++;
         }
@@ -2555,7 +2566,7 @@ async function searchPublicCards({ q, tag, capability, minArenaScore, limit = 20
         } else if (sort === 'arena_score') {
             // Sort highest-scoring entities first; entities with no recorded
             // interview (NULL normalized) sort last via NULLS LAST.
-            orderBy = `(e.identity->'interviewCapabilities'->>'normalized')::int DESC NULLS LAST, e.published_at DESC NULLS LAST`;
+            orderBy = `${ARENA_PERCENT_SQL} DESC NULLS LAST, e.published_at DESC NULLS LAST`;
         } else {
             orderBy = 'e.published_at DESC NULLS LAST';
         }
@@ -2597,7 +2608,7 @@ async function searchPublicCards({ q, tag, capability, minArenaScore, limit = 20
                 avatar: r.avatar,
                 petdxAvatarUrl: r.petdx_avatar_url || null,
                 description: r.agent_card?.description || null,
-                capabilities: r.agent_card?.capabilities || [],
+                capabilities: currentCapabilities(r.agent_card?.capabilities) || [],
                 tags: r.agent_card?.tags || [],
                 avgRating: parseFloat(r.avg_rating) || 0,
                 ratingCount: parseInt(r.rating_count) || 0,

@@ -28,6 +28,7 @@ const { Pool } = require('pg');
 const fs = require('fs');
 const path = require('path');
 const { runInterview, getProbeList } = require('./bot-interview');
+const { reportForDisplay, distractionSessionSql } = require('./interview-arena');
 const safeEqual = require('./safe-equal');
 const { newContractId } = require('./entity-id');
 const { isRentedOut } = require('./lib/rental-view');
@@ -2119,14 +2120,19 @@ module.exports = function rentalFactory({ authMiddleware, softAuthMiddleware, ad
             listing.has_active_contract = acRes.rows.length > 0;
             // Interview score from latest completed exam
             const ivRes = await pool.query(
-                `SELECT total_score, max_score FROM arena_exams
-                 WHERE listing_id = $1 AND status = 'completed'
-                 ORDER BY created_at DESC LIMIT 1`,
+                `SELECT e.total_score, e.max_score, e.report, ${distractionSessionSql('e.id')} AS distraction
+                 FROM arena_exams e
+                 WHERE e.listing_id = $1 AND e.status = 'completed'
+                 ORDER BY e.created_at DESC LIMIT 1`,
                 [listing.id]
             );
             if (ivRes.rows.length > 0) {
-                listing.interview_score = parseInt(ivRes.rows[0].total_score, 10) || 0;
-                listing.interview_max_score = parseInt(ivRes.rows[0].max_score, 10) || 0;
+                const exam = ivRes.rows[0];
+                const shown = reportForDisplay({
+                    report: exam.report, totalScore: exam.total_score, maxScore: exam.max_score, distraction: exam.distraction,
+                });
+                listing.interview_score = shown.totalScore;
+                listing.interview_max_score = shown.maxScore;
             }
             res.json({ success: true, listing });
         } catch (err) {

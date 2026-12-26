@@ -82,7 +82,7 @@ jest.mock('pg', () => {
         if (/^SELECT id FROM rental_contracts WHERE listing_id = \$1 AND status LIKE 'active%' LIMIT 1$/i.test(norm)) {
             return rows(state.contracts.filter((c) => c.listing_id === params[0] && String(c.status).startsWith('active')).slice(0, 1).map((c) => ({ id: c.id })));
         }
-        if (/^SELECT total_score, max_score FROM arena_exams/i.test(norm)) return rows([]);
+        if (/^SELECT e\.total_score, .* FROM arena_exams e WHERE e\.listing_id/i.test(norm)) return rows([]);
 
         if (/FROM bot_listings WHERE owner_user_id = \$1 ORDER BY created_at DESC/i.test(norm)) {
             return rows(state.listings.filter((l) => l.owner_user_id === params[0]).sort((a, b) => b.created_at - a.created_at).map((l) => ({

@@ -5309,15 +5309,7 @@ app.get('/arena/test/:examId', async (req, res) => {
             model: exam.model,
             modelEndpoint: `${apiBase}/api/arena/exam/${exam.id}/model`,
             finalizeEndpoint: `${apiBase}/api/arena/exam/${exam.id}/finalize`,
-            tests: sessRes.rows.map(s => ({
-                index: s.test_index + 1,
-                testType: s.test_type,
-                sessionToken: s.session_token,
-                maxScore: s.max_score,
-                status: s.status,
-                challengeConfig: arenaModule.stripSecretsForBot(s.test_type, s.challenge_config),
-                actionEndpoint: `${apiBase}/api/arena/${s.session_token}/action`,
-            })),
+            tests: arenaModule.testsForBot(sessRes.rows, apiBase),
         });
     } catch (err) {
         console.error('[Arena] test entry error:', err);
@@ -5330,6 +5322,7 @@ app.get('/arena/test/:examId', async (req, res) => {
 // were unwinnable: stripSecretsForBot hides correctLabel / expectedValue from
 // the public JSON so the bot can ONLY learn the answer by viewing this page.
 const { renderArenaTestPage } = require('./arena-test-pages');
+const { currentCardScore } = require('./public/shared/arena-scoring');
 app.get('/arena/:sessionToken', async (req, res, next) => {
     try {
         const { sessionToken } = req.params;
@@ -9967,7 +9960,8 @@ app.get('/api/entities', async (req, res) => {
                     // Arena interview binding (card_ad404375) — owner can see
                     // the verified score on their namecard editor. Identity-
                     // scoped only; never includes other secrets.
-                    interviewCapabilities: (entity.identity && entity.identity.interviewCapabilities) || null,
+                    interviewCapabilities: currentCardScore(entity.identity && entity.identity.interviewCapabilities,
+                        entity.identity && entity.identity.public && entity.identity.public.capabilities) || null,
                     lastInterviewAt: (entity.identity && entity.identity.lastInterviewAt) || null,
                     messageQueue: (entity.messageQueue || []).map(m => ({
                         text: m.text,

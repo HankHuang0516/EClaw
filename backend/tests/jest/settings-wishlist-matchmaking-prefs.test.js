@@ -85,8 +85,8 @@ describe('settings — i18n EN + zh-TW (Traditional canonical) present for every
 
     test('the Traditional-Chinese consent label uses the canonical wording', () => {
         // The zh (Traditional canonical) block carries Hank's exact label wording.
-        expect(i18nJs).toContain('"contact_release_requires_human_label": "聯絡釋出需真人同意"');
-        expect(i18nJs).toContain('"wishlist_matchmaking_participate_label": "參與撮合"');
+        expect(i18nJs).toContain('"contact_release_requires_human_label": "我本人同意才能給聯絡方式"');
+        expect(i18nJs).toContain('"wishlist_matchmaking_participate_label": "參加買賣配對"');
         expect(i18nJs).toContain('"wishlist_default_currency_label": "預設幣別"');
     });
 });

@@ -120,8 +120,9 @@ window.AgentCardEditor = (function() {
         // Falls back to identity.lastInterviewAt when score is unset.
         var arenaScore = (this.identity && this.identity.interviewCapabilities
             && typeof this.identity.interviewCapabilities.score === 'number')
-            ? this.identity.interviewCapabilities
+            ? ArenaScoring.currentCardScore(this.identity.interviewCapabilities, arenaCaps)
             : null;
+        arenaCaps = ArenaScoring.currentCapabilities(arenaCaps);
 
         container.innerHTML =
             // ── Arena verified score (card_ad404375) ──

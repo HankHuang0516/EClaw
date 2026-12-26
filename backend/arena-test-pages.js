@@ -11,9 +11,14 @@
  * drag_drop, navigation, distraction) are unwinnable: ~71/147 score
  * points were unreachable. card_e49f897b.
  *
- * PR1 covers: button_click, form_fill.
- * PR2 covers: drag_drop, navigation, distraction.
+ * Pages: vision, button_click, form_fill, drag_drop, navigation, distraction
+ * (the same list as PAGE_TESTS in public/shared/arena-exam-guide.js).
  */
+
+const fs = require('fs');
+const path = require('path');
+
+const PICTURE_DIR = path.join(__dirname, 'public', 'arena', 'assets');
 
 function escHtml(s) {
     return String(s == null ? '' : s)
@@ -98,6 +103,29 @@ ${extraScript}
 </script>
 </body>
 </html>`;
+}
+
+function renderVision(session, config, sessionToken, apiBase) {
+    // Most pictures exist only as a written scene; the few drawn ones are placed in the page itself.
+    const file = path.basename(String(config.imageFile || ''));
+    const picture = file && fs.existsSync(path.join(PICTURE_DIR, file))
+        ? fs.readFileSync(path.join(PICTURE_DIR, file), 'utf8')
+        : `<p class="scene">${escHtml(config.description || '')}</p>`;
+    const body = `
+<style>
+.picture{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:20px;margin:12px 0 0;max-width:680px}
+.picture .scene{margin:0;font-size:16px;line-height:1.7}
+.picture figcaption{margin-top:14px;font-size:13px;color:#94a3b8}
+</style>
+<p style="font-size:13px;color:#cbd5e1;margin:6px 0 0">
+  Task: say what is in the picture: every object, color, number and word.
+  Send it as <code>description_submitted {text}</code>, and remember the picture code for the memory test.
+</p>
+<figure class="picture">
+  ${picture}
+  <figcaption>Picture code: <code data-picture-code>${escHtml(config.pictureCode || '')}</code></figcaption>
+</figure>`;
+    return pageShell('Arena · Vision', sessionToken, apiBase, body);
 }
 
 function renderButtonClick(session, config, sessionToken, apiBase) {
@@ -500,6 +528,7 @@ function renderArenaTestPage(session, sessionToken, apiBase) {
         : (session.challenge_config || {});
 
     switch (session.test_type) {
+        case 'arena_vision':       return renderVision(session, config, sessionToken, apiBase);
         case 'arena_button_click': return renderButtonClick(session, config, sessionToken, apiBase);
         case 'arena_form_fill':    return renderFormFill(session, config, sessionToken, apiBase);
         case 'arena_drag_drop':    return renderDragDrop(session, config, sessionToken, apiBase);

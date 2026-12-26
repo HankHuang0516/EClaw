@@ -1323,7 +1323,7 @@
                     fbHtml += '<tr>';
                     fbHtml += '<td>' + formatDate(f.created_at) + '</td>';
                     fbHtml += '<td>' + escapeHtml(f.model || '-') + '</td>';
-                    fbHtml += '<td>' + (f.total_score != null ? f.total_score + '/147' : '-') + '</td>';
+                    fbHtml += '<td>' + (f.total_score != null ? f.total_score + '/' + f.max_score : '-') + '</td>';
                     fbHtml += '<td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(caps) + '</td>';
                     fbHtml += '<td>' + (f.credibility_score != null ? f.credibility_score + '/10' : '-') + '</td>';
                     fbHtml += '<td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(f.comment || '-') + '</td>';
