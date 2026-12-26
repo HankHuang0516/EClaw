@@ -70,6 +70,7 @@ function loadEngineFull(opts = {}) {
     const a = makeEl('a'); a.setAttribute('href', href); return a;
   });
   const topbar = makeEl('div');
+  const menuList = opts.withMenu ? makeEl('div') : null;
   const head = makeEl('head');
   const origHeadAppend = head.appendChild.bind(head);
   head.appendChild = (c) => { if (c.tagName === 'SCRIPT') scripts.push(c); return origHeadAppend(c); };
@@ -88,6 +89,7 @@ function loadEngineFull(opts = {}) {
       createElement(tag) { const el = makeEl(tag); if (tag === 'select') selectEl = el; return el; },
       getElementById(id) { return byId[id] || null; },
       querySelector(sel) {
+        if (sel === '.menu-list') return menuList;
         if (sel === '.topbar-in') return topbar;
         if (sel === '#coop-lang-switch select') return selectEl;
         return null;
@@ -116,7 +118,7 @@ function loadEngineFull(opts = {}) {
   vm.createContext(sandbox);
   vm.runInContext(read(path.join(COOP, 'coop-i18n.js')), sandbox);
   return {
-    i18n: sandbox.window.CoopI18n, sandbox, store, replaced, anchors, location,
+    i18n: sandbox.window.CoopI18n, sandbox, store, replaced, anchors, location, topbar, menuList,
     get select() { return selectEl; },
     init() { domReady(); },
     complete(code) {
@@ -493,5 +495,73 @@ describe('#1069 Mac gift card: foreign game name and Taipei time', () => {
     }
     const zh = sidebar.model([campaign], Date.parse('2026-12-26T02:00:00Z'), 'zh-Hant', 'web');
     expect(sidebar.build(fakeDoc, zh, true, {}).text).toContain('活字戰紀：雙城烽火');
+  });
+});
+
+describe('#1080 language switcher lives in the top-right menu', () => {
+  test('switcher is appended into .menu-list, not the topbar row', () => {
+    const h = loadEngineFull({ withMenu: true, href: 'https://eclawbot.com/AiHankApps/coop-leaderboard/?lang=ja' });
+    h.init();
+    h.complete('ja');
+    expect(h.i18n.lang).toBe('ja');
+    expect(h.menuList.children.map((c) => c.id)).toContain('coop-lang-switch');
+    expect(h.topbar.children.map((c) => c.id)).not.toContain('coop-lang-switch');
+    /* Manual switch still works from inside the menu and is remembered. */
+    h.i18n.setLang('ar');
+    h.complete('ar');
+    expect(h.i18n.lang).toBe('ar');
+    expect(h.store.get('coop-lang')).toBe('ar');
+    expect(h.location.search).toContain('lang=ar');
+  });
+
+  test('no whole-row rule left: no flex-wrap/order pushing it onto its own row', () => {
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    expect(engine).toContain("querySelector('.menu-list')");
+    expect(engine).not.toContain('order:10');
+    expect(engine).not.toContain('.topbar-in{flex-wrap:wrap}');
+    expect(engine).toContain('.menu-list .coop-lang-switch{');
+  });
+
+  test('menu button is visible on desktop too, links not duplicated there', () => {
+    const css = read(path.join(COOP, 'coop-site.css'));
+    expect(css).toMatch(/(^|\n)\.menu \{ display: block;/);
+    expect(css).not.toMatch(/(^|\n)\.menu \{ display: none;/);
+    expect(css).toContain('@media (min-width: 861px)');
+    expect(css).toMatch(/\.menu-list a \{ display: none; \}/);
+    /* Entry and rules both carry the menu the switcher moves into. */
+    for (const html of [read(path.join(COOP, 'index.html')), read(path.join(COOP, 'rules', 'index.html'))]) {
+      expect(html).toContain('class="menu"');
+      expect(html).toContain('class="menu-list"');
+    }
+  });
+});
+
+describe('#1080 cache-busting versions and desktop divider', () => {
+  test('coop-site.css / coop-i18n.js ?v= bumped and consistent across pages', () => {
+    const entry = read(path.join(COOP, 'index.html'));
+    const rules = read(path.join(COOP, 'rules', 'index.html'));
+    const portfolio = read(path.join(PUB, 'index.html'));
+    const versionOf = (html, file) => {
+      const m = html.match(new RegExp(file.replace('.', '\\.') + '\\?v=([A-Za-z0-9]+)'));
+      expect(m).not.toBeNull();
+      return m[1];
+    };
+    /* Both coop pages must agree, and neither may keep the pre-#1080
+       version: a stale cached stylesheet hides the desktop menu button
+       while the new script moves the switcher inside it. */
+    expect(versionOf(entry, 'coop-site.css')).toBe(versionOf(rules, 'coop-site.css'));
+    expect(versionOf(entry, 'coop-site.css')).not.toBe('1224a');
+    expect(versionOf(entry, 'coop-site.css')).not.toBe('1224b');
+    const jsVersions = [entry, rules, portfolio].map((h) => versionOf(h, 'coop-i18n.js'));
+    expect(new Set(jsVersions).size).toBe(1);
+    expect(jsVersions[0]).not.toBe('1069d');
+  });
+
+  test('menu divider only on phones, where links sit above the language row', () => {
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    expect(engine).toContain('@media (max-width:860px){.menu-list .coop-lang-switch{border-top:');
+    const base = engine.match(/\.menu-list \.coop-lang-switch\{[^}]*\}/);
+    expect(base).not.toBeNull();
+    expect(base[0]).not.toContain('border-top');
   });
 });
