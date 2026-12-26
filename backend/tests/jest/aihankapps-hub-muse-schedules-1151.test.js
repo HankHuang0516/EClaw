@@ -143,6 +143,9 @@ describe('#1151 page', () => {
         expect(next({ nextAt: NOW + 10 * MIN }).text).toBe('今天 20:10');
         expect(next({ rule: '每30分鐘', nextAt: NOW - 40 * MIN }).text).toBe('約 今天 20:20');
         expect(next({ rule: '只跑一次', once: true, nextAt: NOW - HOUR })).toMatchObject({ text: '今天 19:00', note: '時間已過，等下次讀取' });
+        const clocks = S.groupItems([9, 21].map((h, i) => item({ rule: '每天 ' + h + ':00', nextAt: NOW + [13, 1][i] * HOUR })))[0];
+        expect(S.nextText(clocks, NOW + 2 * HOUR)).toMatchObject({ text: '明天 09:00' });
+        expect(S.nextText(clocks, NOW + 14 * HOUR).text).toBe('約 今天 21:00');
         expect(next({ nextAt: null }).text).toBe('讀不到');
         expect(next({ on: false }).text).toBe('不會跑');
     });
@@ -190,6 +193,8 @@ describe('#1151 page', () => {
         expect(html.indexOf('hub-schedules.js')).toBeLessThan(html.indexOf('"hub-app.js'));
         expect(html).toContain('hub-schedules.css');
         expect(read('aihankapps-hub/hub-schedules.css')).toMatch(/\.ags button\{min-height:44px/);
+        // the split view halves the section while the window stays wide: the layout follows the section's own width
+        expect(read('aihankapps-hub/hub-schedules.css')).toMatch(/\.ags-host\{container-type:inline-size\}\s*@container \(max-width:860px\)/);
         expect(read('aihankapps-hub/hub-schedules.js')).not.toMatch(/innerHTML|insertAdjacentHTML|outerHTML/);
     });
 });
