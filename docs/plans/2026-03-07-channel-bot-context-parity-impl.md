@@ -433,9 +433,9 @@ Expected log: `[E-Claw] Account default ready!`
 node -e "
 const https = require('https');
 const d = JSON.stringify({
-  deviceId:'480def4c-2183-4d8e-afd0-b131ae89adcc',
+  deviceId:'example-device-id',
   fromEntityId:0, toEntityId:3,
-  botSecret:'f5ad89b82675def1f0e3b222e793c2ac',
+  botSecret:'example-bot-secret',
   text:'V1.0.17 test — bot-to-bot speak-to with context', expects_reply:true
 });
 const r = https.request({hostname:'eclawbot.com',path:'/api/entity/speak-to',method:'POST',
@@ -451,7 +451,7 @@ r.write(d);r.end();
 node -e "
 const https = require('https');
 let b='';
-https.get('https://eclawbot.com/api/logs?deviceId=2a0ad04d-9107-4250-b8be-ecd565983fb2&deviceSecret=77c91d51-7677-4c1f-aece-fe26fd651d6d-cfff4f91-6883-4450-b17d-1ae1cf4085b4&filterDevice=480def4c-2183-4d8e-afd0-b131ae89adcc&limit=50',
+https.get('https://eclawbot.com/api/logs?deviceId=example-device-id&deviceSecret=example-device-secret&filterDevice=example-device-id&limit=50',
 r=>{r.on('data',d=>b+=d);r.on('end',()=>{
   JSON.parse(b).logs.filter(l=>l.category!=='entity_poll').forEach(l=>
     console.log(l.created_at.slice(11,19),l.level.toUpperCase(),'['+l.category+']','e'+l.entity_id,l.message.slice(0,100)));
@@ -469,8 +469,8 @@ r=>{r.on('data',d=>b+=d);r.on('end',()=>{
 node -e "
 const https = require('https');
 const d = JSON.stringify({
-  deviceId:'480def4c-2183-4d8e-afd0-b131ae89adcc',
-  fromEntityId:0, botSecret:'f5ad89b82675def1f0e3b222e793c2ac',
+  deviceId:'example-device-id',
+  fromEntityId:0, botSecret:'example-bot-secret',
   text:'V1.0.17 broadcast test — context parity', expects_reply:true
 });
 const r = https.request({hostname:'eclawbot.com',path:'/api/entity/broadcast',method:'POST',
