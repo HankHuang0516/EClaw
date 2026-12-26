@@ -537,6 +537,11 @@ describe('#1080 language switcher lives in the top-right menu', () => {
 });
 
 describe('#1080 cache-busting versions and desktop divider', () => {
+  test('越南文用系統字型，聲調符號不跑位', () => {
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    expect(engine).toMatch(/html\[lang=vi\] :not\(code\):not\(pre\)\{font-family:system-ui,/);
+  });
+
   test('手機把字放大時，頂欄的「加入」和品牌名不拆成一字一行', () => {
     const css = read(path.join(COOP, 'coop-site.css'));
     expect(css).toMatch(/\.topbar \.btn \{[^}]*flex: none; white-space: nowrap;/);

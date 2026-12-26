@@ -225,6 +225,8 @@
     var style = document.createElement('style');
     style.textContent =
       '.brand{white-space:normal;min-width:min-content}' +
+      /* 中文字型（PingFang TC 等）的越南文聲調符號會跑位，越南文改用系統字型。 */
+      'html[lang=vi] :not(code):not(pre){font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif!important}' +
       'html[dir=rtl] .skip{left:auto;right:-9999px}html[dir=rtl] .skip:focus{right:12px}' +
       'html[dir=rtl] .menu-list{right:auto;left:0}' +
       'h1,h2,h3,p,li,a,button{overflow-wrap:break-word}' +
