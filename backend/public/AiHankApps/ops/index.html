@@ -57,7 +57,7 @@
     <section class="panel chart-card" id="wishlist" data-chart="wishlist" aria-label="Wishlist.AI 上架與 CP">
       <div class="chart-toolbar"><h2>Wishlist.AI</h2><span class="sub">AI 每天自動上架到 Wishlist.AI 的二手商品數，以及完成 CP 值評估的商品數；預設看最近 30 天的累計成長。</span><div class="segmented" data-role="mode" aria-label="顯示方式"><button type="button" class="seg" data-mode="rate">每段件數</button><button type="button" class="seg is-active" data-mode="cumulative">區間累計</button></div><div class="segmented" data-role="steps" aria-label="時間刻度"></div><button type="button" class="ghost" data-role="reset">回到最近 30 天</button></div>
       <div class="legend" data-role="legend" aria-label="顯示哪些數據"></div>
-      <div class="chart-wrap"><svg data-role="svg" role="img" tabindex="0" aria-label="Wishlist.AI 上架與 CP 波形。滾輪或雙指縮放，拖曳平移，長按看詳細數據。"></svg><div class="tooltip" data-role="tooltip" hidden></div><div class="empty-note" data-role="empty" hidden></div></div>
+      <div class="chart-wrap"><svg data-role="svg" role="img" tabindex="0" aria-label="Wishlist.AI 上架與 CP 波形。方向鍵移動游標，加減號縮放，Escape 取消；手指或滑鼠的操作寫在圖下方。"></svg><div class="tooltip" data-role="tooltip" hidden></div><div class="empty-note" data-role="empty" hidden></div></div>
       <div class="chart-foot"><span data-role="range"></span><span class="help" data-role="help"></span></div>
       <div class="detail" data-role="detail" hidden></div>
     </section>
@@ -65,7 +65,7 @@
     <section class="panel chart-card" id="work" data-chart="work" aria-label="AI worker 完成工作量">
       <div class="chart-toolbar"><h2>AI 工作量</h2><span class="sub">每個 AI worker 完成的工作件數：照片張數、商品件數、對話回合。一次看一個 worker，因為單位不同。</span><label class="sr-only" for="work-metric">看哪個 worker</label><select class="control" id="work-metric" data-role="metric"></select><div class="segmented" data-role="mode" aria-label="顯示方式"><button type="button" class="seg is-active" data-mode="rate">每段件數</button><button type="button" class="seg" data-mode="cumulative">區間累計</button></div><div class="segmented" data-role="steps" aria-label="時間刻度"></div><button type="button" class="ghost" data-role="reset">回到最近 30 天</button></div>
       <div class="legend" data-role="legend" aria-label="顯示哪些指標"></div>
-      <div class="chart-wrap"><svg data-role="svg" role="img" tabindex="0" aria-label="AI worker 工作量波形。滾輪或雙指縮放，拖曳平移，長按看詳細數據。"></svg><div class="tooltip" data-role="tooltip" hidden></div><div class="empty-note" data-role="empty" hidden></div></div>
+      <div class="chart-wrap"><svg data-role="svg" role="img" tabindex="0" aria-label="AI worker 工作量波形。方向鍵移動游標，加減號縮放，Escape 取消；手指或滑鼠的操作寫在圖下方。"></svg><div class="tooltip" data-role="tooltip" hidden></div><div class="empty-note" data-role="empty" hidden></div></div>
       <div class="chart-foot"><span data-role="range"></span><span class="help" data-role="help"></span></div>
       <div class="detail" data-role="detail" hidden></div>
     </section>
@@ -73,7 +73,7 @@
     <section class="panel chart-card" id="cpu" data-chart="cpu" aria-label="Worker CPU 波形">
       <div class="chart-toolbar"><h2>Worker CPU</h2><span class="sub">每個 worker 用掉多少 CPU，每分鐘一點；一顆核心全忙 = 100%，多執行緒可以超過。</span><div class="segmented" data-role="steps" aria-label="時間刻度"></div><button type="button" class="ghost" data-role="reset">回到最近 6 小時</button></div>
       <div class="legend" data-role="legend" aria-label="顯示哪些 worker"></div>
-      <div class="chart-wrap"><svg data-role="svg" role="img" tabindex="0" aria-label="Worker CPU 波形。滾輪或雙指縮放，拖曳平移，長按看詳細數據；方向鍵移動游標，加減號縮放，Escape 取消。"></svg><div class="tooltip" data-role="tooltip" hidden></div><div class="empty-note" data-role="empty" hidden></div></div>
+      <div class="chart-wrap"><svg data-role="svg" role="img" tabindex="0" aria-label="Worker CPU 波形。方向鍵移動游標，加減號縮放，Escape 取消；手指或滑鼠的操作寫在圖下方。"></svg><div class="tooltip" data-role="tooltip" hidden></div><div class="empty-note" data-role="empty" hidden></div></div>
       <div class="chart-foot"><span data-role="range"></span><span class="help" data-role="help"></span></div>
       <div class="detail" data-role="detail" hidden></div>
     </section>
@@ -88,6 +88,6 @@
     </details>
     <footer class="footer"><span>AiHankApps · 營運數據</span><span><a href="../reports/">APP 趨勢</a> · <a href="../privacy/">隱私權說明</a> · <a href="../">返回作品集</a></span></footer>
   </main>
-  <script src="ops-view.js?v=20261225-auto-retry"></script>
+  <script src="ops-view.js?v=20261226-touch-help"></script>
 </body>
 </html>
