@@ -160,6 +160,7 @@
       white-space: nowrap;
     }
     .ticker div { width: max-content; animation: marquee 160s linear infinite; }
+    [dir="rtl"] .ticker { direction: ltr; }
     @keyframes marquee { to { transform: translateX(-50%); } }
 
     .section { padding: clamp(70px, 10vw, 140px) clamp(20px, 7vw, 110px); }

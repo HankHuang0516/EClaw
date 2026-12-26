@@ -206,6 +206,12 @@
       }
     })(root);
 
+    /* The narrow bar on guide pages only has room for the translated name. */
+    var barName = document.querySelector('.portfolio-intro-toolbar__brand strong');
+    if (barName && barName.firstChild && barName.firstChild.nodeType === 3 && current.indexOf('zh') !== 0) {
+      barName.firstChild.nodeValue = barName.firstChild.nodeValue.replace(/\s*[(（][^()（）]*[\u4e00-\u9fff][^()（）]*[)）]\s*$/, '');
+    }
+
     for (var j = 0; j < attrOriginals.length; j++) {
       var rec = attrOriginals[j];
       var hit = find(d, rec.value);

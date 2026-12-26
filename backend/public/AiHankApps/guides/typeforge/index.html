@@ -105,6 +105,7 @@
     /* 同一段字重複 24 次、每輪走一半：半段約 6000px，寬螢幕右邊也不會空；字的速度和原本一樣 */
     .ticker { overflow: hidden; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.15); background: var(--ink); color: #f6ebd2; white-space: nowrap; }
     .ticker div { width: max-content; animation: ticker 360s linear infinite; font-size: 13px; letter-spacing: .1em; }
+    [dir="rtl"] .ticker { direction: ltr; }
     @keyframes ticker { to { transform: translateX(-50%); } }
     .section { padding: clamp(80px, 11vw, 150px) clamp(22px, 8vw, 124px); }
     .section-head { display: grid; grid-template-columns: minmax(min-content,.75fr) minmax(0,1.25fr); gap: 44px; align-items: end; margin-bottom: 58px; }
@@ -289,6 +290,14 @@
       .checklist { columns: 1; }
       .download { grid-template-columns: 1fr; }
       footer { flex-direction: column; }
+    }
+    /* 外語標題比中文長：讓它折行、字小一點，欄寬不跟著標題撐開 */
+    html:not([lang^="zh"]) h1 { font-size: clamp(44px, 6.4vw, 92px); line-height: 1.04; letter-spacing: -.03em; }
+    html:not([lang^="zh"]) .section h2 { font-size: clamp(32px, 4.2vw, 56px); line-height: 1.16; letter-spacing: -.02em; white-space: normal; text-wrap: balance; }
+    html:not([lang^="zh"]) .seal { font-size: clamp(14px, 1.6vw, 19px); line-height: 1.2; text-align: center; }
+    html:not([lang^="zh"]) .download h2 { font-size: clamp(32px, 4.2vw, 56px); letter-spacing: -.02em; }
+    @media (min-width: 1051px) {
+      html:not([lang^="zh"]) .section-head, html:not([lang^="zh"]) .gameplay { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     }
   </style>
   <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226i" data-dict="i18n/{lang}.js?v=1226a"></script>
