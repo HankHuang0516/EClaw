@@ -198,8 +198,15 @@ function resume(){
   if(mode==='challenge')runTimer(c.left);
   renderQ(c);
 }
-function runTimer(ms){deadline=Date.now()+ms;clearInterval(timerId);timerId=setInterval(tick,250);}
-function tick(){const left=Math.max(0,Math.ceil((deadline-Date.now())/1000));$('timer').textContent='⏱ '+left+' 秒';if(left<=0){clearInterval(timerId);finish(true);}}
+/* 手機橫放時 CSS 會蓋上「請把手機轉直」（條件跟 ten-lab.css 同一句）：停掉配音，限時挑戰的秒數也停住；題目和圓點都不動，轉直就接著玩。 */
+const lying=window.matchMedia?window.matchMedia('(orientation:landscape) and (max-height:499px) and (pointer:coarse)'):{matches:false};
+if(lying.addEventListener)lying.addEventListener('change',()=>{if(lying.matches)stopVoice();});
+let held=0;
+function runTimer(ms){held=0;deadline=Date.now()+ms;clearInterval(timerId);timerId=setInterval(tick,250);}
+function tick(){
+  if(lying.matches){held=held||deadline-Date.now();deadline=Date.now()+held;return;}
+  held=0;
+  const left=Math.max(0,Math.ceil((deadline-Date.now())/1000));$('timer').textContent='⏱ '+left+' 秒';if(left<=0){clearInterval(timerId);finish(true);}}
 function q(){return round[idx];}
 function renderQ(from){
   const {a,b}=q(),need=targetOf(a,b,op),rest=op==='sub'?a%10:b-need;placed=0;hints=from?from.hints:0;done=false;turn++;
