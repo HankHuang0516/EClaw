@@ -182,6 +182,31 @@ describe('#1069 i18n dictionaries', () => {
   });
 });
 
+describe('阿拉伯文由右到左：日期、比數、加減點數不可以倒過來', () => {
+  // 瀏覽器會把 2026-12-26 排成 26-12-2026、+3 排成 3+；用 \u2066…\u2069 隔開才照原樣。斜線日期和 10:00 本來就不會倒。
+  const flips = (text) => (text
+    .replace(/<span data-rule="(?:version|updatedAt)">[^<]*<\/span>/g, '') // 規章頁首那一行由 rules.css 隔開，見下一條
+    .replace(/<[^>]*>/g, '').replace(/\u2066[^\u2066\u2069]*\u2069/g, '')
+    .match(/\{date\}|\d+(?:-\d+)+|\d+ \/ \d+|[+\-−]\d+/g) || []);
+  test('量法本身抓得到', () => {
+    expect(flips('التحديث: {date}')).toEqual(['{date}']);
+    expect(flips('نقاط +<span data-rule="feedbackPoints">3</span>، 3 / 50، 2026-12-26')).toEqual(['+3', '3 / 50', '2026-12-26']);
+    expect(flips('التحديث: \u2066{date}\u2069، 2026/12/26 10:00')).toEqual([]);
+  });
+  test('入口頁、規章頁、作品集的譯文和禮包公告都隔開了', () => {
+    const bad = Object.values(DICT.ar).flatMap(flips);
+    const campaigns = read(path.join(PUB, 'gift-campaigns.js')) + read(path.join(PUB, 'gift-sidebar.js'));
+    const arabic = [...campaigns.matchAll(/"((?:[^"\\]|\\.)*[\u0621-\u064a](?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`));
+    expect(arabic.length).toBeGreaterThan(20);
+    expect([...bad, ...arabic.flatMap(flips)]).toEqual([]);
+  });
+  test('規章頁首的日期不斷行、方向隔開（每種語言）', () => {
+    const rule = read(path.join(COOP, 'rules', 'rules.css')).match(/^\.version \[data-rule\] \{([^}]*)\}/m);
+    for (const css of ['white-space: nowrap', 'direction: ltr', 'unicode-bidi: isolate']) expect(rule && rule[1]).toContain(css);
+    expect(read(path.join(COOP, 'rules', 'index.html'))).toContain('rules.css?v=1226a');
+  });
+});
+
 describe('#1069 language detection', () => {
   const i18n = loadEngine();
   test('device language mapping', () => {
