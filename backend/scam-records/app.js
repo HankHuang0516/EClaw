@@ -12,7 +12,7 @@ const comparisonHeading = hasShared => hasShared ? '同文對照' : '相同手�
 const labels = { draft:'草稿',public:'公開中',withdrawn:'已下架' };
 const actions = {created:'建立草稿',edited:'更新草稿','image-added':'新增遮蔽截圖','image-deleted':'刪除遮蔽截圖',published:'公開',withdrawn:'下架','appeal-resolved':'結束更正申請','appeal-upheld':'更正申請成立','appeal-note':'更正備註'};
 const fields = {platform:'平台',title:'標題',firstSeen:'首次發現日期',comparison:'對照摘要',basis:'判斷依據',handling:'處理方式',sourceUrls:'原始證據網址',accountName:'公開帳號名稱',accountUrl:'公開帳號連結',posts:'貼文證據',contacts:'公開聯絡方式',classification:'判斷狀態',lastSeen:'最近出現日期',flags:'警訊標籤',images:'截圖',state:'狀態',appeals:'更正申請'};
-const errors = { SEARCH_LIMIT:'搜尋太頻繁，請一分鐘後再查。', REPORT_LIMIT:'這個時段的回報已達上限，請一小時後再試。', ORIGIN:'請從這個網站的頁面操作。', INVALID:'內容有缺漏，或格式不符。', FORBIDDEN:'請先登入管理中樞，並確認有相應權限。', NOT_FOUND:'找不到這筆公開紀錄。', UNAVAILABLE:'目前讀不到資料，沒有確認儲存成功。', PRIVATE_TEXT:'內容含有不應公開的個人資料或密碼，請先遮蔽。', STATE:'紀錄狀態已變更，請重新整理。', REVIEW_REQUIRED:'需要至少兩筆原始來源、一張遮蔽截圖，以及人工逐項確認。', IMAGE_LIMIT:'每筆草稿最多六張遮蔽截圖。', APPEAL_LIMIT:'這個時段的更正申請已達上限。', DUPLICATE:'同樣的更正申請已收到。' };
+const errors = { SEARCH_LIMIT:'搜尋太頻繁，請一分鐘後再查。', REPORT_LIMIT:'這個時段的回報已達上限，請一小時後再試。', ORIGIN:'請從這個網站的頁面操作。', INVALID:'內容有缺漏，或格式不符。', FORBIDDEN:'這個動作只有管理員能做，請先登入管理中樞。', NOT_FOUND:'找不到這筆公開紀錄。', UNAVAILABLE:'目前讀不到資料，沒有確認儲存成功。', PRIVATE_TEXT:'內容含有不應公開的個人資料或密碼，請先遮蔽。', STATE:'紀錄狀態已變更，請重新整理。', REVIEW_REQUIRED:'需要至少兩筆原始來源、一張遮蔽截圖，以及人工逐項確認。', IMAGE_LIMIT:'每筆草稿最多六張遮蔽截圖。', APPEAL_LIMIT:'這個時段的更正申請已達上限。', DUPLICATE:'同樣的更正申請已收到。' };
 const topicNames = {mistaken:'紀錄有誤',compromised:'帳號曾被盜用',other:'其他更正'};
 const time = new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'medium',timeStyle:'short'});
 const node = (tag,value,cls) => {
@@ -53,7 +53,7 @@ async function api(route, method='GET', data) {
     } catch { throw offline(reading); }
     const body=await r.json().catch(()=>null);
     if (r.status>=500 || (r.ok&&!body)) throw offline(reading);
-    if (!r.ok) throw new Error(errors[body?.error]||'目前讀不到資料。');
+    if (!r.ok) throw Object.assign(new Error(errors[body?.error]||'目前讀不到資料。'),{code:body?.error});
     retryCount=0;
     return body;
 }
@@ -470,6 +470,13 @@ async function manage(id, query) {
     return panel;
 }
 let sequence=0;
+// 訪客點到「管理入口」：說清楚這裡是做什麼的，先給回列表，再給管理員登入。
+function adminOnly(params) {
+    const panel=box('管理入口'), actions=node('div',undefined,'actions');
+    actions.append(link('回案例列表',listHash(params),'button'),link('管理員登入','/AiHankApps/hub/','button secondary'));
+    panel.append(node('p','這裡是管理員用的，看案例請回列表。','notice'),actions);
+    return panel;
+}
 async function route(focusResults=false,quiet=false) {
     const n=++sequence,[path,qs]=location.hash.slice(1).split('?'),[mode,id]=path.split('/');
     const query=new URLSearchParams(qs), params=filterParams(query);
@@ -490,6 +497,7 @@ async function route(focusResults=false,quiet=false) {
         });
     } catch(error) {
         if(n!==sequence)return;
+        if(!isList&&error.code==='FORBIDDEN'){view.replaceChildren(adminOnly(params));return;}
         view.replaceChildren(node('p',error.message,'notice'),link('回案例列表',listHash(params)));
         if(error.retry)retryLater(()=>{pendingScroll=scrollTo;route(focusResults,true);});
     }

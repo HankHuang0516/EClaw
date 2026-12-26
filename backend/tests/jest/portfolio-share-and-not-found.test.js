@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const request = require('supertest');
-const { aihankappsNotFound } = require('../../aihankapps-not-found');
+const { aihankappsNotFound, siteNotFound, redirectScamRecords, SITE_PAGE } = require('../../aihankapps-not-found');
 const { noticeHtml } = require('../../fraud-empire-demo-retirement');
 
 const backend = path.resolve(__dirname, '../..');
@@ -76,6 +76,66 @@ describe('打錯網址', () => {
   test('正式的程式接在作品集靜態檔後面', () => {
     const index = fs.readFileSync(path.join(backend, 'index.js'), 'utf8');
     expect(index).toMatch(/setHeaders: setAiHankAppsCacheHeaders\n\}\)\);\napp\.use\('\/AiHankApps', aihankappsNotFound\);/);
+  });
+});
+
+describe('主站打錯網址（12/26）', () => {
+  const vm = require('vm');
+  const app = express();
+  app.get('/AiHankApps/scam-records', redirectScamRecords);
+  app.use('/AiHankApps', aihankappsNotFound);
+  app.get('/arena/:token', (_req, _res, next) => next());
+  app.use(siteNotFound);
+  const browser = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+
+  test('網頁給「找不到這一頁」和回首頁，狀態仍是 404；作品集底下還是回作品集', async () => {
+    for (const url of ['/nosuch', '/portal/nosuch.html', '/arena/nosuch', '/a/b/c/']) {
+      const res = await request(app).get(url).set('Accept', browser).expect(404);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.text).toContain('<h1>找不到這一頁</h1>');
+      expect(res.text).toContain('<a href="/">回到首頁</a>');
+      expect(res.text).not.toMatch(/Cannot GET|nosuch|undefined|\$\{/);
+    }
+    expect((await request(app).get('/AiHankApps/nosuch').set('Accept', browser).expect(404)).text).toContain('<a href="/AiHankApps/">回到我的 APP 作品集</a>');
+  });
+  test('/api 回 JSON；圖片、樣式、程式和非網頁的請求不會拿到一整頁', async () => {
+    for (const method of ['get', 'post', 'delete']) {
+      const res = await request(app)[method]('/api/nosuch').set('Accept', browser).expect(404);
+      expect(res.body).toEqual({ success: false, error: 'not_found', message: 'Not found' });
+    }
+    for (const url of ['/nosuch.png', '/shared/nosuch.js', '/nosuch.css', '/nosuch.json']) {
+      expect((await request(app).get(url).set('Accept', browser).expect(404)).text).not.toContain('找不到這一頁');
+    }
+    expect((await request(app).get('/nosuch').set('Accept', 'application/json').expect(404)).text).not.toContain('找不到這一頁');
+    expect((await request(app).post('/nosuch').set('Accept', browser).expect(404)).text).not.toContain('找不到這一頁');
+  });
+  test('/AiHankApps/scam-records 帶到 /scam-records/', async () => {
+    for (const url of ['/AiHankApps/scam-records', '/AiHankApps/scam-records/']) {
+      expect((await request(app).get(url).set('Accept', browser).expect(302)).headers.location).toBe('/scam-records/');
+    }
+  });
+  test('跟著裝置語言；記住的網站語言優先，沒有的語言用英文', () => {
+    const script = SITE_PAGE.match(/<script>([\s\S]*?)<\/script>/)[1];
+    const show = (languages, saved = null) => {
+      const el = { h1: { textContent: '找不到這一頁' }, p: {}, a: { textContent: '回到首頁', setAttribute(k, v) { this[k] = v; } } };
+      const document = { documentElement: {}, querySelector: q => el[q] };
+      vm.runInNewContext(script, { document, location: { search: '' }, URLSearchParams, navigator: { languages },
+        localStorage: { getItem: key => (key === 'eclaw-language' ? saved : null) } });
+      return [el.h1.textContent, el.a.textContent, el.a.href];
+    };
+    expect(show(['zh-TW'])).toEqual(['找不到這一頁', '回到首頁', undefined]);
+    expect(show(['en-US'])).toEqual(['Page not found', 'Back to homepage', undefined]);
+    expect(show(['ja-JP'])).toEqual(['このページは見つかりません', 'ホームページに戻る', undefined]);
+    expect(show(['en-US'], 'zh-CN')).toEqual(['找不到这一页', '回到首页', undefined]);
+    expect(show(['nl-NL'])[0]).toBe('Page not found');
+  });
+  test('正式的程式：排在所有路由之後，也不再自己寫 Cannot GET', () => {
+    const index = fs.readFileSync(path.join(backend, 'index.js'), 'utf8');
+    const at = index.indexOf('\napp.use(siteNotFound);');
+    expect(at).toBeGreaterThan(0);
+    expect(index.slice(at + 25)).not.toMatch(/\bapp\.(?:use|get|post|put|patch|delete|all)\(/);
+    expect(index).not.toContain('Cannot GET');
+    expect(index.indexOf("app.get('/AiHankApps/scam-records', redirectScamRecords);")).toBeLessThan(index.indexOf("app.use('/AiHankApps', aihankappsNotFound);"));
   });
 });
 

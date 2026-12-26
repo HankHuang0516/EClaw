@@ -1207,6 +1207,14 @@
         '手上的任務，點看清單"></button>').join('') +
       '<button type="button" class="ag-tmore ag-toverflow" data-ag="taskmore" data-v="overflow" data-holder="overflow" style="visibility:hidden" aria-label="星系上放不下的任務，點看清單"></button>';
   }
+  // 公開頁的卡號是遮掉的小點（aihankapps-public-agents.js 的 MASK_DIGITS），寫成「#•••• +24」沒有人看得懂：
+  // 徽章在這種時候只寫張數，張數跟點開的清單一樣。中樞看得到真的編號，照舊寫「#23 +2」。
+  const MASKED_ID = /^[•◦·∙⋅․°¤∗⁃]+$/;
+  function badgeText(spot) {
+    const listed = (spot.id != null ? 1 : 0) + (spot.more || 0);
+    if (spot.id != null && !MASKED_ID.test(String(spot.id))) return '#' + spot.id + (spot.more ? ' +' + spot.more : '');
+    return (spot.overflow ? '還有 ' : '') + listed + ' 張';
+  }
   // 排位在 settle() 之後（節點位置、名稱、標籤都定案才排；第四次驗收第 5 點）：
   // 名稱框只量看得到的字（arrange 收起的不算），連線/飛輪/＋N億標籤當障礙，
   // 同一個星系寬度排幾次位置都一樣（不量進場動畫中的小卡）。
@@ -1273,10 +1281,8 @@
       const spot = placed.find(p => p.badge && (isOver ? p.overflow : !p.overflow && p.holder === m.getAttribute('data-holder')));
       if (spot) {
         // 徽章顯示第一張編號（「#23 +2」）；只代表 1 張點了開那張，多張點了列清單。
-        // 放不下的收進總指揮旁「還有 N 張」。
-        m.textContent = spot.overflow
-          ? (spot.id != null ? '#' + spot.id + ' +' + spot.more : '還有 ' + spot.more + ' 張')
-          : '#' + spot.id + (spot.more ? ' +' + spot.more : '');
+        // 放不下的收進總指揮旁「還有 N 張」。公開頁編號是遮掉的，只寫張數（badgeText）。
+        m.textContent = badgeText(spot);
         if (m.dataset) m.dataset.ids = [spot.id, ...(spot.ids || [])].filter(x => x != null).join(',');
         m.setAttribute('data-ag', !spot.more && spot.id != null ? 'task' : 'taskmore');
         m.setAttribute('data-v', !spot.more && spot.id != null ? String(spot.id) : isOver ? 'overflow' : spot.holder);

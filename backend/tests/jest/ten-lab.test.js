@@ -305,6 +305,28 @@ describe('ten-lab 返回與進度', () => {
     expect(text(tab, 'resultText')).toBe('60 秒答對 11 題。\n多試才對 1 題、按提示 0 次。\n玩完挑戰就有 1 顆星。');
     expect(text(tab, 'stars')).toBe('★');
   });
+  test('手機橫放蓋上「請把手機轉直」：同一題還在、挑戰的秒數停住，轉直接著算', () => {
+    let everyTick, turned; const lying = { matches: false, addEventListener: (_type, fn) => { turned = fn; } }, asked = [];
+    const tab = visit(openTab({ ids, now: () => clock, stored: { 'ten-lab-v1': JSON.stringify({ challengeOpen: true }) },
+      globals: { setInterval: fn => { everyTick = fn; return 1; }, matchMedia: q => { asked.push(q); return lying; } } }));
+    tab.get('challengeBtn').click(); settle(tab); fill(tab); clock += 10000; everyTick();
+    const question = text(tab, 'equation'), seconds = text(tab, 'timer');
+    expect(seconds).toMatch(/ (49|50) 秒$/);
+    lying.matches = true; turned(); everyTick(); clock += 90000; everyTick();
+    expect([screen(tab), text(tab, 'equation'), text(tab, 'timer')]).toEqual(['game', question, seconds]);
+    lying.matches = false; turned(); everyTick();
+    expect(text(tab, 'timer')).toBe(seconds);
+    clock += 51000; everyTick(); expect(screen(tab)).toBe('result');
+    // 蓋住的條件：只有觸控的矮螢幕橫放；程式和樣式同一句，平板和電腦不會出現
+    const when = '(orientation:landscape) and (max-height:499px) and (pointer:coarse)', css = fs.readFileSync(path.join(dir, 'ten-lab.css'), 'utf8');
+    expect(asked).toEqual([when]); expect(css).toContain(`@media${when}{`); expect(css).toContain('.rotate{display:none}');
+    expect(fs.readFileSync(path.join(dir, 'index.html'), 'utf8')).toContain('<h2 id="rotateTitle">請把手機轉直</h2>');
+  });
+  test('平板直放：內容放寬到 760，圓點和按鈕一起放大', () => {
+    const css = fs.readFileSync(path.join(dir, 'ten-lab.css'), 'utf8');
+    const tablet = css.slice(css.indexOf('@media(min-width:700px) and (min-height:900px) and (orientation:portrait){'));
+    expect(tablet).toMatch(/^@media[^{]+\{\s*\.app\{max-width:760px;/); expect(tablet).toContain('.tray .dot{width:68px;height:68px;'); expect(tablet).toContain('.actions button{min-height:78px;');
+  });
   test('停在選答案那一步離開或重新整理：回來還是同三個選項，選錯過的還是不能選', () => {
     for (const leave of [tab => { tab.back(); tab.get('resumeBtn').click(); }, tab => { tab.emit('pagehide'); visit(tab); }]) {
       const tab = start(); tab.get('startBtn').click(); fill(tab); pick(tab, false);
@@ -534,7 +556,7 @@ describe('ten-lab 返回與進度', () => {
     expect(lit(second)).toEqual([8, 9]);
   });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1226f"'); expect(html).toContain('ten-lab.css?v=1226c"');
+    expect(html).toContain('ten-lab.js?v=1226g"'); expect(html).toContain('ten-lab.css?v=1226d"');
   });
 });
 

@@ -169,3 +169,42 @@ button.dot{cursor:pointer}
 /* 窄畫面：減法的算式固定分兩行，第二行從「=」開始；矮的手機把先放著的個位縮小（不能點），8 顆排一行，提示鈕才不會被擠出去 */
 @media(max-width:599px){.formulaMain,.doneEq{white-space:pre-line}.formulaMain{font-size:min(32px,8vw)}}
 @media(max-width:599px) and (max-height:700px){.formulaMain{font-size:27px;line-height:1.25}.formula{margin-top:8px;padding:6px 14px 8px}.tray .dot.stay{width:33px;height:33px;min-width:33px;min-height:33px}}
+/* 手機橫放放不下圓點和按鈕：請孩子把手機轉直（樣子比照國小版）。只看觸控的矮螢幕，平板和電腦不會出現。 */
+.rotate{display:none}
+.rotateCard{width:min(94vw,400px);padding:20px 24px;text-align:center}
+.rotateCard h2{margin:10px 0 0;font-size:28px;color:#1d2b3a}
+@media(orientation:landscape) and (max-height:499px) and (pointer:coarse){
+ .rotate{display:grid;place-items:center;position:fixed;inset:0;z-index:50;background:rgba(56,43,33,.73)}
+ .app{visibility:hidden}
+}
+/* 平板直放：內容放寬到 760，圓點、字、按鈕一起放大。高度 900 起（iPad mini 扣掉網址列）不用捲就看得到按鈕。 */
+@media(min-width:700px) and (min-height:900px) and (orientation:portrait){
+ .app{max-width:760px;padding:22px 24px 24px}
+ h1{font-size:50px;margin-top:0}.sub{font-size:24px;margin-bottom:12px}
+ .op{min-height:64px;font-size:25px}
+ .demo .frame{max-width:320px;gap:9px}.demoEq{font-size:26px}
+ .level{padding:6px 24px}.level strong{font-size:27px}.level .lvMain{font-size:22px}.level .lvSub{font-size:17px}.level .lvEx{font-size:32px}
+ .big{min-height:70px;font-size:28px;margin-top:10px}.challenge{font-size:25px}.challenge .challengeNote,.ghost,.progress{font-size:19px}
+ .hud,.backBtn{font-size:23px}.hudStars{font-size:26px}
+ .equation{font-size:76px}.bubble{font-size:27px;margin:6px 0 14px}
+ .frameCard{padding:16px 20px 20px}.frameHead{margin-bottom:12px}.frameTitle,.need,.numLabel{font-size:25px}
+ .frame{gap:12px}.withTens .frame{gap:9px}.numRow.withTens{column-gap:18px}.withTens .bar{max-width:36px;border-radius:10px}.withTens .bars{gap:5px}
+ .cell.empty{font-size:30px}.cell .dot.removed::before{font-size:32px}
+ .trayRow{margin:14px 2px 10px;gap:6px}.tray .dot{width:68px;height:68px;min-width:68px;min-height:68px}/* 最多 9 顆，剛好一排 */.trayHint{font-size:21px}
+ .formula{padding:14px 18px 16px}.formulaMain{font-size:44px}.formulaSub{font-size:20px}
+ .actions{margin-top:20px;gap:18px}.actions button{min-height:78px;font-size:28px}
+ .doneTitle{font-size:46px;margin:2px 0 10px}.doneFrameCard .frame{max-width:440px}.tenOnes{font-size:24px}
+ .arrowRow{margin-top:8px}.doneSub{font-size:27px}
+ .placeBox h3{font-size:28px}.bar{height:132px;max-width:44px}.onesRest{min-height:132px}.onesRest .dot{max-width:58px}
+ .doneEq{font-size:42px}.doneEq.asking{font-size:54px}.askText{font-size:24px}
+ .choices{gap:18px;margin-top:12px}.choice{min-height:88px;font-size:46px}
+ #resultTitle{font-size:52px}.stars{font-size:96px}#resultText{font-size:28px}
+ #parentStats{font-size:25px}.parentNote{font-size:20px}
+}
+/* 直放高度夠（iPad 10 代以上）再把示範和答案的十格框放大一點 */
+@media(min-width:700px) and (min-height:1060px) and (orientation:portrait){
+ .app{padding-top:30px}.demo .frame{max-width:400px}
+ .equation{font-size:88px}.bubble{font-size:30px;margin:10px 0 20px}.frameCard{padding:22px 22px 26px}.trayRow{margin:22px 2px 20px}
+ .formula{padding:20px 18px 22px}.formulaMain{font-size:52px}.formulaSub{font-size:23px}.actions{margin-top:28px}.actions button{min-height:90px;font-size:32px}
+ .doneFrameCard{padding:14px 16px 12px}.doneFrameCard .frame{max-width:560px}.bar{height:150px}.onesRest{min-height:150px}.onesRest .dot{max-width:66px}
+}

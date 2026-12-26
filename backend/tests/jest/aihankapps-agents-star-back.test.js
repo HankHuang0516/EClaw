@@ -174,6 +174,24 @@ describe('任務和右上角電池點開的詳情', () => {
         expect([aside.innerHTML.includes('還有這些任務'), rows(aside)]).toEqual([true, before]);
     });
 
+    test('放不下的徽章：公開頁編號是遮掉的，只寫「還有 N 張」，張數跟點開的清單一樣；中樞照舊寫編號', () => {
+        const badge = ids => {
+            const t = tab(); t.give(ids.map((id, i) => ({ ...list[0], id, status: i ? 'claimed' : 'awaiting_acceptance' })));
+            const el = element(), over = el.querySelector('.ag-toverflow');
+            el.querySelector('.ag-stage').getBoundingClientRect = () => ({ top: 0, left: 0, width: 40, height: 40, right: 40, bottom: 40 });
+            over.classList.contains = c => c === 'ag-tmore' || c === 'ag-toverflow'; el.querySelectorAll = s => (s === '.ag-tmore' ? [over] : []);
+            const { aside, tap } = t.mount(el); tap('ag-tmore', 'taskmore', 'overflow', 300);
+            return [over.textContent, (aside.innerHTML.match(/class="ag-trow /g) || []).length];
+        };
+        expect(badge(['•••', '••◦', '••·', '••∙'])).toEqual(['還有 4 張', 4]);
+        expect(badge(['101', '102', '103', '104'])).toEqual(['#101 +3', 4]);
+    });
+    test('「還有 N 張」換行時靠左，跟下一行留 8px', () => {
+        const css = require('fs').readFileSync(require('path').join(__dirname, '../../public/AiHankApps/shared/agents-constellation.css'), 'utf8');
+        expect(css).toMatch(/\.ag-tsummary\{display:inline-block;margin:0 8px 8px 0;/);
+        expect(css).toMatch(/\.ag-toverflow\.is-out\{[^}]*margin:0 0 8px;/);
+    });
+
     test('「返回」連按兩下只退一步，不會多退到別頁', () => {
         const t = tab(); t.give(list);
         const { tap, put } = t.mount(), waiting = [];
