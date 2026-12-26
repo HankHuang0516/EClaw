@@ -227,12 +227,37 @@ function updateInfoTabState(target) {
     }
 }
 
+// Diagrams with data-mermaid-i18n carry their labels in the translation
+// dictionary (board #1186): the source is swapped to the current language
+// before mermaid draws, and a language switch resets drawn diagrams so
+// they redraw in the new language instead of keeping the old labels.
+function mermaidSource(node) {
+    const key = node.getAttribute('data-mermaid-i18n');
+    if (key && typeof i18n !== 'undefined' && i18n.lookup(key) !== undefined) {
+        return i18n.t(key);
+    }
+    return node.dataset.mermaidSource || node.textContent;
+}
+
 function renderMermaidIn(root) {
     if (!root || typeof mermaid === 'undefined') return;
     const nodes = [...root.querySelectorAll('pre.mermaid:not([data-processed])')]
         .filter(n => n.offsetParent !== null && n.getBoundingClientRect().width > 0);
+    nodes.forEach(n => {
+        if (!n.dataset.mermaidSource) n.dataset.mermaidSource = n.textContent;
+        n.textContent = mermaidSource(n);
+    });
     if (nodes.length) mermaid.run({ nodes });
 }
+
+function redrawMermaidForLanguage() {
+    document.querySelectorAll('pre.mermaid[data-mermaid-i18n][data-processed]').forEach(n => {
+        n.removeAttribute('data-processed');
+        n.textContent = mermaidSource(n);
+    });
+    renderMermaidIn(document);
+}
+if (typeof i18n !== 'undefined' && i18n.onLanguageChange) i18n.onLanguageChange(redrawMermaidForLanguage);
 
 // Per-panel SEO metadata. Used by updateSeoMeta() to swap document.title +
 // og:* / twitter:* tags when the user navigates to a panel or guide sub-page,
