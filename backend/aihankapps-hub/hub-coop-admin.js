@@ -42,10 +42,16 @@
     return sign + e.delta + ' 點';
   }
   function summaryHtml(s) {
-    if (!s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok">今天沒有要你處理的事</div>';
-    return '<div class="coop-summary"><div class="coop-summary-title">今天要你處理</div>'
-      + '<div class="coop-alert">申訴 ' + s.appeals + ' 件・' + (s.halted ? '核准已停核，未解沖銷 ' + (s.unresolvedReversals || 0) + ' 筆' : s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆') + '</div>'
-      +  '<div class="coop-alert">' + (s.pendingOver24h == null ? '待審回饋 ' + s.pendingFeedback + ' 則' : '超過一天還沒審 ' + s.pendingOver24h + ' 則') + '</div>'
+    var late = s.pendingOver24h == null ? s.pendingFeedback : s.pendingOver24h;
+    // 有事的才用紅字；停著時寫得出下一步，帳本對不起來就不寫「可以恢復」
+    var item = function (hot, text) { return hot ? '<span class="coop-alert">' + text + '</span>' : text; };
+    var book = s.halted ? '給點和核可停著，' + (s.unresolvedReversals ? '還有 ' + s.unresolvedReversals + ' 筆扣不下去' : s.reconcileDiff ? '對帳差 ' + s.reconcileDiff + ' 筆' : '可以恢復了')
+      : s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆';
+    var busy = s.appeals || late || s.halted || !s.reconcileOk;
+    if (!busy && !s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok">今天沒有要你處理的</div>';
+    return '<div class="coop-summary"><div class="coop-summary-title">' + (busy ? '今天要你處理' : '今天沒有要你處理的') + '</div>'
+      + '<div>' + item(s.appeals, '申訴 ' + s.appeals + ' 件') + '・' + item(s.halted || !s.reconcileOk, book) + '</div>'
+      + '<div>' + item(late, (s.pendingOver24h == null ? '待審回饋 ' : '超過一天還沒審 ') + late + ' 則') + '</div>'
       + '<div>會員 ' + s.members + ' 人・排隊投稿 ' + s.queuedSubmissions + ' 篇</div></div>';
   }
   // 停核時：卡在哪幾筆、怎麼解除。按鈕只有 Hank 和 Mac 看得到（真正的權限在後端）
@@ -58,7 +64,7 @@
     var s = d.summary, list = s.unresolvedList || [], can = CAN_UNHALT[d.role];
     if (!s.halted) return '';
     return '<section class="coop-halt"><h3>給點和核可都停著</h3>'
-      + (list.length ? '<p>下面這幾筆要扣回，但他的點數不夠。先取消這筆扣回，全部處理完再恢復。</p>' : '<p>扣不下去的都處理完了，可以恢復。</p>')
+      + (list.length ? '<p>下面這幾筆要扣回，但他的點數不夠。先取消這筆扣回，全部處理完再恢復。</p>' : s.reconcileDiff ? '<p>帳本有 ' + s.reconcileDiff + ' 筆對不起來，查清楚再恢復。</p>' : '<p>扣不下去的都處理完了，可以恢復。</p>')
       + list.map(function (u) {
         return '<div class="coop-card"><b>' + esc(u.displayName) + '</b> 要扣 ' + u.needed + ' 點，他只剩 ' + u.available + ' 點'
           + (u.reason ? '<div class="coop-meta">扣回的原因：' + esc(u.reason) + '</div>' : '')
@@ -174,8 +180,16 @@
     var t = el.querySelector('[data-toggle-normal]');
     if (t) t.addEventListener('click', function () { state.showNormal = !state.showNormal; render(el); });
   }
+  // 重新讀過之後，紅字講的那件事已經沒了就拿掉，不可以跟「可以恢復」同時出現
+  function dropOldUnhaltMessage(s) {
+    var u = state.unhalt, list = s.unresolvedList || [];
+    if (!u || u.saving) return;
+    var gone = u.action === 'cancel' ? !list.some(function (x) { return String(x.entryId) === String(u.entryId); })
+      : u.code === 'unresolved_reversal' && !list.length;
+    if (!s.halted || gone) state.unhalt = null;
+  }
   function unhalt(el, action, entryId) {
-    var gen = state.generation, u = { saving: true, message: '' };
+    var gen = state.generation, u = { saving: true, message: '', action: action, entryId: entryId, code: null };
     if (state.unhalt && state.unhalt.saving) return;
     state.unhalt = u; render(el);
     var fail = function (message) {
@@ -187,7 +201,9 @@
       body: JSON.stringify({ reason: action === 'cancel' ? '在管理總表取消這筆扣回' : '在管理總表恢復給點和核可' }) }).then(function (out) {
       if (gen !== state.generation || state.unhalt !== u) return;
       if (out.status === 200) { state.unhalt = null; load(el); return; }
+      u.code = out.body.error || null;
       fail(out.body.message || (out.status === 403 ? '這個身分不能解除。' : '沒有存成功，還是停著。'));
+      if (out.status === 404 || out.status === 409) load(el); // 畫面上的那幾筆可能舊了，重新讀
     }).catch(function () { fail('連線中斷，不確定有沒有存成功，請重新整理再看。'); });
   }
   function saveRename(el, form) {
@@ -219,6 +235,7 @@
       state.data = { role: rs[0].body.role, summary: rs[0].body.summary,
         members: rs[1].body.members || [], ledger: rs[2].body.ledger || [], internalReview: rs[5].body.internalReview || [],
         submissions: rs[3].body.submissions || [], appeals: rs[4].body.appeals || [] };
+      dropOldUnhaltMessage(state.data.summary);
       render(el);
     }).catch(function () {
       if (gen !== state.generation) return;

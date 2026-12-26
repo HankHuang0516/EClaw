@@ -448,4 +448,70 @@ describe('管理總表畫面', () => {
     expect(appeals).toContain('回饋自己的作品・等處理');
     expect(appeals).not.toMatch(/mutual|appeal_pending|self/);
   });
+  const calm = { needsAttention: 0, halted: false, reconcileOk: true, reconcileDiff: 0, appeals: 0, pendingFeedback: 0, pendingOver24h: 0, unresolvedReversals: 0, unresolvedList: [], members: 3, queuedSubmissions: 1 };
+  const red = (over) => (draw({ summary: { ...calm, ...over } }).match(/<span class="coop-alert">[^<]*/g) || []).map((x) => x.split('>')[1]);
+  test('最上面那一塊：是 0 的不用紅字，都沒事就不寫「要你處理」；停著時講白話', () => {
+    expect(red({})).toEqual([]);
+    for (const over of [{}, { queuedSubmissions: 0 }]) {
+      const html = draw({ summary: { ...calm, ...over } });
+      expect(html).toContain('今天沒有要你處理的<');
+      expect(html).not.toContain('今天要你處理');
+    }
+    expect(red({ appeals: 2 })).toEqual(['申訴 2 件']);
+    expect(red({ pendingOver24h: 1 })).toEqual(['超過一天還沒審 1 則']);
+    expect(red({ reconcileOk: false, reconcileDiff: 1 })).toEqual(['對帳差 1 筆']);
+    expect(red({ halted: true, reconcileOk: false, unresolvedReversals: 1 })).toEqual(['給點和核可停著，還有 1 筆扣不下去']);
+    expect(red({ halted: true, reconcileOk: false })).toEqual(['給點和核可停著，可以恢復了']);
+    for (const over of [{ appeals: 2 }, { pendingOver24h: 1 }, { reconcileOk: false, reconcileDiff: 1 }, { halted: true, reconcileOk: false }]) {
+      expect(draw({ summary: { ...calm, ...over } })).toContain('今天要你處理');
+    }
+    // 帳本對不起來時按恢復會被擋，不可以寫「可以恢復」
+    const off = draw({ summary: { ...calm, halted: true, reconcileOk: false, reconcileDiff: 2 } });
+    expect(off).toContain('給點和核可停著，對帳差 2 筆');
+    expect(off).not.toContain('可以恢復');
+    expect(draw({ summary: { ...calm, halted: true, reconcileOk: false, unresolvedReversals: 1 } })).not.toMatch(/沖銷|停核/);
+  });
+  test('停核那張卡的紅字：被擋才出現；最後一筆處理掉就跟著消失，不會跟「可以恢復」同時出現', async () => {
+    const item = { entryId: 7, memberId: 'b', displayName: '乙', needed: 30, available: 20, reason: 'x' };
+    let list = [item], reply;
+    const win = {}, buttons = {};
+    const el = { set innerHTML(v) { this.html = v; }, get innerHTML() { return this.html; }, querySelector: () => null,
+      querySelectorAll: (sel) => (sel !== '[data-unhalt]' ? [] : [...el.html.matchAll(/data-unhalt="(\w+)" data-entry="(\w*)"/g)].map(([, action, entry]) => ({
+        getAttribute: (k) => (k === 'data-unhalt' ? action : entry), addEventListener: (_, fn) => { buttons[action] = fn; } }))) };
+    const summary = () => ({ ...calm, halted: true, reconcileOk: false, unresolvedReversals: list.length, unresolvedList: list });
+    const fetch = async (url, opts) => ((opts || {}).method === 'POST' ? { status: reply.status, json: async () => reply.body }
+      : { status: 200, json: async () => (/summary/.test(url) ? { role: 'hank', summary: summary() } : {}) });
+    require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-coop-admin.js'), 'utf8'),
+      { window: win, fetch, document: { createElement: () => el }, location: {}, Intl, Date, Promise });
+    win.HubCoopAdmin.mountView({ appendChild() {} });
+    const settle = () => new Promise((r) => setTimeout(r, 5));
+    const RED = 'coop-rename-msg';
+    await settle();
+    expect(el.html).toContain('取消這筆扣回');
+    expect(el.html).not.toContain(RED);
+    // 按取消被擋：紅字出現，那一筆還在
+    reply = { status: 503, body: { message: '暫時存不進去' } };
+    buttons.cancel(); await settle();
+    expect(el.html).toContain('暫時存不進去');
+    // 別人已經把最後一筆處理掉：重新讀過之後紅字消失
+    reply = { status: 404, body: { error: 'unresolved_reversal_not_found', message: '找不到這一筆' } }; list = [];
+    buttons.cancel(); await settle();
+    expect(el.html).toContain('可以恢復');
+    expect(el.html).not.toContain(RED);
+    // 按恢復被擋，因為又多了一筆：卡片跟著列出那一筆，不再寫可以恢復
+    reply = { status: 409, body: { error: 'unresolved_reversal', message: '還有扣不下去的那幾筆沒處理' } }; list = [item];
+    buttons.resume(); await settle();
+    expect(el.html).toContain('還有扣不下去的那幾筆沒處理');
+    expect(el.html).toContain('取消這筆扣回');
+    expect(el.html).not.toContain('可以恢復');
+    // 取消最後一筆成功：紅字跟著消失
+    reply = { status: 200, body: {} }; list = [];
+    buttons.cancel(); await settle();
+    expect(el.html).toContain('可以恢復');
+    expect(el.html).not.toContain(RED);
+    // 真的被擋（例如斷線）還是要講
+    reply = { status: 503, body: { message: '暫時存不進去' } };
+    buttons.resume(); await settle();
+    expect(el.html).toContain('暫時存不進去');
+  });
 });
