@@ -6,7 +6,7 @@
 //   2. 點進作品連結，找得到同一個帳號、同一段文字的留言（空格、換行、表情符號不算不同）。
 //      留言被平台藏起來、或作品不能留言時，改看截圖（method=screenshot，要寫是哪一種）。
 //   3. 帳號是這位社員登記的。第一次用就登記；已經登記給別人的不給點。
-//   4. 不是自己的作品、同一人同一篇一次、一天最多 5 則、同一張截圖只能用一次。
+//   4. 不是自己的作品、同一人同一篇一次、一天最多 10 則、同一張截圖只能用一次。
 // 留言寫得好不好不是給點條件。
 //
 // 帳號、留言原文、截圖指紋只放這兩張表，不進 muse_coop_state / world，所以公開總榜拿不到。
@@ -17,7 +17,7 @@ const PLATFORM_ALIAS = Object.freeze({ instagram: 'ig', facebook: 'fb', '臉書'
 const STATUS_TEXT = Object.freeze({ active: '使用中', disabled: '停用', renamed: '已改名' });
 const METHODS = Object.freeze({ link: '點進連結看到', screenshot: '看截圖替代' });
 const EXCEPTIONS = Object.freeze({ comment_hidden: '留言被平台藏起來', comments_closed: '作品不能留言' });
-const DAILY_LIMIT = 5;
+const DAILY_LIMIT = 10;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS muse_coop_accounts(env text NOT NULL, platform text NOT NULL CHECK(platform IN ('threads','ig','fb','youtube','tiktok','other')), account text NOT NULL CHECK(account<>''), member_id text NOT NULL, status text NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled','renamed')), renamed_to text, first_registered_at timestamptz NOT NULL DEFAULT now(), basis text NOT NULL, registered_by text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by text NOT NULL, CONSTRAINT muse_coop_accounts_one_member PRIMARY KEY(env,platform,account));

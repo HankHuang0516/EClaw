@@ -87,7 +87,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
   let pool, svc, store;
   const real = name !== '假資料庫';
   const call = (id, method, path, body, query) => svc.handle({ identity: id, method, path, body, query });
-  // 社員 a～d；a 投了 w1～w8，b 投了 wb
+  // 社員 a～d；a 投了 w1～w11，b 投了 wb
   beforeEach(async () => {
     pool = await open();
     store = await createStore({ pool, env: 'test', policy: POLICY });
@@ -97,11 +97,11 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
       expect((await call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, ...at })).status).toBe(200);
     }
     await store.withCoop('t', 'seed', (coop) => {
-      for (let i = 1; i <= 8; i++) coop.registerWork(`w${i}`, 'a');
+      for (let i = 1; i <= 11; i++) coop.registerWork(`w${i}`, 'a');
     });
     // 投稿要點數，測試直接在帳本裡放好已刊出的狀態
     await store.withCoop('t', 'points', (coop) => { for (let m = 1; m <= 9; m++) coop.grantMonthly('a', `2027-0${m}`); });
-    for (const [workId, memberId] of [...[1, 2, 3, 4, 5, 6, 7, 8].map(i => [`w${i}`, 'a']), ['wb', 'b']]) {
+    for (const [workId, memberId] of [...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => [`w${i}`, 'a']), ['wb', 'b']]) {
       const r = await call(M1, 'POST', '/backfill', { kind: 'submission', memberId, workId, approved: true, reason: '看過', ...at });
       expect(r.body.status).toBe('approved');
     }
@@ -194,13 +194,13 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     expect(checks.every(c => c.methodText === '看截圖替代')).toBe(true);
   });
 
-  test('自己的作品、同一篇第二次、一天第 6 則：不給點', async () => {
+  test('自己的作品、同一篇第二次、一天第 11 則：不給點', async () => {
     await reject({ memberId: 'a', account: 'jia', seenAccount: 'jia' }, 409, 'self_review');
-    for (let i = 1; i <= 5; i++) expect((await award({ workId: `w${i}`, commentId: `c${i}`, screenshotSha256: shot(i) })).status).toBe(200);
+    for (let i = 1; i <= 10; i++) expect((await award({ workId: `w${i}`, commentId: `c${i}`, screenshotSha256: shot(i) })).status).toBe(200);
     await reject({ workId: 'w1', commentId: 'c1b', screenshotSha256: shot('1b') }, 409, 'already_reviewed');
-    await reject({ workId: 'w6', commentId: 'c6', screenshotSha256: shot(6) }, 409, 'daily_limit');
+    await reject({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11) }, 409, 'daily_limit');
     // 台北時間隔天就可以
-    expect((await award({ workId: 'w6', commentId: 'c6', screenshotSha256: shot(6), occurredAt: '2026-12-21T00:01:00+08:00' })).status).toBe(200);
+    expect((await award({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11), occurredAt: '2026-12-21T00:01:00+08:00' })).status).toBe(200);
   });
 
   test('原樣重送只算一次；同一則改了內容再送會被擋', async () => {
