@@ -39,7 +39,7 @@ h1 { margin: 0 0 18px; line-height: 1.28; font-weight: 800; color: var(--teal-d)
 .join-btn-primary { background: var(--coral); border-color: var(--coral); color: #fff; }
 .join-btn-primary:hover { background: #c14425; }
 .join-notes { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 32px; margin-top: 20px; }
-.join-note { margin: 0; }
+.join-note { margin: 0; text-align: center; }
 .join-note a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 
 /* 點數 */

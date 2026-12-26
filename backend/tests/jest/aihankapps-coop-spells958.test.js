@@ -283,8 +283,8 @@ describe('#958 coop spells', () => {
     expect(html).toContain('收到邀請？你就是受邀的創始成員，直接看三步加入。');
     expect(html).toContain('非官方社群｜主辦人 Hank｜受邀的創始成員永久免費｜社團開在臉書');
     const qs = [...html.matchAll(/<details class="qa"><summary>([^<]+)<\/summary>/g)].map(m => m[1]);
-    expect(qs.slice(0, 10)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '邀請訊息是 AI 寫的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
-      '沒有臉書帳號可以加入嗎？', '追蹤數很少可以嗎？', '申請了多久會放行？', '現在裡面有多少人？', '我的作品在 TikTok，可是別人沒有 TikTok 帳號怎麼辦？', '怎麼退出？']);
+    expect(qs.slice(0, 11)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '邀請訊息是 AI 寫的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
+      '社團用什麼語言？', '沒有臉書帳號可以加入嗎？', '追蹤數很少可以嗎？', '申請了多久會放行？', '現在裡面有多少人？', '我的作品在 TikTok，可是別人沒有 TikTok 帳號怎麼辦？', '怎麼退出？']);
     for (const q of ['為什麼要收費？', '怎麼取消？', '訂閱後臉書帶我進了另一個社團？', '付了錢還沒被放行怎麼辦？', '福利社跟共好圈是同一個社團嗎']) expect(qs).not.toContain(q);
     for (const q of ['muse 是什麼？', '怎樣才算一則合格回饋？', '回報少了東西怎麼辦？', '作品不能留言，或我的留言不見了？', '一定要有 muse 嗎？', '加入後會漲粉嗎？', '會公開我的哪些資料？']) expect(qs).toContain(q);
     expect(new Set(qs).size).toBe(qs.length);
