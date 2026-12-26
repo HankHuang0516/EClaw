@@ -18,6 +18,7 @@
     maxFeedbackPerDay: 10,
     maxPostsPerDay: 2,
     noLinkPostDays: 7,
+    sameLinkDays: 7,
     fixHours: 24,
     minIntervalMinutes: 10
   };

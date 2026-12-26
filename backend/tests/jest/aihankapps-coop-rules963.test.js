@@ -20,7 +20,7 @@ const EDITIONS = [
   ['v20', '2026-12-26', '83e3425074f0c3fb'],
   ['v21', '2026-12-26', '5ce7c1ef24c331af'],
   ['v22', '2026-12-26', '4e501367c14d67fc'],
-  ['v23', '2026-12-26', 'c655df6df7c9961d']
+  ['v23', '2026-12-26', 'c2f6f4be33f73a57']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -286,6 +286,7 @@ describe('coop rules 963', () => {
 
   // Hank 12/26：「個人臉書的公開貼文能不能投稿 可以吧 只要能留言按讚的」。同一天有社員投了社團裡的貼文被退
   test('v23: 能按讚能留言的公開貼文就能投；社團裡的不行；先補齊 3 題再投稿：兩頁和每種語言都有', () => {
+    const cfg = loadConfig(configSrc);
     const plain = (s) => s.replace(/<[^>]+>/g, '');
     const li = (page, start) => (page.match(new RegExp(`<(li|p)>(${start}.*?)</\\1>`)) || [])[2];
     const [group, order] = ['私密社團裡的貼文（包括這個社團）', '順序是先補齊 3 個問題，再投稿。'].map((start) => {
@@ -293,7 +294,10 @@ describe('coop rules 963', () => {
       return li(html, start);
     });
     expect(group).toContain('只給朋友看的貼文、關掉留言的貼文，都不能投稿。請先在自己的臉書、IG 或 Threads 公開發一篇');
-    const own = li(html, '要是你自己的公開貼文'), check = li(html, '投稿前先打開那個連結看');
+    const own = li(html, '要是你自己的公開貼文'), check = li(html, '投稿前先打開那個連結看'), again = li(html, '同一篇貼文，滿 ');
+    // 後台擋幾天，規章就要寫幾天：沒寫出來的規則不可以拿來退人
+    expect(plain(again)).toContain(`滿 ${cfg.sameLinkDays} 天才能再投一次`);
+    expect(fs.readFileSync(path.join(__dirname, '../../aihankapps-coop-admin949.js'), 'utf8')).toContain(`< ${cfg.sameLinkDays} * 24 * 3600 * 1000`);
     expect(own).toContain('社員點進去，能按讚、能留言，就可以投稿');
     expect(check).toContain('跳出登入框不代表不公開');
     expect(plain(html)).toContain('臉書的貼文和影片（個人臉書、粉專都可以）');
@@ -304,7 +308,7 @@ describe('coop rules 963', () => {
       // eslint-disable-next-line no-new-func
       new Function('window', fs.readFileSync(path.join(dir, file), 'utf8'))(sandbox);
       const [dict] = Object.values(sandbox.COOP_I18N_DICT);
-      for (const text of [group, order, own, check]) expect([file, typeof dict[text]]).toEqual([file, 'string']);
+      for (const text of [group, order, own, check, again]) expect([file, typeof dict[text]]).toEqual([file, 'string']);
       expect([file, Object.keys(dict).filter((k) => /沒登入也打得開|沒登入的瀏覽器|臉書粉專的貼文/.test(k))]).toEqual([file, []]);
     }
   });
