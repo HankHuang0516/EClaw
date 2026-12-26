@@ -17,8 +17,8 @@ describe('Settings Agent Policy dashboard editor', () => {
     test('exposes device/entity scope controls', () => {
         expect(html).toContain('data-testid="prompt-policy-scope-controls"');
         expect(html).toContain('id="promptPolicyScope"');
-        expect(html).toContain('<option value="device">Device default</option>');
-        expect(html).toContain('<option value="entity">Entity override</option>');
+        expect(html).toContain('<option value="device" data-i18n="prompt_policy_scope_device">');
+        expect(html).toContain('<option value="entity" data-i18n="prompt_policy_scope_entity">');
         expect(html).toContain('id="promptPolicyEntityId"');
         expect(html).toContain('function getPromptPolicyScope()');
     });
@@ -29,8 +29,8 @@ describe('Settings Agent Policy dashboard editor', () => {
         expect(html).toContain('/api/device/prompt-policy');
         expect(html).toContain('request.getPath');
         expect(html).toContain('request.putPath');
-        expect(html).toContain('Save Entity Policy');
-        expect(html).toContain('Save Device Policy');
+        expect(html).toContain('settings_save_entity_policy');
+        expect(html).toContain('settings_save_policy');
     });
 
     test('supports Codex, Claude Code, Hermes, and generic preview channels', () => {
