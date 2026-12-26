@@ -120,6 +120,21 @@ describe('Codex Channel guide page has no hardcoded Chinese', () => {
         expect(uncoveredChinese(panelHtml('guide-codex-channel'))).toEqual([]);
     });
 
+    // Commands are shown as they are in every language, so they must not carry Chinese either.
+    test('Codex Channel page: no Chinese inside code blocks', () => {
+        const blocks = panelHtml('guide-codex-channel').match(/<div class="code-block">[\s\S]*?<\/div>/g) || [];
+        expect(blocks.length).toBeGreaterThan(0);
+        expect(blocks.filter(b => HAN.test(b))).toEqual([]);
+    });
+
+    // Arabic reads right to left, commands do not: "-H" and "\\" would jump to the wrong side.
+    test('code blocks stay left to right on Arabic pages', () => {
+        const css = fs.readFileSync(path.join(__dirname, '../../public/portal/shared/style.css'), 'utf8');
+        const rule = css.match(/\[dir="rtl"\] :is\(pre, \.code-block, code[^{]*\{([^}]*)\}/);
+        expect(rule).not.toBeNull();
+        expect(rule[1]).toMatch(/direction:\s*ltr/);
+    });
+
     test('Codex Channel page: every key exists in all 15 languages', () => {
         const pages = pagesOf(html);
         const codex = pages.find(p => p.id === 'guide-codex-channel');

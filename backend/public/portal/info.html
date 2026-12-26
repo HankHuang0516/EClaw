@@ -4658,7 +4658,7 @@ CODEX_APPROVAL_POLICY=on-request</div>
                         <h3 class="step-heading" data-i18n="guide_codex_channel_h3_4">第 4 步：開公開 tunnel</h3>
                         <p data-i18n="guide_codex_channel_p_step4a">本機開發時，EClawbot 雲端需要能打到你的 bridge。可以選一種 tunnel：</p>
                         <div class="code-block">cloudflared tunnel --url http://localhost:18800
-# 或
+# or
 ngrok http 18800</div>
                         <p data-i18n="guide_codex_channel_p_step4b">把 tunnel 給你的 HTTPS 網址填到 <code>ECLAW_WEBHOOK_URL</code>。不要包含 <code>/eclaw-webhook</code>，bridge 會自動註冊完整 callback。</p>
 
@@ -4680,7 +4680,7 @@ curl http://localhost:18800/status</div>
 
                         <h3 class="step-heading" data-i18n="guide_codex_channel_h3_7">第 7 步：傳第一則訊息</h3>
                         <p data-i18n="guide_codex_channel_p_step7a">回到 EClawbot App 或 Portal，找到剛綁定的 Codex 角色，傳一句：</p>
-                        <div class="code-block">請回覆：ECLAW_CODEX_BRIDGE_OK</div>
+                        <div class="code-block">Reply exactly: ECLAW_CODEX_BRIDGE_OK</div>
                         <p data-i18n="guide_codex_channel_p_step7b">如果聊天室看到 <code>ECLAW_CODEX_BRIDGE_OK</code>，代表完整路徑已成功：EClawbot → bridge → Codex → EClawbot。</p>
 
                         <hr>
