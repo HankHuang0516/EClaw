@@ -1,6 +1,9 @@
 {
   "name": "幼稚園ㄅㄆㄇ",
   "short_name": "幼稚園ㄅㄆㄇ",
+  "start_url": "/AiHankApps/bpmf/",
+  "scope": "/AiHankApps/bpmf/",
+  "display": "standalone",
   "theme_color": "#fff7e0",
   "background_color": "#fff7e0",
   "icons": [
