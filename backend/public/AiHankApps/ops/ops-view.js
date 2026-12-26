@@ -119,7 +119,12 @@
   const gestureHelp = touch => touch
     ? '兩指縮放，左右拖曳看前後時間；點一下或長按看那段時間的數值，再點一下關閉。'
     : '滑鼠移到圖上看數值，點一下固定；點過後可用滾輪縮放、拖曳平移。';
-  const OpsChartMath = { gestureHelp, RETRY_DELAYS, STEPS, STEP_MS, STEP_LABEL, THRESHOLDS, PRESET_SPAN, pickStep, parts, bucketStart, bucketNext, formatTick, formatTime, formatBucket, ticksFor, niceTicks, formatNumber, unitLabel, cumulative };
+  // The worker with the highest total of one kind of work; adding its kinds up would count the same item twice.
+  function busiestWorker(series, totals) {
+    const best = series.reduce((top, s) => ((totals[s.id] || 0) > (top ? totals[top.id] : 0) ? s : top), null);
+    return best && best.worker;
+  }
+  const OpsChartMath = { gestureHelp, RETRY_DELAYS, STEPS, STEP_MS, STEP_LABEL, THRESHOLDS, PRESET_SPAN, pickStep, parts, bucketStart, bucketNext, formatTick, formatTime, formatBucket, ticksFor, niceTicks, formatNumber, unitLabel, cumulative, busiestWorker };
   if (typeof module !== 'undefined' && module.exports) module.exports = OpsChartMath;
   if (!root || !root.document) return;
   root.OpsChartMath = OpsChartMath;
@@ -491,7 +496,17 @@
     const sel = $('#work-metric'); sel.textContent = '';
     for (const w of workers) sel.appendChild(el('option', { value: w.id }, w.name));
     const pickWorker = id => charts.work.setSeries(workSeries.filter(s => s.worker === id).map(s => ({ ...s, label: WORK_SHORT[s.metric] || s.label })));
-    if (workers.length) { const preferred = workers.find(w => w.id === 'timehut-shiguang') || workers[0]; sel.value = preferred.id; pickWorker(preferred.id); }
+    const DAY = 86400e3, units = workSeries.filter(s => s.unit !== 'lookup_attempt'); // an attempt is not a piece of finished work
+    // Start with the worker that finished the most in the last seven days, so the chart does not open empty.
+    const weekTotals = async () => {
+      const to = Date.now(), json = await getJson(API + '/series?ids=' + encodeURIComponent(units.map(s => s.id).join(',')) + '&from=' + (to - 7 * DAY) + '&to=' + to + '&step=day');
+      return Object.fromEntries(units.map(s => [s.id, ((json.series[s.id] || {}).points || []).reduce((sum, p) => sum + (p[1] || 0), 0)]));
+    };
+    if (workers.length) {
+      const start = id => { if (charts.work.series.length) return; sel.value = id; pickWorker(id); }; // a choice made meanwhile stays
+      if (workers.length === 1) start(workers[0].id);
+      else weekTotals().catch(() => ({})).then(totals => start(OpsChartMath.busiestWorker(units, totals) || workers[0].id));
+    }
     else { sel.appendChild(el('option', { value: '' }, '監控尚未回報工作量')); charts.work.render(); }
     sel.addEventListener('change', () => pickWorker(sel.value));
     const wl = id => byId[id];

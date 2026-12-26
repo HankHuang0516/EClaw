@@ -5,12 +5,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EClawbot — Case Study</title>
-    <meta name="description" content="EClawbot user success story.">
+    <meta name="description" content="How we use EClawbot ourselves.">
     <link rel="icon" type="image/png" href="/portal/assets/favicon-32.png">
     <link rel="canonical" href="{{CANONICAL_URL}}">
     <meta property="og:type" content="article">
     <meta property="og:title" content="EClawbot — Case Study">
-    <meta property="og:description" content="How a real EClawbot user coordinates multiple AI agents.">
+    <meta property="og:description" content="How we use EClawbot ourselves.">
     <meta property="og:image" content="https://eclawbot.com/assets/marketing/share-eclawbot-20261226b.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -29,7 +29,7 @@
         }
         body { background: var(--bg); color: var(--text); margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
         main { max-width: 760px; margin: 0 auto; padding: 28px 16px 80px; }
-        .sc-back { color: var(--text-dim); text-decoration: none; font-size: 13px; }
+        .sc-back { display: inline-flex; align-items: center; min-height: 44px; margin-right: 20px; color: var(--text-dim); text-decoration: none; font-size: 14px; }
         .sc-back:hover { color: var(--accent); }
         .sc-eyebrow { color: var(--accent); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; margin: 20px 0 8px; }
         .sc-title { font-size: 26px; font-weight: 700; margin: 0 0 12px; line-height: 1.3; }
@@ -62,12 +62,13 @@
 
 <body>
     <main>
-        <a class="sc-back" href="/portal/stories/">← All stories</a>
+        <a class="sc-back" href="/" data-i18n="stories_back_home">← Home</a><a class="sc-back" href="/portal/stories/" data-i18n="stories_back_list">← All case studies</a>
         <div id="sc-root">
             <div class="sc-loading">Loading case study…</div>
         </div>
     </main>
 
+    <script src="/shared/i18n.js"></script>
     <script src="/portal/stories/case.js"></script>
 </body>
 </html>

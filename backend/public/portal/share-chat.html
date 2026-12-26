@@ -53,6 +53,10 @@
         .copy-share-btn:hover { border-color: var(--primary); color: var(--primary); }
         .copy-share-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
+        /* The link points to nobody: one sentence, nothing to press that cannot work. */
+        .link-dead .entity-header, .link-dead .share-meta, .link-dead .sender-bar, .link-dead .input-bar { display: none !important; }
+        .link-dead .empty-msg { margin: auto; padding: 24px 12px; color: var(--text); font-size: 16px; line-height: 1.6; }
+
         /* ── Sender selector ── */
         .sender-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--input-bg); border: 1px solid var(--card-border); border-radius: var(--radius); margin-bottom: 8px; font-size: 13px; }
         .sender-bar label { color: var(--text-muted); white-space: nowrap; }
@@ -579,6 +583,15 @@
     let googleClientId = null;
     let facebookAppId = null;
 
+    function showDeadLink() {
+        const msg = document.getElementById('emptyMsg');
+        msg.setAttribute('data-i18n', 'sc_entity_not_found');
+        msg.setAttribute('role', 'status');
+        msg.textContent = t('sc_entity_not_found', 'This chat link no longer works. Ask the person who sent it for a new one.');
+        document.body.classList.add('link-dead');
+        document.getElementById('sendBtn').disabled = true;
+    }
+
     // ── Init ──
     (async function init() {
         dbg('info', 'Init started', { url: window.location.href, origin: API_BASE });
@@ -594,8 +607,7 @@
 
         if (!targetCode || targetCode.length < 4) {
             dbg('error', 'Invalid target code — too short or empty');
-            document.getElementById('entityName').textContent = t('sc_invalid_link', 'Invalid link');
-            document.getElementById('sendBtn').disabled = true;
+            showDeadLink();
             return;
         }
 
@@ -605,13 +617,12 @@
             const resp = await fetch(`${API_BASE}/api/entity/lookup?code=${encodeURIComponent(targetCode)}`);
             const data = await resp.json();
             dbg('info', `Lookup response: ${resp.status}`, { success: data.success, entityName: data.entity?.name, entityState: data.entity?.state });
-            if (!data.success || !data.entity) {
+            if (resp.status === 404) {
                 dbg('error', 'Entity not found', data);
-                document.getElementById('entityName').textContent = t('sc_entity_not_found', 'Entity not found');
-                document.getElementById('sendBtn').disabled = true;
-                setShareStatus('error', t('sc_entity_not_found', 'Entity not found'));
+                showDeadLink();
                 return;
             }
+            if (!data.success || !data.entity) throw new Error(`HTTP ${resp.status}`);
             targetEntity = data.entity;
             renderEntityHeader(targetEntity);
             updateShareStatusPanel();

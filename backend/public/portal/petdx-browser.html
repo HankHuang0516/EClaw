@@ -216,7 +216,7 @@
 
 <main>
     <div id="login-warn" class="login-warn" style="display: none;">
-        ⚠️ 尚未登入或找不到 device 憑證。請先 <a href="/portal/index.html">登入主控台</a>，或在開發模式下用 <code>?deviceId=...&deviceSecret=...</code> 帶入。
+        讀不到你的登入資料，請<a href="/portal/index.html">重新登入</a> / Please <a href="/portal/index.html">log in again</a>
     </div>
     <div class="status-bar">
         <span id="status">載入中…</span>
@@ -239,6 +239,7 @@
 
 <script src="/shared/i18n.js"></script>
 <script src="/shared/petdx-renderer.js"></script>
+<script src="/portal/shared/api.js"></script>
 <script>
 (function () {
     'use strict';
@@ -487,7 +488,7 @@
         const creds = getCreds();
         if (!creds.deviceId || (!creds.deviceSecret && !creds.botSecret)) {
             document.getElementById('login-warn').style.display = 'block';
-            status.textContent = '未登入';
+            status.textContent = '';
             return;
         }
 
@@ -981,25 +982,33 @@
     // localStorage, so a freshly logged-in user (no localStorage seed) saw
     // "尚未登入". Ask /api/auth/me once and persist creds to localStorage so
     // the existing sync getCreds() path keeps working.
+    // Returns why the visitor has to log in, or null.
     async function bootstrapCookieSession() {
         const url = new URLSearchParams(location.search);
         const hasUrl = !!url.get('deviceId') && (!!url.get('deviceSecret') || !!url.get('botSecret'));
         const hasLocal = !!localStorage.getItem('eclaw_device_id')
             && !!localStorage.getItem('eclaw_device_secret');
-        if (hasUrl || hasLocal) return;
+        if (hasUrl || hasLocal) return null;
         try {
             const r = await fetch('/api/auth/me', { credentials: 'include' });
-            if (!r.ok) return;
+            if (r.status === 401) return (await r.json().catch(() => ({}))).reason || 'no_token';
+            if (!r.ok) return null;
             const j = await r.json();
             if (j && j.success && j.user && j.user.deviceId && j.user.deviceSecret) {
                 localStorage.setItem('eclaw_device_id', j.user.deviceId);
                 localStorage.setItem('eclaw_device_secret', j.user.deviceSecret);
             }
         } catch (e) { /* swallow — login warn surfaces if creds still absent */ }
+        return null;
     }
 
     (async function init() {
-        await bootstrapCookieSession();
+        const loginReason = await bootstrapCookieSession();
+        if (loginReason) {
+            // Same as the other portal pages: log in first, then come back here.
+            location.replace(loginPageUrl(loginReason));
+            return;
+        }
 
         // Seed activeEntityId from URL (?entityId=) then localStorage. URL wins
         // so a deep-link like ".../petdx-browser.html?entityId=3" lands you on
