@@ -22,4 +22,10 @@ function normalizeWorkUrl(value) {
   return `${host}${path}${query ? `?${query}` : ''}`;
 }
 
-module.exports = { normalizeWorkUrl };
+// 收 normalizeWorkUrl 的結果。這個社團裡的貼文不能當作品（要另外一篇公開貼文）；
+// 別的社團、臉書分享短網址看網址分不出來，提醒記帳的人先打開看。
+const COOP_GROUP = /^facebook\.com\/groups\/1147946308037610(?=[/?]|$)/;
+const isCoopGroupPost = (link) => COOP_GROUP.test(link || '');
+const needsLook = (link) => /^facebook\.com\/(groups|share)\//.test(link || '');
+
+module.exports = { normalizeWorkUrl, isCoopGroupPost, needsLook };
