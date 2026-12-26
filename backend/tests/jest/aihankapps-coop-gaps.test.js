@@ -1,0 +1,327 @@
+'use strict';
+// 共好圈後台缺的幾個動作（2026-12-26 盤點）：主辦人投稿、退出、停核解除、代班與核對人、
+// 沒收的投稿、入會名稱檢查、同一個連結再投。全部假資料。
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const request = require('supertest');
+const { createStore } = require('../../muse-coop/store');
+const { createCoopAdmin949, identityOfActor, publicRows, mount } = require('../../aihankapps-coop-admin949');
+const { normalizeWorkUrl } = require('../../muse-coop/links');
+const { backends, closeAdmin } = require('./helpers/coop-pools');
+
+const M1 = identityOfActor('muse-1'), SUP = identityOfActor('muse-11'), MAC = identityOfActor('commander'),
+  CONSOLE = identityOfActor('console'), H = identityOfActor('hank');
+const staffed = { staff: { deputy: 'muse-7', auditor: 'muse-5' } };
+const DEPUTY = identityOfActor('muse-7', staffed), AUDITOR = identityOfActor('muse-5', staffed);
+const shot = (n) => crypto.createHash('sha256').update(`shot-${n}`).digest('hex');
+const at = (day, hour = '08:00') => ({ sourceUrl: `https://example.invalid/${day}/${hour}`, occurredAt: `2026-12-${day}T${hour}:00+08:00` });
+const NOW = () => Date.parse('2026-12-26T16:00:00+08:00');
+afterAll(closeAdmin);
+
+describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
+  let pool, svc, store;
+  const real = name !== '假資料庫';
+  const call = (id, method, p, body, query) => svc.handle({ identity: id, method, path: p, body, query });
+  const join = (memberId, displayName, over = {}) => call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, ...at('20'), ...over });
+  const post = (over = {}, id = M1) => call(id, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '看過', ...at('20', '09:00'), ...over });
+  const feedback = (over = {}, id = M1) => {
+    const b = { memberId: 'b', workId: 'w1', commentId: 'c1', reason: '四件都符合', ...at('20', '10:00'), ...over };
+    return call(id, 'POST', '/feedback', { platform: 'threads', account: `acc-${b.memberId}`, commentText: '開頭那段很好看', method: 'link',
+      seenAccount: `acc-${b.memberId}`, seenText: '開頭那段很好看', screenshotSha256: shot(b.commentId), ...b });
+  };
+  const points = async (id) => (await store.readCoop()).coop.balance(id);
+  const board = async () => { const { coop, world } = await store.readCoop(); return publicRows(coop, world.memberMeta); };
+  const summary = async () => (await call(H, 'GET', '/summary')).body.summary;
+  const actions = async () => (real ? (await pool.query('SELECT action FROM muse_coop_audit ORDER BY id')).rows.map(r => r.action) : pool.db.audit.map(p => p[1]));
+  const refused = (r, status, code) => {
+    expect([r.status, r.body.error]).toEqual([status, code]);
+    expect(r.body.message).toMatch(/[\u4e00-\u9fff]/); // 一定講得出白話原因
+  };
+
+  beforeEach(async () => {
+    pool = await open();
+    store = await createStore({ pool, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
+    svc = createCoopAdmin949({ store, now: NOW });
+    for (const [id, displayName] of [['a', '甲'], ['b', '乙'], ['c', '丙']]) expect((await join(id, displayName)).status).toBe(200);
+  });
+  afterEach(async () => { await pool.end(); });
+
+  describe('主辦人投稿', () => {
+    const host = (over = {}, id = M1) => call(id, 'POST', '/backfill', { kind: 'host_submission', workId: 'h1', reason: '主辦人的貼文', ...at('20', '09:00'), ...over });
+    test('不扣點、不上總榜，社員去回饋照給 3 點', async () => {
+      const before = await board();
+      const r = await host();
+      expect([r.status, r.body.status]).toEqual([200, 'approved']);
+      expect(await board()).toEqual(before);
+      expect((await store.readCoop()).coop.ledger()).toHaveLength(3); // 只有三筆入會
+      expect((await feedback({ workId: 'h1' })).status).toBe(200);
+      expect((await points('b')).available).toBe(33);
+      expect((await board()).map(x => x.displayName)).toEqual(['乙', '甲', '丙'].sort((x, y) => (x === '乙' ? -1 : y === '乙' ? 1 : x.localeCompare(y, 'zh-Hant'))));
+      const row = (await call(H, 'GET', '/submissions')).body.submissions.find(s => s.workId === 'h1');
+      expect(row).toMatchObject({ host: true, displayName: '主辦人', status: 'approved' });
+      expect((await summary())).toMatchObject({ members: 3, reconcileOk: true });
+    });
+    test('同一篇只算一次、刊出前的回饋不算；原樣重送不重複，換內容會擋', async () => {
+      await host();
+      refused(await feedback({ workId: 'h1', ...at('20', '08:30') }), 409, 'event_before_publication');
+      await feedback({ workId: 'h1' });
+      refused(await feedback({ workId: 'h1', commentId: 'c2' }), 409, 'already_reviewed');
+      expect((await host()).body.duplicate).toBe(true);
+      refused(await host({ reason: '別的理由' }), 409, 'source_conflict');
+    });
+    test('不能蓋掉社員的投稿；社員編號不能用保留字；要寫理由；只有執行的人能登記', async () => {
+      await post();
+      refused(await host({ workId: 'w1' }), 409, 'source_conflict');
+      refused(await join('host', '小戊'), 400, 'member_id_reserved');
+      refused(await host({ reason: ' ' }), 400, 'reason_required');
+      for (const id of [H, SUP, MAC, AUDITOR]) expect((await host({}, id)).status).toBe(403);
+    });
+  });
+
+  describe('退出、移除', () => {
+    const leave = (over = {}, id = M1) => call(id, 'POST', '/members/leave', { memberId: 'b', reason: '自己退出社團', ...over });
+    test('名字當下從總榜拿掉、預留還掉、之後每月不再加點、再送回饋和投稿都不收', async () => {
+      await post({ memberId: 'b', workId: 'wait', approved: false });
+      const r = await leave();
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ memberId: 'b', kind: 'left', cancelledSubmissions: 1 });
+      expect((await board()).map(x => x.displayName).sort()).toEqual(['丙', '甲'].sort());
+      expect((await points('b')).reserved).toBe(0);
+      const before = await points('b');
+      await store.runMonthly(new Date('2027-01-05T00:00:00Z'));
+      expect(await points('b')).toEqual(before);
+      expect((await points('a')).available).toBe(60);
+      await post();
+      refused(await feedback({}), 409, 'not_active_member');
+      refused(await post({ memberId: 'b', workId: 'w9' }), 409, 'not_active_member');
+      const s = await summary();
+      expect(s).toMatchObject({ members: 2, leftMembers: 1, reconcileOk: true, queuedSubmissions: 0 });
+      const row = (await call(H, 'GET', '/roster')).body.members;
+      expect(row[row.length - 1]).toMatchObject({ memberId: 'b', left: true, leftKind: 'left', needsAttention: false });
+    });
+    test('名字空出來可以給別人；同一位重送不出錯；退出的人不會被當成重新入會成功', async () => {
+      await leave();
+      expect((await leave()).body.duplicate).toBe(true);
+      expect((await join('d', '乙')).status).toBe(200);
+      refused(await join('b', '乙'), 409, 'member_left');
+    });
+    test('muse-1、代班、值班、Mac、Hank 可以；核對人和其他人不行；要寫理由、找得到人', async () => {
+      for (const id of [AUDITOR, identityOfActor('muse-30'), null]) expect((await leave({}, id)).status).toBe(403);
+      refused(await leave({ reason: '' }), 400, 'reason_required');
+      refused(await leave({ memberId: 'nobody' }), 404, 'member_not_found');
+      refused(await leave({ kind: 'x' }), 400, 'leave_kind_invalid');
+      expect((await leave({ kind: 'removed', reason: '賣東西勸過兩次' }, MAC)).body.kind).toBe('removed');
+      expect((await leave({ memberId: 'c' }, DEPUTY)).status).toBe(200);
+      expect((await leave({ memberId: 'a' }, SUP)).status).toBe(200);
+      expect((await actions()).filter(x => x === 'member_leave')).toHaveLength(3);
+    });
+  });
+
+  describe('扣回與停核', () => {
+    const reverse = (id, n = 2, reason = '給錯了') => call(id, 'POST', `/ledger/${n}/reverse`, { reason });
+    const joinEntry = async (m) => (await store.readCoop()).coop.ledger().find(e => e.memberId === m && e.reason === 'join').id;
+    test('Mac 可以扣回；muse-1、代班、值班、核對人不行', async () => {
+      await post(); await feedback();
+      const n = (await store.readCoop()).coop.ledger().find(e => e.type === 'feedback').id;
+      for (const id of [M1, DEPUTY, SUP, AUDITOR]) expect((await reverse(id, n)).status).toBe(403);
+      const r = await reverse(MAC, n);
+      expect([r.status, r.body.entry.delta]).toEqual([200, -3]);
+      expect((await points('b')).available).toBe(30);
+      expect((await reverse(CONSOLE, n)).status).toBe(409); // 同一筆不能扣兩次
+    });
+    test('點數不夠扣就停核：看得到卡在哪一筆，取消那筆再恢復，之後照常核可', async () => {
+      await post({ memberId: 'b', workId: 'wb' }); // 乙剩 20
+      const n = await joinEntry('b');
+      refused(await reverse(MAC, n), 409, 'insufficient_balance_halted');
+      let s = await summary();
+      expect(s.halted).toBe(true);
+      expect(s.unresolvedList).toEqual([{ entryId: n, memberId: 'b', displayName: '乙', needed: 30, available: 20, reason: '給錯了' }]);
+      refused(await post(), 409, 'reconcile_halt');
+      refused(await call(MAC, 'POST', '/approvals/resume', { reason: '查過了' }), 409, 'unresolved_reversal');
+      refused(await call(MAC, 'POST', `/ledger/${n}/cancel-reverse`, {}), 400, 'reason_required');
+      refused(await call(MAC, 'POST', '/ledger/999/cancel-reverse', { reason: 'x' }), 404, 'unresolved_reversal_not_found');
+      expect((await call(MAC, 'POST', `/ledger/${n}/cancel-reverse`, { reason: '點數不夠，不扣了' })).status).toBe(200);
+      expect((await call(H, 'POST', '/approvals/resume', { reason: '查過了' })).status).toBe(200);
+      s = await summary();
+      expect(s).toMatchObject({ halted: false, unresolvedList: [], reconcileOk: true });
+      expect((await post()).status).toBe(200);
+    });
+    test('點數夠了再扣成功，恢復後總表不再寫停核', async () => {
+      await post({ memberId: 'b', workId: 'wb' });
+      const n = await joinEntry('b');
+      await reverse(MAC, n);
+      await store.runMonthly(new Date('2027-01-05T00:00:00Z')); // 乙 50 點
+      expect((await reverse(MAC, n)).status).toBe(200);
+      expect((await call(MAC, 'POST', '/approvals/resume', { reason: '扣回完成' })).status).toBe(200);
+      expect(await summary()).toMatchObject({ halted: false, unresolvedReversals: 0, reconcileOk: true });
+    });
+    test('解除停核只有 Hank 和 Mac；其他人 403', async () => {
+      for (const id of [M1, DEPUTY, SUP, AUDITOR, null]) {
+        expect((await call(id, 'POST', '/approvals/resume', { reason: 'x' })).status).toBe(403);
+        expect((await call(id, 'POST', '/ledger/1/cancel-reverse', { reason: 'x' })).status).toBe(403);
+      }
+    });
+  });
+
+  describe('代班、核對人', () => {
+    const staff = (body, id = SUP) => call(id, 'POST', '/staff', { reason: 'muse-1 額度用完', ...body });
+    test('值班指定一位代班；代班能核可和給點，紀錄寫的是代班自己', async () => {
+      expect((await staff({ deputy: 'muse-7' })).body.staff).toMatchObject({ deputy: 'muse-7', auditor: 'muse-5' });
+      expect((await post({}, DEPUTY)).body.status).toBe('approved');
+      expect((await feedback({}, DEPUTY)).status).toBe(200);
+      const rows = (await call(DEPUTY, 'GET', '/ledger')).body.ledger;
+      expect(rows.find(r => r.type === 'feedback').reviewer).toBe('muse-7');
+      expect((await call(H, 'GET', '/submissions')).body.submissions[0].approvedBy).toBe('muse-7');
+      // 排給 muse-1 的待審，代班也接得到
+      await post({ workId: 'w2', approved: false });
+      expect((await call(DEPUTY, 'POST', '/submissions/w2/approve', { reason: '看過' })).body.approvedBy).toBe('muse-7');
+      await call(M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'c', workId: 'w1', commentId: 'c9', text: '很好看', ...at('20', '10:00') });
+      expect((await call(DEPUTY, 'GET', '/pending')).body.pending).toHaveLength(1);
+      expect((await call(DEPUTY, 'POST', '/feedback/c9/approve', { reason: '四件都符合', sourceUrl: 'https://example.invalid/c9', platform: 'ig', account: 'cc',
+        commentText: '很好看', screenshotSha256: shot('c9'), method: 'link', seenAccount: 'cc', seenText: '很好看' })).status).toBe(200);
+    });
+    test('只有值班和 Hank 能指定；不能指定自己、muse-1、核對人；一次一位，可以收回', async () => {
+      for (const id of [M1, MAC, DEPUTY, AUDITOR]) expect((await staff({ deputy: 'muse-7' }, id)).status).toBe(403);
+      for (const deputy of ['muse-11', 'muse-1', 'muse-5', 'hank', 'muse-7,muse-8', ['muse-7']]) refused(await staff({ deputy }), 400, 'staff_invalid');
+      refused(await staff({ deputy: 'muse-7', reason: '' }), 400, 'reason_required');
+      refused(await staff({}), 400, 'staff_invalid');
+      await staff({ deputy: 'muse-7' });
+      expect((await staff({ deputy: 'muse-8' }, H)).body.staff.deputy).toBe('muse-8');
+      expect((await staff({ deputy: null })).body.staff.deputy).toBe(null);
+      expect((await staff({ auditor: 'muse-9' })).body.staff).toMatchObject({ deputy: null, auditor: 'muse-9' });
+      expect((await summary()).staff).toMatchObject({ reviewer: 'muse-1', deputy: null, auditor: 'muse-9' });
+    });
+    test('核對人什麼都看得到，什麼都改不了', async () => {
+      await post(); await feedback();
+      for (const p of ['/summary', '/roster', '/ledger', '/submissions', '/pending', '/accounts', '/feedback-checks', '/members/a', '/staff']) {
+        expect([p, (await call(AUDITOR, 'GET', p)).status]).toEqual([p, 200]);
+      }
+      const ledger = (await call(AUDITOR, 'GET', '/ledger')).body.ledger;
+      expect(ledger.length).toBe((await store.readCoop()).coop.ledger().length); // 不是只有自己的
+      for (const [p, body] of [['/feedback', {}], ['/backfill', { kind: 'join' }], ['/submissions/w1/approve', {}], ['/submissions/w1/reject', {}], ['/ledger/1/reverse', {}],
+        ['/members/rename', {}], ['/members/leave', {}], ['/accounts/rename', {}], ['/accounts/status', {}], ['/approvals/resume', {}], ['/staff', {}], ['/diff-reports', {}]]) {
+        expect([p, (await call(AUDITOR, 'POST', p, body)).status]).toEqual([p, 403]);
+      }
+    });
+    test('網頁進來的身分照設定：現在的值班看總表，換班後舊的值班、收回後的代班都進不來', async () => {
+      let holder = 'muse-20';
+      const router = express.Router();
+      mount(router, { getPool: () => pool, secret: 'x', isAdmin: async () => false, sessionIdentity: (req) => req.get('x-actor') || null,
+        getHolder: async () => holder, env: 'test', scheduler: false, log: { error() {} } });
+      const app = express().use('/hub', router);
+      const status = async (actor, p = 'roster') => (await request(app).get(`/hub/coop-admin/${p}`).set('x-actor', actor)).status;
+      expect(await status('muse-20')).toBe(200);
+      expect(await status('muse-11')).toBe(401);
+      expect(await status('muse-5')).toBe(200);
+      expect(await status('muse-7', 'submissions')).toBe(401);
+      expect((await request(app).post('/hub/coop-admin/staff').set('x-actor', 'muse-20').send({ deputy: 'muse-20', reason: 'x' })).status).toBe(400);
+      expect((await request(app).post('/hub/coop-admin/staff').set('x-actor', 'muse-20').send({ deputy: 'muse-7', reason: '代班' })).status).toBe(200);
+      expect(await status('muse-7', 'submissions')).toBe(200);
+      holder = 'muse-7'; // 代班的人去當值班：只監督，不能自己給點自己監督
+      expect((await request(app).get('/hub/coop-admin/summary').set('x-actor', 'muse-7')).body.role).toBe('supervisor');
+      expect(await status('muse-20')).toBe(401);
+      expect(await status('dot')).toBe(401);
+    });
+  });
+
+  describe('沒收的投稿', () => {
+    test('點數不夠回 409 說差多少，編號沒被佔，補足後同一個編號換時間照樣收', async () => {
+      for (const n of [1, 2, 3]) await post({ workId: `x${n}` }); // 甲剩 0
+      const r = await post({ workId: 'w9' });
+      refused(r, 409, 'insufficient_points');
+      expect(r.body.message).toContain('他現在有 0 點');
+      expect((await store.readCoop()).world.assignments.backfillProvenance['submission:w9']).toBeUndefined();
+      await store.runMonthly(new Date('2027-01-05T00:00:00Z'));
+      expect((await post({ workId: 'w9', ...at('21') })).body.status).toBe('approved');
+    });
+    test('還沒入會回 409，入會後同一個編號照樣收', async () => {
+      refused(await post({ memberId: 'z', workId: 'wz' }), 409, 'not_active_member');
+      await join('z', '小子');
+      expect((await post({ memberId: 'z', workId: 'wz' })).body.status).toBe('approved');
+    });
+    test('退回過的編號再送，講得出要換編號', async () => {
+      await post({ workId: 'w3', approved: false });
+      await call(M1, 'POST', '/submissions/w3/reject', { reason: '連結打不開' });
+      refused(await post({ workId: 'w3', ...at('21') }), 409, 'submission_closed');
+    });
+  });
+
+  test('入會名稱跟改名用同一套檢查：同名、網址、太長、只有空白都擋；原樣重送照舊', async () => {
+    for (const [displayName, status, code] of [['甲', 409, 'display_name_taken'], [' 甲 ', 409, 'display_name_taken'], ['看我 example.com', 400, 'display_name_has_url'],
+      ['字'.repeat(61), 400, 'display_name_too_long'], [' \u200B ', 400, 'display_name_required']]) {
+      refused(await join('n', displayName), status, code);
+    }
+    expect((await store.readCoop()).world.memberMeta.n).toBeUndefined();
+    expect((await join('n', '  小  新 ')).status).toBe(200);
+    expect((await store.readCoop()).world.memberMeta.n.displayName).toBe('小 新');
+    expect((await join('n', '  小  新 ')).body.duplicate).toBe(true);
+  });
+
+  describe('同一個連結再投', () => {
+    const link = 'https://www.threads.com/@someone/post/AbC123?xmt=AQ&utm_source=x';
+    test('7 天內先提醒、不記帳；確認要記才記；滿 7 天不提醒', async () => {
+      expect((await post({ workUrl: link })).status).toBe(200);
+      const before = (await store.readCoop()).coop.ledger().length;
+      const r = await post({ workId: 'w2', workUrl: 'http://threads.net/@someone/post/AbC123/', ...at('26') });
+      refused(r, 409, 'same_link_recent');
+      expect(r.body.message).toContain('w1');
+      expect((await store.readCoop()).coop.ledger()).toHaveLength(before);
+      expect((await post({ workId: 'w2', workUrl: link, confirmSameLink: true, ...at('26') })).body.status).toBe('approved');
+      svc = createCoopAdmin949({ store, now: () => Date.parse('2027-01-20T00:00:00+08:00') });
+      expect((await post({ memberId: 'c', workId: 'w5', workUrl: link, ...at('26'), occurredAt: '2027-01-03T08:00:00+08:00' })).body.status).toBe('approved');
+    });
+    test('同一個人在同一個連結的第二次投稿回饋，不再給點；別人可以', async () => {
+      await post({ workUrl: link });
+      await feedback();
+      await post({ workId: 'w2', workUrl: link, confirmSameLink: true });
+      refused(await feedback({ workId: 'w2', commentId: 'c2' }), 409, 'already_reviewed');
+      expect((await feedback({ memberId: 'c', workId: 'w2', commentId: 'c3' })).status).toBe(200);
+    });
+    test('沒填連結照收，但會提醒；亂填的擋下', async () => {
+      expect((await post()).body.reminder).toMatch(/作品連結/);
+      expect((await post({ workId: 'w2', workUrl: link })).body.reminder).toBeUndefined();
+      refused(await post({ workId: 'w4', workUrl: '@someone' }), 400, 'work_url_invalid');
+    });
+  });
+});
+
+test('作品連結比對：手機版、追蹤參數、短網址算同一篇；不同篇不會混在一起', () => {
+  const same = (a, b) => expect(normalizeWorkUrl(a)).toBe(normalizeWorkUrl(b));
+  same('https://youtu.be/dQw4?si=abc', 'https://www.youtube.com/watch?v=dQw4&feature=share');
+  same('https://m.youtube.com/shorts/dQw4', 'https://youtube.com/watch?v=dQw4');
+  same('https://m.facebook.com/story.php?story_fbid=11&id=22&mibextid=z', 'https://www.facebook.com/story.php?id=22&story_fbid=11');
+  same('https://www.instagram.com/p/XyZ/?igsh=1#c', 'http://instagram.com/p/XyZ');
+  expect(normalizeWorkUrl('https://www.instagram.com/p/XyZ')).not.toBe(normalizeWorkUrl('https://www.instagram.com/p/xyz'));
+  expect(normalizeWorkUrl('https://www.facebook.com/story.php?story_fbid=11&id=22')).not.toBe(normalizeWorkUrl('https://www.facebook.com/story.php?story_fbid=12&id=22'));
+  for (const bad of ['', 'abc', 'javascript:alert(1)', 'ftp://a.b/c', null]) expect(normalizeWorkUrl(bad)).toBe(null);
+});
+
+describe('管理總表畫面', () => {
+  const window = {};
+  require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-coop-admin.js'), 'utf8'), { window });
+  const { _render: render, _state: state } = window.HubCoopAdmin;
+  const draw = (over) => {
+    const el = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+    state.data = { role: 'hank', summary: { staff: { reviewer: 'muse-1', deputy: 'muse-7', supervisor: 'muse-11', auditor: 'muse-5' } }, members: [], ledger: [], ...over };
+    render(el);
+    return el.innerHTML;
+  };
+  test('停核時寫得出卡在哪一筆，Hank 和 Mac 有解除的按鈕，其他身分沒有', () => {
+    const summary = { needsAttention: 1, halted: true, unresolvedReversals: 1, unresolvedList: [{ entryId: 7, memberId: 'b', displayName: '乙<i>', needed: 30, available: 20, reason: '給錯了' }] };
+    const html = draw({ summary });
+    expect(html).toContain('要扣 30 點，他只剩 20 點');
+    expect(html).toContain('乙&lt;i&gt;');
+    expect(html).toContain('data-unhalt="cancel" data-entry="7"');
+    expect(draw({ summary: { ...summary, unresolvedReversals: 0, unresolvedList: [] } })).toContain('data-unhalt="resume"');
+    expect(draw({ summary, role: 'mac_readonly' })).toContain('data-unhalt=');
+    for (const role of ['supervisor', 'auditor']) expect(draw({ summary, role })).not.toContain('data-unhalt=');
+  });
+  test('看得出現在誰執行、代班、值班、核對；主辦人投稿、退出的人標得出來；代班看過寫代班', () => {
+    const html = draw({ members: [{ memberId: 'b', displayName: '乙', memberCode: 'b', available: 1, reserved: 0, earned: 0, left: true, leftKind: 'left' }],
+      submissions: [{ workId: 'h1', displayName: '主辦人', host: true, status: 'approved', approvedBy: 'muse-7', approvedAt: '2026-12-20T01:00:00Z', approveReason: 'x' }] });
+    for (const text of ['執行 muse-1', '代班 muse-7', '值班 muse-11', '核對 muse-5', 'muse-7 看過', '主辦人投稿，不扣點', '已退出 1 人']) expect(html).toContain(text);
+    expect(html).not.toContain('正常會員 1 人');
+  });
+});

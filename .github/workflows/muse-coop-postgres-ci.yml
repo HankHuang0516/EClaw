@@ -2,10 +2,10 @@
 name: Muse coop PostgreSQL
 on:
   pull_request:
-    paths: ['backend/muse-coop/**', 'backend/aihankapps-coop-*.js', 'backend/tests/jest/aihankapps-coop-accounts.test.js', '.github/workflows/muse-coop-postgres-ci.yml']
+    paths: ['backend/muse-coop/**', 'backend/aihankapps-coop-*.js', 'backend/tests/jest/aihankapps-coop-accounts.test.js', 'backend/tests/jest/aihankapps-coop-gaps.test.js', 'backend/tests/jest/helpers/coop-pools.js', 'backend/tests/muse-coop-points.test.js', '.github/workflows/muse-coop-postgres-ci.yml']
   push:
     branches: [main]
-    paths: ['backend/muse-coop/**', 'backend/aihankapps-coop-*.js', 'backend/tests/jest/aihankapps-coop-accounts.test.js', '.github/workflows/muse-coop-postgres-ci.yml']
+    paths: ['backend/muse-coop/**', 'backend/aihankapps-coop-*.js', 'backend/tests/jest/aihankapps-coop-accounts.test.js', 'backend/tests/jest/aihankapps-coop-gaps.test.js', 'backend/tests/jest/helpers/coop-pools.js', 'backend/tests/muse-coop-points.test.js', '.github/workflows/muse-coop-postgres-ci.yml']
 permissions:
   contents: read
 concurrency:
@@ -38,5 +38,7 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: backend
-      - run: npx jest --runInBand tests/jest/aihankapps-coop-accounts.test.js
+      - run: npx jest --runInBand tests/jest/aihankapps-coop-accounts.test.js tests/jest/aihankapps-coop-gaps.test.js
+        working-directory: backend
+      - run: node tests/muse-coop-points.test.js
         working-directory: backend
