@@ -9,6 +9,9 @@ html { scroll-padding-top: 80px; -webkit-text-size-adjust: 100%; }
 body { margin: 0; font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; background: var(--cream); color: var(--ink); font-size: 17px; line-height: 1.7; }
 p, li { text-wrap: pretty; }
 .nb { display: inline-block; }
+/* 中文、日文以外的語言用空格分詞，兩段之間要補一個空格 */
+html:not(:lang(zh)):not(:lang(ja)) .nb { display: inline; }
+html:not(:lang(zh)):not(:lang(ja)) .nb + .nb::before { content: " "; }
 img { max-width: 100%; height: auto; display: block; }
 a { color: var(--teal); }
 :focus-visible { outline: 3px solid #f0a63a; outline-offset: 2px; border-radius: 6px; }
@@ -39,7 +42,7 @@ a { color: var(--teal); }
 .menu-list a:hover { background: var(--cream); }
 
 /* 按鈕 */
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 999px; font-size: 18px; font-weight: 700; text-decoration: none; border: 2px solid transparent; }
+.btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 52px; padding: 0 28px; border-radius: 999px; font-size: 18px; font-weight: 700; text-decoration: none; border: 2px solid transparent; }
 .btn-main { background: var(--coral); color: #fff; }
 .btn-main:hover { background: #c14425; }
 .btn-line { border-color: var(--teal); color: var(--teal); background: transparent; }
