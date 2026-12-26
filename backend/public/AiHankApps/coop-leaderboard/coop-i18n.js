@@ -52,7 +52,7 @@
       waiters.forEach(function (fn) { fn(ok && !!dicts()[code]); });
     }
     var script = document.createElement('script');
-    script.src = DICT_BASE + code + '.js?v=1226b';
+    script.src = DICT_BASE + code + '.js?v=1226c';
     script.onload = function () { finish(true); };
     script.onerror = function () { finish(false); };
     setTimeout(function () { finish(false); }, 6000);

@@ -594,3 +594,36 @@ describe('#1087 portfolio language switcher sits on the title row', () => {
     expect(versions[0]).not.toBe('1226b');
   });
 });
+
+/* 要在臉書上找的名稱，每種外語都要附中文原名，不然找不到。 */
+describe('names people look for on Facebook keep the original', () => {
+  const prose = (key) => !/^【(投稿|回饋)】/.test(key.replace(/<[^>]+>/g, ''));
+  test.each(EXPECTED)('%s shows the original name and explains the tags', (code) => {
+    for (const [zh, text] of Object.entries(DICT[code])) {
+      for (const name of ['兩隻小豬', '新朋友報到']) {
+        if (zh.includes(name)) expect({ zh, ok: text.includes(name) }).toEqual({ zh, ok: true });
+      }
+      for (const tag of ['【投稿】', '【回饋】']) {
+        if (zh.includes(tag) && prose(zh)) expect({ zh, ok: text.includes(tag) }).toEqual({ zh, ok: true });
+      }
+    }
+    const join = Object.keys(DICT[code]).find((zh) => zh.includes('把連結用【投稿】貼進社團'));
+    if (code === 'en') expect(DICT.en[join]).toContain('【投稿】, which means “submission”');
+    else if (!['ja', 'zh-CN'].includes(code)) expect(DICT[code][join]).toMatch(/【投稿】 ?\(/);
+    if (code !== 'zh-CN') {
+      const pigs = Object.entries(DICT[code]).filter(([zh]) => zh.includes('兩隻小豬')).map(([, text]) => text.replace(/<[^>]+>/g, ''));
+      for (const text of pigs) expect(text).toMatch(/兩隻小豬.{0,3}[)(]/);
+    }
+  });
+
+  test('the FAQ says which language the group uses, in every language', () => {
+    const page = read(path.join(COOP, 'index.html'));
+    const [, answer] = page.match(/<summary>社團用什麼語言？<\/summary><p>(.*?)<\/p>/);
+    expect(answer).toContain('不限語言');
+    for (const code of EXPECTED) {
+      expect(DICT[code]['社團用什麼語言？']).toBeTruthy();
+      expect(DICT[code][answer]).toContain('【投稿】');
+      expect(DICT[code][answer]).toContain('【回饋】');
+    }
+  });
+});
