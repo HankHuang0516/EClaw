@@ -1,0 +1,1 @@
+{"version":2,"app":"chinesewords","build":"70657fc3bff350d0","base":"/AiHankApps/chinesewords/b/70657fc3bff350d0/","mode":"shared","audience":"production"}
