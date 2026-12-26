@@ -354,9 +354,10 @@
         if (list?.phase === 'loading') return null;
         if (list?.phase === 'failed') return filtered.length ? [T.t('photosCount', { count: countText(filtered.length) })] : [];
         if (list?.known) {
-            const parts = [];
-            if ((list.reading || list.partial) && !list.total) parts.push(T.t('gathering'));   // none found so far is not none; some are at least that many
-            else if (filters.search.trim() || county()) parts.push(T.t(list.partial ? 'foundAtLeast' : 'foundCount', { count: countText(list.total) }));
+            const parts = [], asked = Boolean(filters.search.trim() || county());
+            // Still being read: what was found for a search is on screen, so it is at least that many; without one, as on the map, no number.
+            if ((list.reading && !asked) || ((list.reading || list.partial) && !list.total)) parts.push(T.t('gathering'));
+            else if (asked) parts.push(T.t(list.partial ? 'foundAtLeast' : 'foundCount', { count: countText(list.total) }));
             else if (list.total) parts.push(T.t(list.partial ? 'hereAtLeast' : 'hereCount', { count: countText(list.total) }));
             else if (!filtered.length) parts.push(T.t('hereNone'));
             if (filtered.length) parts.push(T.t('photosCount', { count: countText(filtered.length) }));
