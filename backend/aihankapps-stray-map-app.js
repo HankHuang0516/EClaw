@@ -21,7 +21,7 @@ const net = require('node:net');
 const { randomUUID } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
 const multer = require('multer');
-const { createIndex, REGION_KEYS, regionOf } = require('./aihankapps-stray-map-index');
+const { createIndex, KIND_ORDER, REGION_KEYS, regionOf } = require('./aihankapps-stray-map-index');
 const { honest, inTaiwan, isOld, mask, postAddress } = require('./aihankapps-stray-map-text');
 
 const UPSTREAM = 'https://api-production-8bc1.up.railway.app';
@@ -467,7 +467,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         if (whole) return res.json({ ...whole, refreshSeconds: whole.complete && !(whole.world === null && index.warming()) ? 60 : index.warming() ? (whole.complete ? 20 : 4) : 60 });
         try {
             const some = await newest(box);
-            return res.json({ complete: false, ...some, animals: some.animals.filter(animal => !region || regionOf(animal) === region), cells: [], total: null, older: null, world: null, worldOlder: null, kinds: null, refreshSeconds: index.warming() ? 4 : 60 });
+            return res.json({ complete: false, ...some, animals: some.animals.filter(animal => !region || regionOf(animal) === region), cells: [], total: null, older: null, world: null, worldOlder: null, kinds: KIND_ORDER, refreshSeconds: index.warming() ? 4 : 60 });
         } catch (error) { return trouble(res, error); }
     }
     router.get('/animals/view', (req, res) => answerView(res, { ...req.query, words: undefined }));

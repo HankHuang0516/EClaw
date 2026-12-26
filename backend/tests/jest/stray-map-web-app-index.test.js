@@ -170,6 +170,8 @@ describe('old and new apart, words and pages', () => {
     }
     test('what is older than 90 days or has no date is counted apart, here and in the world', async () => {
         const { source, index } = start();
+        const early = await until(() => index.view(TAIWAN));   // Taiwan is read first; what the rest of the world holds is not known then
+        expect([early.world, early.kinds]).toEqual([null, ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER']]);
         const taiwan = await until(async () => { const answer = await index.view(TAIWAN); return answer && answer.world !== null && answer; });
         expect([taiwan.total, taiwan.older, taiwan.world, taiwan.worldOlder]).toEqual([135, 75, 212, 93]);
         const count = old => [...taiwan.cells, ...taiwan.animals].filter(item => item.old === old).reduce((total, item) => total + (item.count || 1), 0);
@@ -253,7 +255,7 @@ describe('what the page is answered', () => {
     test('while it is still counting the page gets what it got before, and is told to ask again soon; then the real number', async () => {
         const { request, calls, most } = await setup();
         const first = await request.get(ask).expect(200);
-        expect(first.body).toMatchObject({ complete: false, partial: true, cells: [], total: null, world: null, refreshSeconds: 4 });
+        expect(first.body).toMatchObject({ complete: false, partial: true, cells: [], total: null, world: null, kinds: ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], refreshSeconds: 4 });
         expect(first.body.animals).toHaveLength(4);   // the ones of the world's newest 1000 that are here
         expect((await request.get(`${ask}&region=TW/KHH`).expect(200)).body.animals).toEqual([]);   // and of those, the ones of a county
         const whole = await until(async () => { const answer = await request.get(ask).expect(200); return answer.body.complete && answer.body; }, 300);
