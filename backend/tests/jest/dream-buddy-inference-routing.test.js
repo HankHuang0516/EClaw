@@ -181,3 +181,73 @@ test('a generic device at 1.2.0 without the store client stack is not Dream Budd
     } finally { gatekeeper.hasAgreedToTOS.mockReturnValue(true); }
     expect(inference.submit).not.toHaveBeenCalled();
 });
+
+// Board 1081 (iPhone): the App Store build is also 1.2.0 with no marker.
+// iOS fetch (CFNetwork) identifies itself as
+// "<executable>/<version> CFNetwork/<...> Darwin/<...>"; the Dream Buddy
+// executable name comes from app.json name "Dream Buddy" (DreamBuddy).
+// No production UA record is stored server-side, so this matches only the
+// exact executable-name prefix + 1.2.0 + CFNetwork combination Mac named.
+test('store iPhone 1.2.0 register -> tos -> bind-free -> speak -> history reaches the queue', async () => {
+    app.devices[body.deviceId].entities[0] = { isBound: false };
+    const ua = 'DreamBuddy/1.2.0 CFNetwork/1498.700.2 Darwin/23.6.0';
+    const reg = await request(app).post('/api/device/register').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
+    });
+    expect(reg.status).toBe(200);
+    expect(app.devices[body.deviceId].entities[0].appVersion).toBe('dream-buddy-1.2.0');
+    const tos = await request(app).post('/api/free-bot-tos/agree').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, tosVersion: '1.0',
+    });
+    expect(tos.status).toBe(200);
+    const bind = await request(app).post('/api/official-borrow/bind-free').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0,
+    });
+    expect(bind.status).toBe(200);
+    expect(bind.body).toEqual({ success: true, entityId: 0, provider: 'local-minimax', bindingRequired: false });
+    expect(app.devices[body.deviceId].entities[0].isBound).toBe(false);
+    const speak = await request(app).post('/api/client/speak').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, text: 'iphone store dream', source: 'client',
+    });
+    expect(speak.status).toBe(200);
+    expect(inference.submit).toHaveBeenCalledTimes(1);
+    const history = await request(app).get('/api/chat/history').set('User-Agent', ua)
+        .query({ deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0 });
+    expect(history.status).toBe(200);
+    expect(history.body.success).toBe(true);
+});
+test('EClaw iPhone app at 1.2.0 (CFNetwork) is not mistaken for Dream Buddy', async () => {
+    app.devices[body.deviceId].entities[0] = { isBound: false };
+    const ua = 'EClaw/1.2.0 CFNetwork/1498.700.2 Darwin/23.6.0';
+    expect((await request(app).post('/api/device/register').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
+    })).status).toBe(200);
+    expect(app.devices[body.deviceId].entities[0].appVersion).toBe('1.2.0');
+    gatekeeper.hasAgreedToTOS.mockReturnValue(false);
+    try {
+        const bind = await request(app).post('/api/official-borrow/bind-free').set('User-Agent', ua).send({
+            deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0,
+        });
+        expect(bind.status).toBe(451);
+    } finally { gatekeeper.hasAgreedToTOS.mockReturnValue(true); }
+    await request(app).post('/api/client/speak').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, text: 'eclaw iphone hello', source: 'client',
+    });
+    expect(inference.submit).not.toHaveBeenCalled();
+});
+test('another iPhone app at 1.2.0 (CFNetwork) is not Dream Buddy', async () => {
+    app.devices[body.deviceId].entities[0] = { isBound: false };
+    const ua = 'SomeOtherApp/1.2.0 CFNetwork/1498.700.2 Darwin/23.6.0';
+    expect((await request(app).post('/api/device/register').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
+    })).status).toBe(200);
+    expect(app.devices[body.deviceId].entities[0].appVersion).toBe('1.2.0');
+    gatekeeper.hasAgreedToTOS.mockReturnValue(false);
+    try {
+        const bind = await request(app).post('/api/official-borrow/bind-free').set('User-Agent', ua).send({
+            deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0,
+        });
+        expect(bind.status).toBe(451);
+    } finally { gatekeeper.hasAgreedToTOS.mockReturnValue(true); }
+    expect(inference.submit).not.toHaveBeenCalled();
+});

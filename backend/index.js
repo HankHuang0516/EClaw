@@ -9463,11 +9463,19 @@ setInterval(() => {
 // send, so bind-free/speak could not recognise it. Its React Native fetch
 // stack identifies itself as okhttp/4.9.2 (observed in production logs);
 // the EClaw Android app ships okhttp 4.12.0, so even a future EClaw 1.2.0
-// does not match. Normalise only that exact combination at slot 0 to the
-// existing marker; everything else is stored verbatim.
+// does not match. The iPhone store build is also 1.2.0 unmarked; iOS
+// CFNetwork sends "<executable>/<version> CFNetwork/<...> Darwin/<...>",
+// and the Dream Buddy executable name derives from app.json name
+// "Dream Buddy". No production UA is stored server-side, so match only
+// that executable-name prefix at 1.2.0 with CFNetwork (Mac's named rule);
+// the EClaw iPhone app (name "E-Claw") and other apps do not match.
+// Normalise only those exact combinations at slot 0 to the existing
+// marker; everything else is stored verbatim.
 function normalizeRegisteredAppVersion(req, entityId, appVersion) {
-    if (entityId === 0 && appVersion === '1.2.0' &&
-        (req.get('user-agent') || '') === 'okhttp/4.9.2') {
+    if (entityId !== 0 || appVersion !== '1.2.0') return appVersion;
+    const ua = req.get('user-agent') || '';
+    if (ua === 'okhttp/4.9.2' ||
+        /^Dream ?Buddy\/1\.2\.0 CFNetwork\//.test(ua)) {
         return 'dream-buddy-1.2.0';
     }
     return appVersion;
