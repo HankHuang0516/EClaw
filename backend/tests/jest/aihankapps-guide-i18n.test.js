@@ -90,8 +90,10 @@ describe.each(GUIDES)('%s', page => {
         for (const [zh, text] of Object.entries(dictionary)) {
             expect([zh, text.trim() !== '', text.includes('\ufffd')]).toEqual([zh, true, false]);
             // 頁面標題和大標可以在譯名後面用括號附上中文原名，其他句子不行。
-            const named = [title, title.split('｜')[0]].includes(zh);
-            const rest = named ? text.replace(/ \(\u2068?[\u3400-\u9fff]+\u2069?\)/, '') : text;
+            const named = [title, title.split('｜')[0], html.match(/data-app="([^"]+)"/)?.[1]].includes(zh);
+            const rest = named ? text.replace(/ \(\u2068?[^()]*[\u3400-\u9fff][^()]*\u2069?\)/, '') : text;
+            // 語言選單裡的語言名稱用那個語言自己的寫法。
+            if (['繁體中文', '简体中文', '日本語'].includes(zh)) { expect([zh, text]).toEqual([zh, zh]); continue; }
             if (!['zh-CN', 'ja'].includes(code)) expect([zh, HAN.test(rest)]).toEqual([zh, false]);
             // 版本號、連結、換行和信箱要跟原文一樣；標題的斷行標籤是給中文用的，不比。
             for (const pattern of [/\{v\}/g, /<(?:a |br)[^>]*>/g, /[\w.]+@[\w.]+\w/g]) {

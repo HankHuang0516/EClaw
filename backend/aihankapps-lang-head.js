@@ -34,7 +34,8 @@ const LOCALES = [
     { code: 'hi', ogLocale: 'hi_IN' },
     { code: 'ar', ogLocale: 'ar_AR', dir: 'rtl' }
 ];
-const GUIDES = ['stray-map', 'eclawbot', 'weesh', 'dreambuddy', 'chumen', 'doomsday'];
+const GUIDES = ['stray-map', 'eclawbot', 'weesh', 'dreambuddy', 'chumen', 'doomsday',
+  'paper-flick-soldiers', 'sleep-park', 'typeforge', 'piggy-growth', 'timehut'];
 const PAGES = ['/', '/coop-leaderboard/', '/coop-leaderboard/rules/', ...GUIDES.map(name => `/guides/${name}/`)];
 // APP 介紹頁的字典跟著那一頁放（guides/<名稱>/i18n/），其他頁共用一份。
 const dictDir = page => (page.startsWith('/guides/') ? path.join(page, 'i18n') : 'coop-leaderboard/i18n');

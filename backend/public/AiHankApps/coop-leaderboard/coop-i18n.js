@@ -36,7 +36,7 @@
   var PAGE_DICT = (typeof document !== 'undefined' && document.currentScript && document.currentScript.dataset &&
     document.currentScript.dataset.dict) || '';
   /* Pages under /AiHankApps/ that follow the reader's language. */
-  var TRANSLATED = /^\/AiHankApps\/(coop-leaderboard\/(rules\/)?|guides\/(stray-map|eclawbot|weesh|dreambuddy|chumen|doomsday)\/)?$/;
+  var TRANSLATED = /^\/AiHankApps\/(coop-leaderboard\/(rules\/)?|guides\/(stray-map|eclawbot|weesh|dreambuddy|chumen|doomsday|paper-flick-soldiers|sleep-park|typeforge|piggy-growth|timehut)\/)?$/;
   function dicts() { return window.COOP_I18N_DICT || (window.COOP_I18N_DICT = {}); }
   function spellDicts() { return window.COOP_I18N_SPELLS || (window.COOP_I18N_SPELLS = {}); }
 
