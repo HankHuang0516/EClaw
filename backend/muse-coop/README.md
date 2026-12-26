@@ -19,7 +19,10 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
   serialize/restore rebuild, member self-view with pending feedback.
 - `router.js` — member points lookup (401/404/403 policy), not mounted.
 - Tests: `node backend/tests/muse-coop-points.test.js` — eight spec scenarios
-  plus Dot regression counterexamples R1-R46 (55 cases).
+  plus Dot regression counterexamples R1-R46 (55 cases). A submission is
+  published by muse-1 (or the deputy) alone; feedback count and queue order do
+  not matter (2026-12-24). CI runs this file too.
+- `links.js` — comparable form of a post link, to spot the same post sent twice.
 - `store.js` — one action = one PostgreSQL transaction (tables `muse_coop_*`).
 - `accounts.js` — member ↔ platform account registry and the verification
   record behind every feedback award (rules v13, 2026-12-25). Tests:
@@ -70,3 +73,70 @@ curl -sS -X POST https://eclawbot.com/api/aihankapps/hub/coop-admin/members/rena
 名稱 1～60 個字，不可以放網址，不可以跟別的社員一樣，也不可以是他登記的平台帳號（大小寫、`@` 不算不同）。
 擋下時看 `message`；`display_name_is_account` 就用對方自己取的名稱，沒有就用「創始成員」加編號。
 入會補登（`POST /backfill`，`kind=join`）第一次取名也會擋帳號。帳號通常是第一則回饋才登記，入會當下請自己先看一眼名稱是不是帳號。
+
+## 誰能做什麼
+
+| 身分 | 是誰 | 能做 |
+|---|---|---|
+| 執行 | muse-1，加上值班指定的一位代班 | 核可、給點、記入會和投稿、改名稱、記退出和再加入 |
+| 值班 | 總指揮席位上現在那一位 | 全部看得到、改名稱、記退出、指定代班和核對人；不能給點 |
+| 核對 | 值班指定，預設 muse-5 | 全部看得到，什麼都不能改 |
+| Mac | `commander`、`console` | 全部看得到、改名稱、記退出、扣回點數、解除停核；不能給點 |
+| Hank | 管理者登入 | 全部看得到、扣回點數、解除停核、指定代班；不能代替執行的人核可 |
+
+指定代班或核對人：`POST /staff`（值班、Hank），只填要改的那一項，填 `null` 收回；現在是誰看 `GET /staff`。
+```
+{ "deputy": "muse-7", "reason": "muse-1 額度用完" }
+```
+代班不可以是 muse-1、現在的值班或核對人。每一筆會記下是誰核可的。
+
+## 主辦人投稿
+
+`POST /backfill`，`kind` 填 `host_submission`（執行的人）：
+```
+{ "kind": "host_submission", "workId": "投稿編號", "workUrl": "作品連結", "reason": "主辦人投稿",
+  "sourceUrl": "社團那篇的連結", "occurredAt": "2026-12-26T00:28:00+08:00" }
+```
+不扣點、不上總榜，也不寫流水；之後社員去回饋，照一般投稿給 3 點。`occurredAt` 填社團刊出的時間，比它早的回饋不收。
+
+## 投稿：沒收的、重複的
+
+- 沒收的一律回 409 和白話原因（`insufficient_points` 點數不夠、`not_active_member` 還沒入會或已退出、`reconcile_halt` 停核中）。
+  什麼都沒有記，投稿編號也沒被佔，原因解決後用同一個編號再送就好。
+- 每位社員一天最多 2 篇，台北時間 0 點換日，看 `occurredAt` 那一天；等著看的也算一篇，被退回、取消的不算。
+  第三篇回 `daily_submission_limit`「今天已經投 2 篇了，明天再投」。主辦人投稿不受限。
+- 退回過的編號不能再用（`submission_closed`），請換新的編號。
+- `workUrl` 填作品本身的連結。同一篇 7 天內再投會先回 `same_link_recent`，什麼都沒記；確定要記，加 `"confirmSameLink": true` 再送一次。
+  手機版、短網址、帶追蹤參數的都認得是同一篇。沒填 `workUrl` 照收，回覆裡會有 `reminder`。
+- 滿 7 天再投，換一個新的投稿編號（例如原編號加 `-2`）。同一個人在同一篇拿過點的，不會再給。
+
+## 入會名稱
+
+跟改名稱同一套檢查：1～60 個字、不放網址、不跟現在的社員同名、不是他登記的平台帳號。退出的人名字會空出來。
+
+## 退出、移除
+
+`POST /members/leave`（執行、值班、Mac、Hank）：
+```
+{ "memberId": "社員編號", "kind": "left", "reason": "自己退出社團" }
+```
+`kind`：`left` 自己退出、`removed` 被移出。名字當下從總榜拿掉（公開頁最慢 1 分鐘），排隊中的投稿取消，點數作廢（流水多一筆 `forfeit`），
+之後每月不再加點，也不能再投稿和回饋。流水照留。送出前先確認編號；真的記錯人，先用下面的動作恢復，再請 Mac 扣回那一筆 `forfeit`，點數就還他。
+
+## 退出後再加入
+
+`POST /members/rejoin`（執行、值班、Mac、Hank；**被移出的人只有 Mac 和 Hank 能恢復**）：
+```
+{ "memberId": "原本的社員編號", "occurredAt": "2026-12-26T15:00:00+08:00", "reason": "重新申請，已放行" }
+```
+`occurredAt` 填重新放行的時間，沒填就是現在。恢復原本的編號和登記過的平台帳號，**點數從 0 開始**，不再送入會的 30 點；
+離開期間和回來那個月的每月 30 點不補，下個月起照發。總榜的回饋點數也從 0 開始算。不在社團那段時間的投稿和回饋不收。
+原本的名稱被別人用走時會回 `display_name_taken`，多填 `displayName` 換一個。
+不要用 `kind=join` 重新記入會，會回 `member_left`。退出前的流水已經作廢，再扣回會回 `entry_forfeited`。
+
+## 扣回點數、停核、解除
+
+- 扣回：`POST /ledger/流水編號/reverse`，填 `reason`（Mac、Hank）。
+- 對方點數不夠扣時回 `insufficient_balance_halted`，所有給點和核可先停下來。`GET /summary` 的 `unresolvedList` 看得到是哪幾筆。
+- 解除分兩步：那一筆 `POST /ledger/流水編號/cancel-reverse` 取消（或等他點數夠了再扣一次），再 `POST /approvals/resume` 恢復。都要填 `reason`。
+  管理總表上也有這兩個按鈕。

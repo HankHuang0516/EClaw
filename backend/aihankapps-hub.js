@@ -970,8 +970,8 @@ function createRouters(options) {
     hubPrefs.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
     // Muse 共好圈 Hank 管理總表＋公開總榜 (看板 #949)：同一本 #953 帳本 withCoop，
-    // hank 全權、muse-11 監督唯讀、commander/console Mac 唯讀、muse-1 執行。
-    coopAdmin949.mount(api, { getPool, isReady, eagerScheduler: process.env.NODE_ENV !== 'test', secret: options.mailboxSecret || options.strayMapSigningSecret,
+    // hank 全權、席位上的值班監督、commander/console Mac 查核、muse-1 執行；代班和核對人由值班指定。
+    coopAdmin949.mount(api, { getPool, isReady, getHolder: () => hubCommander.currentHolder(getPool()), eagerScheduler: process.env.NODE_ENV !== 'test', secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
     // 兒童爆款影片逐日觀看數 (看板 #712): muse-1 用通行碼每日送一筆逐日
     // 統計進總覽；寫入後讓 hub/data 快取失效，下一次讀就是新數字。

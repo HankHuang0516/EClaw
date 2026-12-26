@@ -485,6 +485,10 @@ app.get('/AiHankApps/scam-records', redirectScamRecords);
 app.use('/AiHankApps', createLangHead({
     dir: path.join(PUBLIC_DIR, 'AiHankApps'), stamp: assetVersions.stamp, setHeaders: setAiHankAppsCacheHeaders
 }));
+// The address of one animal on the Stray Map (?animal=<id>): its name, place and picture in the preview a chat shows.
+app.use('/AiHankApps', require('./aihankapps-stray-map-share').createSharePage({
+    dir: path.join(PUBLIC_DIR, 'AiHankApps'), stamp: assetVersions.stamp, setHeaders: setAiHankAppsCacheHeaders, find: id => strayMapApp.animal(id)
+}));
 app.use('/AiHankApps', assetVersions.pages(path.join(PUBLIC_DIR, 'AiHankApps'), setAiHankAppsCacheHeaders));
 app.use('/AiHankApps', express.static(path.join(__dirname, 'public/AiHankApps'), {
     etag: true,
@@ -1313,7 +1317,8 @@ const globalApiLimiter = createAllowance({
 // page and the API's own callers must not be able to use up each other's allowance.
 // Marking an animal from the web as the App does comes first, so its requests are counted only by its own limits;
 // it forwards fixed App API paths and nothing else (see the module's header).
-app.use('/api/aihankapps/stray-map/app', require('./aihankapps-stray-map-app').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
+const strayMapApp = require('./aihankapps-stray-map-app').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined });
+app.use('/api/aihankapps/stray-map/app', strayMapApp);
 app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);
 

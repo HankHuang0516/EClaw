@@ -11,7 +11,7 @@
     // Flickr allows an application at most 30 of its users' photos on one page: the map shows up to 20 and an open
     // sheet up to 10. A sheet that covers another hides it, so two sheets never add up.
     const MAP_PHOTOS = 20, SHEET_PHOTOS = 10;
-    const READ_PAD = 0.25, REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000, MERGE_PX = 52, STREET_ZOOM = 16, MAX_ZOOM = 18;
+    const READ_PAD = 0.25, REFRESH_MS = 60000, RETRY_FIRST_MS = 2000, RETRY_MAX_MS = 30000, MERGE_PX = 52, STREET_ZOOM = 16, MAX_ZOOM = 18;
     const COOLDOWN_MS = 10 * 60000;
 
     const { ANIMALS, STATUSES, CONDITIONS, ANSWERS, RINGS, URGENT, KIND_OF } = window.StrayMapAnimals;
@@ -34,18 +34,27 @@
     const seenBySomebody = animal => typeof animal.sighted === 'boolean' ? animal.sighted : !((animal.notice || animal.spotted) && !(Number(animal.sightingsCount) > 1));
     const statusText = animal => {
         const open = OPEN.includes(animal.status);
-        if (animal.notice && open) return T.t(NOTICES[!animal.lostDate ? 'undated' : animal.old ? 'old' : 'recent']);
+        if (animal.notice && open) return T.t(NOTICES[animal.old ? 'old' : animal.lostDate || animal.lostDay ? 'recent' : 'undated']);
         if (copied(animal) && open && !animal.writtenDate && !animal.seenDate && !animal.seenDay) return statusName('unknown');   // nobody says when it was there
         return statusName(animal.old && animal.status === 'recently_seen' ? 'not_seen_recently' : animal.status);
     };
     const ringOf = animal => (animal.old && OPEN.includes(animal.status) ? null : RINGS[animal.status]) || RINGS.unknown;
-    // "9月2日", for a day written without its year.
+    // "9月2日", for a day written without its year; "9月" when only the month is.
     function dayText(value) {
-        const day = /^(\d\d)-(\d\d)$/.exec(value || '');
-        return day ? new Intl.DateTimeFormat(T.locale, { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2000, day[1] - 1, day[2])) : '';
+        const day = /^(\d\d)(?:-(\d\d))?$/.exec(value || '');
+        return day ? new Intl.DateTimeFormat(T.locale, { month: 'long', ...(day[2] ? { day: 'numeric' } : {}), timeZone: 'UTC' }).format(Date.UTC(2000, day[1] - 1, day[2] || 1)) : '';
+    }
+    // Of a copied record whose words name no day at all: the month its original was posted in, or the day it was put here.
+    function undatedText(animal) {
+        const month = /^(\d{4})-(\d\d)$/.exec(animal.posted || ''), added = new Date(animal.lastSeenAt);
+        if (month) return T.t('undatedPosted', { date: new Intl.DateTimeFormat(dateLocale(), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(month[1], month[2] - 1, 1)) });
+        if (!Number.isFinite(added.getTime())) return '';
+        const year = added.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+        return T.t('undatedAdded', { date: new Intl.DateTimeFormat(dateLocale(), { ...year, month: 'long', day: 'numeric' }).format(added) });
     }
     // The day the words themselves name: when a pet was lost, or, of a copied report, the date in the original.
     function namedDay(animal) {
+        if (copied(animal) && !['lostDate', 'lostDay', 'seenDate', 'seenDay', 'writtenDate', 'writtenDay'].some(key => animal[key])) return undatedText(animal);
         if (animal.notice) return animal.lostDate ? T.t('lostOn', { date: animal.lostDate }) : dayText(animal.lostDay) ? T.t('lostDayOnly', { date: dayText(animal.lostDay) }) : T.t('lostUnknown');
         // Somebody met it, and it may be lost: the day is when it was seen, which is not when an owner lost it.
         if (animal.spotted) return animal.seenDate ? T.t('seenOn', { date: animal.seenDate }) : dayText(animal.seenDay) ? T.t('seenDayOnly', { date: dayText(animal.seenDay) }) : T.t('seenUnknown');
@@ -62,6 +71,15 @@
         return h('div', { class: 'mark-origin' }, h('p', { text: animal.notice ? T.t('copiedNotice') : animal.spotted ? T.t('copiedSeen') : T.t('copiedPost') }),
             animal.inTaiwan === true ? h('a', { href: 'tel:1959', text: `📞 ${T.t('hotlineTaiwan')}` }) : null);
     }
+    // Whether that line already says when the record was put here.
+    const saysAdded = animal => copied(animal) && !animal.posted && namedDay(animal) === undatedText(animal);
+    // "貓 · 兩津": the kind, and the name where the words give one.
+    const calledText = animal => [typeName(animal.type), clean(animal.name)].filter(Boolean).join(' · ');
+    // The words without the day they begin with, where that very day is written above them already.
+    const saidOf = animal => {
+        const words = clean(animal.description), day = animal.lostDate || animal.seenDate, first = /^(?:走失日期|看到日期)\s*([\d-]+)\s*[。，,．.；;]?\s*/.exec(words);
+        return first && day && first[1] === day && words.length > first[0].length ? words.slice(first[0].length) : words;
+    };
     const sinceText = animal => `${T.t(seenBySomebody(animal) ? 'lastSeen' : 'addedHere')} · ${ago(animal.lastSeenAt)}`;
     // When: that day, or how long ago somebody saw the animal or it was put here.
     const whenText = animal => namedDay(animal) || sinceText(animal);
@@ -224,6 +242,14 @@
         node.classList.remove('open'); void node.offsetWidth; node.classList.add('open');
     }
 
+    // ---- the address of one animal: this page's own with ?animal=<id>, so an open record can be shared or kept ----
+    function addressOf(id) {
+        const url = new URL(location.href);
+        if (id) url.searchParams.set('animal', id); else url.searchParams.delete('animal');
+        return url.pathname + url.search + url.hash;
+    }
+    const animalAsked = () => { const id = new URLSearchParams(location.search).get('animal'); return UUID.test(id || '') ? id.toLowerCase() : null; };
+
     // ---- layers: every sheet is a step that Back undoes, one at a time ----
     // Kept in history.state.mk next to the photo-card page's own history.state.sm. A layer that cannot come back
     // (a form whose content is gone after a reload) is dropped together with everything above it.
@@ -255,7 +281,7 @@
         }
         function write(layers, push) {
             const base = history.state && typeof history.state === 'object' ? history.state : {};
-            try { history[push ? 'pushState' : 'replaceState']({ ...base, mk: { layers } }, ''); return true; } catch (_) { return false; }
+            try { history[push ? 'pushState' : 'replaceState']({ ...base, mk: { layers } }, '', addressOf(layers.find(layer => layer.t === 'animal')?.id)); return true; } catch (_) { return false; }
         }
         function apply(next) {
             const before = stack;
@@ -347,6 +373,8 @@
             depth: () => stack.length,
             // The layers a reload brings back, once every kind is defined.
             restore() { const { layers, complete } = read(history.state); if (!complete) write(layers, false); if (layers.length) apply(layers); },
+            // Opened from an address: the map comes first, so Back from the animal is the map and not the way out.
+            startAt(layer) { write([], false); return open(layer); },
         };
     })();
 
@@ -634,7 +662,7 @@
     }
     function labelMark(entry) {
         const { group } = entry, lead = group.members[0];
-        if (group.single) entry.button.setAttribute('aria-label', `${typeName(lead.type)} · ${statusText(lead)}`);
+        if (group.single) entry.button.setAttribute('aria-label', `${calledText(lead)} · ${statusText(lead)}`);
         else {
             const total = group.total;
             entry.count.textContent = total > 9999 ? new Intl.NumberFormat(T.locale, { notation: 'compact' }).format(total) : number(total);
@@ -718,9 +746,10 @@
     // ---- one record ----
     const detail = sheet('mark-detail', { wide: true });
     let shown = null, detailId = null, detailState = 'idle', detailTimer = null, detailRetry = RETRY_FIRST_MS, detailController = null;
-    let revealed = new Set(), cooldownTimer = null, sawBusy = false, sawNote = null, deleteBusy = false;
+    let revealed = new Set(), cooldownTimer = null, sawBusy = false, sawNote = null, deleteBusy = false, copyByHand = false;
     const sawButton = h('button', { type: 'button', class: 'primary mark-saw' });
     const deleteButton = h('button', { type: 'button', class: 'secondary danger' });
+    const shareButton = h('button', { type: 'button', class: 'secondary mark-share' });
     const showButton = h('button', { type: 'button', class: 'mark-place' });
     function openAnimal(id) {
         if (!UUID.test(id || '')) return false;
@@ -736,6 +765,8 @@
         try {
             const body = await call('GET', `/animals/${id}`, { signal: controller.signal });
             if (controller !== detailController || detailId !== id) return null;
+            // Two records of one animal are one now, and an old address leads to the one that was kept.
+            if (body.id !== id && UUID.test(body.id || '') && Layers.top()?.id === id) { Layers.replaceTop({ t: 'animal', id: body.id.toLowerCase() }); return null; }
             shown = body; detailState = 'ready'; detailRetry = RETRY_FIRST_MS;
             renderDetail();
             return body;
@@ -791,11 +822,11 @@
         detail.foot.hidden = true;
         if (!animal) {
             detail.title.textContent = T.t('appName');
-            const line = detailState === 'gone' ? T.t('animalGone') : detailState === 'failed' ? T.t('animalReconnecting') : T.t('loading');
-            detail.body.replaceChildren(h('p', { class: 'detail-removed', text: line }));
+            const gone = detailState === 'gone', line = gone ? T.t('animalGone') : detailState === 'failed' ? T.t('animalReconnecting') : T.t('loading');
+            fill(detail.body, h('p', { class: 'detail-removed', text: line }), gone ? h('button', { type: 'button', class: 'secondary', text: T.t('backToMap'), onclick: () => { void toMap(); } }) : null);
             return;
         }
-        detail.title.textContent = `${emojiOf(animal.type)} ${typeName(animal.type)}`;
+        detail.title.textContent = `${emojiOf(animal.type)} ${calledText(animal)}`;
         const photos = (Array.isArray(animal.photos) ? animal.photos : []).filter(photo => photo && !hidden.has(photo.id) && (photo.url || photo.thumbnailUrl)).slice(0, SHEET_PHOTOS);
         const media = photos.length
             ? h('div', { class: 'mark-photos', role: 'group', 'aria-label': T.t('photosLabel') }, photos.map((photo, index) => photoSlide(photo, index, photos.length)))
@@ -803,19 +834,21 @@
         showButton.replaceChildren(h('span', { text: `📍 ${placeText(animal)}` }), h('span', { class: 'mark-place-action', text: T.t(seenBySomebody(animal) && !animal.notice ? 'showOnMap' : 'showPlace') }));
         const meta = h('div', { class: 'mark-meta' },
             namedDay(animal) ? h('p', { class: 'mark-lost', text: `📅 ${namedDay(animal)}` }) : null,
-            h('p', { class: 'mark-seen', text: `◷ ${sinceText(animal)}` }), showButton,
+            saysAdded(animal) ? null : h('p', { class: 'mark-seen', text: `◷ ${sinceText(animal)}` }), showButton,
             URGENT.has(animal.condition) ? h('p', { class: 'mark-alert', text: `🚨 ${conditionName(animal.condition)}` }) : null);
         const ear = animal.earTipped === true ? 'yes' : animal.earTipped === false ? 'no' : 'unknown';
         const sterile = has(ANSWERS, animal.sterilizationStatus) ? animal.sterilizationStatus : 'unknown';
         const facts = h('dl', { class: 'mark-facts' },
             ...[[T.t('statusLabel'), statusText(animal)], [T.t('conditionLabel'), conditionText(animal)],
-                [T.t('earTippedLabel'), T.t(ANSWERS[ear])], [T.t('sterilizedLabel'), T.t(ANSWERS[sterile])],
-                [T.t('sightingsLabel'), seenBySomebody(animal) ? number(Number(animal.sightingsCount) || 0) : ''], [T.t('reporterLabel'), personName(animal.reporterName)]]
+                [T.t('earTippedLabel'), ear === 'unknown' ? '' : T.t(ANSWERS[ear])], [T.t('sterilizedLabel'), sterile === 'unknown' ? '' : T.t(ANSWERS[sterile])],   // nobody knows: nothing to say
+                [T.t('sightingsLabel'), seenBySomebody(animal) ? number(Number(animal.sightingsCount) || 0) : ''], ...[animal.collected === true ? [T.t('sourceLabel'), T.t(animal.notice ? 'sourceWebNotice' : 'sourceWebPost')] : [T.t('reporterLabel'), personName(animal.reporterName)]]]
                 .filter(([, value]) => value).map(([term, value]) => h('div', {}, h('dt', { text: term }), h('dd', { text: value }))));
         renderSaw();
         deleteButton.textContent = `🗑️ ${T.t('deleteMyAnimal')}`; deleteButton.disabled = deleteBusy;
-        const actions = h('div', { class: 'mark-actions' }, sawButton, animal.isMine ? deleteButton : null,
+        shareButton.textContent = `🔗 ${T.t('share')}`;
+        const actions = h('div', { class: 'mark-actions' }, sawButton, shareButton, animal.isMine ? deleteButton : null,
             !animal.isMine ? h('button', { type: 'button', class: 'mark-link', text: `🚩 ${T.t('reportAnimal')}`, onclick: () => openReport('animal', animal.id) }) : null);
+        const byHand = copyByHand ? h('p', { class: 'mark-note mark-address' }, h('span', { text: T.t('copyByHand') }), ' ', h('span', { class: 'mark-address-text', dir: 'ltr', text: addressToShare(animal.id) })) : null;
         const sawLine = sawNote ? h('p', { class: 'mark-status', role: 'status', text: sawNote() }) : null;
         const comments = (Array.isArray(animal.comments) ? animal.comments : []).filter(comment => comment && !hidden.has(comment.id));
         const commentList = comments.length
@@ -827,21 +860,44 @@
             : h('p', { class: 'mark-note', text: T.t('commentsNone') });
         const strip = detail.body.querySelector('.mark-photos'), stripX = strip ? strip.scrollLeft : 0, bodyY = detail.body.scrollTop;
         fill(detail.body, media, meta,
-            h('p', { class: 'mark-description', dir: 'auto', text: clean(animal.description) }), originOf(animal), facts, actions, sawLine,
+            h('p', { class: 'mark-description', dir: 'auto', text: saidOf(animal) }), originOf(animal), facts, actions, byHand, sawLine,
             h('section', { class: 'mark-comments-section' }, h('h3', { text: `${T.t('commentsLabel')} · ${number(comments.length)}` }), commentList,
                 h('p', { class: 'mark-note' }, h('span', { text: T.t('commentInApp') }), ' ', h('a', { href: '../guides/stray-map/', text: T.t('download') }))));
         const again = detail.body.querySelector('.mark-photos');
         if (again) again.scrollLeft = stripX;
         detail.body.scrollTop = bodyY;
     }
-    showButton.addEventListener('click', async () => {
-        const animal = shown;
-        if (!animal) return;
-        // Everything that covers the map closes first, as in the App; the list view switches to the map.
+    // Everything that covers the map closes first, as in the App; the list view switches to the map.
+    async function toMap() {
         Layers.back(Layers.depth());
         await Layers.whenSettled();
         document.dispatchEvent(new CustomEvent('straymap:show-map'));
+    }
+    showButton.addEventListener('click', async () => {
+        const animal = shown;
+        if (!animal) return;
+        await toMap();
         showSpot(animal.latitude, animal.longitude);
+    });
+    // Sharing: a phone or a tablet offers its own list of apps; elsewhere the address is copied. Where a browser lets a
+    // page do neither, the address is written out, to be selected.
+    const addressToShare = id => new URL(addressOf(id), location.origin).href.replace(/#.*$/, '');
+    async function copyText(text) {
+        try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* not allowed, or an older browser */ }
+        const box = h('textarea', { readonly: true, 'aria-hidden': 'true', class: 'sr-only' }); box.value = text; detail.panel.append(box);
+        try { box.select(); return document.execCommand('copy'); } catch (_) { return false; } finally { box.remove(); shareButton.focus({ preventScroll: true }); }
+    }
+    shareButton.addEventListener('click', async () => {
+        const animal = shown;
+        if (!animal) return;
+        const url = addressToShare(animal.id), title = [calledText(animal), [clean(animal.city), clean(animal.district)].filter(Boolean).join(' ')].filter(Boolean).join('｜');
+        if (typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+            try { await navigator.share({ title, text: title, url }); return; }
+            catch (error) { if (error?.name === 'AbortError') return; }   // closed without choosing; anything else: copy it
+        }
+        copyByHand = !(await copyText(url));
+        if (detailId !== animal.id) return;
+        if (copyByHand) renderDetail(); else toast(T.t('linkCopied'));
     });
     // The map behind the sheets goes to a spot, if it is on screen; the page itself does not scroll.
     function moveMap(latitude, longitude) {
@@ -941,7 +997,7 @@
         node: detail.node,
         valid: layer => Boolean(layer.id),
         show(layer, entering) {
-            if (detailId !== layer.id) { detailId = layer.id; shown = null; revealed = new Set(); sawNote = null; detailRetry = RETRY_FIRST_MS; }
+            if (detailId !== layer.id) { copyByHand = false; detailId = layer.id; shown = null; revealed = new Set(); sawNote = null; detailRetry = RETRY_FIRST_MS; }
             if (entering) { reveal(detail.node); void loadDetail(layer.id).catch(() => {}); }
             renderDetail();
             if (entering) focusFirst(detail);
@@ -959,8 +1015,8 @@
         spot.body.replaceChildren(h('p', { class: 'mark-note', text: T.t('overlapBody') }), h('ul', { class: 'mark-choices' }, members.map(animal => {
             const photo = thumb(animal, Boolean(animal.photoUrl) && budget-- > 0);
             return h('li', {}, h('button', { type: 'button', class: 'mark-choice', onclick: () => openAnimal(animal.id) }, photo,
-                h('span', { class: 'mark-choice-text' }, h('strong', { text: `${typeName(animal.type)} · ${statusText(animal)}` }),
-                    h('span', { dir: 'auto', text: clean(animal.description) }), h('span', { class: 'mark-choice-seen', text: whenText(animal) }), veiled(animal) ? h('span', { text: T.t('photoVeiled') }) : null),
+                h('span', { class: 'mark-choice-text' }, h('strong', { text: `${calledText(animal)} · ${statusText(animal)}` }),
+                    h('span', { dir: 'auto', text: saidOf(animal) }), h('span', { class: 'mark-choice-seen', text: whenText(animal) }), veiled(animal) ? h('span', { text: T.t('photoVeiled') }) : null),
                 h('span', { class: 'mark-chevron', 'aria-hidden': 'true', text: '›' })));
         })));
         if (!members.length) spot.body.append(h('p', { class: 'mark-note', text: marksMap.state === 'ready' ? T.t('emptyFiltered') : T.t('loading') }));
@@ -1089,7 +1145,7 @@
         call, deviceId, ensureTerms, writeWithTerms, unknownOutcome, transient, laterText, refusalText, retryAfter, toast, say, h, Layers, sheet, reveal, focusFirst,
         openAnimal, refreshMarks, moveMap, thumb,
         map: () => marksMap.map,
-        typeName, emojiOf, statusName, conditionName, ago, placeText, countText, number, clockText,
+        typeName, calledText, emojiOf, statusName, conditionName, ago, placeText, countText, number, clockText,
     });
     window.StrayRegionMap?.onCreate(attach);
     renderLegend();
@@ -1097,7 +1153,7 @@
     // that the Settings page asked for.
     document.addEventListener('DOMContentLoaded', () => {
         Layers.restore();
-        const pending = takeOpenRequest();
-        if (pending) openAnimal(pending);
+        const pending = takeOpenRequest(), asked = animalAsked();
+        if (pending) openAnimal(pending); else if (asked && !Layers.depth()) Layers.startAt({ t: 'animal', id: asked });
     }, { once: true });
 })();

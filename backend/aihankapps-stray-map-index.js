@@ -15,7 +15,7 @@
 // Until every tile of an area has been read, view() answers null and the caller does what it did before this existed.
 // Every record is kept as the page may show it (aihankapps-stray-map-text.js): without house numbers, its place to about
 // 100 metres, and with the day the animal was lost where its words name one. An answer keeps what is at most 90 days
-// old apart from what is older or has no date, so the page can count one, the other, or both without asking again.
+// old apart from what is older, so the page can count one, the other, or both without asking again.
 const { honest, isOld } = require('./aihankapps-stray-map-text');
 
 const LIST_LIMIT = 1000;            // the App API answers at most this many animals for one area
@@ -33,7 +33,7 @@ const regionOf = record => REGIONS.get(plain(record && record.city).trim()) || '
 const KIND_ORDER = ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], LIST_PAGE = 30;
 const CELL_PX = 40;                 // animals closer than this on the visitor's map are sent as one number
 // What the map needs of one animal far from the others; the rest comes when it is opened.
-const ALONE = ['id', 'type', 'status', 'condition', 'latitude', 'longitude', 'lastSeenAt', 'photoUrl', 'notice', 'lostDate', 'lostDay', 'spotted', 'seenDate', 'seenDay', 'writtenDate', 'writtenDay', 'collected', 'sighted', 'hasSensitivePhoto'];
+const ALONE = ['id', 'type', 'name', 'status', 'condition', 'latitude', 'longitude', 'lastSeenAt', 'photoUrl', 'notice', 'lostDate', 'lostDay', 'spotted', 'seenDate', 'seenDay', 'writtenDate', 'writtenDay', 'posted', 'collected', 'sighted', 'hasSensitivePhoto'];
 const RECORD_ZOOM = 14, RECORDS_MAX = 150;   // from this zoom, or up to this many, every animal is sent by itself
 
 function allowance(perMinute, burst, now) {
@@ -239,7 +239,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         }
         return { ...answer, complete: all };
     }
-    // One page of the animals of an area, or of the world: those with a photo first, then the newest; those without a date come last.
+    // One page of the animals of an area, or of the world: those with a photo first, then the newest.
     async function list({ box = null, kind = '', words = null, region = '', old = false, offset = 0, limit = LIST_PAGE }) {
         const area = box || (region ? TAIWAN_BOX : null), parts = partsOf(area || WORLD), all = await ready(parts, area ? area.north - area.south : 180);
         const { recent, older } = sorted(area ? parts : null, kind, matcher(words), region);

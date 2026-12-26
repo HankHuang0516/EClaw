@@ -92,11 +92,12 @@ before(async () => {
         const answer = await state.list(req.body);
         return typeof answer === 'number' ? res.status(answer).json({ error: 'upstream_unavailable' }) : res.json(answer);
     });
-    app.get('/api/aihankapps/stray-map/app/animals/:id([0-9a-f-]{36})', (req, res, next) => { const found = state.records.find(item => item.id === req.params.id); return found ? res.json({ sightingsCount: 1, photos: [], comments: [], isMine: false, ...found }) : next(); });
-    app.all('/api/aihankapps/stray-map/app/animals/view', express.json(), (req, res, next) => {
+    app.get('/api/aihankapps/stray-map/app/animals/:id([0-9a-f-]{36})', (req, res, next) => { const found = state.records.find(item => item.id === (state.sameAs?.[req.params.id] || req.params.id)); return found ? res.json({ sightingsCount: 1, photos: [], comments: [], isMine: false, ...found }) : next(); });
+    app.all('/api/aihankapps/stray-map/app/animals/view', express.json(), async (req, res, next) => {
         if (!state.whole) return next();
         const question = req.method === 'POST' ? req.body : req.query;
         state.asked.push({ ...question, url: req.originalUrl });
+        if (state.hold) await state.hold;
         const answer = state.whole(question);
         return typeof answer === 'number' ? res.status(answer).json({ error: 'upstream_unavailable' }) : res.json(answer);
     });
@@ -113,11 +114,11 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'Asia/Taipei', leaflet = true, holdLibrary = null, brokenPhotos = [], touch = false, init = null } = {}) {
+async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'Asia/Taipei', leaflet = true, holdLibrary = null, holdCards = null, brokenPhotos = [], touch = false, init = null, query = '', counted = true } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, locale, timezoneId: timezone, hasTouch: touch });
     // A test may change these while the page is open. holdLibrary, holdCards and holdPhoto.until are promises the
     // matching requests wait for, so a test decides when (or whether) a slow answer arrives.
-    const net = { leaflet, holdLibrary, holdCards: null, holdPhoto: null };
+    const net = { leaflet, holdLibrary, holdCards, holdPhoto: null };
     await context.route('**/*', async route => {
         const url = new URL(route.request().url());
         if (url.origin === base) {
@@ -145,8 +146,8 @@ async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'A
         else if (request.url().startsWith(`${FLICKR}/`)) flickr.push(request.url());
     });
     // Not the load event: that also waits for the map library, which the page itself does not wait for.
-    await page.goto(`${base}/AiHankApps/stray-map/`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => /\d/.test(document.getElementById('status').textContent));
+    await page.goto(`${base}/AiHankApps/stray-map/${query}`, { waitUntil: 'domcontentloaded' });
+    if (!holdCards && counted) await page.waitForFunction(() => /\d/.test(document.getElementById('status').textContent));
     return { context, page, errors, photos, flickr, net };
 }
 const text = (page, selector) => page.locator(selector).innerText();
@@ -384,7 +385,7 @@ const withElsewhere = async (marks, options, run) => {
         options.before?.();
         const opened = await open(options);
         try { await opened.page.waitForSelector('.leaflet-container'); await run(opened); assert.deepEqual(opened.errors, []); } finally { await opened.context.close(); }
-    } finally { state.cards = before; state.marks = null; state.partial = false; state.whole = null; state.asked = []; state.list = null; state.listed = []; state.records = []; }
+    } finally { state.cards = before; state.marks = null; state.partial = false; state.whole = null; state.asked = []; state.list = null; state.listed = []; state.records = []; state.sameAs = null; state.hold = null; }
 };
 // The part of the world on the map, once it has stopped moving.
 const mapView = async page => {
@@ -444,6 +445,22 @@ test('home: a country without animals opens on that country, says so kindly, and
     });
 });
 
+test('home: on a wide screen all of Taiwan, from Keelung to the southern cape, is in the part of the map seen first, and in its middle', async () => {
+    // The kinds come with the first answer and push the map down: it is fitted once more.
+    const three = [1, 2, 3].map(n => markAt(23 + n / 2, 120.6, n, { old: false }));
+    for (const kinds of [false, true]) for (const [width, height] of [[1280, 800], [1440, 900], [1280, 650], [820, 1180]]) await withElsewhere([], { width, height, before: () => { if (kinds) state.whole = () => honestAnswer(three, { kinds: ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'] }); } }, async ({ page }) => {
+        if (kinds) { await until(async () => await page.locator('.chip').count() === 6, 'the kinds'); await statusIs(page, '這個範圍 3 隻 · 全世界 2,123 隻', 'counted'); } else await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看全世界'], `${width}: the note`);
+        await page.waitForTimeout(300); await mapView(page);
+        const seen = await page.evaluate(places => { const map = window.StrayMapMarks.map(), box = document.getElementById('region-map').getBoundingClientRect(), note = document.getElementById('map-notice').getBoundingClientRect();
+            const at = places.map(place => { const point = map.latLngToContainerPoint(place); return { x: point.x, y: box.top + point.y }; });
+            return { at, bottom: Math.min(box.bottom, innerHeight), mapBottom: box.bottom, note: note.bottom, middle: box.width / 2, scrolled: scrollY }; }, [[25.3, 121.54], [21.9, 120.86], [23.7, 121]]);
+        const [north, south, centre] = seen.at, said = `${width}×${height}: ${JSON.stringify(seen)}`;
+        assert.equal(seen.scrolled, 0); assert.ok(north.y >= seen.note, `the north is below the note: ${said}`);
+        assert.ok(south.y <= (height === 650 ? seen.mapBottom : seen.bottom) - 12, `the south has some room under it: ${said}`);
+        assert.ok(Math.abs(centre.x - seen.middle) < 3, `in the middle: ${said}`); assert.ok(south.y - north.y > 230, `and not small: ${said}`);
+        await noOverflow(page, said);
+    });
+});
 test('home: with a list step in between, the way back goes home and never to the list', async () => {
     await withElsewhere([], {}, async ({ page }) => {
         await page.locator('#map-notice-go').click(); await noteIs(page, ['', '回到台灣'], 'away'); await mapView(page);
@@ -624,7 +641,7 @@ test('whole: while the server is still counting, or cannot, the map does what it
     const counting = () => ({ complete: false, animals: marks, cells: [], total: null, partial: true, world: null, kinds: ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], refreshSeconds: stopped ? 60 : 3 });
     await withElsewhere(marks, { before: () => { state.whole = query => ready ? wholeOf([cell('a', 25.04, 121.53, 1481), cell('c', 22.63, 120.35, 868)], 15102)(query) : counting(); } }, async ({ page }) => {
         // Two of the 2,349 have been found so far: that is not how many there are, and every kind can still turn out to be there.
-        await statusIs(page, '正在讀取… · 其他國家協尋照片 15 隻', 'still counting'); assert.doesNotMatch(await text(page, '#marks-legend-text'), /\d/); assert.equal((await bubbles(page)).length, 2, 'what was found is on the map');
+        await statusIs(page, '動物資料還在整理，好了會自動更新 · 其他國家協尋照片 15 隻', 'still counting'); assert.doesNotMatch(await text(page, '#marks-legend-text'), /\d/); assert.equal((await bubbles(page)).length, 2, 'what was found is on the map');
         assert.deepEqual(await page.locator('.chip').evaluateAll(nodes => nodes.map(node => node.dataset.kind)), ['', 'DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], 'all of them, before it is known');
         await noteIs(page, ['', '看全世界'], 'no number that is not known');
         ready = true;
@@ -653,6 +670,46 @@ test('whole: while the server is still counting, or cannot, the map does what it
         await page.locator('#search').fill('');
         await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'all again');
     });
+});
+
+// ---- while the server has just started ----
+test('starting: while the animals are still being read, the page says so in words and shows the numbers by itself', async () => {
+    let ready = false;
+    const marks = [markAt(25.04, 121.53, 1)], full = wholeOf([cell('a', 25.04, 121.53, 1481)], 15102);
+    const before = () => {
+        state.whole = question => ready ? full(question) : { complete: false, animals: marks, cells: [], total: null, older: null, partial: true, world: null, worldOlder: null, kinds: ['DOG', 'CAT'], refreshSeconds: 3 };
+        state.list = () => listAnswer(ready ? marks : [], { complete: ready, partial: !ready, refreshSeconds: ready ? 60 : 3 });
+    };
+    await withElsewhere(marks, { before }, async ({ page }) => {
+        await statusIs(page, '動物資料還在整理，好了會自動更新 · 其他國家協尋照片 15 隻', 'on the map');
+        await page.locator('#show-list').click();
+        await until(async () => await text(page, '#marks-list-empty') === '動物資料還在整理，好了會自動更新', 'in the list');
+        await page.locator('#show-map').click();
+        ready = true;
+        await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'by itself');
+    });
+});
+test('starting: a read refused with 503 is asked again within seconds, and nothing has to be pressed', async () => {
+    const asked = [];
+    const before = () => { state.down = true; state.whole = question => { asked.push(Date.now()); return state.down ? 503 : wholeOf([cell('a', 25.04, 121.53, 1481)], 15102)(question); }; };
+    try {
+        await withElsewhere([], { before }, async ({ page }) => {
+            await until(async () => /起連不上，會自動重新讀取/.test(await text(page, '#status')), 'says what is wrong');
+            await until(async () => asked.length >= 2, 'asked again');
+            assert.ok(asked[1] - asked[0] < 3500, `the second read came after ${asked[1] - asked[0]} ms`);
+            state.down = false;
+            await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'by itself');
+        });
+    } finally { state.down = false; }
+});
+test('starting: a first answer that takes long is not just "loading"', async () => {
+    const cards = gate(), { context, page, net } = await open({ holdCards: cards.until });
+    try {
+        assert.equal(await text(page, '#status'), '正在讀取…', 'at first');
+        await until(async () => await text(page, '#status') === '連線比較慢，連上會自動顯示', 'after some seconds');
+        net.holdCards = null; cards.release();
+        await until(async () => /123|隻/.test(await text(page, '#status')) && !/連線比較慢/.test(await text(page, '#status')), 'by itself');
+    } finally { await context.close(); }
 });
 
 // ---- from an animal in the list to its place on the map ----
@@ -712,7 +769,7 @@ test('old notices: the map and every number leave them out until the visitor ask
         assert.equal((await bubbles(page)).reduce((sum, count) => sum + count, 0), 4); assert.equal(state.asked.length, asked, 'it asks for nothing more');
         await page.reload({ waitUntil: 'domcontentloaded' }); await statusIs(page, '這個範圍 4 隻 · 全世界 15,208 隻', 'still on after a reload');
         // Each one opened says when it was lost, and what it is.
-        for (const [animal, when, status, line] of [[old, '📅 走失日期 2016-06-25', '很久以前的協尋', '整理上網'], [undated, '📅 走失日期 6月3日（沒寫年份）', '日期不明的協尋', '整理上網'], [recent, '📅 走失日期 2026-12-08', '最近的協尋', '整理上網'], [seen, null, '最近出沒', '最後目擊']]) {
+        for (const [animal, when, status, line] of [[old, '📅 走失日期 2016-06-25', '很久以前的協尋', '整理上網'], [undated, '📅 走失日期 6月3日（沒寫年份）', '很久以前的協尋', '整理上網'], [recent, '📅 走失日期 2026-12-08', '最近的協尋', '整理上網'], [seen, null, '最近出沒', '最後目擊']]) {
             await page.evaluate(id => window.StrayMapMarks.openAnimal(id), animal.id);
             const sheet = page.locator('.mark-meta'); await sheet.waitFor();
             await until(async () => (await page.locator('.mark-facts').innerText()).includes(status), status);
@@ -877,15 +934,22 @@ test('list: it says that it is reading, or cannot be read; only an answer says t
 });
 test('when: "last seen" is written only of a sighting; what was copied says the day in its words or when it was put here, and nobody is called Anonymous', async () => {
     const twoWeeks = new Date(Date.now() - 14 * 86400000).toISOString(), base = { collected: true, sighted: false, notice: false, old: false, status: 'recently_seen', lastSeenAt: twoWeeks, city: '台北市', district: '南港區', reporterName: 'Anonymous', photoUrl: null };
+    // Without a day in its words, the day it was put here; or, where the original's address says it, the month that was posted in.
+    const added = `沒寫日期，${new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', ...(new Date(twoWeeks).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), month: 'long', day: 'numeric' }).format(new Date(twoWeeks))}整理`, posted = '沒寫日期，原文 2026年12月刊登';
     const cases = [
-        [markAt(25.01, 121.51, 1, { ...base }), '整理上網 · 2 週前', ['◷ 整理上網 · 2 週前'], '不確定'],
+        [markAt(25.01, 121.51, 1, { ...base }), added, [`📅 ${added}`], '不確定'],
+        [markAt(25.11, 121.61, 11, { ...base, notice: true, lostDate: null }), added, [`📅 ${added}`], '日期不明的協尋'],
+        [markAt(25.12, 121.62, 12, { ...base, notice: true, lostDate: null, posted: '2026-12' }), posted, [`📅 ${posted}`, '◷ 整理上網 · 2 週前'], '日期不明的協尋'],
+        [markAt(25.13, 121.63, 13, { ...base, notice: true, lostDate: null, posted: '2024-03', old: true }), '沒寫日期，原文 2024年3月刊登', ['📅 沒寫日期，原文 2024年3月刊登', '◷ 整理上網 · 2 週前'], '很久以前的協尋'],
+        [markAt(25.14, 121.64, 14, { ...base, notice: true, lostDate: null, lostDay: '12' }), '走失日期 12月（沒寫年份）', ['📅 走失日期 12月（沒寫年份）', '◷ 整理上網 · 2 週前'], '最近的協尋'],
+        [markAt(25.15, 121.65, 15, { ...base, notice: true, lostDate: null, collected: false, sighted: true }), '走失日期不明', ['📅 走失日期不明', '◷ 最後目擊 · 2 週前'], '日期不明的協尋'],
         [markAt(25.02, 121.52, 2, { ...base, writtenDay: '09-02' }), '原文日期 9月2日（沒寫年份）', ['📅 原文日期 9月2日（沒寫年份）', '◷ 整理上網 · 2 週前'], '不確定'],
         [markAt(25.03, 121.53, 3, { ...base, writtenDate: '2026-12-15' }), '原文日期 2026-12-15', ['📅 原文日期 2026-12-15', '◷ 整理上網 · 2 週前'], '最近出沒'],
         [markAt(25.04, 121.54, 4, { ...base, notice: true, lostDate: '2026-12-01' }), '走失日期 2026-12-01', ['📅 走失日期 2026-12-01', '◷ 整理上網 · 2 週前'], '最近的協尋'],
         // Somebody met it: the day it was seen is not said to be the day an owner lost it.
         [markAt(25.08, 121.58, 8, { ...base, spotted: true, seenDate: '2026-12-24' }), '有人看到 2026-12-24', ['📅 有人看到 2026-12-24', '◷ 整理上網 · 2 週前'], '最近出沒'],
         [markAt(25.09, 121.59, 9, { ...base, spotted: true, seenDate: null, seenDay: '11-02', old: true }), '有人看到 11月2日（沒寫年份）', ['📅 有人看到 11月2日（沒寫年份）', '◷ 整理上網 · 2 週前'], '一段時間沒看到'],
-        [markAt(25.1, 121.6, 10, { ...base, spotted: true, seenDate: null, old: true }), '有人看到，日期不明', ['📅 有人看到，日期不明', '◷ 整理上網 · 2 週前'], '不確定'],
+        [markAt(25.1, 121.6, 10, { ...base, spotted: true, seenDate: null }), added, [`📅 ${added}`], '不確定'],
         [markAt(25.05, 121.55, 5, { ...base, sighted: true }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
         [markAt(25.06, 121.56, 6, { ...base, collected: false, sighted: true, reporterName: '小美' }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
         // An App API that does not say: as before.
@@ -899,10 +963,116 @@ test('when: "last seen" is written only of a sighting; what was copied says the 
             await tiles.nth(index).click(); const meta = page.locator('.mark-meta'); await meta.waitFor();
             const facts = await page.locator('.mark-facts').innerText(), sheet = await page.locator('.sheet-body:visible').last().innerText();
             assert.deepEqual((await meta.innerText()).split('\n').map(line => line.trim()).filter(line => /^[📅◷]/u.test(line)), lines);
-            assert.ok(facts.includes(status), `${when}: ${facts}`); assert.ok(facts.includes(animal.reporterName === 'Anonymous' ? '匿名' : '小美')); assert.doesNotMatch(sheet, /Anonymous/i);
+            assert.ok(facts.includes(status), `${when}: ${facts}`); assert.ok(facts.includes(animal.collected ? '來源' : animal.reporterName === 'Anonymous' ? '匿名' : '小美')); assert.doesNotMatch(sheet, /Anonymous/i);
             assert.equal((await meta.innerText()).includes('最後目擊位置'), when.startsWith('最後目擊'));
             await page.goBack(); await meta.waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
         }
+    });
+});
+test('one animal: called by its name where there is one, its day written once, and nothing said of what nobody knows', async () => {
+    const base = { type: 'cat', collected: true, sighted: false, notice: true, old: false, lostDate: '2026-12-20', status: 'recently_seen', condition: 'possibly_lost_pet', city: '台北市', district: '大安區', photoUrl: null, description: '走失日期 2026-12-20。虎斑公貓兩津，膽小' };
+    const cases = [
+        [{ name: '兩津', earTipped: null, sterilizationStatus: 'unknown' }, '🐱 貓 · 兩津', '虎斑公貓兩津，膽小', []],
+        [{ earTipped: true, sterilizationStatus: 'yes', description: '虎斑公貓，12月20日走失' }, '🐱 貓', '虎斑公貓，12月20日走失', ['有剪耳？', '已結紮？']],
+        [{ earTipped: false, sterilizationStatus: 'unknown', lostDate: '2026-12-19' }, '🐱 貓', '走失日期 2026-12-20。虎斑公貓兩津，膽小', ['有剪耳？']],   // another day than the one above: both stay
+        [{ notice: false, spotted: true, lostDate: undefined, seenDate: '2026-12-20', description: '看到日期 2026-12-20。橘貓被目擊' }, '🐱 貓', '橘貓被目擊', []],
+    ], animals = cases.map(([extra], n) => markAt(25 + n / 100, 121.5 + n / 100, n + 1, { ...base, ...extra }));
+    for (const width of [390, 820, 1280]) await withElsewhere([], { width, before: () => { state.whole = () => honestAnswer(animals); state.list = () => listAnswer(animals); state.records = animals; } }, async ({ page }) => {
+        await page.locator('#show-list').click();
+        const tiles = page.locator('#marks-list-grid .card'); await until(async () => await tiles.count() === cases.length, 'the list');
+        for (const [index, [, title, words, facts]] of cases.entries()) {
+            assert.equal(await tiles.nth(index).locator('.card-kind').innerText(), title);
+            await tiles.nth(index).click(); await page.locator('.mark-facts').waitFor();
+            assert.equal(await page.locator('#mark-detail h2').innerText(), title); assert.equal(await page.locator('.mark-description').innerText(), words);
+            assert.deepEqual((await page.locator('.mark-facts dt').allInnerTexts()).filter(term => /剪耳|結紮/.test(term)), facts);
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
+            await page.goBack(); await page.locator('.mark-facts').waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
+        }
+    });
+});
+test('slow answers: until the marked animals are counted, the page says only that it is reading, on the map and in the list', async () => {
+    const three = [1, 2, 3].map(n => markAt(24 + n / 3, 121, n, { old: false }));
+    for (const width of [390, 820, 1280]) {
+        const world = gate();
+        await withElsewhere([], { width, counted: false, before: () => { state.hold = world.until; state.whole = () => honestAnswer(three); state.list = () => listAnswer(three); } }, async ({ page }) => {
+            const seen = [], look = async () => seen.push(await text(page, '#status'));
+            await page.waitForFunction(() => window.StrayMapMarks.map()); for (let i = 0; i < 8; i++) { await look(); await page.waitForTimeout(100); }
+            assert.deepEqual([...new Set(seen)], ['正在讀取…'], 'no number of the photo cards alone'); await noOverflow(page, `reading at ${width}`);
+            await page.locator('#show-list').click(); await look(); assert.equal(seen.at(-1), '正在讀取…', 'the list too');
+            await page.locator('#show-map').click(); world.release();
+            await until(async () => /^這個範圍 3 隻/.test(await text(page, '#status')), 'then the whole count');
+        });
+    }
+});
+test('one animal: where a copied record came from is its source, and nobody is called the one who marked it', async () => {
+    const copy = shareableOf(1, { notice: true, sourceUrl: 'https://pets.example.com/2026/12/a.html', reporterName: 'Anonymous' }), post = shareableOf(2, { notice: false, lostDate: undefined, sourceUrl: 'https://pets.example.com/b', reporterName: 'Anonymous' }), own = shareableOf(3, { collected: false, sighted: true, notice: false, reporterName: 'Anonymous' });
+    for (const width of [390, 820, 1280]) await withElsewhere([], { width, before: () => { state.whole = () => honestAnswer([copy, post, own]); state.records = [copy, post, own]; } }, async ({ page }) => {
+        for (const [animal, wanted] of [[copy, '來源\n網路協尋文'], [post, '來源\n網路貼文'], [own, '標註者\n匿名']]) {
+            await page.evaluate(id => window.StrayMapMarks.openAnimal(id), animal.id); const facts = page.locator('#mark-detail .mark-facts');
+            await until(async () => await facts.count() && (await facts.innerText()).includes(wanted), wanted.replace('\n', '：')); await noOverflow(page, `${wanted} at ${width}`);
+            if (animal !== own) assert.doesNotMatch(await facts.innerText(), /標註者|匿名/);
+            await page.locator('#mark-detail .icon-button').click(); await page.locator('#mark-detail').waitFor({ state: 'hidden' });
+        }
+    });
+});
+// ---- one animal has an address of its own ----
+const shareableOf = (n, extra) => markAt(25.04, 121.53, n, { name: '兩津', city: '台北市', district: '大安區', notice: true, old: false, lostDate: '2026-12-20', status: 'recently_seen', condition: 'possibly_lost_pet', collected: true, sighted: false, description: '走失日期 2026-12-20。虎斑公貓兩津，膽小', ...extra }), shareable = shareableOf(1);
+const withShareable = (options, run) => withElsewhere([], { ...options, before: () => { state.whole = () => honestAnswer([shareable]); state.list = () => listAnswer([shareable]); state.records = [shareable]; } }, run);
+const addressIs = (page, id) => until(async () => new URL(page.url()).searchParams.get('animal') === id, `the address is ${id ? 'that of the animal' : 'the map\'s'}: ${page.url()}`);
+const sheetIs = (page, title) => until(async () => await page.locator('#mark-detail').isVisible() && await page.locator('#mark-detail h2').innerText() === title, title);
+test('an address of its own: opened in a new window it is that animal, Back and the close button lead to the map, and a reload keeps it', async () => {
+    for (const width of [390, 820, 1280]) await withShareable({ width, query: `?animal=${shareable.id.toUpperCase()}` }, async ({ page, errors }) => {
+        await sheetIs(page, '🐱 貓 · 兩津'); await addressIs(page, shareable.id); await noOverflow(page, `the animal at ${width}`);
+        await page.reload({ waitUntil: 'domcontentloaded' }); await sheetIs(page, '🐱 貓 · 兩津'); await addressIs(page, shareable.id);
+        await page.goBack(); await page.locator('#mark-detail').waitFor({ state: 'hidden' }); await addressIs(page, null);
+        assert.equal(await page.locator('#map-view').isVisible(), true); assert.equal(new URL(page.url()).pathname, '/AiHankApps/stray-map/');
+        // From the list too, and the list is what is under it.
+        await page.locator('#show-list').click(); await page.locator('#marks-list-grid .card').first().click(); await sheetIs(page, '🐱 貓 · 兩津'); await addressIs(page, shareable.id);
+        await page.locator('#mark-detail .icon-button').click(); await page.locator('#mark-detail').waitFor({ state: 'hidden' }); await addressIs(page, null);
+        assert.equal(await page.locator('#list-view').isVisible(), true); assert.deepEqual(errors, []);
+    });
+});
+test('share: the address is copied on a computer; a phone offers its own apps, and closing those does nothing', async () => {
+    const stub = answer => ({ script: kind => { window.shared = []; window.copied = [];
+        Object.defineProperty(navigator, 'share', { configurable: true, value: async data => { window.shared.push(data); if (kind === 'closed') throw new DOMException('', 'AbortError'); if (kind === 'broken') throw new DOMException('', 'NotAllowedError'); } });
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { if (kind === 'nothing') throw new DOMException('', 'NotAllowedError'); window.copied.push(text); } } });
+        if (kind === 'nothing') document.execCommand = () => false; }, arg: answer });
+    const said = page => page.evaluate(() => ({ shared: window.shared, copied: window.copied, toast: document.querySelector('.marks-toast.shown')?.textContent || '' }));
+    for (const [kind, touch] of [['computer', false], ['phone', true], ['closed', true], ['broken', true], ['nothing', false]]) await withShareable({ width: touch ? 390 : 1280, touch, init: stub(kind) }, async ({ page }) => {
+        const address = `${base}/AiHankApps/stray-map/?animal=${shareable.id}`, wanted = { title: '貓 · 兩津｜台北市 大安區', text: '貓 · 兩津｜台北市 大安區', url: address };
+        await page.evaluate(id => window.StrayMapMarks.openAnimal(id), shareable.id); await sheetIs(page, '🐱 貓 · 兩津');
+        // The test browser calls every pointer a fine one.
+        await page.evaluate(coarse => { const real = window.matchMedia.bind(window); window.matchMedia = query => query === '(pointer: coarse)' ? { matches: coarse } : real(query); }, touch);
+        const button = page.locator('.mark-share'); assert.equal(await button.innerText(), '🔗 分享'); await button.click(); await page.waitForTimeout(200);
+        const { shared, copied, toast } = await said(page), copies = ['computer', 'broken'].includes(kind);
+        assert.deepEqual(shared, touch ? [wanted] : []); assert.deepEqual(copied, copies ? [address] : []); assert.equal(toast, copies ? '連結已複製，可以貼給別人了。' : '');
+        assert.equal(await page.locator('.mark-address-text').count(), kind === 'nothing' ? 1 : 0); if (kind === 'nothing') assert.equal(await page.locator('.mark-address-text').innerText(), address);
+        await noOverflow(page, kind);
+    });
+});
+test('an address of an animal that was taken down says so and leads to the map; one that became another record opens that one', async () => {
+    const gone = 'aaaaaaaa-0000-4000-8000-0000000000ff', merged = 'aaaaaaaa-0000-4000-8000-0000000000ee';
+    for (const width of [390, 820, 1280]) await withShareable({ width, query: `?animal=${gone}` }, async ({ page }) => {
+        const body = page.locator('#mark-detail .sheet-body'); await until(async () => /這筆已經收起來了/.test(await body.innerText()), 'taken down'); await noOverflow(page, `gone at ${width}`);
+        await body.locator('button', { hasText: '回地圖' }).click(); await page.locator('#mark-detail').waitFor({ state: 'hidden' }); await addressIs(page, null);
+        assert.equal(await page.locator('#map-view').isVisible(), true);
+        // From the list the same button leads to the map as well.
+        await page.locator('#show-list').click(); await page.evaluate(id => window.StrayMapMarks.openAnimal(id), gone);
+        await body.locator('button', { hasText: '回地圖' }).click(); await until(async () => await page.locator('#map-view').isVisible(), 'the map');
+    });
+    await withElsewhere([], { width: 390, query: `?animal=${merged}`, before: () => { state.whole = () => honestAnswer([shareable]); state.records = [shareable]; state.sameAs = { [merged]: shareable.id }; } }, async ({ page }) => {
+        await sheetIs(page, '🐱 貓 · 兩津'); await addressIs(page, shareable.id);
+        await page.goBack(); await page.locator('#mark-detail').waitFor({ state: 'hidden' }); await addressIs(page, null);
+    });
+});
+test('search, then the list at once, while the server is still reading everything: what was found is on screen, and the line says how many so far', async () => {
+    const found = notice(1, '2026-12-20'), counting = { complete: false, partial: true, refreshSeconds: 4 };
+    await withElsewhere([], { width: 390, before: () => { state.whole = () => honestAnswer([found], { ...counting, world: null, worldOlder: null }); state.list = body => listAnswer(body.words.length ? [found] : [], counting); } }, async ({ page }) => {
+        await page.locator('#search').fill('大安'); await page.locator('#show-list').click();
+        await until(async () => await page.locator('#marks-list-grid .card').count() === 1, 'found');
+        await until(async () => /^符合 1 隻以上/.test(await text(page, '#status')), 'as many as were found so far'); assert.doesNotMatch(await text(page, '#status'), /正在讀取/);
+        // None found so far is not none.
+        state.list = () => listAnswer([], counting); await page.locator('#search').fill('大安區'); await until(async () => /還在整理/.test(await text(page, '#status')), 'still reading');
     });
 });
 test('an owner looking for a lost pet: "lost", not "may be lost"; an animal somebody only saw stays "may be lost"', async () => {
@@ -1045,10 +1215,10 @@ test('still counting: how many older ones there are, and that nothing matches, i
             state.whole = () => honestAnswer([recent, old], ready ? { older: 3167, animals: [recent], cells: [cell('o', 24, 121, 3167, { old: true })] } : { complete: false, total: null, older: null, partial: true, world: null, worldOlder: null, refreshSeconds: 3 });
             state.list = question => question.words.length ? listAnswer(ready ? [recent] : [], { complete: ready, partial: !ready, refreshSeconds: 3 }) : listAnswer([recent], { complete: ready, older: ready ? 3167 : 212, partial: !ready, refreshSeconds: 3 });
         } }, async ({ page }) => {
-            await statusIs(page, '正在讀取… · 其他國家協尋照片 15 隻', 'still counting'); assert.equal(await text(page, '#older'), '也看以前的協尋');
-            await page.locator('#show-list').click(); await statusIs(page, '正在讀取… · 協尋照片 15 隻', 'the list too'); assert.equal(await text(page, '#older'), '也看以前的協尋');
+            await statusIs(page, '動物資料還在整理，好了會自動更新 · 其他國家協尋照片 15 隻', 'still counting'); assert.equal(await text(page, '#older'), '也看以前的協尋');
+            await page.locator('#show-list').click(); await statusIs(page, '動物資料還在整理，好了會自動更新 · 協尋照片 15 隻', 'the list too'); assert.equal(await text(page, '#older'), '也看以前的協尋');
             // Nothing found among those read so far is not nothing.
-            await page.locator('#search').fill('台北'); await until(async () => (await text(page, '#marks-list-empty').catch(() => '')) === '正在讀取…' && /^正在讀取…/.test(await text(page, '#status')), 'none so far');
+            await page.locator('#search').fill('台北'); await until(async () => (await text(page, '#marks-list-empty').catch(() => '')) === '動物資料還在整理，好了會自動更新' && /^動物資料還在整理/.test(await text(page, '#status')), 'none so far');
             ready = true;
             await statusIs(page, '符合 1 隻', 'by itself, once it is known'); assert.equal(await page.locator('#marks-list-empty').isVisible(), false);
             await page.locator('#search').fill(''); await until(async () => await text(page, '#older') === '也看以前的協尋（3,167）', 'the real number');
@@ -1072,10 +1242,10 @@ test('home: in every language the note fits beside the zoom buttons and above th
     const places = [['zh-TW', 'Asia/Taipei'], ['zh-CN', 'Asia/Shanghai'], ['en-GB', 'Europe/London'], ['ja-JP', 'Asia/Tokyo'], ['ko-KR', 'Asia/Seoul'], ['th-TH', 'Asia/Bangkok'], ['vi-VN', 'Asia/Saigon'], ['id-ID', 'Asia/Jakarta']];
     for (const width of [360, 1280]) for (const [locale, timezone] of places) await withElsewhere([], { width, height: 800, locale, timezone, before: () => { state.whole = wholeOf([], 15102); } }, async ({ page }) => {
         await until(async () => { const seen = await note(page); return seen && /15[,.]117/.test(seen[1]); }, `${locale} ${width}: the note`);
-        // All of China, or of the United Kingdom, on a wide map also shows Vienna: with animals in sight, only the button.
+        // A large country, or a near one, on a wide map may also show Vienna: with animals in sight, only the button.
         await page.waitForTimeout(400);
         const vienna = (await mapView(page)).shows(VIENNA);
-        assert.equal(vienna, ['zh-CN', 'en-GB'].includes(locale) && width === 1280, `${locale} ${width}: Vienna`); assert.equal((await note(page))[0] === '', vienna, `${locale} ${width}: the words`);
+        assert.ok(!vienna || (['zh-CN', 'en-GB'].includes(locale) && width === 1280), `${locale} ${width}: Vienna`); assert.equal((await note(page))[0] === '', vienna, `${locale} ${width}: the words`);
         const boxes = await page.evaluate(() => Object.fromEntries([['note', '#map-notice'], ['go', '#map-notice-go'], ['zoom', '.leaflet-control-zoom'], ['mark', '#report-open-map'], ['frame', '.map-frame']].map(([name, selector]) => { const { left, right, top, bottom } = document.querySelector(selector).getBoundingClientRect(); return [name, { left, right, top, bottom }]; })));
         const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, inside = (a, b) => a.left >= b.left + 6 && a.right <= b.right - 6 && a.top >= b.top + 6 && a.bottom <= b.bottom - 6;
         assert.ok(!meets(boxes.note, boxes.zoom) && !meets(boxes.note, boxes.mark) && inside(boxes.note, boxes.frame) && (vienna || inside(boxes.go, boxes.note)), `${locale} ${width}: ${JSON.stringify(boxes)}`);
@@ -1152,15 +1322,15 @@ test('map: when its box changes size after it was drawn, tiles fill the new box 
     } finally { await context.close(); }
 });
 
-test('a slow map library does not hold the page back: the count and the list are there first', async () => {
+test('a slow map library does not hold the page back: the list is there first', async () => {
     const library = gate();
-    const { context, page, errors } = await open({ holdLibrary: library.until });
+    const { context, page, errors } = await open({ holdLibrary: library.until, counted: false });
     try {
-        assert.match(await text(page, '#status'), /^協尋照片 123 隻 · \d{2}:\d{2} 更新$/);
+        assert.equal(await text(page, '#status'), '正在讀取…', 'the photo cards alone are not the count');
         assert.equal(await page.locator('.pin').count(), 0, 'the map is still on its way');
         assert.equal(await text(page, '#map-extra'), '正在讀取…');
         await page.locator('#show-list').click();
-        assert.equal(await page.locator('#cards .card').count(), 30);
+        await until(async () => await page.locator('#cards .card').count() === 30, 'the photo cards');
         await page.locator('#show-map').click();
         library.release();
         await page.waitForSelector('.pin', { timeout: 15000 });

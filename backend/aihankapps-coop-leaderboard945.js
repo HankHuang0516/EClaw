@@ -3,7 +3,7 @@
  * 看板 #945 伺服器端唯讀彙總契約（Dot 必修1-3、5；複審必修1-3）。
  * 同一本帳 = #937 backend/muse-coop/points.js 的 append-only 流水：
  * id / memberId / type（grant|feedback|reserve|release|spend|refund|reversal）
- * / delta / at，沖銷以 reverses 指回原筆。#937 已合併（9b44ab006）：
+ *（forfeit＝退出時點數作廢，2026-12-26 加）/ delta / at，沖銷以 reverses 指回原筆。#937 已合併（9b44ab006）：
  * publicRowsFromCoop 直接讀同一 coop 實例的 ledger() 與 balance() 逐會員
  * 對帳（假資料驗證）；router 未掛載、無真實會員資料，正式頁在伺服器注入
  * 公開列前仍為空榜，不宣稱正式站已上線。
@@ -24,7 +24,7 @@
  * （trustedSource='muse-coop-points937'）才正規化為合格，公開頁不猜。
  */
 const POINTS = Object.freeze({ join: 30, monthly: 30, post: -10, feedback: 3 });
-const TYPES = new Set(['grant', 'feedback', 'reserve', 'release', 'spend', 'refund', 'reversal']);
+const TYPES = new Set(['grant', 'feedback', 'reserve', 'release', 'spend', 'refund', 'reversal', 'forfeit']);
 const TRUSTED = 'muse-coop-points937';
 
 function taipeiYearMonth(date) {
@@ -131,8 +131,8 @@ function validate(members, entries, opts) {
     if (e.type === 'reversal') {
       if (!['grant', 'feedback'].includes(orig.type)) { fail('reversal original type'); continue; }
       if (e.delta !== -orig.delta) { fail('reversal amount mismatch'); continue; }
-    } else { // refund：只有已扣點 spend 可 refund；預留沖銷是 release（probe3）
-      if (orig.type !== 'spend') { fail('refund original type'); continue; }
+    } else { // refund：只有已扣點 spend、記錯的作廢 forfeit 可 refund；預留沖銷是 release（probe3）
+      if (!['spend', 'forfeit'].includes(orig.type)) { fail('refund original type'); continue; }
       if (e.delta !== orig.delta) { fail('refund amount mismatch'); continue; }
     }
     if (e.at < orig.at) { fail('reversal before original'); continue; }
@@ -154,17 +154,21 @@ function aggregateInternal(members, entries, opts = {}) {
   const reversedIds = new Set(valid
     .filter((e) => e.type === 'reversal' && e.reverses)
     .map((e) => e.reverses));
+  // 退出過的人從 0 開始：最後一次作廢以前的回饋不再計入（那筆作廢後來退回就照算）
+  const refundedIds = new Set(valid.filter((e) => e.type === 'refund').map((e) => e.reverses));
+  const startAfter = new Map(valid.map((e, i) => [e, i])
+    .filter(([e]) => e.type === 'forfeit' && !refundedIds.has(e.id)).map(([e, i]) => [e.memberId, i]));
   const rows = new Map([...memberMap].map(([id, m]) => [id, {
     memberId: id, rawId: m.rawId, displayName: m.displayName,
     feedbackPoints: 0, monthlyFeedbackCount: 0, balance: 0,
   }]));
-  for (const e of valid) {
+  for (const [i, e] of valid.entries()) {
     const row = rows.get(e.memberId);
-    // 目前點數 = 可用+預留 = grant+feedback+reversal+refund-spend（reserve/release 互抵）
+    // 目前點數 = 可用+預留 = grant+feedback+reversal+refund-spend-forfeit（reserve/release 互抵）
     if (['grant', 'feedback', 'reversal', 'refund'].includes(e.type)) row.balance += e.delta;
-    else if (e.type === 'spend') row.balance -= e.delta;
+    else if (e.type === 'spend' || e.type === 'forfeit') row.balance -= e.delta;
     // 有效合格回饋：feedback 且未被沖銷關聯取消
-    if (e.type === 'feedback' && !reversedIds.has(e.id)) {
+    if (e.type === 'feedback' && !reversedIds.has(e.id) && !(i < startAfter.get(e.memberId))) {
       row.feedbackPoints += e.delta;
       if (taipeiYearMonth(e.at) === thisMonth) row.monthlyFeedbackCount += 1;
     }

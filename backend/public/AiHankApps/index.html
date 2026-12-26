@@ -16,11 +16,19 @@
 <meta name="twitter:card" content="summary_large_image">
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..700&family=Noto+Serif+TC:wght@600..700&display=swap" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..700&family=Noto+Serif+TC:wght@600..700&display=swap"></noscript>
     <style>
+      /* 先用裝置裡的字，網路字型載好再換（上面的 media="print"）。這幾組把系統字的行高和英數寬度調成跟 Noto 差不多，換字時版面不會跳。 */
+      @font-face{font-family:"AH Sans";font-weight:400 500;src:local("PingFangTC-Regular"),local("PingFang TC"),local("NotoSansCJKtc-Regular"),local("Noto Sans CJK TC"),local("Microsoft JhengHei");ascent-override:116%;descent-override:28.8%;line-gap-override:0%}
+      @font-face{font-family:"AH Sans";font-weight:600 900;src:local("PingFangTC-Semibold"),local("NotoSansCJKtc-Bold"),local("Noto Sans CJK TC Bold"),local("Microsoft JhengHei Bold");ascent-override:116%;descent-override:28.8%;line-gap-override:0%}
+      @font-face{font-family:"AH Serif";font-weight:400 500;src:local("STSongti-TC-Regular"),local("Songti TC"),local("NotoSerifCJKtc-Regular"),local("PMingLiU");ascent-override:115.1%;descent-override:28.6%;line-gap-override:0%}
+      @font-face{font-family:"AH Serif";font-weight:600 900;src:local("STSongti-TC-Bold"),local("Songti TC Bold"),local("NotoSerifCJKtc-Bold"),local("PMingLiU");ascent-override:115.1%;descent-override:28.6%;line-gap-override:0%}
+      @font-face{font-family:"AH Sans";font-weight:400 500;src:local("ArialMT"),local("Arial"),local("Roboto"),local("Helvetica");size-adjust:103%;ascent-override:112.6%;descent-override:28.0%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+      @font-face{font-family:"AH Sans";font-weight:600 900;src:local("Arial-BoldMT"),local("Arial Bold"),local("Roboto-Bold"),local("Helvetica-Bold");size-adjust:106%;ascent-override:109.4%;descent-override:27.2%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+      @font-face{font-family:"AH Serif";font-weight:400 500;src:local("TimesNewRomanPSMT"),local("Times New Roman"),local("NotoSerif");size-adjust:113%;ascent-override:101.9%;descent-override:25.3%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+      @font-face{font-family:"AH Serif";font-weight:600 900;src:local("TimesNewRomanPS-BoldMT"),local("Times New Roman Bold"),local("NotoSerif-Bold");size-adjust:116%;ascent-override:99.2%;descent-override:24.7%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+      .like-heart{line-height:24px}
       :root {
         --paper: #f3ede3;
         --paper-deep: #ede3d4;
@@ -32,8 +40,8 @@
         --line-soft: #d9ccb9;
         --shadow: 0 16px 40px rgba(44, 40, 35, 0.12);
         --radius: 18px;
-        --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
-        --font-display: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+        --font-body: "Noto Sans TC", "AH Sans", "PingFang TC", "Microsoft JhengHei", sans-serif;
+        --font-display: "Noto Serif TC", "AH Serif", "Songti TC", "PMingLiU", serif;
       }
 
       * {
@@ -1490,26 +1498,26 @@
     <script src="gift-campaigns.js?v=6252df4f7e13"></script>
     <script src="gift-sidebar.js?v=gift-store-links-20261225-i18n1069c"></script>
     <script src="community-v6.js?v=1226b"></script>
-    <script src="./coop-leaderboard/coop-i18n.js?v=1226i"></script>
+    <script src="./coop-leaderboard/coop-i18n.js?v=1226l"></script>
     <div class="portfolio-shortcuts">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->
-    <a href="agents/" data-i18n="agents_public_entry" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)">Agent 動態</a>
+    <a href="agents/" data-i18n="agents_public_entry" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC','AH Sans',sans-serif;text-decoration:none;backdrop-filter:blur(12px)">Agent 動態</a>
     <a
       href="reports/"
       aria-label="查看 APP 趨勢"
-      style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
+      style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC','AH Sans',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
     >APP 趨勢 <span aria-hidden="true">↗</span></a>
     <a
       href="ops/"
       aria-label="查看營運數據"
-      style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
+      style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC','AH Sans',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
     >營運數據 <span aria-hidden="true">↗</span></a>
     <!-- 管理中樞：入口誰都看得到；頁面本身由伺服器把關，沒登入會先到登入頁、登入後回來，不是管理者會看到「需要管理者帳號」（Hank 2026-11-11） -->
     <a
       href="hub/"
       aria-label="開啟管理中樞（需要管理者帳號）"
       title="需要管理者帳號；沒登入會先到登入頁"
-      style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
+      style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC','AH Sans',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
     >管理中樞 <span aria-hidden="true">↗</span></a>
     </div>
 </body>

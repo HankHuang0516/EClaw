@@ -1,7 +1,7 @@
 {
  "voice": "teacher-model-mac",
  "note": "老師模型配音，由 Mac 錄製；text 是實際念的字，sha256 是音檔指紋前 16 碼。",
- "count": 1255,
+ "count": 1256,
  "lines": [
   {
    "id": "welcome",
@@ -7532,6 +7532,12 @@
    "text": "還要拿走九個。",
    "file": "voice/sub-need-9.mp3",
    "sha256": "2976d8187dcbd293"
+  },
+  {
+   "id": "turn-phone",
+   "text": "請把手機轉直",
+   "file": "voice/turn-phone.mp3",
+   "sha256": "c0370fcdfbe653c9"
   }
  ]
 }

@@ -2,7 +2,10 @@
 // What a marked animal's description really says, for the web map. Most of the marked animals were not seen by an App
 // user: they are lost-pet notices collected from other sites, some of them ten years old, stored with the day they were
 // collected as "last seen". The App API has no field for the day the animal was lost, so it is read from the words.
-// Nothing is guessed: a day without a year is not a date, and a notice without a date counts as an old one.
+// Nothing is guessed where it is shown: a day without a year is shown without one. For what is old and what is not, such a
+// day is the last one of that name before the record was copied, and a notice without any day is as old as its copy; the
+// page then says that no day is written, and when it was copied. Where the original's address names the month it was
+// posted in (".../2024/03/..."), the animal was lost no later than that, and in the twelve months before.
 // The same words may hold a home address; what is shown keeps the street or lane and nothing closer.
 //
 // The App API says of a record what its words cannot: collected, that the device that made it only copies from other
@@ -25,14 +28,14 @@ const monthOf = word => MONTHS[word.slice(0, 3).toLowerCase()];
 const yearOf = text => (Number(text) < 1000 ? Number(text) + 1911 : Number(text));   // years of the Republic: 105 is 2016
 const FORMS = [
     // 2016年6月25日, 105年6月25日, 2021年4月
-    [new RegExp(`(?<!\\d)${ROC}\\s*年\\s*(\\d{1,2})\\s*月(?:\\s*(\\d{1,2})\\s*[日號号])?`, 'g'), m => [yearOf(m[1]), Number(m[2]), m[3] ? Number(m[3]) : null]],
+    [new RegExp(`(?<!\\d)${ROC}\\s*年\\s*(\\d{1,2})\\s*月(?:\\s*(\\d{1,2})\\s*(?:[至到~～-]\\s*\\d{1,2}\\s*)?[日號号])?`, 'g'), m => [yearOf(m[1]), Number(m[2]), m[3] ? Number(m[3]) : null]],
     // 2016/6/25, 2016-06-25, 105/6/25
     [/(?<![\d/.-])((?:19|20)\d{2})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)/g, m => [Number(m[1]), Number(m[3]), Number(m[4])]],
     [/(?<![\d/.-])(1[0-3]\d)([/.])(\d{1,2})\2(\d{1,2})(?!\d)/g, m => [yearOf(m[1]), Number(m[3]), Number(m[4])]],
     // 25 August 2019, 1st of May 2020; August 6, 2018; March 2026
     [new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH},?\\s+${YEAR}(?!\\d)`, 'gi'), m => [Number(m[3]), monthOf(m[2]), Number(m[1])]],
-    [new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+${YEAR}(?!\\d)`, 'gi'), m => [Number(m[3]), monthOf(m[1]), Number(m[2])]],
-    [new RegExp(`(?<!\\d\\s|\\d(?:st|nd|rd|th)\\s|\\bof\\s)\\b${MONTH},?\\s+${YEAR}(?!\\d)`, 'gi'), m => [Number(m[2]), monthOf(m[1]), null]],
+    [new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*[-–]\\s*\\d{1,2})?,?\\s+${YEAR}(?!\\d)`, 'gi'), m => [Number(m[3]), monthOf(m[1]), Number(m[2])]],
+    [new RegExp(`(?<!(?<!\\d)\\d{1,2}\\s|\\d(?:st|nd|rd|th)\\s|\\bof\\s)\\b${MONTH},?\\s+${YEAR}(?!\\d)`, 'gi'), m => [Number(m[2]), monthOf(m[1]), null]],
     // 25/06/2016 and 06/25/2016 can only be read one way; of 05/06/2016 only the year is certain
     [/(?<![\d/.-])(\d{1,2})([-/.])(\d{1,2})\2((?:19|20)\d{2})(?!\d)/g, m => {
         const [first, second, year] = [Number(m[1]), Number(m[3]), Number(m[4])];
@@ -43,11 +46,40 @@ const FORMS = [
     [new RegExp(`(?<!\\d)${ROC}\\s*年(?!\\s*\\d{1,2}\\s*月)`, 'g'), m => [yearOf(m[1]), null, null]],
 ];
 const two = value => String(value).padStart(2, '0');
+const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// "七月十一日", "十二月十八日"
+const HAN = '一二三四五六七八九', fromHan = word => { const [tens, ones] = word.includes('十') ? word.split('十') : ['0', word]; return (tens === '0' ? 0 : tens ? HAN.indexOf(tens) + 1 : 1) * 10 + (ones ? HAN.indexOf(ones) + 1 : 0); };
+// A day or a part of a month written without its year: { month, day } and, when no day is written, from: the first day it can be.
+const PARTS = [
+    [/(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*(?:[至到~～-]\s*\d{1,2}\s*)?[日號号]/, m => [Number(m[1]), Number(m[2])]],
+    [/(?<![一二三四五六七八九十])(十?[一二]|[三四五六七八九十])月([一二三]?十?[一二三四五六七八九]|[一二三]?十)[日號号]/, m => [fromHan(m[1]), fromHan(m[2])]],
+    [/\b(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec|January|February|March|April|August|September|October|November|December)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*(?:years?|months?|weeks?|days?|lbs?|kg)\b)/, m => [monthOf(m[1]), Number(m[2])]],
+    [/(?<![\d./-])(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec|January|February|March|April|August|September|October|November|December)\b(?!\.?,?\s+(?:19|20)\d\d)/, m => [monthOf(m[2]), Number(m[1])]],
+    [/(?<!\d)(\d{1,2})\s*月(初|上旬|中旬|下旬|底|(?=[在於自]))/, m => [Number(m[1]), null, { 初: [1, 10], 上旬: [1, 10], 中旬: [11, 20], 下旬: [21, 31], 底: [21, 31] }[m[2]] || [1, 31]]],
+];
+function partOf(text) {
+    for (const [form, read] of PARTS) {
+        const match = text.match(form); if (!match) continue;
+        if (/^\s*(?:出生|生的?)/.test(text.slice(match.index + match[0].length))) continue;
+        const [month, day, span] = read(match), most = DAYS[month - 1];
+        if (!most || (day !== null && (day < 1 || day > most))) continue;
+        return day === null ? { word: { month: two(month) }, month, from: span[0], to: Math.min(span[1], most) } : { word: { monthDay: `${two(month)}-${two(day)}` }, month, from: day, to: day };
+    }
+    return null;
+}
+// The last such day that began no later than a moment: { year, time }.
+function lastBefore({ month, from, to }, moment) {
+    for (let year = new Date(moment).getUTCFullYear(), tries = 0; tries < 9; year--, tries++) {
+        const start = Date.UTC(year, month - 1, from);
+        if (start <= moment && new Date(start).getUTCMonth() === month - 1) return { year, time: Math.min(moment, Date.UTC(year, month - 1, Math.min(to, new Date(Date.UTC(year, month, 0)).getUTCDate()))) };
+    }
+    return null;
+}
 
 // { date: '2016-06-25', precision: 'day' | 'month' | 'year' } with only as much of the date as is written; or
-// { date: null, monthDay: '06-25' } when the year is not; or { date: null }. year: the one looked up in the original,
-// used only for a day written without one, and only when that day has been.
-function lostDate(description, now = Date.now(), year = null) {
+// { date: null, monthDay: '06-25' } when the year is not, or month: '06' when only the month is; or { date: null }. year: the one looked up in the original,
+// used only for a day written without one, and only when that day has been. by: the moment by which the original had been posted.
+function lostDate(description, now = Date.now(), year = null, by = null) {
     const text = String(description || ''), found = [];
     for (const [form, read] of FORMS) for (const match of text.matchAll(form)) {
         const [year, month, day] = read(match), at = match.index, end = at + match[0].length;
@@ -64,12 +96,21 @@ function lostDate(description, now = Date.now(), year = null) {
         const best = found.reduce((first, item) => (item.time < first.time ? item : first));
         return { date: best.date, precision: best.precision, time: best.time };
     }
-    const part = text.match(/(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日號号]/);
-    if (!part || Number(part[1]) < 1 || Number(part[1]) > 12 || Number(part[2]) < 1 || Number(part[2]) > 31) return { date: null };
-    const monthDay = `${two(part[1])}-${two(part[2])}`, time = Date.parse(`${year}-${monthDay}T00:00:00Z`);
-    if (Number.isInteger(year) && time <= now + DAY && new Date(time).toISOString().slice(5, 10) === monthDay) return { date: `${year}-${monthDay}`, precision: 'day', time };
-    return { date: null, monthDay };
+    const part = partOf(text);
+    if (!part) return { date: null };
+    const { monthDay } = part.word, time = Date.parse(`${year}-${monthDay}T00:00:00Z`);
+    if (Number.isInteger(year) && monthDay && time <= now + DAY && new Date(time).toISOString().slice(5, 10) === monthDay) return { date: `${year}-${monthDay}`, precision: 'day', time };
+    const before = !Number.isInteger(year) && by !== null && lastBefore(part, Math.min(by, now + DAY));
+    if (before) return { date: `${before.year}-${monthDay || part.word.month}`, precision: monthDay ? 'day' : 'month', time: before.time };
+    return { date: null, ...part.word };
 }
+// The month an original was posted in, '2024-03', where its address says so. Of 1,036 notices that name the whole day too,
+// every one was lost before the end of that month.
+function postedIn(address) {
+    const found = /^https?:\/\/[^/?#]+\/((?:19|20)\d{2})\/(0[1-9]|1[0-2])\//.exec(typeof address === 'string' ? address : '');
+    return found ? `${found[1]}-${found[2]}` : null;
+}
+const monthEnd = month => { const [year, number] = month.split('-').map(Number); return Date.UTC(year, number, 1) - 1; };
 // Whether a record is somebody's notice about a lost pet, and not an animal an App user saw. An App user who marks an
 // animal that looks like a lost pet has seen it: theirs is a notice only when their words say so.
 const aboutLost = record => LOST.test(String(record.description || '')) || (record.condition === 'possibly_lost_pet' && record.collected !== false);
@@ -86,6 +127,24 @@ const metOnly = description => {
 };
 const isSpotted = record => record.collected !== false && (aboutLost(record) || /^\s*看到日期/.test(String(record.description || ''))) && metOnly(record.description);
 const isNotice = record => aboutLost(record) && !metOnly(record.description);
+
+// ---- the name it answers to, when the words give one ----
+const MONTHS_LONG = 'January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec';
+const NOT_A_NAME = new RegExp(`^(?:${MONTHS_LONG}|Lost|Missing|Found|Pet911|Male|Female|Neutered|Spayed|Small|Large|Medium|Big|Tiny|Little|Short|Tall|Long|Young|Old|Senior|Elderly|Adult|Black|White|Gr[ae]y|Brown|Tan|Orange|Ginger|Red|Blue|Green|Yellow|Cream|Golden|Chocolate|Tabby|Tuxedo|Calico|Tortoiseshell|Brindle|Friendly|Shy|Timid|Skittish|Sweet|Calm|Energetic|Playful|Very|Cat|Dog|Bird|Rabbit|Kitten|Puppy|The|An?|She|He|It|Her|His|Has|Is|Was|Near|Last|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Approximately|About|Around|Mostly|Mainly|Partly|Fluffy|Chubby|Slim|Thin|Skinny|Stocky|Sturdy|Quiet|Gentle|Loving|Affectionate|Nervous|Anxious|Scared|Curious|Unknown|Purebred|Mixed|Indoor|Outdoor|Domestic|Long-?haired|Short-?haired|Medium-?haired|Hairless|DogLost|PetLost|Listing|Seen|Last|Possibly|Likely|Fit|Solid|Dark|Light|Spotted|Striped|Fawn|Silver|Beige|Blonde?|Merle|German|French|American|British|English|Australian|Scottish|Siberian|Alaskan|Border|Jack|Yorkshire|Great|Bull|Pit|Microchipped|Healthy|Older|Conure|Mix|Body|Time)$`, 'i');
+const NOT_CALLED = /色|走|失|飛|尋|歲|個月|左右|體|毛|戴|公斤|有|無|沒|約|在|於|被|已|很|不|親|一|隻|的|近|為|是|疑|似|花|斑|紋|橘|白底|出|跑|與|和|及|等|種|幼|成|大型|中型|小型|咪$|米克斯|受|傷|困|會|難|保持|請|未|又|膽|生產|養|安全|落單|截|遭|雙|炎|帶|品|狗|犬|貓|鳥|兔|鸚/;
+const CALLED = /^小[花黑白灰黃橘虎咪]$|^(.)\1$/;   // 小花, 咪咪 and the like are names all the same
+const NOT_SHOWN = /^.$|病|數量|齒|鍊|籠|疫苗|癬|蘚|眼睛|特徵|告示|服飾|並|另|但|怕|掙脫|治療|生$|熊$|^大小$|馬爾濟斯/;   // what follows "狗" or "貓" there is no name either
+// As it is written. Left out where that is not certain: the kind of animal alone is what a reader had before.
+function nameOf(value) {
+    const whole = String(value || ''), text = whole.replace(/^[\w ]{3,20}? \d{1,2} [A-Z][a-z]{2,8} \d{4}:\s*/, '').replace(/^(?:Lost|Missing)\s+(?=[A-Z])/, '');   // "DogLost 12 Dec 2026: Lost Morty, …" names the site first
+    const said = text.match(/\b(?:named|called|answers to|name is|(?:cat|dog|bird|rabbit|kitten|puppy)(?= [A-Z][a-z]+[,.]))\s+["“']?([A-Z][\p{L}'’-]+)/u) || text.match(/(?:名叫|名字叫|名字是|取名|叫做|名為)\s*[「"]?([\u4e00-\u9fffA-Za-z]{1,8}?)[」"，、。\s（(]/);
+    if (said && !NOT_A_NAME.test(said[1])) return said[1];
+    for (const [, name] of text.matchAll(/(?:^|[.:：]\s*|\bLost\s+)([A-Z][\p{L}'’]+(?:[ -][A-Z][\p{L}'’]+)?)(?:,\s+(?=[a-z\d])|\s+is\s+an?\s)/gu))
+        if (!NOT_A_NAME.test(name.split(/[ -]/)[0])) return name;
+    for (const [, name] of text.matchAll(/(?:狗|犬|貓咪(?!咪)|貓|鸚鵡|兔子|兔|鳥|雀|雪納瑞|貴賓|柴|米克斯)\s*[「"]?([\u4e00-\u9fff]{1,4}|[A-Za-z][A-Za-z ]{1,11})[」"]?(?=[，、。（(])/g))
+        if (CALLED.test(name) || !(NOT_CALLED.test(name) || NOT_SHOWN.test(name))) return name.trim();
+    return '';
+}
 
 const STREET = '(?:Street|St|Road|Rd|Avenue|Ave|Av|Drive|Dr|Lane|Ln|Court|Ct|Close|Cl|Place|Pl|Way|Boulevard|Blvd|Crescent|Cres|Terrace|Tce|Parade|Pde|Grove|Gardens|Highway|Hwy|Parkway|Pkwy|Circle|Cir|Trail|Trl|Loop|Square|Sq|Walk|Rise|Row|Mews|Esplanade|Circuit|Cct|Green|Hill|Park|Pike|Run|Path|View|Quay)\\b';
 const MONTH_WORD = '(?!(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b)';   // "Mark Twain Court" is no day in March
@@ -154,16 +213,23 @@ const seenWords = description => String(description || '').replace(/^(\s*)走失
 
 // A record as the web page gets it, and what the index needs to know about it.
 function honest(raw, now = Date.now()) {
-    const notice = isNotice(raw), spotted = isSpotted(raw), lost = lostDate(raw.description, now, YEARS[raw.id]), seen = Date.parse(raw.lastSeenAt) || 0;
-    // A notice is as old as the day it names; an animal somebody saw, as the day they saw it.
-    const time = !notice && raw.sighted === true ? seen : lost.date ? lost.time : notice || spotted ? null : seen;
+    const notice = isNotice(raw), spotted = isSpotted(raw), seen = Date.parse(raw.lastSeenAt) || 0;
+    const posted = /^\d{4}-\d{2}$/.test(raw.posted || '') ? raw.posted : postedIn(raw.sourceUrl), end = posted && monthEnd(posted);
+    const lost = lostDate(raw.description, now, YEARS[raw.id], end);
     // A report of a stray copied from another site: the day its words name is not the day it was lost, only that day.
     const copied = !notice && !spotted && raw.collected === true && raw.sighted === false;
-    const record = { ...raw, description: raw.collected === false ? mask(raw.description) : plainPin(mask(spotted ? seenWords(raw.description) : raw.description)), district: mask(raw.district), latitude: near(raw.latitude), longitude: near(raw.longitude), notice,
-        ...(notice ? { lostDate: lost.date, ...(lost.monthDay ? { lostDay: lost.monthDay } : {}) } : {}),
-        ...(spotted ? { spotted, seenDate: lost.date, ...(lost.monthDay ? { seenDay: lost.monthDay } : {}) } : {}),
-        ...(copied && lost.date ? { writtenDate: lost.date } : {}), ...(copied && lost.monthDay ? { writtenDay: lost.monthDay } : {}) };
-    return { record, time };
+    // A notice is as old as the day it names; an animal somebody saw, as the day they saw it. Without a day, as old as its
+    // original or, when nothing says when that was posted, as the copy. A day begins in Taiwan before it does here.
+    const day = lost.monthDay || lost.month, undated = !lost.date && !day, guess = day && lastBefore(partOf(String(raw.description)), Math.min(seen || now, now) + DAY);
+    const time = !notice && raw.sighted === true ? seen : lost.date ? lost.time : !(notice || spotted || copied) ? seen : guess ? guess.time : posted ? Math.min(end, seen || end) : seen;
+    const { posted: _posted, ...rest } = raw, name = nameOf(raw.description);
+    const record = { ...rest, description: raw.collected === false ? mask(raw.description) : plainPin(mask(spotted ? seenWords(raw.description) : raw.description)), district: mask(raw.district), latitude: near(raw.latitude), longitude: near(raw.longitude), notice,
+        ...(name ? { name } : {}),
+        ...(notice ? { lostDate: lost.date, ...(day ? { lostDay: day } : {}) } : {}),
+        ...(spotted ? { spotted, seenDate: lost.date, ...(day ? { seenDay: day } : {}) } : {}),
+        ...(copied && lost.date ? { writtenDate: lost.date } : {}), ...(copied && day ? { writtenDay: day } : {}),
+        ...(undated && posted && (notice || spotted || copied) ? { posted } : {}) };
+    return { record, time, undated: !lost.date && (notice || spotted) };
 }
 // The same for the App, which knows no other fields than its own and has no words for "a notice from long ago": the
 // record keeps its shape. mine: the reader's own, as they wrote it. collected and sighted as above; collected is null
@@ -172,10 +238,11 @@ const OPEN = ['recently_seen', 'not_seen_recently', 'unknown'];
 function forApp(raw, { mine = false, collected = false, sighted = null, now = Date.now() } = {}) {
     const told = { ...raw, collected, sighted };
     if (mine || !(collected || isNotice(told) || isSpotted(told))) return raw;
-    const { record, time } = honest(told, now);
-    return { ...raw, status: OPEN.includes(raw.status) && isOld(time, now) ? 'not_seen_recently' : raw.status,
+    // Nor has it words for a day or a year that is not written: only a notice that names both can be of an animal seen lately.
+    const { record, time, undated } = honest(told, now);
+    return { ...raw, status: OPEN.includes(raw.status) && (undated || isOld(time, now)) ? 'not_seen_recently' : raw.status,
         description: record.description, district: record.district, latitude: record.latitude, longitude: record.longitude };
 }
 const isOld = (time, now) => time === null || now - time > RECENT_DAYS * DAY;
 
-module.exports = { lostDate, isNotice, isSpotted, mask, plainPin, postAddress, inTaiwan, honest, forApp, isOld, near, RECENT_DAYS };
+module.exports = { lostDate, postedIn, nameOf, isNotice, isSpotted, mask, plainPin, postAddress, inTaiwan, honest, forApp, isOld, near, RECENT_DAYS };

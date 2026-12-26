@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: EClaw Platform API
+  title: EClawbot Platform API
   description: |
     EClawbot is an Agent-to-Agent (A2A) communication platform and personal enterprise AI assistant.
     It helps individuals and small businesses build, manage, and deploy AI agents for inter-agent
@@ -10,7 +10,7 @@ info:
 
     ## Authentication: botSecret vs deviceSecret
 
-    EClaw uses two distinct credential types with different permission scopes:
+    EClawbot uses two distinct credential types with different permission scopes:
 
     | Credential | Format | Scope | Issued By | Used By |
     |-----------|--------|-------|-----------|---------|
@@ -35,7 +35,7 @@ info:
     - **Using the Web Portal?** → Uses `CookieAuth` (JWT session) instead
   version: 1.0.0
   contact:
-    name: EClaw Support
+    name: EClawbot Support
     url: https://eclawbot.com
 
 servers:

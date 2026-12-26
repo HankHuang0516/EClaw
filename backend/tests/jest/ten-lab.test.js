@@ -322,6 +322,19 @@ describe('ten-lab 返回與進度', () => {
     expect(asked).toEqual([when]); expect(css).toContain(`@media${when}{`); expect(css).toContain('.rotate{display:none}');
     expect(fs.readFileSync(path.join(dir, 'index.html'), 'utf8')).toContain('<h2 id="rotateTitle">請把手機轉直</h2>');
   });
+  test('手機橫放念一次「請把手機轉直」，按「點我聽」再念；橫著時不念別的，轉直後照常', () => {
+    let turned; const lying = { matches: false, addEventListener: (_type, fn) => { turned = fn; } };
+    const tab = visit(openTab({ ids, now: () => clock, globals: { matchMedia: () => lying } }));
+    tab.get('startBtn').click(); settle(tab); tab.spoken.length = 0;
+    lying.matches = true; turned(); settle(tab); expect(tab.spoken).toEqual(['turn-phone']);
+    tab.get('rotateSay').click(); settle(tab); expect(tab.spoken).toEqual(['turn-phone', 'turn-phone']);
+    tab.get('hintBtn').click(); settle(tab); expect(tab.spoken).toHaveLength(2);
+    lying.matches = false; turned(); settle(tab); expect(tab.spoken).toHaveLength(2);
+    tab.get('listenBtn').click(); settle(tab); expect(tab.spoken[2]).toBe('listen');
+    const flat = { matches: true, addEventListener() {} }; // 一打開就是橫的：先念這句，歡迎詞等轉直後第一次點
+    const opened = visit(openTab({ ids, now: () => clock, globals: { matchMedia: () => flat } })); settle(opened);
+    expect(opened.spoken).toEqual(['turn-phone']);
+  });
   test('平板直放：內容放寬到 760，圓點和按鈕一起放大', () => {
     const css = fs.readFileSync(path.join(dir, 'ten-lab.css'), 'utf8');
     const tablet = css.slice(css.indexOf('@media(min-width:700px) and (min-height:900px) and (orientation:portrait){'));
@@ -556,7 +569,7 @@ describe('ten-lab 返回與進度', () => {
     expect(lit(second)).toEqual([8, 9]);
   });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1226g"'); expect(html).toContain('ten-lab.css?v=1226d"');
+    expect(html).toContain('ten-lab.js?v=1226h"'); expect(html).toContain('ten-lab.css?v=1226e"');
   });
 });
 
