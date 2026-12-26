@@ -60,6 +60,9 @@ describe('Anthill portfolio icon and card regression', () => {
       ["  const t = (s) => (window.CoopI18n ? window.CoopI18n.t(s) : s); // #1069 i18n\n", ""],
       [/ {4}\/\/ The web version is an action of its own;.*\n.*'official-site-link'.*\n {4}else if \(card/, "    if (card"],
       ["['web', '網頁版'], ", ''], ['展開四項明細', '展開三項明細'],
+      // 12/26: numbers follow the page language instead of always zh-TW.
+      ["new Intl.NumberFormat(window.CoopI18n?.locale || 'zh-TW').format(value)", 'format.format(value)'],
+      ["  let catalog = window.AIHANK_APP_CATALOG", "  const format = new Intl.NumberFormat('zh-TW');\n  let catalog = window.AIHANK_APP_CATALOG"],
     ]) { expect(script.replace(now, before)).not.toBe(script); script = script.replace(now, before); }
     expect(crypto.createHash('sha256').update(script).digest('hex'))
       .toBe('54f415bce42aa24f59ebafb06ee640a983568c61ed2cc5a13309aef6fe40b3c7');

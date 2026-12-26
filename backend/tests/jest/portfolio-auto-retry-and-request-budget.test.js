@@ -38,8 +38,8 @@ function page() {
     return { document, written, element, fire: type => [...(listeners[type] || [])].forEach(run => run()), listen, unlisten };
 }
 
-function run(file, stage, fetch) {
-    const window = { document: stage.document, addEventListener: stage.listen, removeEventListener: stage.unlisten, innerWidth: 1280, matchMedia: () => ({ matches: false }) };
+function run(file, stage, fetch, i18n) {
+    const window = { CoopI18n: i18n, document: stage.document, addEventListener: stage.listen, removeEventListener: stage.unlisten, innerWidth: 1280, matchMedia: () => ({ matches: false }) };
     vm.runInNewContext(fs.readFileSync(path.join(root, file), 'utf8'), {
         window, document: stage.document, fetch, URL, Map, Set, Date, Intl, Number, Math, JSON, Promise, console, encodeURIComponent, navigator: {},
         setTimeout, clearTimeout, setInterval, clearInterval, AbortSignal: {}, ResizeObserver: class { observe() {} disconnect() {} },
@@ -55,7 +55,7 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 describe('作品集首頁的喜歡數與留言數', () => {
-    function home(answer) {
+    function home(answer, i18n) {
         const stage = page(), calls = [];
         const cards = catalog.apps.map(app => {
             const card = stage.element('article'), heading = stage.element('h3');
@@ -63,9 +63,9 @@ describe('作品集首頁的喜歡數與留言數', () => {
             return { app, card, heading };
         });
         stage.document.querySelectorAll = selector => (selector === 'h3' ? cards.map(card => card.heading) : []);
-        run('community-v6.js', stage, async (url, options = {}) => { calls.push((options.method || 'GET') + ' ' + url); return answer(url); });
+        run('community-v6.js', stage, async (url, options = {}) => { calls.push((options.method || 'GET') + ' ' + url); return answer(url); }, i18n);
         const section = id => cards.find(card => card.app.communityId === id).card.children.at(-1);
-        return { stage, calls, toggle: id => section(id).children[0].children[1], likes: id => section(id).children[0].children[0].querySelector('.like-count') };
+        return { stage, calls, comments: id => section(id).children[1].children[1].children, toggle: id => section(id).children[0].children[1], likes: id => section(id).children[0].children[0].querySelector('.like-count') };
     }
     const apps = Object.fromEntries(catalog.apps.map((app, index) => [app.communityId, { likeCount: index, liked: false, commentCount: index + 1 }]));
     const single = { success: true, likeCount: 9, liked: true, commentCount: 1, comments: [{ nickname: 'A', content: 'hi', createdAt: '2026-12-25T00:00:00Z' }], nextCursor: null };
@@ -83,6 +83,23 @@ describe('作品集首頁的喜歡數與留言數', () => {
         await jest.advanceTimersByTimeAsync(0);
         expect(calls.slice(1)).toEqual(['GET /api/app-portfolio/apps/stray-map/community?visitorId=test-visitor-0001']);
         expect(likes('stray-map').textContent).toBe('9');
+    });
+
+    test('留言時間照頁面語言寫；已經打開的留言，換語言時跟著變', async () => {
+        const i18n = { t: text => text, locale: 'en-u-ca-gregory-nu-latn' };
+        const { stage, comments, toggle } = home(url => good(url.includes('/apps/') ? single : { success: true, apps }), i18n);
+        toggle('stray-map').fire('click');
+        await jest.advanceTimersByTimeAsync(0);
+        const time = comments('stray-map')[0].children[0].children[1];
+        expect(time.textContent).toMatch(/^Dec \d+, 2026/);
+        const cards = stage.document.querySelectorAll;
+        stage.document.querySelectorAll = selector => (selector === '.comment-meta time' ? [time] : cards(selector));
+        i18n.locale = 'de-u-ca-gregory-nu-latn';
+        stage.fire('coop-lang-change');
+        expect(time.textContent).toMatch(/^\d+\.12\.2026/);
+        delete i18n.locale; // 舊的語言檔還在快取裡：照原本的繁體中文
+        stage.fire('coop-lang-change');
+        expect(time.textContent).toMatch(/^2026年12月/);
     });
 
     test('擋 30 秒再放行：不重整也會出現數字，擋著的時候不寫成 0，也不會變成二十幾個請求', async () => {
