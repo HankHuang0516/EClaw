@@ -565,3 +565,32 @@ describe('#1080 cache-busting versions and desktop divider', () => {
     expect(base[0]).not.toContain('border-top');
   });
 });
+
+
+describe('#1087 portfolio language switcher sits on the title row', () => {
+  test('hero fallback is corner-positioned, not a whole row of its own', () => {
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    expect(engine).toContain('.coop-lang-row{display:contents}');
+    expect(engine).toContain('.coop-lang-row .coop-lang-switch{position:absolute;top:0;inset-inline-end:0;z-index:5}');
+    expect(engine).toContain('.hero.coop-lang-hero{position:relative}');
+    expect(engine).toContain("classList.add('coop-lang-hero')");
+    /* The pre-#1087 whole-row rule must be gone. */
+    expect(engine).not.toContain('.coop-lang-row{display:flex;margin:10px 0 2px}');
+    /* Title keeps clear of the corner switcher in every language. */
+    expect(engine).toContain('.hero.coop-lang-hero h1{padding-inline-end:110px}');
+    /* Wide layout: switcher lifted clear of the right-hand stats card. */
+    expect(engine).toContain('@media (min-width:900px){.coop-lang-row .coop-lang-switch{top:-22px}}');
+    expect(engine).toContain('@media (min-width:601px) and (max-width:899px){.coop-lang-row .coop-lang-switch{top:-12px}}');
+  });
+
+  test('coop-i18n.js ?v= bumped past the pre-#1087 version on all pages', () => {
+    const versionOf = (html) => html.match(/coop-i18n\.js\?v=([A-Za-z0-9]+)/)[1];
+    const versions = [
+      read(path.join(COOP, 'index.html')),
+      read(path.join(COOP, 'rules', 'index.html')),
+      read(path.join(PUB, 'index.html')),
+    ].map(versionOf);
+    expect(new Set(versions).size).toBe(1);
+    expect(versions[0]).not.toBe('1226b');
+  });
+});
