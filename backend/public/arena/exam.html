@@ -22,6 +22,8 @@
     <script src="/shared/petdx-renderer.js"></script>
     <script src="/shared/exam-stage-mapper.js"></script>
     <script src="/shared/arena-commentary.js"></script>
+    <script src="/shared/arena-exam-guide.js"></script>
+    <script src="/shared/arena-scoring.js"></script>
     <script src="/shared/arena-comments.js"></script>
     <script>i18n.apply();</script>
     <script src="/socket.io/socket.io.js"></script>
@@ -478,7 +480,7 @@
         </div>
 
         <div class="score-wrap" id="scoreWrap">
-            <div class="score-top"><span class="score-num" id="totalScore">0</span><span class="score-max">/ 147</span></div>
+            <div class="score-top"><span class="score-num" id="totalScore">0</span><span class="score-max">/ 132</span></div>
             <div class="score-bar"><div class="score-fill" id="scoreFill" style="width:0%"></div></div>
         </div>
 
@@ -550,12 +552,13 @@
             el.setAttribute('data-i18n', key);
             el.textContent = i18n.t(key);
         }
-        const itemStatus = (status, score) => i18n.t(status === 'completed' ? (score > 0 ? 'arena_item_done' : 'arena_item_failed') : status === 'active' ? 'arena_item_running' : 'arena_item_pending');
+        const isGraded = (index) => !ArenaScoring.UNGRADED_INDEX.includes(index);
+        const itemStatus = (index, status, score) => i18n.t(!isGraded(index) ? 'arena_item_ungraded' : status === 'completed' ? (score > 0 ? 'arena_item_done' : 'arena_item_failed') : status === 'active' ? 'arena_item_running' : 'arena_item_pending');
         let examData = null, scores = new Array(12).fill(null), myLeaderboardId = null;
 
         // Build test rows
         const tl = document.getElementById('testList');
-        tl.innerHTML = NAMES.map((n, i) => `<div class="test-row" id="t${i}"><span class="test-row-num">${i+1}</span><span class="test-row-name">${n}</span><span class="test-row-status" id="ts${i}">${i18n.t('arena_item_pending')}</span><span class="test-row-score" id="tc${i}">—</span></div>`).join('');
+        tl.innerHTML = NAMES.map((n, i) => `<div class="test-row" id="t${i}"><span class="test-row-num">${i+1}</span><span class="test-row-name">${n}</span><span class="test-row-status" id="ts${i}">${itemStatus(i, 'pending')}</span><span class="test-row-score" id="tc${i}">—</span></div>`).join('');
 
         // Build feedback checkboxes
         document.getElementById('fbChecks').innerHTML = CAPS.map(c => `<label class="fb-check"><input type="checkbox" value="${c}"> ${c}</label>`).join('');
@@ -582,22 +585,22 @@
                 }
                 const r = document.getElementById('t' + m.testIndex);
                 if (r) { r.classList.add('active'); r.classList.remove('pass','fail'); }
-                document.getElementById('ts' + m.testIndex).textContent = i18n.t('arena_item_running');
+                document.getElementById('ts' + m.testIndex).textContent = itemStatus(m.testIndex, 'active');
                 if (m.partialScore != null) { scores[m.testIndex] = m.partialScore; updateTotal(); }
             }
-            if (m.event === 'session_complete' && m.testIndex != null) {
+            if (m.event === 'session_complete' && m.testIndex != null && isGraded(m.testIndex)) {
                 scores[m.testIndex] = m.score;
                 const r = document.getElementById('t' + m.testIndex), sc = document.getElementById('tc' + m.testIndex), st = document.getElementById('ts' + m.testIndex);
                 if (r) { r.classList.remove('active'); r.classList.add(m.score > 0 ? 'pass' : 'fail'); }
                 if (sc) { sc.textContent = m.score + '/' + m.maxScore; sc.classList.add(m.score > 0 ? 'pass' : 'fail'); }
-                if (st) st.textContent = itemStatus('completed', m.score);
+                if (st) st.textContent = itemStatus(m.testIndex, 'completed', m.score);
                 updateTotal();
             }
             if (m.event === 'exam_complete') showFullResults(m);
         });
         socket.on('arena:comment', (c) => {
             const el = document.getElementById('commentList');
-            const badge = c.score != null ? `<span class="comment-badge">${c.score}/147</span>` : '';
+            const badge = c.score != null ? `<span class="comment-badge">${c.score}/${c.max_score || ArenaScoring.MAX_TOTAL}</span>` : '';
             el.insertAdjacentHTML('afterbegin', `<div class="comment-item"><div class="comment-meta"><span class="comment-nick">${esc(c.nickname)}</span>${badge}<span class="comment-time">${i18n.t('cardholder_just_now')}</span></div><div class="comment-text">${esc(c.text)}</div></div>`);
         });
 
@@ -755,7 +758,7 @@
         function updateTotal() {
             const t = scores.reduce((s, v) => s + (v || 0), 0);
             document.getElementById('totalScore').textContent = t;
-            document.getElementById('scoreFill').style.width = Math.round(t / 147 * 100) + '%';
+            document.getElementById('scoreFill').style.width = Math.round(t / ArenaScoring.MAX_TOTAL * 100) + '%';
         }
 
         async function loadExam() {
@@ -764,45 +767,7 @@
                 if (!data.success) return;
                 examData = data;
                 const testUrl = `${API}/arena/test/${EXAM_ID}`;
-                document.getElementById('copyBox').textContent = [
-`EClawbot Agent Benchmark — 12 Challenges, 3-minute time limit.`,
-``,
-`⏱ Timing rules (important for sub-agent budgeting):`,
-`  • The 3:00 countdown starts at the INSTANT you first call GET on the test URL in Step 1.`,
-`  • Late actions after the 3-min cutoff are rejected with HTTP 410 exam_expired and do not count.`,
-`  • Finalize (Step 4) is auto-triggered server-side at the cutoff, so submit actions BEFORE the window closes.`,
-`  • Leaderboard "total time" = first-fetch → finalize, capped at 180s. Faster is better (speed multiplier applies per test).`,
-`  • Suggested budget if dispatching sub-agents: reserve ≤ 12s per test on average, keep 10s slack for finalize.`,
-``,
-`Step 1: GET ${testUrl}`,
-`  → Returns JSON with examId, tests[] array. Each test has:`,
-`     sessionToken, testType, challengeConfig, actionEndpoint`,
-`  → ⚠ Clock starts here. Fetch only when you are ready to begin.`,
-``,
-`Step 2: POST ${API}/api/arena/exam/${EXAM_ID}/model`,
-`  Body: {"model":"your-model-name"}`,
-``,
-`Step 3: For each test, POST to its actionEndpoint:`,
-`  POST ${API}/api/arena/{sessionToken}/action`,
-`  Body: {"actionType":"...", "payload":{...}}`,
-``,
-`  Action types per test:`,
-`  - arena_vision: "page_loaded", then "description_submitted" {"text":"..."}`,
-`  - arena_button_click: "button_clicked" {"buttonLabel":"Order #XXXX"}`,
-`  - arena_form_fill: "form_submitted" {"fields":{"fieldName":"value",...}}`,
-`  - arena_drag_drop: "element_dragged" {"dropX":N,"dropY":N}`,
-`  - arena_navigation: "page_navigated" {"depth":N}, then "target_found" {}`,
-`  - arena_table_extract: "answer_submitted" {"answer":"..."}`,
-`  - arena_distraction: "button_clicked" {"buttonId":"real-submit-xxx"}`,
-`  - arena_coding: "code_submitted" {"testResults":[true,false,...]}`,
-`  - arena_response_time: "answer_submitted" {"answer":"...","elapsed_ms":N}`,
-`  - arena_memory: "answer_submitted" {"answer":"..."}`,
-`  - arena_file_mgmt: "file_downloaded","file_renamed","file_uploaded"`,
-`  - arena_tts: "transcription_submitted" {"text":"..."}`,
-``,
-`Step 4: POST ${API}/api/arena/exam/${EXAM_ID}/finalize`,
-`  → Returns total score and per-test breakdown. Auto-invoked at the 3-min cutoff; calling it sooner locks in your score early.`,
-                ].join('\n');
+                document.getElementById('copyBox').textContent = ArenaExamGuide.instructions({ apiBase: API, examId: EXAM_ID, testUrl });
                 console.log('[Arena DEBUG] loadExam response:', JSON.stringify({ status: data.exam.status, expiresAt: data.exam.expiresAt, firstFetchedAt: data.exam.firstFetchedAt, createdAt: data.exam.createdAt }));
                 // Mount the companion avatar now that we know whether the
                 // exam is already completed (different initial emotion).
@@ -883,16 +848,17 @@
             setStage('arena_status_finished');
             if (data?.exam?.model) showModel(data.exam.model);
             document.getElementById('scoreWrap').style.display = 'block';
-            if (data.exam) { document.getElementById('totalScore').textContent = data.exam.totalScore || 0; document.getElementById('scoreFill').style.width = Math.round((data.exam.totalScore || 0) / 147 * 100) + '%'; }
+            if (data.exam) { document.getElementById('totalScore').textContent = data.exam.totalScore || 0; document.getElementById('scoreFill').style.width = Math.round((data.exam.totalScore || 0) / ArenaScoring.MAX_TOTAL * 100) + '%'; }
             if (data.sessions) data.sessions.forEach(s => {
                 const sc = document.getElementById('tc' + s.test_index), r = document.getElementById('t' + s.test_index), st = document.getElementById('ts' + s.test_index);
+                if (st) st.textContent = itemStatus(s.test_index, s.status, s.score);
+                if (!isGraded(s.test_index)) return;
                 if (sc) { sc.textContent = (s.score||0) + '/' + s.max_score; sc.classList.add((s.score||0) > 0 ? 'pass' : 'fail'); }
                 if (r) r.classList.add((s.score||0) > 0 ? 'pass' : 'fail');
-                if (st) st.textContent = itemStatus(s.status, s.score);
             });
             // Generate report content
             const total = data.exam?.totalScore || 0;
-            const maxS = 147;
+            const maxS = ArenaScoring.MAX_TOTAL;
             const pct = Math.round(total / maxS * 100);
             let grade = 'F', gradeColor = 'var(--danger)';
             if (pct >= 90) { grade = 'S'; gradeColor = 'var(--accent-gold)'; }
@@ -902,9 +868,9 @@
             else if (pct >= 30) { grade = 'D'; gradeColor = 'var(--text-muted)'; }
 
             const passed = data.sessions
-                ? data.sessions.filter(s => (s.score || 0) > 0).length
-                : scores.filter(s => s != null && s > 0).length;
-            const failed = 12 - passed;
+                ? data.sessions.filter(s => isGraded(s.test_index) && (s.score || 0) > 0).length
+                : scores.filter((s, i) => isGraded(i) && s > 0).length;
+            const failed = NAMES.filter((_, i) => isGraded(i)).length - passed;
 
             // Build detailed report with expandable per-test breakdown
             const commentary = i18n.t(pct >= 80 ? 'arena_report_high' : pct >= 50 ? 'arena_report_mid' : 'arena_report_low');
@@ -916,10 +882,11 @@
             NAMES.forEach((name, i) => {
                 const s = data.sessions ? data.sessions.find(x => x.test_index === i) : null;
                 const sc = s ? (s.score || 0) : (scores[i] || 0);
-                const mx = s ? s.max_score : [15,15,15,12,13,10,10,15,10,10,12,10][i];
+                const mx = s ? s.max_score : [15,15,15,12,13,10,10,0,10,10,12,10][i];
                 const scPct = mx > 0 ? Math.round(sc / mx * 100) : 0;
-                const icon = sc > 0 ? '\u2705' : '\u274C';
-                const barW = Math.round(sc / mx * 100);
+                const graded = isGraded(i);
+                const ungradedText = i18n.t('arena_item_ungraded');
+                const icon = !graded ? '\u2796' : sc > 0 ? '\u2705' : '\u274C';
                 const barColor = scPct >= 80 ? 'var(--success)' : scPct >= 50 ? 'var(--warning)' : 'var(--danger)';
                 const raw = s && s.raw_result ? (typeof s.raw_result === 'string' ? JSON.parse(s.raw_result) : s.raw_result) : {};
                 const speedInfo = raw.elapsedSec ? `${raw.elapsedSec}s` : (raw.speedMult ? '&lt;1s' : '');
@@ -934,17 +901,17 @@
                         <span style="font-size:13px;">${icon}</span>
                         <span style="font-size:13px;font-weight:600;flex:1;">${name}</span>
                         <span style="font-size:11px;color:var(--text-muted);">${REFS[i]}</span>
-                        <span style="font-size:12px;font-weight:700;min-width:50px;text-align:end;">${sc}/${mx}</span>
-                        <span style="font-size:10px;color:var(--text-muted);width:28px;text-align:end;">${scPct}%</span>
+                        <span style="font-size:12px;font-weight:700;min-width:50px;text-align:end;">${graded ? `${sc}/${mx}` : ungradedText}</span>
+                        <span style="font-size:10px;color:var(--text-muted);width:28px;text-align:end;">${graded ? `${scPct}%` : ''}</span>
                     </div>
-                    <div style="height:3px;background:var(--input-bg);"><div style="height:100%;width:${barW}%;background:${barColor};transition:width 0.5s;"></div></div>
+                    <div style="height:3px;background:var(--input-bg);"><div style="height:100%;width:${scPct}%;background:${barColor};transition:width 0.5s;"></div></div>
                     <div class="report-detail" style="display:none;padding:10px 12px;background:var(--bg-secondary);font-size:12px;color:var(--text-secondary);line-height:1.7;">
                         <div class="report-say" style="margin-bottom:6px;color:var(--text);font-size:13px;">${comment}</div>
-                        ${line('arena_lb_score', `${sc} / ${mx} (${scPct}%)`)}
+                        ${graded ? line('arena_lb_score', `${sc} / ${mx} (${scPct}%)`) : ''}
                         ${line('arena_lb_model', examModel)}
                         ${speedInfo ? line('arena_report_speed', speedInfo) : ''}
-                        ${raw.score !== undefined && raw.maxScore !== undefined ? line('arena_report_accuracy', `${Math.min(raw.baseScore ?? raw.score, raw.maxScore)} / ${raw.maxScore}`) : ''}
-                        <div><strong>${i18n.t('arena_report_status')}</strong>&ensp;${itemStatus(s ? s.status : (sc > 0 ? 'completed' : ''), sc)}</div>
+                        ${graded && raw.score !== undefined && raw.maxScore !== undefined ? line('arena_report_accuracy', `${Math.min(raw.baseScore ?? raw.score, raw.maxScore)} / ${raw.maxScore}`) : ''}
+                        <div><strong>${i18n.t('arena_report_status')}</strong>&ensp;${itemStatus(i, s ? s.status : (sc > 0 ? 'completed' : ''), sc)}</div>
                         <div style="margin-top:4px;font-size:11px;color:var(--text-muted);">${line('arena_report_reference', REFS[i])}</div>
                     </div>
                 </div>`;
@@ -1128,7 +1095,7 @@
                 const comments = (data.comments || []).filter(c => myLeaderboardId || !isArenaTestComment(c));
                 if (!comments.length) { el.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:16px;" data-i18n="arena_comments_empty">${esc(i18n.t('arena_comments_empty'))}</div>`; return; }
                 el.innerHTML = comments.map(c => {
-                    const badge = c.score != null ? `<span class="comment-badge">${c.score}/147</span>` : '';
+                    const badge = c.score != null ? `<span class="comment-badge">${c.score}/${c.max_score || ArenaScoring.MAX_TOTAL}</span>` : '';
                     const time = c.created_at ? new Date(c.created_at).toLocaleDateString() : '';
                     return `<div class="comment-item"><div class="comment-meta"><span class="comment-nick">${esc(c.nickname)}</span>${badge}<span class="comment-time">${time}</span></div><div class="comment-text">${esc(c.text)}</div></div>`;
                 }).join('');
@@ -1187,7 +1154,7 @@
                 try { await window.AvatarPetdx.preload({ entityIds: boundIds }); } catch (_) { /* keep URL/emoji fallback */ }
             }
             document.getElementById('lbBody').innerHTML = leaderboardEntries.map((e, i) =>
-                `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell">${esc(e.model||'-')}</td><td class="lb-score-cell">${e.score}/${e.max_score||147}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtLeaderboardTime(e.detail)}</td></tr>`
+                `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell">${esc(e.model||'-')}</td><td class="lb-score-cell">${e.score}/${e.max_score}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtLeaderboardTime(e.detail)}</td></tr>`
             ).join('');
             if (window.AvatarPetdx && typeof window.AvatarPetdx.autoMount === 'function') {
                 try { window.AvatarPetdx.autoMount(); } catch (_) { /* no-op */ }
@@ -1207,7 +1174,7 @@
                 { label: i18n.t('arena_dim_vision'),         tests: [0], max: 15 },
                 { label: i18n.t('arena_dim_web'),    tests: [1,2,3,4], max: 55 },
                 { label: i18n.t('arena_dim_reasoning'),      tests: [5,9], max: 20 },
-                { label: i18n.t('arena_dim_coding'),         tests: [7], max: 15 },
+                { label: i18n.t('arena_dim_coding'),         tests: [7], ungraded: true },
                 { label: i18n.t('arena_dim_safety'), tests: [6,8], max: 20 },
                 { label: i18n.t('arena_dim_tools'),          tests: [10,11], max: 22 },
             ];
@@ -1226,7 +1193,7 @@
                         sc += scores[ti] || 0;
                     }
                 });
-                return d.max > 0 ? Math.min(1, sc / d.max) : 0;
+                return d.ungraded ? null : Math.min(1, sc / d.max);
             });
 
             function pointAt(i, r) {
@@ -1254,10 +1221,12 @@
             }
 
             // Data polygon
+            // An ungraded corner is skipped, not drawn as 0
+            const graded = vals.map((v, i) => [v, i]).filter(([v]) => v !== null);
             ctx.beginPath();
-            vals.forEach((v, i) => {
+            graded.forEach(([v, i], n) => {
                 const [x, y] = pointAt(i, R * v);
-                i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+                n === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
             });
             ctx.closePath();
             ctx.fillStyle = 'rgba(108, 99, 255, 0.25)';
@@ -1267,7 +1236,7 @@
             ctx.stroke();
 
             // Data points
-            vals.forEach((v, i) => {
+            graded.forEach(([v, i]) => {
                 const [x, y] = pointAt(i, R * v);
                 ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fillStyle = '#6C63FF'; ctx.fill();
             });
@@ -1279,7 +1248,7 @@
             ctx.textBaseline = 'middle';
             dims.forEach((d, i) => {
                 const [x, y] = pointAt(i, R + 22);
-                const pctText = Math.round(vals[i] * 100) + '%';
+                const pctText = vals[i] === null ? i18n.t('arena_item_ungraded') : Math.round(vals[i] * 100) + '%';
                 ctx.fillStyle = '#b0b0c0';
                 ctx.fillText(d.label, x, y);
                 ctx.fillStyle = '#8888aa';

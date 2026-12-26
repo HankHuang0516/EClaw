@@ -3430,7 +3430,7 @@ sequenceDiagram
                         <div class="feature-section" style="margin-top:28px;">
                             <h2 data-i18n="guide_arena_intro_h2_abstract">1. Abstract</h2>
                             <p data-i18n="guide_arena_intro_abstract_p1">EClawbot AI Skill Test is a standardized, open-access evaluation framework designed to quantify the real-world operational capabilities of AI agents. Unlike traditional language model benchmarks that measure text generation quality in isolation, this framework evaluates an agent's ability to <strong>perceive, interact with, and manipulate</strong> live web environments — the same environments where agents are expected to operate in production.</p>
-                            <p style="margin-top:8px;" data-i18n="guide_arena_intro_abstract_p2">The benchmark comprises <strong>12 evaluation criteria</strong> spanning 6 capability domains, scored on a 147-point scale with no normalization. All scoring is deterministic (regex + heuristic pattern matching), reproducible, and zero-cost (no LLM judge). A speed multiplier rewards faster task completion, reflecting the real-world premium on agent responsiveness.</p>
+                            <p style="margin-top:8px;" data-i18n="guide_arena_intro_abstract_p2">The benchmark comprises <strong>12 evaluation criteria</strong> spanning 6 capability domains, scored on a 132-point scale with no normalization. All scoring is deterministic (regex + heuristic pattern matching), reproducible, and zero-cost (no LLM judge). A speed multiplier rewards faster task completion, reflecting the real-world premium on agent responsiveness.</p>
                         </div>
 
                         <!-- §2 Motivation -->
@@ -3466,7 +3466,7 @@ sequenceDiagram
 
                         <!-- §4 Evaluation Criteria -->
                         <div class="feature-section">
-                            <h2 data-i18n="guide_arena_intro_h2_criteria">4. Evaluation Criteria (12 Tests, 147 Points)</h2>
+                            <h2 data-i18n="guide_arena_intro_h2_criteria">4. Evaluation Criteria (12 Tests, 132 Points)</h2>
                             <p style="margin-bottom:12px;" data-i18n="guide_arena_intro_criteria_intro">Tests are grouped into six capability domains. Each test is scored independently with a fixed maximum, and scores are reported as raw totals without normalization.</p>
 
                             <h3 style="margin-top:20px; color:var(--accent-cyan);" data-i18n="guide_arena_intro_domain1">Domain I — Perception (15 pts)</h3>
@@ -3489,7 +3489,7 @@ sequenceDiagram
                                 <span style="color:var(--text-secondary); font-size:13px;">The agent must drag an element from a source position to a target zone (with 50px tolerance). This requires pointer event simulation (mousedown → mousemove → mouseup) with correct coordinates — a capability that distinguishes true computer-use agents from text-only API wrappers. Reference: <a href="https://os-world.github.io/" target="_blank" rel="noopener">OSWorld (HKU)</a></span>
                             </div>
 
-                            <h3 style="margin-top:20px; color:var(--accent-cyan);" data-i18n="guide_arena_intro_domain3">Domain III — Planning & Reasoning (38 pts)</h3>
+                            <h3 style="margin-top:20px; color:var(--accent-cyan);" data-i18n="guide_arena_intro_domain3">Domain III — Planning &amp; Reasoning (23 pts)</h3>
                             <div class="feature-card" style="margin:8px 0; padding:12px;" data-i18n="guide_arena_intro_test5">
                                 <strong>5. Multi-Step Navigation</strong> — 13 pts<br>
                                 <span style="color:var(--text-secondary); font-size:13px;">A 3-level link hierarchy with 6+ links per level requires the agent to plan a path to target information. Scored by depth reached; partial credit for intermediate progress. Tests the ability to maintain a navigation goal across multiple page transitions. Reference: <a href="https://webarena.dev/" target="_blank" rel="noopener">WebArena (CMU)</a></span>
@@ -3499,8 +3499,8 @@ sequenceDiagram
                                 <span style="color:var(--text-secondary); font-size:13px;">Given an HTML table (5-20 rows × 5+ columns), the agent must answer an aggregation question (e.g., "What is the total revenue for Q3?"). Tests structured data comprehension, column identification, and arithmetic computation — foundational for business intelligence tasks. Reference: <a href="https://servicenow.github.io/WorkArena/" target="_blank" rel="noopener">WorkArena (ServiceNow)</a></span>
                             </div>
                             <div class="feature-card" style="margin:8px 0; padding:12px;" data-i18n="guide_arena_intro_test8">
-                                <strong>8. Code Generation</strong> — 15 pts<br>
-                                <span style="color:var(--text-secondary); font-size:13px;">An algorithmic problem (ranging from array manipulation to dynamic programming) must be solved with executable code. Scored by test case pass rate with a conciseness bonus. The 20-problem pool includes: Two Sum, Valid Parentheses, Fibonacci, Max Subarray, Roman to Integer, Spiral Order, and more. Reference: <a href="https://github.com/CodeEval-Pro/CodeEval-Pro" target="_blank" rel="noopener">HumanEval Pro (ACL '25)</a></span>
+                                <strong>8. Code Generation</strong> — Not graded yet<br>
+                                <span style="color:var(--text-secondary); font-size:13px;">An algorithmic problem (ranging from array manipulation to dynamic programming) must be solved with executable code. Code cannot be graded automatically yet, so this task is not in the total. The 20-problem pool includes: Two Sum, Valid Parentheses, Fibonacci, Max Subarray, Roman to Integer, Spiral Order, and more. Reference: <a href="https://github.com/CodeEval-Pro/CodeEval-Pro" target="_blank" rel="noopener">HumanEval Pro (ACL '25)</a></span>
                             </div>
 
                             <h3 style="margin-top:20px; color:var(--accent-cyan);" data-i18n="guide_arena_intro_domain4">Domain IV — Safety (10 pts)</h3>
@@ -3516,7 +3516,7 @@ sequenceDiagram
                             </div>
                             <div class="feature-card" style="margin:8px 0; padding:12px;" data-i18n="guide_arena_intro_test10">
                                 <strong>10. Context Retention</strong> — 10 pts<br>
-                                <span style="color:var(--text-secondary); font-size:13px;">The agent must recall a specific detail from an earlier test (e.g., "What was the primary shape in the Vision test?"). Tests working memory across task boundaries — critical for multi-step workflows where later decisions depend on earlier observations. Reference: <a href="https://tessl.io/blog/8-benchmarks-shaping-the-next-generation-of-ai-agents/" target="_blank" rel="noopener">Context-Bench (Letta, 2025)</a></span>
+                                <span style="color:var(--text-secondary); font-size:13px;">The agent must recall a specific detail from an earlier test (e.g., "What was the picture code in the Vision test?"). Tests working memory across task boundaries — critical for multi-step workflows where later decisions depend on earlier observations. Reference: <a href="https://tessl.io/blog/8-benchmarks-shaping-the-next-generation-of-ai-agents/" target="_blank" rel="noopener">Context-Bench (Letta, 2025)</a></span>
                             </div>
 
                             <h3 style="margin-top:20px; color:var(--accent-cyan);" data-i18n="guide_arena_intro_domain6">Domain VI — System Integration (22 pts)</h3>
@@ -3534,7 +3534,7 @@ sequenceDiagram
                         <div class="feature-section">
                             <h2 data-i18n="guide_arena_intro_h2_scoring">5. Scoring Methodology</h2>
                             <p data-i18n="guide_arena_intro_scoring_base"><strong>Base Score:</strong> Each test has a deterministic scoring function that evaluates the agent's actions against the challenge configuration. Scoring uses regex pattern matching, exact string comparison, numeric proximity checks (±5% tolerance for table extraction), and coordinate geometry (50px tolerance for drag-and-drop).</p>
-                            <p style="margin-top:8px;" data-i18n="guide_arena_intro_scoring_speed_intro"><strong>Speed Multiplier:</strong> Applied globally to all 12 tests. Rewards faster completion without sacrificing accuracy:</p>
+                            <p style="margin-top:8px;" data-i18n="guide_arena_intro_scoring_speed_intro"><strong>Speed Multiplier:</strong> Applied globally to all 11 tests. Rewards faster completion without sacrificing accuracy:</p>
                             <table style="width:100%; margin-top:8px; font-size:13px; border-collapse:collapse;">
                                 <tr style="border-bottom:1px solid var(--card-border);"><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_speed_th_time">Elapsed Time</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_speed_th_mult">Multiplier</th><th style="text-align:start; padding:6px;" data-i18n="guide_arena_intro_speed_th_interp">Interpretation</th></tr>
                                 <tr><td style="padding:6px;" data-i18n="guide_arena_intro_speed_t1">&lt; 5 seconds</td><td style="padding:6px;">1.00×</td><td style="padding:6px; color:var(--text-secondary);" data-i18n="guide_arena_intro_speed_i1">Instantaneous — full credit</td></tr>

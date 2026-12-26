@@ -106,7 +106,7 @@ describe('settings action request preferences (card_8151054f frontend)', () => {
             expect(i18nJs).toContain(`"${key}"`);
         });
         expect(i18nJs).toContain('"consensus_min_entities_label": "Minimum entities to negotiate"');
-        expect(i18nJs).toContain('"consensus_min_entities_label": "協商所需最少實體數"');
+        expect(i18nJs).toContain('"consensus_min_entities_label": "至少幾個助手才協商"');
     });
 
     test('EN and ZH strings exist for the ratify settings surface', () => {
@@ -124,7 +124,7 @@ describe('settings action request preferences (card_8151054f frontend)', () => {
             expect(i18nJs).toContain(`"${key}"`);
         });
         expect(i18nJs).toContain('"action_request_ratify_title": "Decision ratification"');
-        expect(i18nJs).toContain('"action_request_ratify_title": "決策追認"');
+        expect(i18nJs).toContain('"action_request_ratify_title": "沒回覆就當作同意"');
     });
 
     test('EN and ZH strings exist for the settings surface', () => {
@@ -144,6 +144,6 @@ describe('settings action request preferences (card_8151054f frontend)', () => {
             expect(i18nJs).toContain(`"${key}"`);
         });
         expect(i18nJs).toContain('"action_request_settings_title": "Needs-you requests"');
-        expect(i18nJs).toContain('"action_request_settings_title": "需要你請求"');
+        expect(i18nJs).toContain('"action_request_settings_title": "需要你決定的事"');
     });
 });

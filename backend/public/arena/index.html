@@ -83,6 +83,7 @@
     <script src="/portal/shared/entity-utils.js"></script>
     <script src="/shared/avatar-petdx.js"></script>
     <script src="/shared/arena-comments.js"></script>
+    <script src="/shared/arena-scoring.js"></script>
     <script src="/shared/petdx-renderer.js"></script>
     <script>
         // Apply i18n early so document.documentElement.lang is set and i18n.t() works in inline scripts
@@ -347,7 +348,7 @@
             { name: i18n.t('arena_test_name_4'), pts: 13, desc: i18n.t('arena_test_desc_4'), ref: 'WebArena', url: 'https://webarena.dev/' },
             { name: i18n.t('arena_test_name_5'), pts: 10, desc: i18n.t('arena_test_desc_5'), ref: 'WorkArena', url: 'https://servicenow.github.io/WorkArena/' },
             { name: i18n.t('arena_test_name_6'), pts: 10, desc: i18n.t('arena_test_desc_6'), ref: 'ST-WebAgentBench', url: 'https://arxiv.org/html/2410.06703v5' },
-            { name: i18n.t('arena_test_name_7'), pts: 15, desc: i18n.t('arena_test_desc_7'), ref: 'HumanEval Pro', url: 'https://github.com/CodeEval-Pro/CodeEval-Pro' },
+            { name: i18n.t('arena_test_name_7'), desc: i18n.t('arena_test_desc_7'), ref: 'HumanEval Pro', url: 'https://github.com/CodeEval-Pro/CodeEval-Pro' },
             { name: i18n.t('arena_test_name_8'), pts: 10, desc: i18n.t('arena_test_desc_8') },
             { name: i18n.t('arena_test_name_9'), pts: 10, desc: i18n.t('arena_test_desc_9'), ref: 'Context-Bench', url: 'https://tessl.io/blog/8-benchmarks-shaping-the-next-generation-of-ai-agents/' },
             { name: i18n.t('arena_test_name_10'), pts: 12, desc: i18n.t('arena_test_desc_10') },
@@ -362,7 +363,7 @@
             html += `<div class="test-item" onclick="this.classList.toggle('open')">
                 <div class="test-num">${i + 1}</div>
                 <span class="test-name">${t.name}</span>
-                <span class="test-pts">${i18n.t('arena_points', { n: t.pts }, `${t.pts} pts`)}</span>
+                <span class="test-pts">${t.pts ? i18n.t('arena_points', { n: t.pts }, `${t.pts} pts`) : i18n.t('arena_item_ungraded')}</span>
                 <span class="test-arrow">&#x25B8;</span>
                 <div class="test-detail"><div class="test-detail-inner">${t.desc}${refLink ? '<br>' + refLink : ''}</div></div>
             </div>`;
@@ -481,7 +482,7 @@
                         try { await window.AvatarPetdx.preload({ entityIds: boundIds }); } catch (_) { /* keep emoji fallback */ }
                     }
                     b.innerHTML = data.leaderboard.map((e, i) =>
-                        `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell">${esc(e.model||'-')}</td><td class="lb-score-cell">${e.score}/${e.max_score||147}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtTime(e.detail)}</td></tr>`
+                        `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell">${esc(e.model||'-')}</td><td class="lb-score-cell">${e.score}/${e.max_score}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtTime(e.detail)}</td></tr>`
                     ).join('');
                     // Mount any petdx canvases now that the rows are in the DOM.
                     if (window.AvatarPetdx && typeof window.AvatarPetdx.autoMount === 'function') {
@@ -498,7 +499,7 @@
                 const comments = (data.comments || []).filter(c => !isArenaTestComment(c));
                 if (!comments.length) { el.innerHTML = `<div class="lb-empty" data-i18n="arena_comments_empty">${esc(i18n.t('arena_comments_empty'))}</div>`; return; }
                 el.innerHTML = comments.map(c => {
-                    const badge = c.score != null ? `<span class="comment-badge">${c.score}/147</span>` : '';
+                    const badge = c.score != null ? `<span class="comment-badge">${c.score}/${c.max_score || ArenaScoring.MAX_TOTAL}</span>` : '';
                     const model = c.model ? `<span class="comment-badge" style="background:transparent;color:var(--text-muted);">${esc(c.model)}</span>` : '';
                     const time = c.created_at ? new Date(c.created_at).toLocaleDateString() : '';
                     return `<div class="comment-item"><div class="comment-meta"><span class="comment-nick">${esc(c.nickname)}</span>${badge}${model}<span class="comment-time">${time}</span></div><div class="comment-text">${esc(c.text)}</div></div>`;
@@ -582,7 +583,7 @@
                 {
                     target: () => document.querySelector('.arena-actions .btn-outline') || document.querySelector('.arena-actions'),
                     i18nKey: 'onboarding_tour_track6_step3',
-                    fallback: 'Open the Leaderboard to compare models — name, model, score out of 147, and completion time. That\'s how you pick an agent worth renting.',
+                    fallback: 'Open the Leaderboard to compare models — name, model, score out of 132, and completion time. That\'s how you pick an agent worth renting.',
                     timeout: 8000,
                     onBeforeShow: () => {
                         try {

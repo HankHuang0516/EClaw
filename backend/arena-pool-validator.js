@@ -536,7 +536,7 @@ async function validateRuntimeSelfTest({ arenaModule, dbPool, log }) {
         await dbPool.query(
             `INSERT INTO arena_exams (id, exam_token, status, max_score, expires_at)
              VALUES ($1, $2, 'waiting', $3, $4)`,
-            [examId, examToken, arenaModule.MAX_TOTAL_SCORE || 147, expiresAt]
+            [examId, examToken, arenaModule.MAX_TOTAL_SCORE, expiresAt]
         );
     } catch (err) {
         out.issues.push(`insert arena_exams failed: ${err.message}`);
@@ -638,7 +638,7 @@ async function validateRuntimeSelfTest({ arenaModule, dbPool, log }) {
         }
 
         out.totalScore = totalScore;
-        out.maxScore   = arenaModule.MAX_TOTAL_SCORE || 147;
+        out.maxScore   = arenaModule.MAX_TOTAL_SCORE;
         out.perTest    = perTest;
         out.stage      = 'scored';
 

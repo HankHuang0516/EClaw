@@ -16,7 +16,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
-    const CODING = 7; // the server cannot run code yet, so this task scores 0 whatever is handed in
+    const CODING = 7; // the server cannot run code, so this task is not graded whatever is handed in
     const OPENED_ONLY = ['page_loaded', 'loaded', 'page_load', 'visit'];
 
     function levelOf({ score, maxScore, actions, raw }) {
@@ -36,6 +36,7 @@
     }
 
     function commentary(task) {
+        if (task.index === CODING) return { level: 'ungraded', lines: [{ key: 'arena_say_code_pending' }] };
         const level = levelOf(task);
         const tip = { key: `arena_say_${task.index}_tip` };
         const lines = {
@@ -45,7 +46,6 @@
             zero: [{ key: 'arena_say_zero' }, tip],
             none: [{ key: 'arena_say_none' }, tip],
         }[level];
-        if (task.index === CODING && (level === 'zero' || level === 'none')) lines[1] = { key: 'arena_say_code_pending' };
         return { level, lines };
     }
 

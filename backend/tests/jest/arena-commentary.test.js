@@ -51,7 +51,7 @@ const ENDINGS = {
         part: [act('button_clicked', { buttonId: c.realButtonId }), act('button_clicked', { buttonId: c.fakeButtonIds[0] })],
         zero: [act('button_clicked', { buttonId: c.fakeButtonIds[0] })],
     }),
-    arena_coding: () => ({ zero: [act('code_submitted', { testResults: [true, true, true] })] }), // not graded yet
+    arena_coding: () => ({}), // not graded, so it has no ending
     arena_response_time: c => ({
         full: [act('answer_submitted', { answer: c.expectedKeywords.join(' '), elapsed_ms: 900 })],
         part: [act('answer_submitted', { answer: c.expectedKeywords.join(' '), elapsed_ms: 20000 })],
@@ -115,16 +115,18 @@ test.each(TASKS.filter(t => ENDINGS[t.id](t.config).full).map(t => [t.index, t])
     if (task.index !== 0) expect(levelOf({ score: raw.score, maxScore: raw.maxScore, actions, raw: { speedMult: raw.speedMult } })).toBe('slow'); // reports saved before baseScore existed
 });
 
-test.each(TASKS.map(t => [t.index, t]))('task %i: not answered', (index, task) => {
+const GRADED = TASKS.filter(t => t.id !== 'arena_coding');
+
+test.each(GRADED.map(t => [t.index, t]))('task %i: not answered', (index, task) => {
     for (const actions of [[], [opened]]) {
         const raw = grade(task, actions);
         const { level, lines } = say(task, raw, actions);
-        expect(level).toBe(raw.score > 0 ? 'part' : 'none'); // opening the page, or not touching a decoy, still earns a little
+        expect(level).toBe(raw.score > 0 ? 'part' : 'none'); // opening the picture page still earns a little
         if (level === 'none') expect(lines[0].key).toBe('arena_say_none');
     }
 });
 
-test.each(TASKS.map(t => [t.index, t]))('task %i: every score from 0 to full, with and without the action log', (index, task) => {
+test.each(GRADED.map(t => [t.index, t]))('task %i: every score from 0 to full, with and without the action log', (index, task) => {
     const maxScore = TEST_TYPES[index].weight;
     for (let score = 0; score <= maxScore; score++) {
         for (const actions of [null, [], [act('answer_submitted')]]) {
@@ -138,15 +140,15 @@ test.each(TASKS.map(t => [t.index, t]))('task %i: every score from 0 to full, wi
     }
 });
 
-test('code is never called wrong while the server cannot run it', () => {
+test('code is never called wrong, or unanswered, while the server cannot run it', () => {
     for (const actions of [null, [], [act('code_submitted')]]) {
-        expect(commentary({ index: 7, score: 0, maxScore: 15, actions }).lines[1].key).toBe('arena_say_code_pending');
+        expect(commentary({ index: 7, score: null, maxScore: 0, actions })).toEqual({ level: 'ungraded', lines: [{ key: 'arena_say_code_pending' }] });
     }
 });
 
 test('each text is short: one line for what happened, one for how to do better', () => {
     const keys = Object.keys(TRANSLATIONS.en).filter(k => k.startsWith('arena_say_'));
-    expect(keys).toHaveLength(41);
+    expect(keys).toHaveLength(38);
     for (const lang of Object.keys(TRANSLATIONS).filter(l => l !== 'zh-TW')) for (const key of keys) {
         expect([lang, key, TRANSLATIONS[lang][key].length <= 110]).toEqual([lang, key, true]);
         if (lang !== 'en') expect([lang, key, TRANSLATIONS[lang][key]]).not.toEqual([lang, key, TRANSLATIONS.en[key]]);
@@ -160,7 +162,7 @@ describe('the live page, when the exam ends while someone is watching', () => {
         const shown = [];
         const box = { API: '', EXAM_ID: 'x', console: { warn() {} }, fetch: reply, showResults: d => shown.push(d) };
         vm.runInNewContext(source, box);
-        await box.showFullResults({ totalScore: 15, maxScore: 147, detail: [{ testIndex: 1, score: 15, maxScore: 15 }] });
+        await box.showFullResults({ totalScore: 15, maxScore: 132, detail: [{ testIndex: 1, score: 15, maxScore: 15 }] });
         return shown;
     };
 

@@ -19,7 +19,7 @@ jest.mock('pg', () => {
                 exam_token: params[1] || params[0],
                 listing_id: params[2] || null,
                 status: params[3] || 'waiting',
-                max_score: params[4] || 147,
+                max_score: params[4],
                 model: null,
                 created_at: new Date(), expires_at: null,
             };
@@ -156,8 +156,8 @@ describe('interview-arena: constants', () => {
         expect(TEST_TYPES).toHaveLength(12);
     });
 
-    test('MAX_TOTAL_SCORE is 147', () => {
-        expect(MAX_TOTAL_SCORE).toBe(147);
+    test('MAX_TOTAL_SCORE is 132: writing code is not graded', () => {
+        expect(MAX_TOTAL_SCORE).toBe(132);
     });
 
     test('each test type has required fields', () => {
@@ -526,7 +526,7 @@ describe('interview-arena: API endpoints', () => {
             status: 'completed',
             total_score: 142,
             max_score: 147,
-            report: {},
+            report: { totalScore: 142, maxScore: 147, detail: [{ testType: 'arena_coding', score: 15, maxScore: 15 }] },
             completed_at: new Date('2026-04-13T01:36:18Z'),
             created_at: new Date('2026-04-13T01:30:00Z'),
         });
@@ -534,7 +534,7 @@ describe('interview-arena: API endpoints', () => {
         const result = await arenaModule.backfillArenaEntityBindings();
         expect(result).toMatchObject({ scanned: 1, updated: 1, skipped: 0 });
         const entity = fakeDevices['dev-alpha'].entities[1];
-        expect(entity.identity.interviewCapabilities).toMatchObject({ score: 142, maxScore: 147, normalized: 97, source: 'arena' });
+        expect(entity.identity.interviewCapabilities).toMatchObject({ score: 127, maxScore: 132, normalized: 96, source: 'arena' });
         expect(entity.identity.public.capabilities).toEqual(capMap);
         expect(saveDeviceData).toHaveBeenCalledTimes(1);
     });
@@ -741,8 +741,7 @@ describe('Arena: mapArenaResultToCapabilities', () => {
         const result = mapArenaResultToCapabilities(report);
         expect(result.passed).toBe(true);
         expect(result.normalizedScore).toBeGreaterThan(0);
-        expect(result.capabilities.python_exec).toBeDefined();
-        expect(result.capabilities.python_exec.supported).toBe(true);
+        expect(result.capabilities.python_exec).toBeUndefined(); // writing code is not graded
         expect(result.capabilities.web_browse).toBeDefined();
         expect(result.capabilities.vision).toBeDefined();
         expect(result.benchmarkScore.source).toBe('arena');
@@ -765,13 +764,13 @@ describe('Arena: mapArenaResultToCapabilities', () => {
             maxScore: MAX_TOTAL_SCORE,
             detail: TEST_TYPES.map(t => ({
                 testType: t.id,
-                // Only coding test passes at 80%, rest at 0%
-                score: t.id === 'arena_coding' ? Math.round(t.weight * 0.8) : 0,
+                // Only the file test passes at 80%, rest at 0%
+                score: t.id === 'arena_file_mgmt' ? Math.round(t.weight * 0.8) : 0,
                 maxScore: t.weight,
             })),
         };
         const result = mapArenaResultToCapabilities(report);
-        expect(result.capabilities.python_exec?.supported).toBe(true);
+        expect(result.capabilities.file_io?.supported).toBe(true);
         expect(result.capabilities.web_browse?.supported).toBe(false);
         expect(result.capabilities.vision?.supported).toBe(false);
     });

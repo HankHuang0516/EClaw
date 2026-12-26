@@ -190,7 +190,7 @@ describe('extractArenaFieldsFromIdentity', () => {
             lastInterviewAt: 1700000000000,
         });
         expect(out).toEqual({
-            arenaScore: 91, arenaMaxScore: 147, arenaNormalized: 62,
+            arenaScore: 91, arenaMaxScore: 132, arenaNormalized: 69, // stored out of 147
             arenaPassed: true, lastInterviewAt: 1700000000000,
         });
     });
@@ -304,7 +304,7 @@ describe('finalize → entity namecard sync (card_2fd3bac5)', () => {
         expect(payload.success).toBe(true);
         // The entity namecard data is now populated — root-cause fix.
         expect(entity.identity.interviewCapabilities).toMatchObject({
-            score: 91, maxScore: 147, normalized: 62, source: 'arena', examId: EXAM_ID,
+            score: 91, maxScore: 132, normalized: 69, source: 'arena', examId: EXAM_ID,
         });
         expect(entity.identity.public.capabilities.reasoning).toMatchObject({
             supported: true,
