@@ -233,6 +233,31 @@ describe('波次', () => {
     });
 });
 
+describe('篩選選單', () => {
+    const options = select => select.children.filter(child => child.tag === 'option');
+    const shown = page => page.text(page.one(page.has('result-count'))).match(/\d+/)[0];
+
+    test.each([
+        ['#heroes', ['全部陣營', '全部兵種']],
+        ['#units', ['全部分類', '全部目標']],
+        ['#items', ['全部類型', '全部品質']],
+        ['#recipes', ['全部配方']]
+    ])('%s 每個選單沒選時都寫清楚是哪一種全部，選了再選回來筆數一樣', (hash, labels) => {
+        const page = browser(hash);
+        const selects = () => page.all(node => node.tag === 'select');
+        expect(selects().map(select => page.text(options(select)[0]))).toEqual(labels);
+        const total = shown(page);
+        labels.forEach((label, i) => {
+            const [first, second] = options(selects()[i]);
+            expect(first.props.value).toBe('全部');
+            selects()[i].props.onChange({ target: { value: second.props.value || page.text(second) } });
+            expect(Number(shown(page))).toBeLessThan(Number(total));
+            selects()[i].props.onChange({ target: { value: first.props.value } });
+            expect(shown(page)).toBe(total);
+        });
+    });
+});
+
 describe('圖片', () => {
     test('道具圖滑到才載、有固定大小和底色', () => {
         const page = browser('#items');

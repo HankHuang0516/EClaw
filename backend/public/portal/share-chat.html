@@ -65,12 +65,12 @@
         /* ── Messages ── */
         .messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); border: 1px solid var(--card-border); border-radius: var(--radius); }
         .msg { max-width: 80%; padding: 8px 14px; border-radius: 16px; font-size: 14px; line-height: 1.4; word-break: break-word; }
-        .msg.sent { align-self: flex-end; background: var(--primary); color: #fff; border-bottom-right-radius: 4px; }
-        .msg.received { align-self: flex-start; background: var(--card); border: 1px solid var(--card-border); border-bottom-left-radius: 4px; }
-        .msg.pending { align-self: flex-end; background: #6b728088; color: #d1d5db; border-bottom-right-radius: 4px; }
+        .msg.sent { align-self: flex-end; background: var(--primary); color: #fff; border-end-end-radius: 4px; }
+        .msg.received { align-self: flex-start; background: var(--card); border: 1px solid var(--card-border); border-end-start-radius: 4px; }
+        .msg.pending { align-self: flex-end; background: #6b728088; color: #d1d5db; border-end-end-radius: 4px; }
         .msg .verify-hint { font-size: 11px; color: #fbbf24; margin-top: 4px; }
-        .msg .time { font-size: 10px; opacity: 0.7; margin-top: 4px; text-align: right; }
-        .msg .read-receipt { font-size: 10px; color: var(--text-muted); margin-top: 2px; text-align: right; }
+        .msg .time { font-size: 10px; opacity: 0.7; margin-top: 4px; text-align: end; }
+        .msg .read-receipt { font-size: 10px; color: var(--text-muted); margin-top: 2px; text-align: end; }
         .msg.sent .read-receipt { color: rgba(255,255,255,0.6); }
         .msg .entity-label { font-size: 11px; color: var(--text-muted); margin-bottom: 2px; font-weight: 600; }
 
@@ -85,7 +85,7 @@
         .md-content { display: block; }
         .md-content p { margin: 0 0 6px; }
         .md-content p:last-child { margin-bottom: 0; }
-        .md-content ul, .md-content ol { margin: 4px 0; padding-left: 20px; }
+        .md-content ul, .md-content ol { margin: 4px 0; padding-inline-start: 20px; }
         .md-content li { margin: 2px 0; }
         .md-content code { background: rgba(255,255,255,0.1); padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
         .md-content pre { background: rgba(0,0,0,0.3); padding: 10px 12px; border-radius: 8px; overflow-x: auto; margin: 6px 0; }
@@ -94,9 +94,9 @@
         .md-content a { color: var(--primary); text-decoration: underline; }
         .md-content h1, .md-content h2, .md-content h3 { margin: 8px 0 4px; font-size: 1.1em; }
         .md-content table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 13px; }
-        .md-content th, .md-content td { border: 1px solid rgba(255,255,255,0.15); padding: 4px 8px; text-align: left; }
+        .md-content th, .md-content td { border: 1px solid rgba(255,255,255,0.15); padding: 4px 8px; text-align: start; }
         .md-content th { background: rgba(255,255,255,0.05); }
-        .md-content blockquote { border-left: 3px solid var(--primary); margin: 6px 0; padding: 4px 12px; opacity: 0.85; }
+        .md-content blockquote { border-inline-start: 3px solid var(--primary); margin: 6px 0; padding: 4px 12px; opacity: 0.85; }
         .md-content img { max-width: 100%; border-radius: 8px; margin: 4px 0; }
         .md-content hr { border: none; border-top: 1px solid rgba(255,255,255,0.15); margin: 8px 0; }
 
@@ -108,7 +108,7 @@
         .rich-card-title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
         .rich-card-desc { font-size: 12px; color: var(--text-muted); margin-bottom: 6px; }
         .rich-card-price { font-size: 16px; font-weight: 700; color: var(--primary); }
-        .rich-card-price .original { text-decoration: line-through; color: var(--text-muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
+        .rich-card-price .original { text-decoration: line-through; color: var(--text-muted); font-size: 12px; font-weight: 400; margin-inline-start: 6px; }
         .rich-card-actions { display: flex; gap: 6px; margin-top: 8px; }
         .rich-card-btn { flex: 1; padding: 8px; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; text-align: center; transition: opacity 0.2s; }
         .rich-card-btn:hover { opacity: 0.85; }
@@ -189,7 +189,7 @@
         .terms-content h3 { font-size: 14px; font-weight: 600; color: var(--text); margin: 16px 0 8px; }
         .terms-content h3:first-child { margin-top: 0; }
         .terms-content p { margin-bottom: 8px; }
-        .terms-content ul { margin: 8px 0; padding-left: 20px; }
+        .terms-content ul { margin: 8px 0; padding-inline-start: 20px; }
         .terms-content li { margin-bottom: 4px; }
         .terms-footer { padding: 16px 24px; border-top: 1px solid var(--card-border); display: flex; gap: 10px; flex-shrink: 0; }
         .terms-footer button { flex: 1; padding: 10px 16px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }

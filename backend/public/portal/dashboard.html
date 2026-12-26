@@ -566,7 +566,7 @@
             flex-shrink: 0;
         }
         .channel-promo-arrow {
-            margin-left: auto;
+            margin-inline-start: auto;
             font-size: 16px;
             font-weight: bold;
             opacity: 0.4;
@@ -622,7 +622,7 @@
             text-overflow: ellipsis;
         }
         .channel-step-copy {
-            margin-left: auto;
+            margin-inline-start: auto;
             opacity: 0;
             font-size: 13px;
             color: var(--text-secondary);
@@ -807,7 +807,7 @@
             background: var(--input-bg);
             color: inherit;
             font: inherit;
-            text-align: left;
+            text-align: start;
             cursor: pointer;
             transition: border-color 0.15s, background 0.15s;
         }
@@ -943,7 +943,7 @@
 
         .borrow-option-features li {
             list-style: none;
-            padding-left: 0;
+            padding-inline-start: 0;
         }
 
         .borrow-option-features li::before {
@@ -961,7 +961,7 @@
             font-weight: 700;
             letter-spacing: 1px;
             vertical-align: middle;
-            margin-left: 6px;
+            margin-inline-start: 6px;
         }
 
         .price-row {
@@ -1270,12 +1270,13 @@
         }
         .xd-switch .xd-slider:before {
             content: ""; position: absolute;
-            height: 16px; width: 16px; left: 3px; bottom: 3px;
+            height: 16px; width: 16px; inset-inline-start: 3px; bottom: 3px;
             background: white; border-radius: 50%;
             transition: 0.2s;
         }
         .xd-switch input:checked + .xd-slider { background: var(--accent-cyan); }
         .xd-switch input:checked + .xd-slider:before { transform: translateX(18px); }
+        [dir="rtl"] .xd-switch input:checked + .xd-slider:before { transform: translateX(-18px); }
 
         .xd-media-checks { display: flex; gap: 10px; flex-wrap: wrap; }
         .xd-media-checks label {
@@ -1609,8 +1610,8 @@
         body.embedded-orgchart .org-tree {
             /* Native bottom sheets are narrow; scale the tree to the visible
                sheet width instead of rendering a half-clipped org row. */
-            padding-left: 8px;
-            padding-right: 8px;
+            padding-inline-start: 8px;
+            padding-inline-end: 8px;
             overflow-x: hidden;
         }
         body.embedded-orgchart .org-tree > .org-level {
@@ -1881,7 +1882,7 @@
             font-size: 10px;
             color: var(--text-muted, #888);
             font-weight: 500;
-            margin-left: 4px;
+            margin-inline-start: 4px;
             letter-spacing: 0;
         }
         .uw-bar-track {
@@ -1904,7 +1905,7 @@
             margin-top: 4px;
             font-size: 11px;
             color: var(--text-muted, #999);
-            text-align: right;
+            text-align: end;
             min-height: 14px;
         }
 
@@ -2015,7 +2016,7 @@
         .utl-svg { width:100%; height:160px; background:rgba(255,255,255,0.03);
             border:1px solid var(--card-border,#333); border-radius:10px; touch-action:none; }
         .utl-legend { display:flex; gap:16px; font-size:12px; color:var(--text-secondary,#aaa); margin-top:6px; }
-        .utl-legend-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
+        .utl-legend-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-inline-end:5px; vertical-align:-1px; }
         .utl-caption { font-size:12px; color:var(--text-secondary,#aaa); min-height:16px;
             margin-top:4px; font-variant-numeric:tabular-nums; }
         .utl-empty { font-size:13px; color:var(--text-muted,#888); font-style:italic;
@@ -2323,7 +2324,7 @@
             </div>
             <span class="invite-banner-cta">
                 <span data-i18n="dash_invite_cta">View my code</span>
-                <span aria-hidden="true">→</span>
+                <span class="flip-rtl" aria-hidden="true">→</span>
             </span>
         </a>
 
@@ -2392,7 +2393,7 @@
                                 </button>
                                 <div class="channel-guide-actions">
                                     <a class="channel-promo-link" href="info.html#channel-plugins/openclaw-channel">
-                                        <span data-i18n="dash_channel_learn_more">Learn more</span> →
+                                        <span data-i18n="dash_channel_learn_more">Learn more</span> <span class="flip-rtl" aria-hidden="true">→</span>
                                     </a>
                                     <a class="channel-promo-link" href="https://www.npmjs.com/package/@eclaw/openclaw-channel" target="_blank" rel="noopener">npm →</a>
                                 </div>
@@ -3119,8 +3120,8 @@
                     '<span class="badge ' + stateBadgeClass + '">' + escapeHtml(state) + '</span>' +
                     (entity.bindingType === 'channel' ? '<span class="badge-channel">⚡ Channel</span>' : '') +
                     (entity.encryptionStatus === 'e2ee' ? '<span class="badge-e2ee">🔒 E2EE</span>' : '') +
-                    (entity.rental_status === 'leased_in' ? '<span class="badge-rental" style="background:rgba(156,39,176,0.15);color:#9C27B0;font-size:10px;padding:2px 6px;border-radius:4px;margin-left:4px;">🤖 Rented</span>' : '') +
-                    (entity.rental_status === 'leased_out' ? '<span class="badge-leased-out" style="background:rgba(255,152,0,0.15);color:#FF9800;font-size:10px;padding:2px 6px;border-radius:4px;margin-left:4px;">📤 Leased Out</span>' : '') +
+                    (entity.rental_status === 'leased_in' ? '<span class="badge-rental" style="background:rgba(156,39,176,0.15);color:#9C27B0;font-size:10px;padding:2px 6px;border-radius:4px;margin-inline-start:4px;">🤖 Rented</span>' : '') +
+                    (entity.rental_status === 'leased_out' ? '<span class="badge-leased-out" style="background:rgba(255,152,0,0.15);color:#FF9800;font-size:10px;padding:2px 6px;border-radius:4px;margin-inline-start:4px;">📤 Leased Out</span>' : '') +
                     '</div>' +
                     (function() {
                         var xd = getXpDisplay(entity);
@@ -5497,7 +5498,7 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
                     let html = '';
                     for (const section of res.tos.sections) {
                         html += '<div style="margin-bottom:12px;"><strong style="color:var(--text-primary);font-size:14px;">' + section.heading + '</strong>';
-                        html += '<ul style="margin:6px 0 0 0;padding-left:20px;">';
+                        html += '<ul style="margin:6px 0 0 0;padding-inline-start:20px;">';
                         for (const item of section.items) {
                             html += '<li style="margin-bottom:4px;">' + item + '</li>';
                         }

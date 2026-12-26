@@ -133,6 +133,11 @@
         }
     }
 
+    // The panel sits on the left in right-to-left languages, so its free edge is on the other side.
+    function outward() {
+        return document.documentElement.dir === 'rtl' ? -1 : 1;
+    }
+
     function startPanelResize(event) {
         if (windowState.resizeEnabled === false) return;
         if (event.button !== undefined && event.button !== 0) return;
@@ -151,7 +156,7 @@
 
         const onPointerMove = (moveEvent) => {
             const size = clampPanelSize(
-                startWidth + (startX - moveEvent.clientX),
+                startWidth + (startX - moveEvent.clientX) * outward(),
                 startHeight + (startY - moveEvent.clientY)
             );
             panel.style.width = size.width + 'px';
@@ -177,8 +182,8 @@
         const delta = event.shiftKey ? 40 : 20;
         let widthDelta = 0;
         let heightDelta = 0;
-        if (event.key === 'ArrowLeft') widthDelta = delta;
-        else if (event.key === 'ArrowRight') widthDelta = -delta;
+        if (event.key === 'ArrowLeft') widthDelta = delta * outward();
+        else if (event.key === 'ArrowRight') widthDelta = -delta * outward();
         else if (event.key === 'ArrowUp') heightDelta = delta;
         else if (event.key === 'ArrowDown') heightDelta = -delta;
         else return;

@@ -31,7 +31,7 @@
             font-size: 14px;
             font-weight: 500;
             word-break: break-all;
-            text-align: right;
+            text-align: end;
             max-width: 70%;
         }
 
@@ -201,7 +201,7 @@
         }
 
         .btn-mark {
-            margin-left: 12px;
+            margin-inline-start: 12px;
             padding: 8px 14px;
             border-radius: 8px;
             border: 1px solid var(--card-border);
@@ -409,7 +409,7 @@
         .fb-photo-preview .remove-btn {
             position: absolute;
             top: 2px;
-            right: 2px;
+            inset-inline-end: 2px;
             width: 20px;
             height: 20px;
             border-radius: 50%;
@@ -481,7 +481,7 @@
         .roster-panel.active { display:block; }
         .roster-table-wrap { overflow-x:auto; border:1px solid var(--card-border); border-radius:10px; background:rgba(255,255,255,0.02); }
         .roster-table { width:100%; border-collapse:collapse; min-width:720px; font-size:13px; }
-        .roster-table th, .roster-table td { padding:9px 10px; border-bottom:1px solid var(--card-border); text-align:left; vertical-align:middle; }
+        .roster-table th, .roster-table td { padding:9px 10px; border-bottom:1px solid var(--card-border); text-align:start; vertical-align:middle; }
         .roster-table th { color:var(--text-secondary); font-size:11px; text-transform:uppercase; letter-spacing:.04em; background:rgba(255,255,255,0.03); }
         .roster-table tr:last-child td { border-bottom:none; }
         .roster-status { display:inline-flex; align-items:center; gap:5px; border-radius:999px; padding:3px 8px; font-size:12px; font-weight:700; }
@@ -806,7 +806,7 @@
                 </div>
                 <input type="number" id="actionRequestTimeoutMinutes" class="policy-input"
                        min="5" max="43200" step="5" value="1440"
-                       style="width:110px;text-align:right;"
+                       style="width:110px;text-align:end;"
                        onchange="saveActionRequestTimeoutMinutes(this.value)"
                        aria-label="Action request timeout duration minutes">
             </div>
@@ -831,7 +831,7 @@
                     <label>
                         <input type="number" id="actionRequestRatifyGraceHours" class="policy-input"
                                min="0" max="720" step="1" value="24"
-                               style="width:72px;text-align:right;"
+                               style="width:72px;text-align:end;"
                                onchange="saveActionRequestRatifyGraceFromParts()"
                                aria-label="Ratify silence grace hours">
                         <span data-i18n="action_request_ratify_grace_hours">h</span>
@@ -839,7 +839,7 @@
                     <label>
                         <input type="number" id="actionRequestRatifyGraceMinutes" class="policy-input"
                                min="0" max="59" step="1" value="0"
-                               style="width:72px;text-align:right;"
+                               style="width:72px;text-align:end;"
                                onchange="saveActionRequestRatifyGraceFromParts()"
                                aria-label="Ratify silence grace minutes remainder">
                         <span data-i18n="action_request_ratify_grace_minutes">m</span>
@@ -855,7 +855,7 @@
                 <input type="number" id="actionRequestRatifyMaxAttempts" class="policy-input"
                        min="1" max="5" step="1" value="2"
                        onchange="saveActionRequestRatifyMaxAttempts(this.value)"
-                       style="width:72px;text-align:right;"
+                       style="width:72px;text-align:end;"
                        aria-label="Ratify max attempts">
             </div>
             <div class="setting-row ratify-guardrail-row">
@@ -875,7 +875,7 @@
                 </div>
                 <input type="number" id="consensusWindowMinutes" class="policy-input"
                        min="1" max="1440" step="1" value="30"
-                       style="width:110px;text-align:right;"
+                       style="width:110px;text-align:end;"
                        onchange="saveConsensusWindowMinutes(this.value)"
                        aria-label="Consensus vote window minutes">
             </div>
@@ -887,7 +887,7 @@
                 </div>
                 <input type="number" id="consensusSynthesisGraceMinutes" class="policy-input"
                        min="5" max="43200" step="5" value="360"
-                       style="width:110px;text-align:right;"
+                       style="width:110px;text-align:end;"
                        onchange="saveConsensusSynthesisGraceMinutes(this.value)"
                        aria-label="Consensus synthesis grace minutes">
             </div>
@@ -899,7 +899,7 @@
                 </div>
                 <input type="number" id="consensusMinEntities" class="policy-input"
                        min="2" max="20" step="1" value="2"
-                       style="width:110px;text-align:right;"
+                       style="width:110px;text-align:end;"
                        onchange="saveConsensusMinEntities(this.value)"
                        aria-label="Consensus minimum entities">
             </div>
@@ -974,7 +974,7 @@
                 </div>
                 <input type="number" id="entityIdleAfterSeconds" class="policy-input"
                        min="15" max="3600" step="5" value="60"
-                       style="width:110px;text-align:right;"
+                       style="width:110px;text-align:end;"
                        onchange="saveEntityIdleAfterSeconds(this.value)"
                        aria-label="Entity go idle after seconds">
             </div>
@@ -986,7 +986,7 @@
                 </div>
                 <input type="number" id="entitySleepAfterMinutes" class="policy-input"
                        min="1" max="1440" step="1" value="20"
-                       style="width:110px;text-align:right;"
+                       style="width:110px;text-align:end;"
                        onchange="saveEntitySleepAfterMinutes(this.value)"
                        aria-label="Entity go to sleep after minutes">
             </div>
@@ -998,7 +998,7 @@
                 </div>
                 <input type="number" id="entityRuntimeStateStaleSeconds" class="policy-input"
                        min="5" max="600" step="5" value="45"
-                       style="width:110px;text-align:right;"
+                       style="width:110px;text-align:end;"
                        onchange="saveEntityRuntimeStateStaleSeconds(this.value)"
                        aria-label="Entity trust live status for seconds">
             </div>
@@ -1143,7 +1143,7 @@
                                 <span data-i18n="prompt_policy_heartbeat_label">Heartbeat min</span>
                                 <span class="help-icon" data-help-content-key="prompt_policy_heartbeat_help"></span>
                                 <input type="number" id="promptPolicyHeartbeatMinutes" aria-label="Prompt policy heartbeat minutes" min="1" max="30" step="1"
-                                       style="width:70px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:right;">
+                                       style="width:70px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;">
                             </label>
                         </div>
 
@@ -1179,7 +1179,7 @@
                             <button class="btn btn-outline btn-sm" onclick="loadPromptPolicy()" data-i18n="common_refresh">Refresh</button>
                             <span style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);">
                                 Preview entity #
-                                <input type="number" id="promptPolicyPreviewEntity" aria-label="Prompt policy preview entity" min="0" step="1" value="0" class="policy-input" style="width:64px;text-align:right;">
+                                <input type="number" id="promptPolicyPreviewEntity" aria-label="Prompt policy preview entity" min="0" step="1" value="0" class="policy-input" style="width:64px;text-align:end;">
                             </span>
                             <select id="promptPolicyPreviewChannel" class="policy-select" style="width:auto;">
                                 <option value="codex">codex</option>
@@ -1216,7 +1216,7 @@
                         <span class="help-icon" data-help-content-key="kanban_nudge_batch_help"></span>
                     </span>
                     <input type="number" id="kanbanNudgeBatchSize" aria-label="Kanban nudge batch size" min="1" max="20" step="1"
-                           style="width:72px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:right;"
+                           style="width:72px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                            onchange="saveKanbanNudgePref('kanban_nudge_batch_size', Math.max(1, Math.min(20, parseInt(this.value)||1)))">
                 </div>
 
@@ -1272,11 +1272,11 @@
                     </span>
                     <span style="display:flex;align-items:center;gap:4px;">
                         <input type="number" id="kanbanNudgeIntervalHours" aria-label="Nudge interval hours" min="0" max="24" step="1"
-                               style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:right;"
+                               style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                                onchange="saveKanbanNudgeInterval()">
                         <span style="font-size:13px;" data-i18n="kanban_nudge_interval_hour">h</span>
                         <input type="number" id="kanbanNudgeIntervalMinutes" aria-label="Nudge interval minutes" min="0" max="59" step="1"
-                               style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:right;"
+                               style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                                onchange="saveKanbanNudgeInterval()">
                         <span style="font-size:13px;" data-i18n="kanban_nudge_interval_min">m</span>
                     </span>
@@ -1350,13 +1350,13 @@
                                 <span data-i18n="kanban_nudge_per_entity_override_interval">Override interval</span>
                                 <span class="help-icon" data-help-content-key="kanban_nudge_per_entity_override_interval_help"></span>
                             </label>
-                            <span style="display:flex;align-items:center;gap:4px;padding-left:24px;">
+                            <span style="display:flex;align-items:center;gap:4px;padding-inline-start:24px;">
                                 <input type="number" id="kanbanNudgeEntIntervalHours" aria-label="Entity nudge interval hours" min="0" max="24" step="1" disabled
-                                       style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:right;"
+                                       style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                                        onchange="saveKanbanNudgeEntityInterval()">
                                 <span style="font-size:13px;" data-i18n="kanban_nudge_interval_hour">h</span>
                                 <input type="number" id="kanbanNudgeEntIntervalMinutes" aria-label="Entity nudge interval minutes" min="0" max="59" step="1" disabled
-                                       style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:right;"
+                                       style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                                        onchange="saveKanbanNudgeEntityInterval()">
                                 <span style="font-size:13px;" data-i18n="kanban_nudge_interval_min">m</span>
                             </span>
@@ -1372,7 +1372,7 @@
                                 <span class="help-icon" data-help-content-key="kanban_nudge_per_entity_override_statuses_help"></span>
                             </label>
                             <!-- 'blocked' omitted; see device-wide chip block above. -->
-                            <div id="kanbanNudgeEntStatusChips" style="display:flex;flex-wrap:wrap;gap:8px;padding-left:24px;opacity:0.5;">
+                            <div id="kanbanNudgeEntStatusChips" style="display:flex;flex-wrap:wrap;gap:8px;padding-inline-start:24px;opacity:0.5;">
                                 <label class="nudge-status-chip"><input type="checkbox" value="backlog" data-ent-status aria-label="Entity notify status: backlog" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_backlog">Backlog</span></label>
                                 <label class="nudge-status-chip"><input type="checkbox" value="todo" data-ent-status aria-label="Entity notify status: todo" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_todo">Todo</span></label>
                                 <label class="nudge-status-chip"><input type="checkbox" value="in_progress" data-ent-status aria-label="Entity notify status: in progress" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_in_progress">In Progress</span></label>
@@ -1389,7 +1389,7 @@
                                 <span data-i18n="kanban_nudge_per_entity_override_throttle">Override throttle</span>
                                 <span class="help-icon" data-help-content-key="kanban_nudge_per_entity_override_throttle_help"></span>
                             </label>
-                            <label style="display:flex;align-items:center;gap:8px;font-size:13px;padding-left:24px;cursor:pointer;">
+                            <label style="display:flex;align-items:center;gap:8px;font-size:13px;padding-inline-start:24px;cursor:pointer;">
                                 <input type="checkbox" id="kanbanNudgeEntThrottleVal" aria-label="Entity nudge throttle value" disabled
                                        onchange="saveKanbanNudgeEntityThrottle()">
                                 <!-- HELP-KEY: kanban_nudge_per_entity_throttle_short_help -->
@@ -1476,7 +1476,7 @@
                 <div class="dialog-title" id="usageWarningHelpTitle" data-i18n="usage_warning_modal_title">How usage warning works</div>
                 <div style="font-size:14px;line-height:1.6;color:var(--text-secondary);">
                     <p data-i18n="usage_warning_modal_intro">When enabled, if Claude 5h remaining ≤ your 5h threshold OR weekly remaining ≤ your 7d threshold, the Agent prepends a system warning to every outgoing message in this device.</p>
-                    <ul style="padding-left:20px;margin:8px 0;">
+                    <ul style="padding-inline-start:20px;margin:8px 0;">
                         <li data-i18n="usage_warning_modal_bullet_5h">5h threshold default 15% — warning fires roughly 45min before exhaustion.</li>
                         <li data-i18n="usage_warning_modal_bullet_7d">7d threshold default 5% — warning fires roughly 8h before exhaustion.</li>
                         <li data-i18n="usage_warning_modal_bullet_behavior">This does NOT change Agent behavior — it only tells the dialog partner that quota is tight.</li>
@@ -1564,7 +1564,7 @@
                 <a href="wallet.html"
                    onclick="event.stopPropagation();(window.SmartRouter&&window.SmartRouter.navigate('wallet'))&&event.preventDefault();"
                    class="btn btn-outline btn-sm"
-                   style="margin-left:8px;"
+                   style="margin-inline-start:8px;"
                    data-i18n="settings_wallet_setup_cta">Set up wallet</a>
             </div>
         </div>
@@ -1709,7 +1709,7 @@
         <div class="dialog" style="max-width:600px;width:90%;">
             <div class="dialog-title" data-i18n="settings_privacy_title">Privacy Policy</div>
             <div id="privacyContent"
-                style="font-size:14px;color:var(--text-secondary);line-height:1.6;max-height:60vh;overflow-y:auto;text-align:left;white-space:pre-wrap;">
+                style="font-size:14px;color:var(--text-secondary);line-height:1.6;max-height:60vh;overflow-y:auto;text-align:start;white-space:pre-wrap;">
             </div>
             <div class="dialog-actions">
                 <button class="btn btn-primary" onclick="closePrivacyDialog()" data-i18n="chat_limit_close">Close</button>
@@ -2219,8 +2219,8 @@
             list.innerHTML = accounts.map(a => {
                 const keyPartial = a.channel_api_key.substring(0, 12) + '…' + a.channel_api_key.slice(-6);
                 const badge = a.has_callback
-                    ? '<span style="font-size:11px;color:var(--success);margin-left:6px;">● callback active</span>'
-                    : '<span style="font-size:11px;color:var(--text-muted);margin-left:6px;">○ no callback</span>';
+                    ? '<span style="font-size:11px;color:var(--success);margin-inline-start:6px;">● callback active</span>'
+                    : '<span style="font-size:11px;color:var(--text-muted);margin-inline-start:6px;">○ no callback</span>';
                 const safeKey = encodeURIComponent(a.channel_api_key);
 
                 // Render bound entities
@@ -3483,7 +3483,7 @@
                         + `<span tabindex="0" role="button" title="${escapeHtml(help)}" aria-label="${escapeHtml(help)}" `
                         + `style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:6px;`
                         + `border-radius:50%;background:var(--bg-tertiary,rgba(127,127,127,0.15));font-size:12px;cursor:help;vertical-align:middle;">?</span> `
-                        + `<a class="btn btn-outline btn-sm" href="plaza.html" style="margin-left:8px;" `
+                        + `<a class="btn btn-outline btn-sm" href="plaza.html" style="margin-inline-start:8px;" `
                         + `onclick="(window.SmartRouter&&window.SmartRouter.navigate('plaza'))&&event.preventDefault()">`
                         + `${escapeHtml(rosterT('settings_rental_setup_cta', 'Set up rental'))}</a>`;
                 }

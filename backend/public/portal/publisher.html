@@ -103,7 +103,7 @@
             transition: border-color 0.15s, background 0.15s;
             display: flex; flex-direction: column; gap: 6px;
             width: 100%;
-            text-align: left;
+            text-align: start;
             color: inherit;
             font: inherit;
         }
@@ -196,7 +196,7 @@
                 flex: 1 1 150px;
             }
             .key-bar .key-status {
-                margin-left: auto;
+                margin-inline-start: auto;
             }
         }
 
@@ -312,7 +312,7 @@
                         <div class="section-title" style="margin-bottom:2px;" data-i18n="pub_compose_title">Compose</div>
                         <div id="composeSubtitle" style="font-size:13px;color:var(--text);font-weight:500;"></div>
                     </div>
-                    <div id="composeMeta" style="font-size:11px;color:var(--text-muted);text-align:right;"></div>
+                    <div id="composeMeta" style="font-size:11px;color:var(--text-muted);text-align:end;"></div>
                 </div>
 
                 <div id="composeFields"></div>

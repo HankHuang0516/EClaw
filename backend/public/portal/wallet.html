@@ -89,7 +89,7 @@
             background: var(--input-bg);
             color: inherit;
             font: inherit;
-            text-align: left;
+            text-align: start;
             position: relative;
             cursor: pointer;
             width: 100%;
@@ -142,7 +142,7 @@
         .tier-bonus {
             position: absolute;
             top: 8px;
-            right: 8px;
+            inset-inline-end: 8px;
             background: #10b981;
             color: white;
             font-size: 10px;
@@ -158,7 +158,7 @@
         }
         .ledger-table th,
         .ledger-table td {
-            text-align: left;
+            text-align: start;
             padding: 10px 8px;
             border-bottom: 1px solid var(--card-border);
         }
@@ -213,7 +213,7 @@
                 border-bottom: none;
                 padding: 0;
                 margin-top: 10px;
-                text-align: left !important;
+                text-align: start !important;
             }
             .ledger-table td:first-child {
                 margin-top: 0;
@@ -491,7 +491,7 @@
                 const colAmount = tt('wallet_col_amount', 'Amount');
                 const ledgerUnit = tt('wallet_ecoin_unit', 'e-coin');
                 let html = '<table class="ledger-table"><thead><tr>'
-                    + `<th>${colTime}</th><th>${colType}</th><th>${colNote}</th><th style="text-align:right;">${colAmount}</th>`
+                    + `<th>${colTime}</th><th>${colType}</th><th>${colNote}</th><th style="text-align:end;">${colAmount}</th>`
                     + '</tr></thead><tbody>';
                 for (const e of data.entries) {
                     const date = new Date(e.created_at);
@@ -507,7 +507,7 @@
                         <td data-label="${escapeHtml(colTime)}">${dateStr}</td>
                         <td data-label="${escapeHtml(colType)}"><span class="ledger-type">${escapeHtml(ledgerTypeLabel(e.type))}</span></td>
                         <td data-label="${escapeHtml(colNote)}" class="ledger-note-cell">${escapeHtml(e.note || '')}</td>
-                        <td data-label="${escapeHtml(colAmount)}" class="ledger-amount ${cls}" style="text-align:right;">${sign}${ecoin.toLocaleString()} ${escapeHtml(ledgerUnit)}</td>
+                        <td data-label="${escapeHtml(colAmount)}" class="ledger-amount ${cls}" style="text-align:end;">${sign}${ecoin.toLocaleString()} ${escapeHtml(ledgerUnit)}</td>
                     </tr>`;
                 }
                 html += '</tbody></table>';

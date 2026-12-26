@@ -1,3 +1,5 @@
+> **草稿，內容未經查證，不可直接發**
+
 # Vector Memory — platform-specific launch drafts
 
 Companion to [vector-memory-launch.md](./vector-memory-launch.md) and [vector-memory-socials.md](./vector-memory-socials.md).

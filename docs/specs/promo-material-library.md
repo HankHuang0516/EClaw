@@ -1,3 +1,5 @@
+> **草稿，內容未經查證，不可直接發**
+
 # EClawbot Promo Material Library — First 10 Videos
 
 **Scope**: Ready-to-shoot asset catalog for the first 10 EClawbot promo videos. Anyone with a phone, CapCut, and ~4 hours should be able to shoot all 10 from this file alone.

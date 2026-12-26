@@ -39,7 +39,7 @@
             align-items: center;
             justify-content: center;
             min-height: 28px;
-            margin-left: auto;
+            margin-inline-start: auto;
             background: var(--primary);
             color: #fff;
             border: none;
@@ -101,7 +101,7 @@
             overflow-wrap: anywhere;
         }
         .ana-context-hint {
-            text-align: right;
+            text-align: end;
         }
 
         .ana-summary {
@@ -165,7 +165,7 @@
             width: 10px;
             height: 10px;
             border-radius: 2px;
-            margin-right: 6px;
+            margin-inline-end: 6px;
             vertical-align: middle;
         }
 
@@ -189,12 +189,12 @@
                 width: 100%;
             }
             .ana-grid-2 { grid-template-columns: 1fr; }
-            .ana-refresh-btn { margin-left: 0; }
+            .ana-refresh-btn { margin-inline-start: 0; }
             .ana-filter-context {
                 align-items: stretch;
                 flex-direction: column;
             }
-            .ana-context-hint { text-align: left; }
+            .ana-context-hint { text-align: start; }
         }
 
         .ana-table-wrap {
@@ -208,7 +208,7 @@
             font-size: 13px;
         }
         table.ana-table th, table.ana-table td {
-            text-align: left;
+            text-align: start;
             padding: 7px 8px;
             border-bottom: 1px solid var(--card-border);
         }
@@ -220,7 +220,7 @@
             letter-spacing: 0.4px;
         }
         table.ana-table td.num {
-            text-align: right;
+            text-align: end;
             font-variant-numeric: tabular-nums;
         }
         table.ana-table tr:last-child td { border-bottom: none; }
