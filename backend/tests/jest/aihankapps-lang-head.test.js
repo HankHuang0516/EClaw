@@ -7,13 +7,13 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const request = require('supertest');
-const { LOCALES, PAGES, normalizeLang, readDictionary, localizeHead } = require('../../aihankapps-lang-head');
+const { LOCALES, PAGES, dictDir, normalizeLang, readDictionary, localizeHead } = require('../../aihankapps-lang-head');
 const SHARE_TEXT = require('../../aihankapps-share-text');
 
 const root = path.join(__dirname, '../../public/AiHankApps');
 const source = page => fs.readFileSync(path.join(root, page, 'index.html'), 'utf8');
 const CODES = ['en', 'zh-Hant', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'ms', 'es', 'fr', 'de', 'pt', 'hi', 'ar'];
-const dictionary = code => (code === 'zh-Hant' ? null : readDictionary(path.join(root, `coop-leaderboard/i18n/${code}.js`)));
+const dictionary = (code, page) => (code === 'zh-Hant' ? null : readDictionary(path.join(root, dictDir(page), `${code}.js`)));
 const plain = value => value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 function head(html) {
@@ -47,7 +47,7 @@ test.each(PAGES)('%s 的標題和說明 14 種譯文都在字典裡，沒有留�
     seen.delete('AiHankApps'); // 網站名稱不翻
     expect(seen.size).toBeGreaterThanOrEqual(2);
     for (const code of CODES.filter(item => item !== 'zh-Hant')) {
-        const all = dictionary(code);
+        const all = dictionary(code, page);
         for (const zh of seen) {
             expect([code, zh, typeof all[zh]]).toEqual([code, zh, 'string']);
             if (code !== 'zh-CN') expect(all[zh].replace(/Muse ?共好圈/g, '')).not.toBe(zh.replace(/Muse ?共好圈/g, ''));
@@ -59,7 +59,7 @@ test.each(PAGES)('%s 的標題和說明 14 種譯文都在字典裡，沒有留�
 describe.each(PAGES)('%s', page => {
     test.each(CODES)('?lang=%s 的原始 HTML 就是那種語言', async code => {
         const res = await get(`/AiHankApps${page}?lang=${code}`).expect(200);
-        const translated = zh => (code === 'zh-Hant' ? zh : dictionary(code)[zh] || zh);
+        const translated = zh => (code === 'zh-Hant' ? zh : dictionary(code, page)[zh] || zh);
         const shared = zh => (SHARE_TEXT[zh] && SHARE_TEXT[zh][code]) || translated(zh);
         const zh = head(source(page));
         const zhTitle = zh.one(/<title>([^<]*)<\/title>/g);
@@ -114,7 +114,7 @@ test.each(CODES)('分享卡 %s：標題不超過 60 個半形字寬，說明寫�
         const now = head((await get(`/AiHankApps${page}?lang=${code}`).expect(200)).text);
         const title = now.meta('og:title');
         expect([page, title, width(title) <= 60]).toEqual([page, title, true]);
-        if (page === '/') continue;
+        if (!page.startsWith('/coop-leaderboard/')) continue; // 非官方聲明是共好圈的事
         const description = now.meta('og:description');
         expect([page, description.toLowerCase().includes(UNOFFICIAL[code])]).toEqual([page, true]);
         // 譯文版放在最前面，說明被截短也看得到。
@@ -165,7 +165,7 @@ test('用日文網址打開後在頁面上改選英文，標題和說明會跟�
     });
     expect(elements).toHaveLength(5); // title、description、og:title、og:description、og:site_name
     let change;
-    const english = dictionary('en');
+    const english = dictionary('en', '/coop-leaderboard/');
     const document = { title: 'ja', addEventListener: (name, listener) => { expect(name).toBe('coop-lang-change'); change = listener; }, querySelectorAll: () => elements };
     vm.runInNewContext(script[0], { document, window: { CoopI18n: { t: zh => english[zh] } } });
     change();

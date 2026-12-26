@@ -77,6 +77,30 @@
 
   document.body.classList.add('has-portfolio-intro-toolbar');
   document.body.prepend(toolbar);
+
+  // 外語的選單字比較長，手機放不下時右邊淡出並放一個箭頭，看得出後面還有
+  if (typeof ResizeObserver !== 'undefined' && document.querySelector('script[data-dict]')) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'portfolio-intro-toolbar__more';
+    more.setAttribute('aria-hidden', 'true');
+    more.tabIndex = -1; // 用鍵盤時焦點走到連結就會自己捲過去
+    more.hidden = true;
+    more.addEventListener('click', () => {
+      const forward = getComputedStyle(nav).direction === 'rtl' ? -1 : 1;
+      nav.scrollBy({ left: forward * nav.clientWidth * .7, behavior: 'smooth' });
+    });
+    nav.after(more);
+    const update = () => {
+      const rest = nav.scrollWidth - nav.clientWidth - Math.abs(nav.scrollLeft);
+      more.hidden = rest < 4;
+      nav.classList.toggle('has-more', rest >= 4);
+    };
+    nav.addEventListener('scroll', update, { passive: true });
+    const watcher = new ResizeObserver(update);
+    watcher.observe(nav);
+    nav.querySelectorAll('a').forEach(link => watcher.observe(link));
+  }
 })();
 
 // Shared portfolio/intro telemetry. Keep this hook during source synchronization.

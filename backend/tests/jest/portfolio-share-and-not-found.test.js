@@ -158,7 +158,7 @@ describe('介紹頁', () => {
     expect(css).toMatch(/\.recovery-copy \.recovery-warning p\{color:#4b3a22\}/);
     expect(css).toMatch(/\.recovery-warning p\{margin:0;color:#e4ece7;/);
     expect(page.match(/class="recovery-warning"/g)).toHaveLength(2);
-    expect(page).toContain('intro-recovery.css?v=20261226');
+    expect(page).toContain('intro-recovery.css?v=lang-20261226');
     expect(visible(page)).not.toContain('管理員那邊');
     expect(page).toContain('./screens/animal-20261225.jpg');   // 臺北市大安區的狗
     expect(page).not.toMatch(/legacy\/screens\/(?:detail|lost-dog)\.png/);
