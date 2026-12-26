@@ -194,13 +194,13 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     expect(checks.every(c => c.methodText === '看截圖替代')).toBe(true);
   });
 
-  test('自己的作品、同一篇第二次、一天第 6 則：不給點', async () => {
+  test('自己的作品、同一篇第二次、一天第 11 則：不給點', async () => {
     await reject({ memberId: 'a', account: 'jia', seenAccount: 'jia' }, 409, 'self_review');
-    for (let i = 1; i <= 5; i++) expect((await award({ workId: `w${i}`, commentId: `c${i}`, screenshotSha256: shot(i) })).status).toBe(200);
+    for (let i = 1; i <= 10; i++) expect((await award({ workId: `w${i}`, commentId: `c${i}`, screenshotSha256: shot(i) })).status).toBe(200);
     await reject({ workId: 'w1', commentId: 'c1b', screenshotSha256: shot('1b') }, 409, 'already_reviewed');
-    await reject({ workId: 'w6', commentId: 'c6', screenshotSha256: shot(6) }, 409, 'daily_limit');
+    await reject({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11) }, 409, 'daily_limit');
     // 台北時間隔天就可以
-    expect((await award({ workId: 'w6', commentId: 'c6', screenshotSha256: shot(6), occurredAt: '2026-12-21T00:01:00+08:00' })).status).toBe(200);
+    expect((await award({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11), occurredAt: '2026-12-21T00:01:00+08:00' })).status).toBe(200);
   });
 
   test('原樣重送只算一次；同一則改了內容再送會被擋', async () => {
