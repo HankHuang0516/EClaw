@@ -184,13 +184,13 @@ test('a generic device at 1.2.0 without the store client stack is not Dream Budd
 
 // Board 1081 (iPhone): the App Store build is also 1.2.0 with no marker.
 // iOS fetch (CFNetwork) identifies itself as
-// "<executable>/<version> CFNetwork/<...> Darwin/<...>"; the Dream Buddy
-// executable name comes from app.json name "Dream Buddy" (DreamBuddy).
-// No production UA record is stored server-side, so this matches only the
-// exact executable-name prefix + 1.2.0 + CFNetwork combination Mac named.
+// "<executable>/<build number> CFNetwork/<...> Darwin/<...>" — the number
+// after the slash is the build number, not the version (Mac measured
+// DreamBuddy/6 for store 1.2.0). The 1.2.0 gate is the registered
+// appVersion; the UA only identifies which app it is.
 test('store iPhone 1.2.0 register -> tos -> bind-free -> speak -> history reaches the queue', async () => {
     app.devices[body.deviceId].entities[0] = { isBound: false };
-    const ua = 'DreamBuddy/1.2.0 CFNetwork/1498.700.2 Darwin/23.6.0';
+    const ua = 'DreamBuddy/6 CFNetwork/3896.100.1 Darwin/27.0.0';
     const reg = await request(app).post('/api/device/register').set('User-Agent', ua).send({
         deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
     });
@@ -218,7 +218,7 @@ test('store iPhone 1.2.0 register -> tos -> bind-free -> speak -> history reache
 });
 test('EClaw iPhone app at 1.2.0 (CFNetwork) is not mistaken for Dream Buddy', async () => {
     app.devices[body.deviceId].entities[0] = { isBound: false };
-    const ua = 'EClaw/1.2.0 CFNetwork/1498.700.2 Darwin/23.6.0';
+    const ua = 'EClaw/11 CFNetwork/3896.100.1 Darwin/27.0.0';
     expect((await request(app).post('/api/device/register').set('User-Agent', ua).send({
         deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
     })).status).toBe(200);
@@ -237,7 +237,7 @@ test('EClaw iPhone app at 1.2.0 (CFNetwork) is not mistaken for Dream Buddy', as
 });
 test('another iPhone app at 1.2.0 (CFNetwork) is not Dream Buddy', async () => {
     app.devices[body.deviceId].entities[0] = { isBound: false };
-    const ua = 'SomeOtherApp/1.2.0 CFNetwork/1498.700.2 Darwin/23.6.0';
+    const ua = 'SomeOtherApp/6 CFNetwork/3896.100.1 Darwin/27.0.0';
     expect((await request(app).post('/api/device/register').set('User-Agent', ua).send({
         deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
     })).status).toBe(200);
@@ -249,5 +249,15 @@ test('another iPhone app at 1.2.0 (CFNetwork) is not Dream Buddy', async () => {
         });
         expect(bind.status).toBe(451);
     } finally { gatekeeper.hasAgreedToTOS.mockReturnValue(true); }
+    expect(inference.submit).not.toHaveBeenCalled();
+});
+
+test('DreamBuddy iPhone UA with a non-1.2.0 appVersion is not recognised', async () => {
+    app.devices[body.deviceId].entities[0] = { isBound: false };
+    const ua = 'DreamBuddy/6 CFNetwork/3896.100.1 Darwin/27.0.0';
+    expect((await request(app).post('/api/device/register').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.1.0',
+    })).status).toBe(200);
+    expect(app.devices[body.deviceId].entities[0].appVersion).toBe('1.1.0');
     expect(inference.submit).not.toHaveBeenCalled();
 });
