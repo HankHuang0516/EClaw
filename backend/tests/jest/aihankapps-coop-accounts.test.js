@@ -27,7 +27,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     pool = await open();
     store = await createStore({ pool, env: 'test', policy: POLICY });
     svc = createCoopAdmin949({ store });
-    const at = { sourceUrl: 'https://example.invalid/note', occurredAt: `${DAY}T08:00:00+08:00` };
+    const at = { sourceUrl: 'https://example.invalid/note', occurredAt: '2026-12-14T08:00:00+08:00' };
     for (const [memberId, displayName] of [['a', '甲'], ['b', '乙'], ['c', '丙'], ['d', '丁']]) {
       expect((await call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, ...at })).status).toBe(200);
     }
@@ -37,7 +37,8 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     // 投稿要點數，測試直接在帳本裡放好已刊出的狀態
     await store.withCoop('t', 'points', (coop) => { for (let m = 1; m <= 9; m++) coop.grantMonthly('a', `2027-0${m}`); });
     for (const [workId, memberId] of [...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => [`w${i}`, 'a']), ['wb', 'b']]) {
-      const r = await call(M1, 'POST', '/backfill', { kind: 'submission', memberId, workId, approved: true, reason: '看過', ...at });
+      const r = await call(M1, 'POST', '/backfill', { kind: 'submission', memberId, workId, approved: true, reason: '看過', ...at,
+        occurredAt: `2026-12-${14 + Math.floor((parseInt(workId.slice(1), 10) - 1 || 0) / 2)}T08:00:00+08:00` }); // 一天最多 2 篇，分幾天刊出
       expect(r.body.status).toBe('approved');
     }
   });
@@ -133,7 +134,8 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     await reject({ memberId: 'a', account: 'jia', seenAccount: 'jia' }, 409, 'self_review');
     for (let i = 1; i <= 10; i++) expect((await award({ workId: `w${i}`, commentId: `c${i}`, screenshotSha256: shot(i) })).status).toBe(200);
     await reject({ workId: 'w1', commentId: 'c1b', screenshotSha256: shot('1b') }, 409, 'already_reviewed');
-    await reject({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11) }, 409, 'daily_limit');
+    const full = await reject({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11) }, 409, 'daily_limit');
+    expect(full.body.message).toBe('今天已經有 10 則回饋給過點了，明天再回報。');
     // 台北時間隔天就可以
     expect((await award({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11), occurredAt: '2026-12-21T00:01:00+08:00' })).status).toBe(200);
   });
