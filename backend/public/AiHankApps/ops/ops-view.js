@@ -115,7 +115,11 @@
       try { return await read(); } catch (e) { onFail(e); await retryWait(retryDelay(failures)); }
     }
   }
-  const OpsChartMath = { RETRY_DELAYS, STEPS, STEP_MS, STEP_LABEL, THRESHOLDS, PRESET_SPAN, pickStep, parts, bucketStart, bucketNext, formatTick, formatTime, formatBucket, ticksFor, niceTicks, formatNumber, unitLabel, cumulative };
+  // 圖下方的操作說明：手機寫手指的做法，電腦寫滑鼠的做法（每一種都實際試過）。
+  const gestureHelp = touch => touch
+    ? '兩指縮放，左右拖曳看前後時間；點一下或長按看那段時間的數值，再點一下關閉。'
+    : '滑鼠移到圖上看數值，點一下固定；點過後可用滾輪縮放、拖曳平移。';
+  const OpsChartMath = { gestureHelp, RETRY_DELAYS, STEPS, STEP_MS, STEP_LABEL, THRESHOLDS, PRESET_SPAN, pickStep, parts, bucketStart, bucketNext, formatTick, formatTime, formatBucket, ticksFor, niceTicks, formatNumber, unitLabel, cumulative };
   if (typeof module !== 'undefined' && module.exports) module.exports = OpsChartMath;
   if (!root || !root.document) return;
   root.OpsChartMath = OpsChartMath;
@@ -466,9 +470,7 @@
   }
 
   async function main() {
-    const HELP = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-      ? '點一下圖表後兩指縮放、拖曳平移；長按或點一下某一格看那段時間的數值。'
-      : '點一下圖表後用滾輪縮放、拖曳平移；長按或點一下某一格看那段時間的數值。';
+    const HELP = OpsChartMath.gestureHelp(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const charts = {
       wishlist: new WaveChart($('[data-chart=wishlist]'), { minStep: 'hour', defaultSpan: 30 * 86400e3, zeroBased: true, dualAxis: true, mode: 'cumulative', help: HELP + ' 件數在左軸、存量（公開可見、等待公開、聊聊待問）在右軸。原價寫入每天只有一個數字，看「日」或「月」才有。' }),
       work: new WaveChart($('[data-chart=work]'), { minStep: 'hour', defaultSpan: 30 * 86400e3, zeroBased: true, help: HELP + ' 只有監控整小時都在看的時段有數字，其他留空。' }),
