@@ -997,32 +997,43 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             .toBe('TASK_ATTACHMENT_TYPE');
     });
 
-    test('an image over 2 MB is refused with 413 and the 21st attachment hits the per-card cap', async () => {
-        const { client } = await claimedCard();
+    // One real upload, then copies of its row: the count is what matters here, not the bytes.
+    const fillPictures = async (client, pool, count) => {
+        if (!pool.data.attachments.length) await upload(client, 1, OWN, shot()).expect(201);
+        const rows = pool.data.attachments; // read after the upload: a commit swaps the array
+        while (rows.length < count) rows.push({ ...rows[0], id: rows.length + 1 });
+    };
+
+    test('an image over 2 MB is refused with 413 and a full card refuses the next picture', async () => {
+        const { client, pool } = await claimedCard();
         const big = Buffer.alloc(tasks.ATTACHMENT_MAX_BYTES + 1);
         png.copy(big);
         expect((await upload(client, 1, OWN, shot(big)).expect(413)).body.error).toBe('TASK_ATTACHMENT_SIZE');
-        for (let i = 0; i < tasks.ATTACHMENT_MAX_COUNT; i++) await upload(client, 1, OWN, shot()).expect(201);
-        expect((await upload(client, 1, OWN, shot()).expect(409)).body.error).toBe('TASK_ATTACHMENT_LIMIT');
+        await fillPictures(client, pool, tasks.ATTACHMENT_MAX_COUNT);
+        const full = (await upload(client, 1, OWN, shot()).expect(409)).body;
+        expect(full.error).toBe('TASK_ATTACHMENT_LIMIT');
+        expect(full.detail.hint).toMatch(/3 天/);
     });
 
     test('#371: pictures already moved to Flickr do not use up the per-card cap', async () => {
         const { client, pool } = await claimedCard();
-        for (let i = 0; i < tasks.ATTACHMENT_MAX_COUNT; i++) await upload(client, 1, OWN, shot()).expect(201);
+        await fillPictures(client, pool, tasks.ATTACHMENT_MAX_COUNT);
         await upload(client, 1, OWN, shot()).expect(409);
         pool.data.attachments.slice(0, 5).forEach(row => { row.data = null; });
         for (let i = 0; i < 5; i++) await upload(client, 1, OWN, shot()).expect(201);
         await upload(client, 1, OWN, shot()).expect(409);
     });
 
-    test('#371: a routine card that uploads every hour gets a higher count, still capped', async () => {
-        const { client, pool } = await claimedCard();
-        pool.data.tasks[0].routine = true;
-        for (let i = 0; i < tasks.ATTACHMENT_MAX_COUNT + 1; i++) await upload(client, 1, OWN, shot()).expect(201);
-        const rows = pool.data.attachments;
-        while (rows.length < tasks.ATTACHMENT_ROUTINE_MAX_COUNT) rows.push({ ...rows[0], id: rows.length + 1 });
-        const res = await upload(client, 1, OWN, shot()).expect(409);
-        expect(res.body.detail).toMatchObject({ reason: 'attachment_limit', limit: tasks.ATTACHMENT_ROUTINE_MAX_COUNT });
+    test('#1060: a card re-tested round after round still takes pictures after the 60th; routine cards get the same count', async () => {
+        for (const routine of [false, true]) {
+            const { client, pool } = await claimedCard();
+            pool.data.tasks[0].routine = routine;
+            await fillPictures(client, pool, 60);
+            await upload(client, 1, OWN, shot()).expect(201);
+            await fillPictures(client, pool, 150);
+            const res = await upload(client, 1, OWN, shot()).expect(409);
+            expect(res.body.detail).toMatchObject({ reason: 'attachment_limit', limit: 150, current: 150 });
+        }
     });
 
     describe('clips on routine cards (2026-12-24)', () => {

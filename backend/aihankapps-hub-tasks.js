@@ -22,12 +22,12 @@ const CODER_INDEX = 'aihankapps_hub_tasks_one_coder';
 const DOT_CODER_INDEX = 'aihankapps_hub_tasks_one_dot_coder';
 const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024; // stored size cap, checked after WebP conversion (#476)
 const ATTACHMENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024; // raw upload cap before conversion
-const ATTACHMENT_MAX_COUNT = 60;
-// 12/23 看板 #371 (hourly screenshot card, asked for by the owner): 60 pictures filled up in 4 days and uploads failed.
-// Pictures already moved to Flickr take no database space, so only the ones still in the database count; a
-// routine card uploads every hour for 3 days before they move, so it gets a higher count. Total bytes stay capped.
-const ATTACHMENT_ROUTINE_MAX_COUNT = 150;
+// Counts only pictures still in the database (看板 #371): the ones already moved to Flickr take no space.
+// 12/26 看板 #1060: a card that is fixed and re-tested round after round hit the old 60 within 3 days, so every
+// card now gets the count routine cards had. Database space is held by the total bytes below, not by the count.
+const ATTACHMENT_MAX_COUNT = 150;
 const ATTACHMENT_MAX_TOTAL_BYTES = 40 * 1024 * 1024; // per-card total cap (看板 #97)
+const PICTURE_LIMIT_HINT = '這張卡的圖片滿了。滿 3 天的舊圖會自動搬走並空出位置；要馬上交，請把幾張畫面拼成一張再上傳。';
 const ATTACHMENT_TYPES = {
     'image/png': ['.png'],
     'image/jpeg': ['.jpg', '.jpeg'],
@@ -1321,15 +1321,15 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
         const usage = (await client.query(
             `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE}
              WHERE task_id = $1 AND data IS NOT NULL AND mime ${isVideo ? '=' : '<>'} '${video.VIDEO_MIME}'`, [id])).rows[0];
-        const maxCount = isVideo ? video.VIDEO_MAX_COUNT : task.routine === true ? ATTACHMENT_ROUTINE_MAX_COUNT : ATTACHMENT_MAX_COUNT;
+        const maxCount = isVideo ? video.VIDEO_MAX_COUNT : ATTACHMENT_MAX_COUNT;
         const maxTotal = isVideo ? video.VIDEO_MAX_TOTAL_BYTES : ATTACHMENT_MAX_TOTAL_BYTES;
         if (usage.n >= maxCount) {
             fail('TASK_ATTACHMENT_LIMIT', { reason: isVideo ? 'video_limit' : 'attachment_limit', limit: maxCount, current: usage.n,
-                ...(isVideo ? { hint: video.HINTS.count } : {}) });
+                hint: isVideo ? video.HINTS.count : PICTURE_LIMIT_HINT });
         }
         if (Number(usage.total) + input.data.length > maxTotal) {
             fail('TASK_ATTACHMENT_LIMIT', { reason: isVideo ? 'video_total_limit' : 'attachment_total_limit', limit: maxTotal,
-                current: Number(usage.total), ...(isVideo ? { hint: video.HINTS.total } : {}) });
+                current: Number(usage.total), hint: isVideo ? video.HINTS.total : PICTURE_LIMIT_HINT });
         }
         const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by, sha256)
             VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -1579,6 +1579,6 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/tasks', api);
 }
 
-module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_UPLOAD_MAX_BYTES, ATTACHMENT_MAX_COUNT, ATTACHMENT_ROUTINE_MAX_COUNT,
+module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_UPLOAD_MAX_BYTES, ATTACHMENT_MAX_COUNT,
     attachmentInput, compressAttachment,
     prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, addPrUrl, compactTask, loadCompact, attachTasks, assignedOf };
