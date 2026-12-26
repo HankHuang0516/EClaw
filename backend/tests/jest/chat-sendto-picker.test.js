@@ -147,9 +147,9 @@ describe('chat-sendto-picker — i18n parity (en + zh)', () => {
             chat_sendto_picker_cancel: 'Cancel',
         },
         zh: {
-            chat_sendto_button_label_all: '傳送給 ALL',
+            chat_sendto_button_label_all: '傳送給全部',
             chat_sendto_button_label_single: '傳送給 {target}',
-            chat_sendto_button_label_multi: '傳送給 {count} entities',
+            chat_sendto_button_label_multi: '傳送給 {count} 個 AI 助手',
             chat_sendto_button_label_many_more: '+{count} 位',
             chat_sendto_picker_title: '選擇傳送對象',
             chat_sendto_picker_select_all: '全選',
@@ -294,9 +294,9 @@ describe('chat-sendto-picker — behaviour against a hand-rolled DOM stub', () =
             i18n: {
                 t(k, params) {
                     const tpls = {
-                        chat_sendto_button_label_all: '傳送給 ALL',
+                        chat_sendto_button_label_all: '傳送給全部',
                         chat_sendto_button_label_single: '傳送給 {target}',
-                        chat_sendto_button_label_multi: '傳送給 {count} entities',
+                        chat_sendto_button_label_multi: '傳送給 {count} 個 AI 助手',
                         chat_sendto_button_label_many_more: '+{count} 位',
                         chat_loading_entities: 'Loading…',
                     };
@@ -388,10 +388,10 @@ describe('chat-sendto-picker — behaviour against a hand-rolled DOM stub', () =
         ctx.buttonEl.setAttribute('aria-expanded', 'true');
     }
 
-    test('Test 1 — button starts with "傳送給 ALL" when every entity is checked', () => {
+    test('Test 1 — button starts with "傳送給全部" when every entity is checked', () => {
         const { api, ctx } = makeSandbox([1, 2, 3], new Set([1, 2, 3]));
         api.refreshSendtoPickerButtonLabel();
-        expect(ctx.labelEl.textContent).toBe('傳送給 ALL');
+        expect(ctx.labelEl.textContent).toBe('傳送給全部');
         expect(ctx.buttonEl.getAttribute('data-sendto-state')).toBe('all');
     });
 
@@ -490,10 +490,10 @@ describe('chat-sendto-picker — behaviour against a hand-rolled DOM stub', () =
         expect(ctx.selectAllEl.checked).toBe(false);
     });
 
-    test('zero entities checked → label shows "傳送給 0 entities" (sendable-state-honest)', () => {
+    test('zero entities checked → label shows "傳送給 0 個 AI 助手" (sendable-state-honest)', () => {
         const { api, ctx } = makeSandbox([1, 2], new Set());
         api.refreshSendtoPickerButtonLabel();
-        expect(ctx.labelEl.textContent).toBe('傳送給 0 entities');
+        expect(ctx.labelEl.textContent).toBe('傳送給 0 個 AI 助手');
         expect(ctx.buttonEl.getAttribute('data-sendto-state')).toBe('none');
     });
 });
@@ -567,9 +567,9 @@ describe('chat-sendto-button-avatar — label HTML varies by selection count', (
             i18n: {
                 t(k, params) {
                     const tpls = {
-                        chat_sendto_button_label_all: '傳送給 ALL',
+                        chat_sendto_button_label_all: '傳送給全部',
                         chat_sendto_button_label_single: '傳送給 {target}',
-                        chat_sendto_button_label_multi: '傳送給 {count} entities',
+                        chat_sendto_button_label_multi: '傳送給 {count} 個 AI 助手',
                         chat_sendto_button_label_many_more: '+{count} 位',
                     };
                     let s = tpls[k] || k;
@@ -610,12 +610,12 @@ describe('chat-sendto-button-avatar — label HTML varies by selection count', (
         return (haystack.match(re) || []).length;
     }
 
-    test('ALL state → button HTML has "ALL" text, no avatar <img>', () => {
+    test('ALL state → button HTML has "全部" text, no avatar <img>', () => {
         const ids = [1, 2, 3, 4, 5];
         const { api, labelEl, buttonEl } = makeShim(ids, new Set(ids));
         api.refreshSendtoPickerButtonLabel();
         const html = labelEl.innerHTML + labelEl.textContent;
-        expect(html).toMatch(/ALL/);
+        expect(html).toMatch(/全部/);
         expect(html).not.toMatch(/<img/);
         expect(html).not.toMatch(/sendto-btn-avatar/);
         expect(buttonEl.getAttribute('data-sendto-state')).toBe('all');

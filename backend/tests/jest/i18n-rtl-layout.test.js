@@ -56,3 +56,19 @@ test('阿拉伯文的返回箭頭朝右、往前的箭頭朝左', () => {
     for (const key of ['stories_back_home', 'stories_back_list', 'about_founder_nav_back', 'compare_back', 'arena_return', 'ba_back', 'guide_msg_note_back']) expect([key, value(key)[0]]).toEqual([key, '→']);
     for (const key of ['guide_features_learn_more', 'faq_compare_link', 'info_hero_rent_to_use_cta', 'dash_channel_card_codex_guide_link', 'featured_week_profile_link', 'guide_arena_intro_cta_start']) expect([key, value(key).slice(-1)]).toEqual([key, '←']);
 });
+
+test('a text still in English keeps its own direction on an Arabic page, and only there', () => {
+    const { i18n } = loadI18n();
+    const flags = {};
+    const element = key => ({ tagName: 'P', getAttribute: () => key, toggleAttribute: (name, on) => { flags[key] = on; } });
+    const shown = ['chat_sendto_button_label_all', 'only_english'].map(element);
+    i18n.lookup = key => (key === 'only_english' ? 'Still in English.' : 'إرسال إلى الجميع');
+    // document lives in the sandbox: hand the elements over through its own query
+    i18n.constructor.constructor('els', 'document.querySelectorAll = q => (q === "[data-i18n]" ? els : [])')(shown);
+    i18n.lang = 'ar';
+    i18n.apply();
+    expect(flags).toEqual({ chat_sendto_button_label_all: false, only_english: true });
+    i18n.lang = 'en';
+    i18n.apply();
+    expect(flags).toEqual({ chat_sendto_button_label_all: false, only_english: false });
+});
