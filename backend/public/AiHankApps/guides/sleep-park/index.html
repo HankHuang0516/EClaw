@@ -288,11 +288,13 @@
       footer { flex-direction: column; }
     }
   </style>
-  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=lang3-20261226">
-  <script src="../../app-catalog.js?v=catalog-sync-20260905"></script><script defer src="../../intro-toolbar-v2.js?v=lang-20261226" data-intro-toolbar data-shortcuts="快速開始:#start|找什麼:#features|語言:#language|常見問題:#faq" data-app="睡公園：免費生存地圖" data-google="https://play.google.com/store/apps/details?id=com.hankhuang.sleeppark" data-google-status="正式版" data-apple="https://apps.apple.com/tw/app/id6792406616" data-apple-status="已上架"></script>
-  <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226p" data-dict="i18n/{lang}.js?v=1226d"></script>
+  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=steady-20261226">
+  <script src="../../app-catalog.js?v=catalog-sync-20260905"></script>
+  <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226u" data-dict="i18n/{lang}.js?v=1226d"></script>
 </head>
 <body>
+  <!-- 不加 defer：第一格畫面就要有工具列，內容才不會被往下推 -->
+  <script src="../../intro-toolbar-v2.js?v=steady-20261226" data-intro-toolbar data-shortcuts="快速開始:#start|找什麼:#features|語言:#language|常見問題:#faq" data-app="睡公園：免費生存地圖" data-google="https://play.google.com/store/apps/details?id=com.hankhuang.sleeppark" data-google-status="正式版" data-apple="https://apps.apple.com/tw/app/id6792406616" data-apple-status="已上架"></script>
   <div class="grain" aria-hidden="true"></div>
 
   <nav class="nav" aria-label="主要導覽">

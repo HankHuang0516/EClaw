@@ -1214,7 +1214,7 @@
     // 裁決框要有自己的 id：草稿照 id 存，沒有 id 就照提示文字存，同一張卡的兩則裁決會互相填錯字。
     const decisionUi = a.decision ? '<span class="al-ack"><label class="al-plan"><span class="sr-only">Hank 裁決回答</span><input type="text" id="al-decision-' + esc(a.decision.id) + '" data-bind="al-decision" data-v="' + esc(a.decision.id) + '" maxlength="2000" placeholder="直接留言裁決，回答會鏈結回看板 #' + esc(a.decision.taskId) + '" autocomplete="off" enterkeyhint="send" value="' + esc(S.plans[a.ref] || '') + '"></label>' +
       '<button type="button" class="btn is-primary" data-act="al-decision-reply" data-v="' + esc(a.decision.id) + '" data-ref="' + esc(a.ref) + '">送出裁決</button>' +
-      '<a class="btn" href="#tasks">看板 #' + esc(a.decision.taskId) + '</a></span>' : null;
+      '<a class="btn" href="#tasks-' + esc(a.decision.taskId) + '">看板 #' + esc(a.decision.taskId) + '</a></span>' : null;
     const ackUi = decisionUi || (acked ? '<button type="button" class="btn" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>'
       : '<span class="al-ack"><label class="al-plan"><span class="sr-only">對策（選填）</span><input type="text" id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" maxlength="1000" placeholder="對策（選填）：要怎麼處理，排程會讀到" autocomplete="off" enterkeyhint="send" value="' + esc(draft) + '"></label>' +
         '<button type="button" class="btn is-primary" data-act="al-ack" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">' + ACK_LABEL(draft) + '</button></span>');
@@ -1223,7 +1223,7 @@
       (acked && a.ack.at ? '<span class="muted">確認於 <span data-ago="' + a.ack.at + '"></span></span>' : '') + '</div>' +
       '<div class="al-id"><span class="al-id-l">通知 ID</span><code class="al-id-v">' + esc(a.ref) + '</code><button type="button" class="btn-ghost al-id-b" data-act="al-copy" data-v="' + esc(a.ref) + '" aria-label="複製通知 ID ' + esc(a.ref) + '" title="複製通知 ID，貼給 AI 就能查這則通知">' + ico('copy') + '複製</button></div><div class="al-a">' +
       ackUi +
-      (a.go ? '<a class="btn" href="#' + a.go + '">' + (a.go === 'live' ? '看即時監控' : a.go === 'agents' ? '看 Agent 動態' : '看資料來源') + '</a>' : '') + (app && !(S.view === 'app' && S.app === app.id) ? '<a class="btn" href="#app-' + app.id + '">開啟 ' + esc(app.short) + '</a>' : '') + muteBtn + '</div></article>';
+      (a.go ? '<a class="btn" href="#' + a.go + '">' + (a.go === 'live' ? '看即時監控' : a.go === 'agents' ? '看 Agent 動態' : /^tasks-/.test(a.go) ? '看任務卡' : '看資料來源') + '</a>' : '') + (app && !(S.view === 'app' && S.app === app.id) ? '<a class="btn" href="#app-' + app.id + '">開啟 ' + esc(app.short) + '</a>' : '') + muteBtn + '</div></article>';
   }
   function viewAlerts(el) {
     const all = D.byUrgency(D.ALERTS), cnt = { all: all.length, firing: all.filter(a => !isAcked(a)).length };
@@ -1251,7 +1251,7 @@
     else el.innerHTML = '<section class="card"><p class="muted">Agent 動態的畫面沒有載入，請重新整理。</p></section>';
   }
   function viewTasks(el) {
-    if (window.HubTasks) disposeTasks = window.HubTasks.mount(el);
+    if (window.HubTasks) disposeTasks = window.HubTasks.mount(el, location.hash === '#tasks-' + S.task ? S.task : null); // 關掉後網址已回 #tasks：重畫不再打開
     else el.innerHTML = '<section class="card"><p class="muted">目前無法顯示任務看板。</p></section>';
   }
   const VIEW = { overview: viewOverview, live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) window.HubCoopAdmin.mountView(el); } };
@@ -1391,7 +1391,10 @@
   function go(name) { if (location.hash === '#' + name) { parseHash(); render(); } else location.hash = name; }
   function parseHash() {
     const h = (location.hash || '').replace(/^#/, ''), prev = S.view;
-    if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (VIEWS.some(v => v[0] === h)) { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
+    const card = /^tasks-([1-9]\d{0,8})$/.exec(h);
+    // #tasks-<卡號>：進看板並直接打開那張卡（Hank 12/26：手機警示按看板只會到看板頁）。
+    S.task = card ? Number(card[1]) : null;
+    if (card) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (VIEWS.some(v => v[0] === h)) { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
     // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
     // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
     if (S.view === 'alerts' && prev !== 'alerts') S.alertFilter = 'firing';

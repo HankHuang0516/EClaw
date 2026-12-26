@@ -131,7 +131,7 @@ describe('#958 coop spells', () => {
     expect(post).toContain('不到 ' + w.COOP_RULES_CONFIG.postCost + ' 點就告訴我還差多少，先不要投。');
     expect(post).toContain('點數夠（或我剛才說好）');
     expect(post).not.toMatch(/查不到也告訴我/);
-    expect(fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8').replace(/<[^>]+>/g, '')).toContain('查不到名字可能是剛入會（入會有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點），要投稿就先問本人要不要直接投，說好就投。');
+    expect(fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8').replace(/<[^>]+>/g, '')).toContain('查不到名字可能是剛入會（3 個問題補齊後才有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點），要投稿就先問本人要不要直接投，說好就投。');
   });
   test('純前端：不送伺服器、不存個資', () => {
     const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');

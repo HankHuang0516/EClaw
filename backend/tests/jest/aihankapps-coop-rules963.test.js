@@ -19,7 +19,7 @@ const EDITIONS = [
   ['v19', '2026-12-26', '1d8197fb17e47938'],
   ['v20', '2026-12-26', '83e3425074f0c3fb'],
   ['v21', '2026-12-26', '5ce7c1ef24c331af'],
-  ['v22', '2026-12-26', '93b1117c7da84c33']
+  ['v22', '2026-12-26', '4e501367c14d67fc']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -56,6 +56,28 @@ describe('coop rules 963', () => {
       const [dict] = Object.values(sandbox.COOP_I18N_DICT), text = dict[line];
       expect([file, typeof text]).toEqual([file, 'string']);
       expect([file, text.includes(`>${cfg.version}<`), text.includes(`>${cfg.updatedAt}<`)]).toEqual([file, true, true]);
+    }
+  });
+
+  // 12/26：總榜只列補齊 3 個問題的社員，30 點也是補齊才有；不可以寫成「看榜就知道有多少人」或「入會就有 30 點」
+  test('補齊 3 個問題才有點數、上總榜：兩頁和每種語言說法一致', () => {
+    const three = /3|ثلاثة/;
+    const listed = board.match(/<p id="faqCountListed" hidden>(.*?)<\/p>/)[1];
+    const join = board.match(/<b class="plus">\+<span data-rule="joinPoints">30<\/span><\/b><strong>.*?<\/strong>/)[0];
+    const step = html.match(/<li>(到<a href="\.\.\/#board">公開總榜<\/a>用社員名稱查本人點數。.*?)<\/li>/)[1];
+    const plain = (s) => s.replace(/<span data-rule="joinPoints">30<\/span>/g, '').replace(/<[^>]+>/g, '');
+    for (const text of [listed, join, step]) expect(plain(text)).toContain('補齊');
+    expect(board + html).not.toMatch(/看榜就知道|列出所有社員|入會先給|（入會有 /);
+    const dir = path.join(pub, 'coop-leaderboard', 'i18n');
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
+      const sandbox = {};
+      // eslint-disable-next-line no-new-func
+      new Function('window', fs.readFileSync(path.join(dir, file), 'utf8'))(sandbox);
+      const [dict] = Object.values(sandbox.COOP_I18N_DICT);
+      for (const text of [listed, Object.keys(dict).find((key) => key.startsWith(join)), step]) {
+        expect([file, typeof dict[text]]).toEqual([file, 'string']);
+        expect([file, three.test(plain(dict[text]))]).toEqual([file, true]);
+      }
     }
   });
 

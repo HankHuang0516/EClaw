@@ -19,7 +19,12 @@ describe('hub-linkify-all', () => {
     expect(links('[文件](/AiHankApps/hub/)')[0]).toMatchObject({ text: '文件', href: '/AiHankApps/hub/' });
     expect(links('寄 a.b@example.com')[0].href).toBe('mailto:a.b@example.com');
     expect(links('路徑 /portal/chat.html')[0].href).toBe('/portal/chat.html');
-    expect(links('照看板 #292 做')[0]).toMatchObject({ text: '看板 #292', href: '#tasks' });
+    expect(links('照看板 #292 做')[0]).toMatchObject({ text: '看板 #292', href: '#tasks-292' });
+    // Hank 12/26：手機警示按看板只會到看板頁。舊警示內文「看板 #N（/AiHankApps/hub/#tasks）」的網址也要開那張卡。
+    expect(links('看板 #292（/AiHankApps/hub/#tasks）').map(x => x.href)).toEqual(['#tasks-292', '#tasks-292']);
+    expect(links('看板 #292 做完了，看板在 /AiHankApps/hub/#tasks').map(x => x.href)).toEqual(['#tasks-292', '/AiHankApps/hub/#tasks']);
+    expect(links('看板 #292（/AiHankApps/hub/#tasks）要續跑嗎').map(x => x.text)).toEqual(['看板 #292', '/AiHankApps/hub/#tasks']);
+    expect(links('/AiHankApps/hub/#tasks-15')[0].href).toBe('/AiHankApps/hub/#tasks-15');
   });
   test('危險協定不變連結、程式碼不誤轉', () => {
     expect(links('javascript:alert(1)')).toEqual([]);

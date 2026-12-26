@@ -885,7 +885,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     const title = givenTitle || (pr ? '請 Mac 合併：' + (taskId ? '看板 #' + taskId + ' ' : '') + 'EClaw#' + pr
         : maskForAlert(body.text.trim().split(/[。\n]/)[0].slice(0, 80)) || '請 Mac 處理急件 #' + commandId);
     const hasMeta = Boolean(givenTitle || taskId || pr || head);
-    const detail = hasMeta ? masked + (taskId ? '；看板 #' + taskId + '（/AiHankApps/hub/#tasks）' : '') +
+    const detail = hasMeta ? masked + (taskId ? '；看板 #' + taskId + '（/AiHankApps/hub/#tasks-' + taskId + '）' : '') +
         (pr ? '；PR EClaw#' + pr + (head ? ' head ' + head.slice(0, 9) : '') : '') +
         '；急件編號 ' + commandId + '；目前等：Mac（工作總站）' : masked;
     if (existing) {

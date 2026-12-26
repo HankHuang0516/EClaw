@@ -127,7 +127,7 @@ const H = hub();
 expect(H.pageHtml(cleanSnap(), '', { visible: true, items: []}, null, 'public')).not.toContain('#tasks');
 expect(H.pageHtml(cleanSnap(), '', { visible: true, items: []}, null, 'hub')).not.toContain('#tasks');
 expect(H.taskDetailHtml(tasks()[0], NOW, 'public')).not.toContain('#tasks');
-expect(H.taskDetailHtml(tasks()[0], NOW, 'hub')).toContain('href="#tasks"');
+expect(H.taskDetailHtml(tasks()[0], NOW, 'hub')).toContain('href="#tasks-' + tasks()[0].id + '"');
 });
 
 test('no emoji anywhere; motion stops for people who ask for less', () => {

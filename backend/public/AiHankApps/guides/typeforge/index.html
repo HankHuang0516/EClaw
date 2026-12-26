@@ -21,16 +21,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@600..900&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@600..900&display=swap"></noscript>
-  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=lang3-20261226">
-  <script src="../../app-catalog.js?v=itch-links-20261022"></script><script defer src="../../intro-toolbar-v2.js?v=lang-20261226"
-    data-intro-toolbar
-    data-app="活字戰紀：雙城烽火"
-    data-google="https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization"
-    data-google-status="正式版"
-    data-apple="https://apps.apple.com/tw/app/id6792162295"
-    data-apple-status="已上架"
-    data-itch="https://lolwarden0516.itch.io/typeforge-twin-cities"
-    data-shortcuts="遊戲特色:#features|宣傳圖鑑:#gallery|完整攻略:#guide|立即下載:#download"></script>
+  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=steady-20261226">
+  <script src="../../app-catalog.js?v=itch-links-20261022"></script>
   <style>
     /* 先用裝置裡的字，網路字型載好再換（<head> 裡的 media="print"）。這幾組把系統字的行高和英數寬度調成跟網路字型差不多，換字時版面不會跳。 */
     @font-face{font-family:"AH Serif";font-weight:400 500;src:local("STSongti-TC-Regular"),local("Songti TC"),local("NotoSerifCJKtc-Regular"),local("PMingLiU");ascent-override:115.1%;descent-override:28.6%;line-gap-override:0%}
@@ -307,9 +299,19 @@
       html:not([lang^="zh"]) .section-head, html:not([lang^="zh"]) .gameplay { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     }
   </style>
-  <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226p" data-dict="i18n/{lang}.js?v=1226d"></script>
+  <script defer src="../../coop-leaderboard/coop-i18n.js?v=1226u" data-dict="i18n/{lang}.js?v=1226d"></script>
 </head>
 <body>
+  <!-- 不加 defer：第一格畫面就要有工具列，內容才不會被往下推 -->
+  <script src="../../intro-toolbar-v2.js?v=steady-20261226"
+    data-intro-toolbar
+    data-app="活字戰紀：雙城烽火"
+    data-google="https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization"
+    data-google-status="正式版"
+    data-apple="https://apps.apple.com/tw/app/id6792162295"
+    data-apple-status="已上架"
+    data-itch="https://lolwarden0516.itch.io/typeforge-twin-cities"
+    data-shortcuts="遊戲特色:#features|宣傳圖鑑:#gallery|完整攻略:#guide|立即下載:#download"></script>
   <header class="hero" id="top">
     <div class="hero-copy">
       <div class="app-lockup">
@@ -321,8 +323,8 @@
       <div class="hero-actions"><a class="primary" href="#download">立即下載</a><a href="#gallery">查看完整宣傳圖</a><a href="#features">認識遊戲特色</a></div>
     </div>
     <div class="hero-visual" aria-label="活字戰紀遊戲宣傳畫面">
-      <div class="poster"><img src="./promo/01.jpg" alt="雙城開戰宣傳圖：上方雙城地圖，下方活字塔防戰場畫面"></div>
-      <div class="poster"><img src="./promo/02.jpg" alt="召喚英雄宣傳圖：下方兩張英雄卡，選一位英雄出戰"></div>
+      <div class="poster"><img src="./promo/01.jpg" width="221" height="480" alt="雙城開戰宣傳圖：上方雙城地圖，下方活字塔防戰場畫面"></div>
+      <div class="poster"><img src="./promo/02.jpg" width="221" height="480" alt="召喚英雄宣傳圖：下方兩張英雄卡，選一位英雄出戰"></div>
       <div class="seal">雙城</div>
     </div>
   </header>

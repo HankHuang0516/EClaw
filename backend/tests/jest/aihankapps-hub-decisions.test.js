@@ -73,7 +73,7 @@ const b = await decisions.createDecision(pool, 'muse-10', { taskId: 15, title: '
 expect(b.id).toBe(a.id);
 expect(pool.rows).toHaveLength(1);
 expect(b.options).toBe('建議續跑');
-expect(b.taskUrl).toContain('#tasks');
+expect(b.taskUrl).toBe('/AiHankApps/hub/#tasks-15');
 });
 test('rejects sensitive text and unknown task', async () => {
 const pool = fakePool();

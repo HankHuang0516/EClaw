@@ -74,6 +74,9 @@ body.has-portfolio-intro-toolbar section[id], body.has-portfolio-intro-toolbar h
   .portfolio-intro-toolbar:has(.coop-lang-switch) .portfolio-intro-toolbar__stores { grid-column: 1 / -1; }
   .portfolio-intro-toolbar .coop-lang-switch { grid-column: 2; }
 }
+/* 語言選單還沒來時佔同樣大小的位置，來了就收掉 */
+.portfolio-intro-toolbar .coop-lang-room { visibility: hidden; width: 96px; height: 46px; }
+.portfolio-intro-toolbar:has(#coop-lang-switch) .coop-lang-room { display: none; }
 /* 選單放不下時，最後面淡出，加一個可以按的箭頭 */
 .portfolio-intro-toolbar__nav.has-more { justify-content: flex-start; mask-image: linear-gradient(to right, #000 calc(100% - 58px), transparent calc(100% - 30px)); }
 [dir="rtl"] .portfolio-intro-toolbar__nav.has-more { mask-image: linear-gradient(to left, #000 calc(100% - 58px), transparent calc(100% - 30px)); }

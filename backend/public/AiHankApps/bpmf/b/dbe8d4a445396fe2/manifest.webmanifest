@@ -1,0 +1,14 @@
+{
+  "name": "幼稚園ㄅㄆㄇ",
+  "short_name": "幼稚園ㄅㄆㄇ",
+  "start_url": "/AiHankApps/bpmf/",
+  "scope": "/AiHankApps/bpmf/",
+  "display": "standalone",
+  "theme_color": "#fff7e0",
+  "background_color": "#fff7e0",
+  "icons": [
+    { "src": "icons/pwa-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/pwa-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/pwa-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
