@@ -27,8 +27,11 @@ function browser(hash = '') {
     };
     const push = entry => { entries.splice(index + 1); entries.push(entry); index += 1; };
     const hashOf = url => (url == null ? entries[index].hash : url.slice(url.indexOf('#')));
+    const told = [];
     const window = {
+        parent: { postMessage: (message, origin) => told.push([message.guideLayer, origin]) },
         location: {
+            origin: 'https://eclawbot.com',
             get hash() { return entries[index].hash; },
             set hash(value) {
                 if (`#${value}` !== entries[index].hash) push({ hash: `#${value}`, state: null });
@@ -65,9 +68,9 @@ function browser(hash = '') {
         },
         useRef: initial => slot(() => ({ current: initial })),
         useMemo: create => create(),
-        useEffect: effect => {
-            const cell = slot(() => ({ done: false }));
-            if (!cell.done) { cell.done = true; effects.push(effect); }
+        useEffect: (effect, deps) => {
+            const cell = slot(() => ({ deps: null }));
+            if (!cell.deps || deps.some((value, i) => value !== cell.deps[i])) { cell.deps = deps; effects.push(effect); }
         }
     };
     const element = (type, props, key) => ({ type, props: props || {}, key });
@@ -108,7 +111,7 @@ function browser(hash = '') {
     const has = name => node => String(node.props.className || '').split(' ').includes(name);
     const button = label => node => node.tag === 'button' && text(node).trim() === label;
     const page = {
-        all, text, has, button, back,
+        all, text, has, button, back, told,
         one: match => {
             const [node] = all(match);
             if (!node) throw new Error('畫面上找不到');
@@ -251,6 +254,21 @@ describe('圖片', () => {
         expect(sizes.reduce((sum, size) => sum + size, 0)).toBeLessThan(2.5 * 1024 * 1024);
     });
 
+    test('英雄卡片是靜態小圖，動圖點開明細才載', () => {
+        const page = browser('#heroes');
+        const stills = page.all(page.has('hero-card')).map(card => page.all(node => node.tag === 'img', [card])[0].props);
+        expect(stills).toHaveLength(50);
+        stills.forEach(image => {
+            expect(image).toMatchObject({ loading: 'lazy', width: 256, height: 256 });
+            expect(image.src).toMatch(/\.webp$/);
+            expect(fs.statSync(path.join(root, image.src)).size).toBeLessThan(30 * 1024);
+        });
+        page.click(page.has('hero-card'));
+        const { src } = page.one(page.has('large')).props;
+        expect(src).toMatch(/\.gif$/);
+        expect(fs.existsSync(path.join(root, src))).toBe(true);
+    });
+
     test('總覽的戰場圖先留好高度，返回時不會捲錯位置', () => {
         const page = browser();
         const [image] = page.all(node => node.tag === 'img', [page.one(page.has('gameplay-visual'))]);
@@ -260,5 +278,58 @@ describe('圖片', () => {
 
     test('不寫對不上商店的遊戲版本', () => {
         expect(own).not.toContain('遊戲版本');
+    });
+});
+
+describe('嵌在介紹頁', () => {
+    const intro = fs.readFileSync(path.join(root, '../index.html'), 'utf8');
+    const [, script] = intro.match(/<\/iframe>\s*<script>([\s\S]*?)<\/script>/) || [];
+
+    test('明細打開、關掉都會告訴外頁', () => {
+        const page = browser('#items');
+        page.click(page.has('item-card'));
+        expect(page.detail()).toBeTruthy();
+        page.back();
+        expect(page.detail()).toBeNull();
+        expect(page.told).toEqual([false, true, false].map(open => [open, 'https://eclawbot.com']));
+    });
+
+    const outer = frameTop => {
+        const start = 7000;
+        let y = start, listener;
+        const frame = { contentWindow: {}, getBoundingClientRect: () => ({ top: frameTop + start - y }) };
+        const toolbar = { getBoundingClientRect: () => ({ bottom: 190 }) };
+        vm.runInNewContext(script, {
+            document: { querySelector: name => (name === '.guide-database-frame' ? frame : toolbar) },
+            addEventListener: (type, fn) => { listener = fn; },
+            location: { origin: 'https://eclawbot.com' },
+            innerHeight: 844,
+            get scrollY() { return y; },
+            scrollTo: ({ top }) => { y = top; },
+            scrollBy: ({ top }) => { y += top; }
+        });
+        return {
+            send: (guideLayer, extra) => listener({ source: frame.contentWindow, origin: 'https://eclawbot.com', data: { guideLayer }, ...extra }),
+            top: () => frame.getBoundingClientRect().top,
+            moved: () => y - start
+        };
+    };
+
+    test('叉叉被工具列蓋住時，框會捲到工具列正下方；關掉回到原位', () => {
+        const page = outer(40);
+        page.send(true);
+        expect(page.top()).toBe(190);
+        page.send(false);
+        expect(page.moved()).toBe(0);
+    });
+
+    test('叉叉本來就看得到，或訊息不是這個框傳來的，外頁不動', () => {
+        const page = outer(200);
+        page.send(true);
+        expect(page.moved()).toBe(0);
+        const other = outer(40);
+        other.send(true, { source: {} });
+        other.send(true, { origin: 'https://example.com' });
+        expect(other.moved()).toBe(0);
     });
 });

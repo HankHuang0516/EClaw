@@ -401,6 +401,28 @@
           title="活字戰紀：雙城烽火完整攻略資料庫"
           loading="lazy"
         ></iframe>
+        <script>
+          // 攻略資料庫打開明細時，叉叉在框的最上面；被工具列蓋住就先把整個框捲到工具列下面，關掉再回到原本的位置。
+          (() => {
+            const frame = document.querySelector('.guide-database-frame');
+            let before = null;
+            addEventListener('message', event => {
+              if (event.source !== frame.contentWindow || event.origin !== location.origin) return;
+              if (!event.data || typeof event.data.guideLayer !== 'boolean') return;
+              if (!event.data.guideLayer) {
+                if (before !== null) scrollTo({ top: before, behavior: 'instant' });
+                before = null;
+                return;
+              }
+              const toolbar = document.querySelector('.portfolio-intro-toolbar');
+              const edge = toolbar ? Math.max(0, toolbar.getBoundingClientRect().bottom) : 0;
+              const top = frame.getBoundingClientRect().top;
+              if (before !== null || (top >= edge && top + 80 <= innerHeight)) return;
+              before = scrollY;
+              scrollBy({ top: top - edge, behavior: 'instant' });
+            });
+          })();
+        </script>
       </div>
     </section>
 
