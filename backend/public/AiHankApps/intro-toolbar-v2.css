@@ -1,3 +1,8 @@
+/* 介紹頁的標題：只在標點或 <wbr> 換行，不拆開詞；各行字數平均，最後一行不會只剩一兩個字 */
+h1, h2, h3 { word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+/* 標題裡有 <br> 時瀏覽器不會平均，所以每一句各自一行 */
+.title-line { display: block; }
+
 .portfolio-intro-toolbar {
   position: sticky;
   top: 0;

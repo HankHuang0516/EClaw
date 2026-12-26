@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=itch-links-20261022">
+  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=heading-wrap-20261226">
   <script src="../../app-catalog.js?v=itch-links-20261022"></script><script defer src="../../intro-toolbar-v2.js?v=store-status-20261115"
     data-intro-toolbar
     data-app="活字戰紀：雙城烽火"
@@ -101,8 +101,9 @@
     .poster:first-child { left: 0; top: 0; transform: rotate(-5deg); }
     .poster:last-child { right: 0; bottom: 0; transform: rotate(6deg); }
     .seal { position: absolute; left: 44%; top: 45%; z-index: 4; display: grid; width: 94px; height: 94px; place-items: center; border: 2px solid #f6dfb4; background: var(--vermillion); color: #fff5dc; font-family: "Noto Serif TC", serif; font-size: 25px; font-weight: 900; transform: rotate(-8deg); box-shadow: 0 14px 35px rgba(98,36,25,.28); }
+    /* 同一段字重複 24 次、每輪走一半：半段約 6000px，寬螢幕右邊也不會空；字的速度和原本一樣 */
     .ticker { overflow: hidden; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.15); background: var(--ink); color: #f6ebd2; white-space: nowrap; }
-    .ticker div { width: max-content; animation: ticker 30s linear infinite; font-size: 13px; letter-spacing: .1em; }
+    .ticker div { width: max-content; animation: ticker 360s linear infinite; font-size: 13px; letter-spacing: .1em; }
     @keyframes ticker { to { transform: translateX(-50%); } }
     .section { padding: clamp(80px, 11vw, 150px) clamp(22px, 8vw, 124px); }
     .section-head { display: grid; grid-template-columns: minmax(min-content,.75fr) minmax(0,1.25fr); gap: 44px; align-items: end; margin-bottom: 58px; }
@@ -308,12 +309,12 @@
     </div>
   </header>
 
-  <div class="ticker" aria-hidden="true"><div>活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　</div></div>
+  <div class="ticker" aria-hidden="true"><div>活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　活字成軍　・　合印升階　・　召喚英雄　・　道具逆轉　・　雙城開戰　・　</div></div>
 
   <main>
     <section class="section" id="features">
       <div class="section-head">
-        <div><span class="section-kicker">Core Experience</span><h2>你的每一次選字，<br>都會改寫戰局。</h2></div>
+        <div><span class="section-kicker">Core Experience</span><h2><span class="title-line">你的每一次選字，</span><span class="title-line">都會改寫戰局。</span></h2></div>
         <p class="section-intro">從一枚活字開始，逐步合成兵種、工事與英雄。你需要在有限資源、雙城戰線與不斷逼近的敵潮之間，做出真正有重量的部署。</p>
       </div>
       <div class="feature-grid">
@@ -326,7 +327,7 @@
 
     <section class="section gallery-section" id="gallery">
       <div class="section-head">
-        <div><span class="section-kicker">Store Gallery</span><h2>八張宣傳圖，<br>完整看見戰場。</h2></div>
+        <div><span class="section-kicker">Store Gallery</span><h2><span class="title-line">八張宣傳圖，</span><span class="title-line">完整看見戰場。</span></h2></div>
         <p class="section-intro">商店裡的八張圖都放在這裡，先看看角色、地圖、合成和戰術。</p>
       </div>
       <div class="gallery-grid">
@@ -344,7 +345,7 @@
     <section class="section gameplay" id="gameplay">
       <div class="gameplay-copy">
         <span class="section-kicker">How It Plays</span>
-        <h2>先讀戰場，<br>再落下一字。</h2>
+        <h2><span class="title-line">先讀戰場，</span><span class="title-line">再落下一字。</span></h2>
         <p>戰鬥不是單純堆疊數值。你需要看懂敵潮、地形、城防與合成路線，在最少步數內建立最有效率的文明防線。</p>
         <div class="gameplay-list">
           <article><b>一</b><div><h3>觀察敵潮</h3><p>確認敵人方向、屬性與抵達時間，先找出最危險的缺口。</p></div></article>
@@ -357,7 +358,7 @@
 
     <section class="section guide-database-section" id="guide">
       <div class="section-head">
-        <div><span class="section-kicker">攻略</span><h2>完整攻略<br>資料庫。</h2></div>
+        <div><span class="section-kicker">攻略</span><h2><span class="title-line">完整攻略</span><span class="title-line">資料庫。</span></h2></div>
         <p class="section-intro">可以搜尋英雄、兵種、道具和每一波敵人，也查得到配方、價格、專武和動畫。</p>
       </div>
       <div class="database-facts" aria-label="攻略資料庫收錄內容">

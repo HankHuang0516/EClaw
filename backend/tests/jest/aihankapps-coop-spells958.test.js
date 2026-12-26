@@ -164,7 +164,7 @@ describe('#958 coop spells', () => {
     expect(html).not.toContain('twopiggyhavefun/subscribe');
     expect(html).not.toContain('還沒開放');
     // 第 2 步按鈕前先講免費、要先登入臉書；第 3 步寫要等多久；申請了沒放行找得到人
-    for (const t of ['回答 3 個問題：同意規章、貼一個你的作品連結、填社員名稱和你是怎麼知道共好圈的。', '請先登入臉書再按', '社團開在臉書，要用臉書帳號申請。', '>申請加入<']) expect(steps[1]).toContain(t);
+    for (const t of ['回答 3 個問題：同意規章而且已滿 18 歲、貼一個你的作品連結、填社員名稱和你是怎麼知道共好圈的。', '請先登入臉書再按', '社團開在臉書，要用臉書帳號申請。', '>申請加入<']) expect(steps[1]).toContain(t);
     const wait = '早上 8 點到晚上 10 點，通常 2 小時內放行；晚上 10 點以後申請的，隔天早上處理。';
     expect(steps[2]).toContain(wait);
     // 先貼連結，報到可去可不去；兩者順序不能倒過來
@@ -321,7 +321,7 @@ describe('#958 coop spells', () => {
     for (const t of ['rules-config.js?v=1226a', 'rules.js?v=1225b', 'coop-spells.js?v=1225d', 'coop-leaderboard.css?v=1225a', 'coop-leaderboard.js?v=1225a']) expect(home).toContain(t);
     for (const t of ['rules-config.js?v=1226a', 'rules.js?v=1225b']) expect(rules).toContain(t);
     // 規章版本寫在各語言字典裡：字典換了版本字串，來過的人才不會拿舊字典、整行變回中文
-    for (const page of [home, rules, fs.readFileSync(path.join(DIR, '../index.html'), 'utf8')]) expect(page).toContain('coop-i18n.js?v=1069d');
-    expect(fs.readFileSync(path.join(DIR, 'coop-i18n.js'), 'utf8')).toContain("DICT_BASE + code + '.js?v=1069c'");
+    for (const page of [home, rules, fs.readFileSync(path.join(DIR, '../index.html'), 'utf8')]) expect(page).toContain('coop-i18n.js?v=1069e');
+    expect(fs.readFileSync(path.join(DIR, 'coop-i18n.js'), 'utf8')).toContain("DICT_BASE + code + '.js?v=1069d'");
   });
 });
