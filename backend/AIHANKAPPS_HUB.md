@@ -384,6 +384,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮或管理者；附退回原因 | 通知接任務的 Muse |
 | 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人（Dot 或 muse）標記；附原因 | — |
 | 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者 | — |
+| 卡住 `blocked` | `awaiting_acceptance`（等驗收，12/26 急件 5795） | 只限值班席位現任、總指揮和 console；附 `evidence`（上線說明）或 `mergeSha`，缺了回 `409`。用在 Mac 接手的卡已經上線、驗的人也看過。需求寫到截圖的卡照樣要有附件；沒人接過的卡不行 | 通知接任務的 Muse；console 轉的請值班驗收 |
 | 任一狀態 | `cancelled`（已取消） | 總指揮或管理者 | — |
 
 12/17 起的流程（Hank：「我想把PR代碼給另一個Agent審查換成，PR綠燈直接merge再給另一個Agent直接e2e測試驗證檢查功能性/UI/UX問題」「即使功能有異常被退，那也可以一起完成merge」）：寫的人送 PR 轉審查中後就去接下一張；檢查全綠由值班直接合併（合併前不再要求另一個 agent 的代碼審查）；合併後驗的人（需求第一行「寫：muse-N｜驗：muse-M」，`審：` 同義）轉驗證中做 E2E（功能、UI/UX，附截圖），過了轉等驗收，沒過退回寫程式中，修好的 PR 一樣綠燈就合併再驗。

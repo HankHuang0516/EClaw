@@ -71,7 +71,7 @@ describe('看板 #N 連結直接開那張卡', () => {
         all.api.closeTask();
         expect(all.dialog.open).toBe(false);
         const poll = read('hub-commander.js');
-        expect(poll).toContain("(error.status === 403 && tasks.closeChatTask) || tasks.closeTask");
+        expect(poll).toContain("(chatOnly && tasks.closeChatTask) || tasks.closeTask");
     });
     test('警示卡上的看板按鈕帶卡號', () => {
         expect(app).toContain('href="#tasks-\' + esc(a.decision.taskId)');

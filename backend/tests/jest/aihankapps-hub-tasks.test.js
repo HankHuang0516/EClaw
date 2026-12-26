@@ -303,6 +303,9 @@ describe('task board transition graph', () => {
         ['awaiting_acceptance', 'reopened', 'commander', 'claimed', 'info'],
         ['blocked', 'coding', 'dot', 'coding', null],
         ['blocked', 'coding', 'commander', 'coding', null],
+        // 12/26 escalate-5795: the seat, commander and console submit a blocked card in one step, with proof.
+        ['blocked', 'awaiting_acceptance', 'commander', 'awaiting_acceptance', 'info'],
+        ['blocked', 'awaiting_acceptance', 'console', 'awaiting_acceptance', 'info'],
         ['awaiting_acceptance', 'accepted', 'admin', 'accepted', 'info'],
         ['awaiting_acceptance', 'reopened', 'admin', 'claimed', 'info'],
         ['blocked', 'coding', 'admin', 'coding', null],
@@ -386,6 +389,7 @@ describe('task board transition graph', () => {
         ['verifying', 'awaiting_acceptance', OWN, 'evidence'],
         ['awaiting_acceptance', 'reopened', 'commander', 'note'],
         ['claimed', 'blocked', OWN, 'note'],
+        ['blocked', 'awaiting_acceptance', 'commander', 'evidence,mergeSha'],
     ])('%s → %s requires its evidence', (from, to, actor, missing) => {
         expect(() => tasks.decideTransition({ ...task, status: from }, actor, { ...input(to), ...Object.fromEntries(missing.split(',').map(k => [k, null])) })).toThrow('TASK_TRANSITION');
     });
@@ -2746,6 +2750,39 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         expect((await patch(client, 1, 'muse-11', { assignee: OTHER, reason: '換人' }).expect(200)).body.task).toMatchObject({ claimedBy: OTHER, waitingFor: 'mac' });
         await move(client, 1, 'commander', 'cancelled', { note: '不做了' }).expect(200);
         expect(pool.data.tasks[0].waiting_on).toBeNull();
+    });
+
+    test('Mac 接手的卡上線後：值班、總指揮、console 附證據就能從卡住直接轉等驗收（急件 5795，以前 409）', async () => {
+        for (const [who, proof, evidence] of [['muse-11', { evidence: '已上線：七項全過' }, '已上線：七項全過'],
+            ['commander', { mergeSha: SHA }, '已合併：' + SHA], ['console', { mergeSha: SHA, note: '正式站已換版' }, '正式站已換版']]) {
+            const { client, pool } = await board();
+            await move(client, 1, OWN, 'blocked', { note: 'Mac 整件接手', waitingOn: 'mac' }).expect(200);
+            const bare = (await move(client, 1, who, 'awaiting_acceptance', { note: '好了' }).expect(409)).body.detail;
+            expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: ['claimed', 'awaiting_acceptance', 'cancelled'] });
+            const done = (await move(client, 1, who, 'awaiting_acceptance', proof).expect(200)).body.task;
+            expect(done).toMatchObject({ status: 'awaiting_acceptance', evidence, mergeSha: proof.mergeSha || null, waitingFor: 'muse-11', waitingOn: null,
+                blockedFrom: null, blockedBy: null, claimedBy: OWN, submittedBy: OWN });
+            expect(pool.data.events.at(-1)).toMatchObject({ actor: who, from_status: 'blocked', to_status: 'awaiting_acceptance' });
+            await move(client, 1, OWN, 'accepted').expect(409);           // 接卡的人照樣不能自己驗收
+            await move(client, 1, 'muse-11', 'accepted').expect(200);
+        }
+    });
+
+    test('卡住直接轉等驗收：其他身分照舊 409；沒人接的卡不行；要截圖的卡沒附圖照樣擋', async () => {
+        const { client } = await board();
+        await move(client, 1, OWN, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        for (const actor of [OWN, OTHER, 'dot', 'admin']) {
+            const refused = (await move(client, 1, actor, 'awaiting_acceptance', { evidence: '已上線', mergeSha: SHA }).expect(409)).body;
+            expect([actor, refused.error, refused.detail.hint]).toEqual([actor, 'TASK_TRANSITION', expect.stringContaining('只限值班席位現任')]);
+        }
+        await create(client, 'commander', { ...BODY, kind: 'ops', title: '沒人接' }).expect(201);
+        await move(client, 2, 'commander', 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        expect((await move(client, 2, 'muse-11', 'awaiting_acceptance', { evidence: '已上線' }).expect(409)).body.detail.hint).toContain('還沒有人接');
+        await create(client, 'commander', { ...BODY, kind: 'ops', title: '要截圖', acceptance: '附截圖' }).expect(201);
+        await claim(client, 3, OTHER).expect(200);
+        await move(client, 3, OTHER, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        expect((await move(client, 3, 'muse-11', 'awaiting_acceptance', { evidence: '已上線' }).expect(409)).body.detail.reason).toBe('screenshots_not_attached');
+        await move(client, 3, 'muse-11', 'awaiting_acceptance', { evidence: '已上線，附件 14467' }).expect(200);
     });
 
     test('不是卡住的卡、不相干的人、沒寫原因、別的值都不收', async () => {
