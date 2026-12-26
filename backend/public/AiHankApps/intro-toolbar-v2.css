@@ -52,3 +52,20 @@ body.has-portfolio-intro-toolbar section[id], body.has-portfolio-intro-toolbar h
   .portfolio-intro-toolbar__brand strong { max-width: 100%; font-size: 14px; }
   .portfolio-intro-toolbar__nav a { padding: 5px 8px; }
 }
+/* 語言選項放在工具列：寬螢幕在最後一欄，手機在品牌名稱那一列的另一頭 */
+.portfolio-intro-toolbar:has(.coop-lang-switch) { grid-template-columns: auto minmax(180px, 1fr) auto auto; }
+.portfolio-intro-toolbar .coop-lang-switch select { min-height: 40px; font-size: 14px; }
+@media (max-width: 900px) {
+  .portfolio-intro-toolbar:has(.coop-lang-switch) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .portfolio-intro-toolbar .coop-lang-switch { grid-column: 3; grid-row: 1; }
+}
+@media (max-width: 560px) {
+  .portfolio-intro-toolbar:has(.coop-lang-switch) { grid-template-columns: minmax(0, 1fr) auto; }
+  .portfolio-intro-toolbar:has(.coop-lang-switch) .portfolio-intro-toolbar__nav,
+  .portfolio-intro-toolbar:has(.coop-lang-switch) .portfolio-intro-toolbar__stores { grid-column: 1 / -1; }
+  .portfolio-intro-toolbar .coop-lang-switch { grid-column: 2; }
+}
+/* 日文沒有空格，照一般規則換行，才不會整句擠出畫面 */
+html[lang="ja"] :is(h1, h2, h3) { word-break: normal; word-break: auto-phrase; }
+/* 商店的更新說明只有中文原文，外語版不顯示；版本號和商店連結還在 */
+html:not([lang^="zh-Hant"]) .current-release-notes { display: none; }

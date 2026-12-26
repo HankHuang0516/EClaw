@@ -170,7 +170,9 @@
     }
     const link = document.createElement('a');
     link.className = 'guide-link';
-    link.href = new URL(config.guide, 'https://eclawbot.com/AiHankApps/').href;
+    const guide = new URL(config.guide, 'https://eclawbot.com/AiHankApps/').href;
+    // An introduction that has the reader's language opens in it.
+    link.href = (typeof window !== 'undefined' && window.CoopI18n?.withLang?.(guide)) || guide;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     const label = (typeof t === 'function' ? t : (s) => s)(config.guideLabel || '查看 APP 介紹'); // #1069: vm-extracted in tests without t
