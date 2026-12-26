@@ -855,7 +855,7 @@
         quote: null, ask: d.question, triage: { state: 'human', label: D.TRIAGE.human, note: mac
           ? 'Mac 狀態會同步回看板 #' + d.taskId + '；Hank 在此留言會鏈結回卡，警示等 Mac 處理完自動關閉。'
           : '在這則警示直接留言回答，回答會鏈結回看板 #' + d.taskId + '。', ask: d.question, by: d.createdBy || null, at: d.updatedAt || d.createdAt || null },
-        rule: mac ? '交 Mac 急件' : '待 Hank 裁決', app: null, apps: null, since: d.createdAt || null, go: 'tasks',
+        rule: mac ? '交 Mac 急件' : '待 Hank 裁決', app: null, apps: null, since: d.createdAt || null, go: 'tasks-' + d.taskId,
         ref: 'decision-' + d.id, source: (mac ? '交 Mac 急件警示（看板 #' : '待裁決警示（看板 #') + d.taskId + '）', decision: d,
         basis: { decisionId: d.id, taskId: d.taskId, createdAt: d.createdAt || null } });
     });

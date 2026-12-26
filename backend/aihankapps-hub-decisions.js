@@ -84,7 +84,7 @@ options: r.options || null, status: r.status, createdBy: r.created_by, answer: r
 createdAt: r.created_at? new Date(r.created_at).getTime(): null,
 updatedAt: r.updated_at? new Date(r.updated_at).getTime(): null,
 answeredAt: r.answered_at? new Date(r.answered_at).getTime(): null,
-taskUrl: '/AiHankApps/hub/#tasks', alertUrl: '/AiHankApps/hub/#alerts', kind: r.kind || 'decision', meta,
+taskUrl: '/AiHankApps/hub/#tasks-' + Number(r.task_id), alertUrl: '/AiHankApps/hub/#alerts', kind: r.kind || 'decision', meta,
 waitingSince: r.created_at? new Date(r.created_at).getTime(): null, overdue, escalation,
 macStatus: mac && meta ? meta.macStatus || null : null,
 escalationId: mac && meta ? meta.escalationId || null : null,
@@ -318,7 +318,7 @@ const waitingFor = MAC_WAITING[d.status];
 const meta = { ...(oldMeta || {}), escalationId: d.escalationId, escalationRef, pr: d.pr || oldMeta.pr || null, head: d.head || oldMeta.head || null, reason, action, macStatus: d.status, waitingFor, note,
 sentBy: oldMeta.sentBy || actor, statusBy: MAC_STATUSES.includes(d.status) ? actor : oldMeta.statusBy || null,
 statusAt: new Date().toISOString(), hankReply: oldMeta.hankReply || null, hankReplyAt: oldMeta.hankReplyAt || null };
-const question = '看板 #' + d.taskId + '（/AiHankApps/hub/#tasks）交 Mac 急件 #' + d.escalationId +
+const question = '看板 #' + d.taskId + '（/AiHankApps/hub/#tasks-' + d.taskId + '）交 Mac 急件 #' + d.escalationId +
 (meta.pr ? '；PR EClaw#' + meta.pr + (meta.head ? ' head ' + String(meta.head).slice(0, 9) : '') : '') + '；為什麼值班不能自己做：' + reason + '；要 Mac 做什麼：' + action + '；目前狀態：' + MAC_LABEL[d.status] +
 (note ? '；備註/結論：' + note : '') + '；目前等：' + (waitingFor ? MAC_WAITING_LABEL[waitingFor] : '無（已處理完）') +
 '；送出時間/等待起算見建立時間，逾 1 小時未處理完升級提醒值班與 Mac。' +

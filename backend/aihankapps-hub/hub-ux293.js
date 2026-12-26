@@ -71,7 +71,7 @@
     return (tasks || []).filter(function (t) {
       return taskText(t).toLowerCase().indexOf(n) >= 0;
     }).slice(0, 30).map(function (t) {
-      return { href: '#tasks', title: '#' + t.id + ' ' + (t.title || '') + '（' + (t.status || '') + '）', taskId: t.id };
+      return { href: '#tasks-' + t.id, title: '#' + t.id + ' ' + (t.title || '') + '（' + (t.status || '') + '）', taskId: t.id };
     });
   }
   // Inbox counts come from the real task list, never from page text.
@@ -290,7 +290,7 @@
       unskeleton(results);
       if (!tasks.length) { results.textContent = ''; results.appendChild(el('p', '', emptyText)); return; }
       list(results, tasks.map(function (t) {
-        return { href: '#tasks', title: '#' + t.id + ' ' + (t.title || '') + '（' + (t.status || '') + '）' };
+        return { href: '#tasks-' + t.id, title: '#' + t.id + ' ' + (t.title || '') + '（' + (t.status || '') + '）' };
       }));
     }
     head.querySelectorAll('[data-filter]').forEach(function (b) {
