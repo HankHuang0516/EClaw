@@ -592,14 +592,14 @@ expect(H.batteryDetail(snap, battery, 'hub')).toContain('讀不到以前的紀�
 expect(H.batteryDetail(pubSnap, { ...pubBattery, history: null }, 'public')).toContain('讀不到以前的紀錄，先不畫圖。');
 });
 
-test('the trend is a static SVG: no animation anywhere, and it scales with the detail column', () => {
+test('the trend is a static SVG: no animation anywhere, and it scales with the detail column up to the size its words are meant for', () => {
 const H = hub();
 const html = H.batteryTrendHtml(three(), 'day', NOW);
 expect(html).toContain('<svg class="ag-trend-svg" viewBox="0 0 280 88" role="img"');
 expect(html).not.toContain('<animate');
 expect(html).not.toContain('animation');
 const css = readShared('agents-constellation.css');
-expect(css).toContain('.ag-trend-svg{display:block;width:100%;height:auto');
+expect(css).toContain('.ag-trend-svg{display:block;width:100%;max-width:360px;height:auto');
 expect(css).toContain('.ag-trend-line{fill:none;stroke:currentColor');
 expect(css).not.toMatch(/\.ag-trend[^{]*\{[^}]*animation/);
 expect(css).not.toContain('ag-trend-pulse');

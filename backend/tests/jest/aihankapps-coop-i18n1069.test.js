@@ -209,6 +209,28 @@ describe('阿拉伯文由右到左：日期、比數、加減點數不可以倒�
   });
 });
 
+describe('兩頁寫的要跟實際一樣', () => {
+  const every = (zh) => [['zh-Hant', zh], ...EXPECTED.map((code) => [code, DICT[code][zh]])];
+  test('「先看這 N 點」的數字等於下面清單的項數，每種語言都一樣', () => {
+    const page = read(path.join(COOP, 'rules', 'index.html'));
+    const [, title, list] = page.match(/<h2>(先看這[^<]*)<\/h2>\s*<ol>(.*?)<\/ol>/s);
+    const count = list.match(/<li>/g).length;
+    const arabic = { الثلاث: 3, الأربع: 4, الخمس: 5, الست: 6, السبع: 7, الثماني: 8 }; // 阿拉伯文把數字寫成字
+    for (const [code, text] of every(title)) {
+      const word = Object.keys(arabic).find((w) => text.split(' ').includes(w));
+      expect([code, Number((text.match(/\d+/) || [arabic[word]])[0])]).toEqual([code, count]);
+    }
+  });
+  test('入口頁第 2 步和規章都寫要滿 18 歲，每種語言都有', () => {
+    const step = read(path.join(COOP, 'index.html')).match(/<p>(回答 3 個問題：[^<]*)<\/p>/)[1];
+    const join = read(path.join(COOP, 'rules', 'index.html')).match(/<li>(<strong>怎麼加入<\/strong>.*?)<\/li>/)[1];
+    for (const zh of [step, join]) {
+      expect(zh).toContain('同意規章而且已滿 18 歲');
+      for (const [code, text] of every(zh)) expect([code, /(^|\D)18(\D|$)/.test(text)]).toEqual([code, true]);
+    }
+  });
+});
+
 describe('日期和數字照頁面語言寫', () => {
   test('每種語言都有自己的寫法，一律西曆和 0-9', () => {
     const engine = loadEngine();

@@ -116,3 +116,68 @@ test('unmarked clients and explicit official mode retain the existing binding fl
         expect((await send()).status).toBe(451);
     } finally { gatekeeper.hasAgreedToTOS.mockReturnValue(true); }
 });
+
+// Board 1081: store build 1.2.0 registers a bare appVersion (no marker).
+// Its React Native fetch stack identifies itself as okhttp/4.9.2 (observed
+// in production logs), while the EClaw Android app ships okhttp 4.12.0.
+test('store 1.2.0 register -> tos -> bind-free -> speak -> history reaches the queue', async () => {
+    app.devices[body.deviceId].entities[0] = { isBound: false };
+    const ua = 'okhttp/4.9.2';
+    const reg = await request(app).post('/api/device/register').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
+    });
+    expect(reg.status).toBe(200);
+    const tos = await request(app).post('/api/free-bot-tos/agree').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, tosVersion: '1.0',
+    });
+    expect(tos.status).toBe(200);
+    const bind = await request(app).post('/api/official-borrow/bind-free').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0,
+    });
+    expect(bind.status).toBe(200);
+    expect(bind.body).toEqual({ success: true, entityId: 0, provider: 'local-minimax', bindingRequired: false });
+    expect(app.devices[body.deviceId].entities[0].isBound).toBe(false);
+    const speak = await request(app).post('/api/client/speak').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, text: 'store dream', source: 'client',
+    });
+    expect(speak.status).toBe(200);
+    expect(inference.submit).toHaveBeenCalledTimes(1);
+    const history = await request(app).get('/api/chat/history').set('User-Agent', ua)
+        .query({ deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0 });
+    expect(history.status).toBe(200);
+    expect(history.body.success).toBe(true);
+});
+test('EClaw app at 1.2.0 (okhttp 4.12) is not mistaken for Dream Buddy', async () => {
+    app.devices[body.deviceId].entities[0] = { isBound: false };
+    const ua = 'okhttp/4.12.0';
+    expect((await request(app).post('/api/device/register').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
+    })).status).toBe(200);
+    expect(app.devices[body.deviceId].entities[0].appVersion).toBe('1.2.0');
+    gatekeeper.hasAgreedToTOS.mockReturnValue(false);
+    try {
+        const bind = await request(app).post('/api/official-borrow/bind-free').set('User-Agent', ua).send({
+            deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0,
+        });
+        expect(bind.status).toBe(451);
+    } finally { gatekeeper.hasAgreedToTOS.mockReturnValue(true); }
+    await request(app).post('/api/client/speak').set('User-Agent', ua).send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, text: 'eclaw hello', source: 'client',
+    });
+    expect(inference.submit).not.toHaveBeenCalled();
+});
+test('a generic device at 1.2.0 without the store client stack is not Dream Buddy', async () => {
+    app.devices[body.deviceId].entities[0] = { isBound: false };
+    expect((await request(app).post('/api/device/register').set('User-Agent', 'curl/8.4.0').send({
+        deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0, appVersion: '1.2.0',
+    })).status).toBe(200);
+    expect(app.devices[body.deviceId].entities[0].appVersion).toBe('1.2.0');
+    gatekeeper.hasAgreedToTOS.mockReturnValue(false);
+    try {
+        const bind = await request(app).post('/api/official-borrow/bind-free').send({
+            deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0,
+        });
+        expect(bind.status).toBe(451);
+    } finally { gatekeeper.hasAgreedToTOS.mockReturnValue(true); }
+    expect(inference.submit).not.toHaveBeenCalled();
+});

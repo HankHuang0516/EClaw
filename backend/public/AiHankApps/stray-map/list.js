@@ -172,7 +172,7 @@
         // known: the server has answered this very question. settled: there is nothing left to wait for.
         // phase: 'loading', 'failed' or 'ready', or null while this list is not the one on screen. While a new question
         // waits for its answer the numbers on screen are the last one's; late says that they no longer are.
-        state: () => ({ phase: phase(), late, known: phase() === 'ready', settled: missing || answeredKey === key, total: total(), older: answer ? answer.older : null, partial: answer?.partial === true, shown: animals.length, kinds: answer?.kinds || null }),
+        state: () => ({ phase: phase(), late, known: phase() === 'ready', settled: missing || answeredKey === key, total: total(), older: answer ? answer.older : null, partial: answer?.partial === true, reading: M.stillReading(answer), shown: animals.length, kinds: answer?.kinds || null }),
         redraw: draw, elsewhere,
         // The end of the page is near. True while there are more of these animals, which then are what comes next.
         more() {

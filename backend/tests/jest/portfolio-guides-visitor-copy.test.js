@@ -156,7 +156,35 @@ describe('介紹頁的版面', () => {
     expect(css).toContain('@media(min-width:901px){.note-band article:last-child:nth-child(3n+1){grid-column:1/-1;min-height:0}.note-band article:last-child:nth-child(3n+2){grid-column:span 2}}');
     for (const page of fs.readdirSync(path.join(root, 'guides'))) {
       if (!fs.existsSync(path.join(root, 'guides', page, 'index.html'))) continue;
-      for (const [, version] of guide(page).matchAll(/intro-page\.css\?v=([\w-]+)/g)) expect([page, version]).toEqual([page, '20261225']); // 舊版本號會拿到舊樣式
+      for (const [, version] of guide(page).matchAll(/intro-page\.css\?v=([\w-]+)/g)) expect([page, version]).toEqual([page, '20261226']); // 舊版本號會拿到舊樣式
     }
+  });
+});
+
+describe('介紹頁的標題和跑馬燈', () => {
+  const pages = fs.readdirSync(path.join(root, 'guides')).filter(name => fs.existsSync(path.join(root, 'guides', name, 'index.html')));
+  test('標題不拆開詞、最後一行不會只剩一兩個字：只在標點或 <wbr> 換行，各行平均，分句不用 <br>', () => {
+    const css = read('intro-toolbar-v2.css');
+    expect(css).toMatch(/^h1, h2, h3 \{ word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; \}/m);
+    expect(css).toMatch(/^\.title-line \{ display: block; \}/m);
+    // 標題欄要放得下「之後就是你的行程。」這種九個字的一句（1280 是 51px 的字、欄寬 547px）
+    expect(read('intro-recovery.css')).toMatch(/^\.recovery-heading\{display:grid;grid-template-columns:\.96fr 1\.04fr;/m);
+    for (const page of pages) {
+      const html = guide(page);
+      // 標點之間超過八個字的一句要有 <wbr>，窄手機才不會從詞的中間斷
+      const long = [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/gs)].flatMap(m => m[1].replace(/<wbr>|<\/span>/g, '、').replace(/<[^>]+>/g, '').match(/[\u4e00-\u9fff]{9,}/g) || []);
+      expect([page, long]).toEqual([page, []]);
+      expect([page, html.match(/intro-toolbar-v2\.css\?v=([\w-]+)/)[1]]).toEqual([page, 'heading-wrap-20261226']);
+      // 標題裡有 <br> 時瀏覽器不會平均各行；後面接的字另有樣式（em、span）、本來就很短的不算
+      expect([page, html.match(/<h[1-3][^>]*>[^<]*<br ?\/?>[^<]+/g)]).toEqual([page, null]);
+    }
+  });
+  test('活字戰紀跑馬燈：任何螢幕寬度都填滿，接回開頭時也不會跳', () => {
+    const html = guide('typeforge');
+    const text = html.match(/<div class="ticker"[^>]*><div>([^<]*)<\/div>/)[1];
+    const half = text.slice(0, text.length / 2);
+    expect(half + half).toBe(text); // 動畫走一半就接回開頭
+    expect(half.length * 13).toBeGreaterThan(5120); // 字 13px，不算字距
+    expect(html).toContain('to { transform: translateX(-50%); }');
   });
 });

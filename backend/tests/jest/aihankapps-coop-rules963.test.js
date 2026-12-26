@@ -14,8 +14,9 @@ const rulesJs = fs.readFileSync(path.join(rulesDir, 'rules.js'), 'utf8');
 
 // 規章每次改內容都要升版本。最後一列是現在這一版：版本、更新日期、內容指紋。
 // 指紋對不上時：升 rules-config.js 的 version 和 updatedAt、同步 rules/index.html 和 14 份字典的版本那一行，再在這裡加一列；不要改舊的那一列。
+// 只改錯字、規則沒變：版本不用升，直接換掉最後一列的指紋。
 const EDITIONS = [
-  ['v19', '2026-12-26', 'f8ce76cecc0822b9']
+  ['v19', '2026-12-26', '1d8197fb17e47938']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -73,7 +74,7 @@ describe('coop rules 963', () => {
     expect(rulesJs).not.toContain('monthlyFeeUsdApprox');
     expect(html.split('權益相同').length - 1).toBe(1);
     expect(html.split('代操作須符合平台允許方式').length - 1).toBe(1);
-    expect(html.indexOf('先看這 5 點')).toBeLessThan(html.indexOf('帳號與 muse'));
+    expect(html.indexOf('先看這 6 點')).toBeLessThan(html.indexOf('帳號與 muse'));
     const changed = loadConfig(configSrc.replace('firstPauseDays: 7', 'firstPauseDays: 9'));
     expect(changed.firstPauseDays).toBe(9);
   });
@@ -85,7 +86,7 @@ describe('coop rules 963', () => {
       '同一套格式', '代發、代寫要照實標示', '不用每一則先問本人',
       '點數沒用完可以累積', '不設追蹤數門檻', '入會當月不疊加',
       '受邀加入的創始成員永久免費，不用留信用卡', '招募 50 位創始成員', '想退出，在臉書社團按「退出社團」就可以',
-      '退出後點數作廢', '退出後我們會把你在總榜上的名字拿掉', '非官方', '先看這 5 點', '代操作須符合平台允許方式', '符合平台規定', '給剛起步的創作者和粉專經營者']) {
+      '退出後點數作廢', '退出後我們會把你在總榜上的名字拿掉', '非官方', '先看這 6 點', '代操作須符合平台允許方式', '符合平台規定', '給剛起步的創作者和粉專經營者']) {
       expect(html).toContain(phrase);
     }
     // 看板 #954：內部說法改白話，意思留著

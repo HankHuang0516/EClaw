@@ -193,7 +193,8 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         }
         return { recent, older };
     }
-    const kindsKnown = () => KIND_ORDER.filter(kind => { for (const item of animals.values()) if (item.kind === kind) return true; return false; });
+    // Until the whole world has been read, a kind not met yet may still come: all of them can be chosen.
+    const kindsKnown = () => !complete([WORLD]) ? [...KIND_ORDER] : KIND_ORDER.filter(kind => { for (const item of animals.values()) if (item.kind === kind) return true; return false; });
     const withAge = old => item => ({ ...item.raw, old });
 
     // Asks for what an area still misses. True when all of it has been read and is fresh enough to answer from.
@@ -256,4 +257,4 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
     };
 }
 
-module.exports = { createIndex, KINDS, TAIWAN, REGION_KEYS, regionOf };
+module.exports = { createIndex, KINDS, KIND_ORDER, TAIWAN, REGION_KEYS, regionOf };

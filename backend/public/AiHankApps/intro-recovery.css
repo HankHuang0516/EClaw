@@ -1,5 +1,5 @@
 .recovered-guide{padding:96px 0;border-top:1px solid var(--line)}
-.recovery-heading{display:grid;grid-template-columns:.72fr 1.28fr;gap:40px;align-items:end;margin-bottom:42px}
+.recovery-heading{display:grid;grid-template-columns:.96fr 1.04fr;gap:40px;align-items:end;margin-bottom:42px}
 .recovery-heading h2{margin:0;font-family:var(--serif);font-size:clamp(2rem,4vw,3.65rem);font-weight:600;line-height:1.2}
 .recovery-heading p{max-width:720px;margin:0;color:var(--muted);line-height:1.85}
 .recovery-kicker{display:block;margin-bottom:12px;color:#718177;font-size:.72rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase}

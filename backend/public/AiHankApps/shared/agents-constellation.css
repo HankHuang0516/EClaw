@@ -310,7 +310,8 @@
    360/390/1280 都不溢出。線色跟最新電量的分級走（.t-ok 等本來就有的分級色），軸標用次要文字色。 */
 .ag-trend{margin:2px 0 0}
 .ag-trend h5{margin:2px 0 4px;font-size:12px;font-weight:600;color:var(--ag-ink-2)}
-.ag-trend-svg{display:block;width:100%;height:auto;min-width:0}
+/* the words inside grow with the drawing: at 360 they are as large as the page's own small print */
+.ag-trend-svg{display:block;width:100%;max-width:360px;height:auto;min-width:0}
 .ag-trend-line{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .ag-trend-lab{fill:var(--ag-ink-2);font-size:9px;font-family:var(--mono,ui-monospace,monospace)}
 .ag-trend .ag-note{margin:4px 0 8px;font-size:12px;line-height:1.6;color:var(--ag-ink-2)}
