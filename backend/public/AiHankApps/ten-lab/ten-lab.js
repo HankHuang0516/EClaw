@@ -385,14 +385,16 @@ function showDone(){
     const ones=$('onesRest');ones.innerHTML='';
     $('arrowRow').hidden=op==='sub';/* 十個一飛到十位是加法的動作，減法沒有 */
     if(op==='sub'){
-      const onesLeft=(10-b)+a%10;
       $('doneTitle').textContent='破十成功！';
       for(let i=0;i<10;i++){const c=document.createElement('div');c.className='cell';
         const d=bead('blue');if(i>=10-b)d.classList.add('removed');c.appendChild(d);df.appendChild(c);}
       $('tenOnes').textContent=`10 − ${b} = ${10-b}`;
       $('doneSub').textContent=Math.floor(a/10)>1?`還有 ${Math.floor(a/10)-1} 個十，再加個位 ${a%10} 個！`:`再加個位 ${a%10} 個！`;
       addBars(bars,Math.floor(a/10)-1);
-      for(let i=0;i<onesLeft;i++)ones.appendChild(bead('orange'));
+      /* 個位＝十格框剩下的（藍）＋本來就有的（橘），分兩排、中間空一點，看得出是哪兩堆合起來 */
+      [[10-b,'blue','剩下'],[a%10,'orange','原本']].forEach(([n,color,from])=>{
+        const pile=document.createElement('div');pile.className='pile';pile.setAttribute('role','img');pile.setAttribute('aria-label',`${from} ${n} 個`);
+        for(let i=0;i<n;i++)pile.appendChild(bead(color));ones.appendChild(pile);});
       $('doneEq').textContent=eqText(`${a} − ${b} = ?`);
     }else{
       const rest=b-(10-a%10);
@@ -451,9 +453,9 @@ function finish(challenge){
   if(challenge){$('resultTitle').textContent='時間到，挑戰完成！';$('stars').textContent='★';$('resultText').textContent=`60 秒答對 ${right} 題。\n${detail}\n玩完挑戰就有 1 顆星。`;say('challenge-done','時間到，挑戰完成！');return;}
   const st=starsFor(right,solved);
   S.rounds[level]++;S.best[level]=Math.max(S.best[level],st);
-  if(solved-coach>=8)S.challengeOpen=true;store.save(S);
+  const opened=!S.challengeOpen&&solved-coach>=8;if(opened)S.challengeOpen=true;store.save(S);
   $('resultTitle').textContent='這一輪完成了！';$('stars').textContent='★'.repeat(st)+'☆'.repeat(3-st);
-  $('resultText').textContent=`答對 ${right} / ${solved} 題，拿到 ${st} 顆星。\n${detail}`+(S.challengeOpen?'\n限時挑戰打開了！':'');
+  $('resultText').textContent=`答對 ${right} / ${solved} 題，拿到 ${st} 顆星。\n${detail}`+(opened?'\n限時挑戰打開了！':'');
   say('round-done','這一輪完成了，看看你拿到幾顆星星！');
   say('stars'+st,['','一顆星星，完成就是進步！','兩顆星，做得很好！','三顆星，太厲害了！'][st]);
 }
