@@ -1,0 +1,47 @@
+/* 社群排程（看板 #1151）：接在 Agent 動態星圖下面，沿用 .ag 的深色變數 */
+.ags{padding:20px;background:var(--ag-bg);color:var(--ag-ink);border-radius:12px;font-size:15px;line-height:1.5}
+.ags h2{margin:0 0 4px;font-size:24px;color:var(--ag-hi)}
+.ags-sub{margin:0 0 16px;color:var(--ag-ink-2);font-size:14px}
+.ags-m{border:1px solid var(--ag-line);border-radius:12px;background:var(--ag-panel);margin-bottom:14px}
+.ags-m header{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;padding:12px 16px;border-bottom:1px solid var(--ag-line)}
+.ags-m h3{margin:0;font-size:18px;color:var(--ag-hi)}
+.ags-n{font-size:14px;color:var(--ag-ink-2)}
+.ags-read{margin-left:auto;font-size:14px;color:var(--ag-ok)}
+.ags-row{display:grid;grid-template-columns:116px minmax(0,1.5fr) minmax(0,1.5fr) 44px 128px 150px 64px;gap:4px 16px;padding:11px 16px;border-bottom:1px solid var(--ag-line);align-items:start}
+.ags-row>div{min-width:0;overflow-wrap:anywhere}
+.ags-head{padding-block:7px;color:var(--ag-ink-2);font-size:13px}
+.ags-k{display:none}
+.ags-p{display:flex;flex-wrap:wrap;gap:4px}
+.ags-chip{padding:1px 9px;border-radius:99px;background:rgba(94,234,212,.12);color:var(--ag-ok);font-size:13px}
+.ags-what{color:var(--ag-hi);font-weight:500}
+.ags small{display:block;font-size:13px}
+.ags b{font-weight:500}
+.ags-row a{display:inline-block;margin:-11px -8px;padding:11px 8px;color:#93c5fd}
+.ags .is-ok{color:var(--ag-ok)}.ags .is-warn{color:var(--ag-warn)}.ags .is-bad{color:var(--ag-bad)}.ags .is-dim{color:var(--ag-ink-2)}
+.ags button{min-height:44px;padding:0 10px;color:var(--ag-ink-2);font-size:14px}
+.ags button:hover{color:var(--ag-hi)}
+.ags-arrow{display:inline-block;width:7px;height:7px;margin-left:8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-3px) rotate(45deg)}
+.ags [aria-expanded="true"] .ags-arrow{transform:translateY(1px) rotate(225deg)}
+.ags .ags-all{display:none}
+.ags-more{display:flex;flex-wrap:wrap;gap:0 8px;padding:4px 6px}
+.ags-panel{border-top:1px solid var(--ag-line)}
+.ags-panel[hidden]{display:none}
+.ags-cap{margin:0;padding:12px 16px 4px;color:var(--ag-ink-2);font-size:14px}
+.ags-panel .ags-row:last-child,.ags-m>.ags-table:last-child .ags-row:last-child{border-bottom:0}
+.ags-note{margin:0 0 14px;padding:12px 16px;border:1px solid var(--ag-line);border-radius:12px}
+.ags .ags-retry{margin-left:8px;color:#93c5fd}
+.ags-foot{padding:14px 16px;border:1px solid var(--ag-line);border-radius:12px;color:var(--ag-ink-2);font-size:14px;line-height:1.8}
+.ags-foot p{margin:0}.ags-foot p+p{margin-top:8px}.ags-foot b{color:var(--ag-ink)}.ags-foot span{display:inline-block}
+@media (max-width:900px){
+  .ags{padding:16px 12px}
+  .ags h2{font-size:22px}
+  .ags-head{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
+  .ags-table{position:relative}
+  .ags-row:not(.ags-head){grid-template-columns:minmax(0,1fr) minmax(0,.4fr) 92px;gap:6px 12px;padding:14px 16px}
+  .ags-row .ags-p{grid-area:1/1/2/3}.ags-row .ags-card{grid-area:1/3;padding-right:34px}.ags-row .ags-on{grid-area:1/3;justify-self:end}
+  .ags-row .ags-what{grid-area:2/1/3/-1;font-size:16px}.ags-row .ags-rule{grid-area:3/1/4/-1}
+  .ags-row .ags-next{grid-area:4/1}.ags-row .ags-last{grid-area:4/2/5/-1}
+  .ags-k{display:block;color:var(--ag-ink-2);font-size:13px}
+  .ags-m:not(.is-all)>.ags-table>.is-rest{display:none}
+  .ags .ags-all{display:block;width:100%;border-bottom:1px solid var(--ag-line);color:#93c5fd;font-size:15px;text-align:center}
+}
