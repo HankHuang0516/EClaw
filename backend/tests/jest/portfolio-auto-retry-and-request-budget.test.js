@@ -168,6 +168,29 @@ describe('營運數據頁', () => {
         expect(stage.written.join('\n')).not.toMatch(/HTTP|429/);
     });
 
+    test('「AI 工作量」一打開選最近 7 天做最多的那個；讀不到就先選第一個，選單都在', async () => {
+        const work = (worker, metric, unit = 'product') => ({ id: `work.${worker}.${metric}`, group: 'work', kind: 'count', unit, worker, metric, label: metric });
+        const many = [work('timehut-shiguang', 'photos_tagged', 'photo'), work('dream-buddy', 'chat_turns_inferred', 'conversation_turn'),
+            work('wishlist-retail', 'retail_lookups_completed'), work('wishlist-retail', 'catalog_lookups_attempted', 'lookup_attempt')];
+        const week = { [many[0].id]: 5, [many[1].id]: 14, [many[2].id]: 210 };
+        for (const readable of [true, false]) {
+            const stage = page(), calls = [];
+            run('ops/ops-view.js', stage, async url => {
+                calls.push(url);
+                if (url.endsWith('/catalog')) return good({ series: many });
+                if (!url.includes('/series?') || !url.includes('step=day')) return answer(url);
+                if (!readable) throw new TypeError('offline');
+                return good({ series: Object.fromEntries(many.map(s => [s.id, { kind: 'count', points: [[Date.now() - 86400000, week[s.id] || 0]] }])) });
+            });
+            await jest.advanceTimersByTimeAsync(1000);
+            const sel = stage.document.querySelector('#work-metric');
+            expect(sel.value).toBe(readable ? 'wishlist-retail' : 'timehut-shiguang');
+            expect(sel.children.length).toBe(3);
+            expect(calls.filter(url => url.includes('step=day')).length).toBeGreaterThan(0);
+            expect(calls.some(url => url.includes('step=day') && url.includes('catalog_lookups_attempted') && url.includes('photos_tagged'))).toBe(false);
+        }
+    });
+
     test('五分鐘一次的更新失敗時，已經畫出來的圖留著', async () => {
         const stage = page();
         let blocked = false;

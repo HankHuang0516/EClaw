@@ -125,3 +125,33 @@ describe('stories and founder pages', () => {
         expect(read('public/portal/about-founder.html')).not.toMatch(/draft|pending Hank/i);
     });
 });
+
+describe('pages that need a login or name a destination', () => {
+    test('the companion browser sends signed-out visitors to log in and names itself there', async () => {
+        const html = read('public/portal/petdx-browser.html');
+        expect(html).not.toMatch(/憑證|<code>\?deviceId|開發模式/);
+        expect(html).toMatch(/if \(loginReason\) \{[\s\S]{0,120}location\.replace\(loginPageUrl\(loginReason\)\);\s*return;/);
+        expect(html.indexOf('/portal/shared/api.js')).toBeGreaterThan(0);
+        expect(read('public/portal/index.html')).toContain("'petdx-browser': 'nav_companion'");
+        const src = between(html, 'async function bootstrapCookieSession()', '(async function init()');
+        const boot = (status, body = {}, stored = {}) => vm.runInNewContext(src + '; bootstrapCookieSession()', {
+            URLSearchParams, location: { search: '' }, localStorage: { getItem: k => stored[k] || null, setItem() {} },
+            fetch: async () => ({ ok: status === 200, status, json: async () => body }),
+        });
+        expect(await boot(401, { reason: 'token_expired' })).toBe('token_expired');
+        expect(await boot(401)).toBe('no_token');
+        expect(await boot(503)).toBeNull(); // the server is restarting: that is not a sign-out
+        expect(await boot(200, { success: true, user: { deviceId: 'd', deviceSecret: 's' } })).toBeNull();
+        expect(await boot(401, {}, { eclaw_device_id: 'd', eclaw_device_secret: 's' })).toBeNull();
+    });
+    test('a guide calls a link "website" only when it opens one', () => {
+        const guides = path.join(BACKEND, 'public/AiHankApps/guides');
+        for (const name of fs.readdirSync(guides).filter(n => fs.existsSync(path.join(guides, n, 'index.html')))) {
+            for (const [, href, label] of fs.readFileSync(path.join(guides, name, 'index.html'), 'utf8').matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)) {
+                if (/網站/.test(label)) expect([name, href]).toEqual([name, expect.not.stringMatching(/support/)]);
+            }
+        }
+        const dir = path.join(guides, 'anthill/i18n');
+        for (const f of fs.readdirSync(dir)) expect([f, /"遊戲支援 ↗":"[^"]+"/.test(fs.readFileSync(path.join(dir, f), 'utf8'))]).toEqual([f, true]);
+    });
+});
