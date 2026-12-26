@@ -56,7 +56,7 @@ function createIconFromPage() {
       return element;
     },
   };
-  return vm.runInNewContext(`${html.slice(start, end)}; createIcon`, { document });
+  return vm.runInNewContext(`${html.slice(start, end)}; createIcon`, { document, appName: app => app.name });
 }
 
 function inlineAppList() {
