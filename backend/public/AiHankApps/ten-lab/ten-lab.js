@@ -91,7 +91,16 @@ let at='home',homeY=0,turn=0,hasResult=false;/* turn：換題或離開就加一�
 const VOICE_V='1226d';/* 換配音就改這個：檔案還沒上時的 404 會被瀏覽器記 4 小時 */
 const voiceQueue=[];let voiceAudio=null,voicePlaying=false,welcomePending=false;
 function stopVoice(){voiceQueue.length=0;if(voiceAudio){voiceAudio.pause();voiceAudio.removeAttribute('src');voiceAudio.load();}voicePlaying=false;}
-function say(id,text){if(text)$($('doneView').hidden?'bubble':'askText').textContent=text;voiceQueue.push(id);pumpVoice();}
+/* 手機橫放時 CSS 會蓋上「請把手機轉直」（條件跟 ten-lab.css 同一句）：停掉原本的配音，念一次這句，按「點我聽」再念；其他句先不念。題目和圓點都不動。 */
+const lying=window.matchMedia?window.matchMedia('(orientation:landscape) and (max-height:499px) and (pointer:coarse)'):{matches:false};
+function turned(){stopVoice();if(lying.matches)setTimeout(()=>{if(lying.matches)say('turn-phone');},90);}
+if(lying.addEventListener)lying.addEventListener('change',turned);
+$('rotateSay').onclick=()=>say('turn-phone');
+function say(id,text){
+  if(text)$($('doneView').hidden?'bubble':'askText').textContent=text;
+  if(lying.matches&&id!=='turn-phone'){if(id==='welcome')welcomePending=true;return;}
+  voiceQueue.push(id);pumpVoice();
+}
 function pumpVoice(){
   if(voicePlaying||!voiceQueue.length)return;
   const id=voiceQueue.shift();voicePlaying=true;
@@ -106,7 +115,7 @@ function pumpVoice(){
 document.addEventListener('pointerdown',()=>{
   lastTap=Date.now();
   stopVoice();
-  if(welcomePending){welcomePending=false;if(at==='home')say('welcome','歡迎來到湊十實驗室！先選一年級還是二年級。');}
+  if(welcomePending&&!lying.matches){welcomePending=false;if(at==='home')say('welcome','歡迎來到湊十實驗室！先選一年級還是二年級。');}
 },true);
 function show(id){at=id;['home','game','result','parent'].forEach(x=>$(x).hidden=x!==id);window.scrollTo(0,id==='home'?homeY:0);}
 /* 返回＝回到上一步：離開選階畫面時多記一筆瀏覽紀錄，手機或瀏覽器的返回會先回到選階，不會直接離開網站；畫面上的返回走同一條路。 */
@@ -198,9 +207,7 @@ function resume(){
   if(mode==='challenge')runTimer(c.left);
   renderQ(c);
 }
-/* 手機橫放時 CSS 會蓋上「請把手機轉直」（條件跟 ten-lab.css 同一句）：停掉配音，限時挑戰的秒數也停住；題目和圓點都不動，轉直就接著玩。 */
-const lying=window.matchMedia?window.matchMedia('(orientation:landscape) and (max-height:499px) and (pointer:coarse)'):{matches:false};
-if(lying.addEventListener)lying.addEventListener('change',()=>{if(lying.matches)stopVoice();});
+/* 手機橫放蓋著「請把手機轉直」時，限時挑戰的秒數停住；轉直就接著算。 */
 let held=0;
 function runTimer(ms){held=0;deadline=Date.now()+ms;clearInterval(timerId);timerId=setInterval(tick,250);}
 function tick(){
@@ -470,4 +477,5 @@ const opened=history.state&&history.state.tenLab;
 if(opened==='game'&&validCur(S.cur))resume();
 else if(opened==='parent'){show('parent');renderParent();}
 else{if(opened)history.back();say('welcome','歡迎來到湊十實驗室！先選一年級還是二年級。');}
+if(lying.matches)turned();
 }
