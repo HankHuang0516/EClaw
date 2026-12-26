@@ -75,6 +75,14 @@
   if (itch) stores.appendChild(storeAction('itch', itch, '正式版', itchMark, 'View on', 'itch.io', '查看'));
   toolbar.appendChild(stores);
 
+  // 語言選單由 coop-i18n.js 晚一點放進來：先留一格同樣大小的空位，工具列才不會再長高
+  if (document.querySelector('script[data-dict]')) {
+    const room = document.createElement('div');
+    room.className = 'coop-lang-switch coop-lang-room';
+    room.setAttribute('aria-hidden', 'true');
+    toolbar.appendChild(room);
+  }
+
   document.body.classList.add('has-portfolio-intro-toolbar');
   document.body.prepend(toolbar);
 
