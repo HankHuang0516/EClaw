@@ -70,7 +70,7 @@ test('the chat page names who runs it', () => {
     const { i18n } = start();
     i18n.setLanguage('zh');
     expect(i18n.t('sc_powered_by')).toBe('服務提供：');
-    expect(i18n.t('sc_cta_create_bot')).toBe('想要自己的 AI 助手嗎？註冊免費');
+    expect(i18n.t('sc_cta_create_bot')).toBe('想要自己的 AI 助手嗎？註冊免費，接上你自己的機器人就能開始聊天。');
     i18n.setLanguage('zh-CN');
     expect(i18n.t('sc_powered_by')).toBe('服务提供：');
 });

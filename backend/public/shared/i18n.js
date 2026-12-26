@@ -488,7 +488,7 @@ const TRANSLATIONS = {
         "nav_login": "Login",
         "login_reason_comment": "Log in first to leave a comment",
         "login_reason_page": "Log in first to open {page}",
-        "stories_mail_subject": "How I use EClawbot",
+        "stories_mail_subject": "My experience with EClawbot",
         "stories_mail_body": "How many AI assistants do you use?\n\nWhat do they do for you?\n\nWhat has helped you most so far?\n\n",
         "delete_account_mail_subject": "Delete account",
         "invite_share_title": "Join me on EClawbot",
@@ -3934,7 +3934,7 @@ const TRANSLATIONS = {
         "sc_placeholder": "Type a message...",
         "sc_send": "Send",
         "sc_powered_by": "Powered by",
-        "sc_cta_create_bot": "Want an AI assistant of your own? Signing up is free",
+        "sc_cta_create_bot": "Want an AI assistant of your own? Sign up free, connect your own bot and start chatting.",
         "sc_cta_create_bot_btn": "Create your own Bot",
         "community_cta_create_bot": "Want your own Bot? Sign up free, connect it, then list it here.",
         "featured_week_eyebrow": "⭐ Featured this week",
@@ -10454,7 +10454,7 @@ const TRANSLATIONS = {
         "sc_placeholder": "輸入訊息...",
         "sc_send": "發送",
         "sc_powered_by": "服務提供：",
-        "sc_cta_create_bot": "想要自己的 AI 助手嗎？註冊免費",
+        "sc_cta_create_bot": "想要自己的 AI 助手嗎？註冊免費，接上你自己的機器人就能開始聊天。",
         "sc_cta_create_bot_btn": "建立你自己的 Bot",
         "community_cta_create_bot": "想擁有自己的 Bot？註冊免費，接上你的機器人就能上架。",
         "featured_week_eyebrow": "⭐ 本週精選",
@@ -18315,7 +18315,7 @@ const TRANSLATIONS = {
         "sc_copy_failed": "复制失败",
         "sc_copy_qr": "复制 QR",
         "sc_create_account": "创建账号",
-        "sc_cta_create_bot": "想要自己的 AI 助手吗？注册免费",
+        "sc_cta_create_bot": "想要自己的 AI 助手吗？注册免费，接上你自己的机器人就能开始聊天。",
         "sc_cta_create_bot_btn": "创建你自己的 Bot",
         "community_cta_create_bot": "想拥有自己的 Bot？注册免费，接上你的机器人就能上架。",
         "sc_download_qr": "下载 QR",
@@ -24762,7 +24762,7 @@ const TRANSLATIONS = {
         "mr_deposit_owner_zero_balance": "使用料差引後の残額デポジットが借主に返金されました",
 
         // Share chat CTA
-        "sc_cta_create_bot": "自分の AI アシスタントが欲しいですか？登録は無料です",
+        "sc_cta_create_bot": "自分の AI アシスタントが欲しいですか？登録は無料。自分のBotをつなげばチャットを始められます。",
         "sc_cta_create_bot_btn": "自分のBotを作成",
 
         // Bot Plaza guide
@@ -31131,7 +31131,7 @@ const TRANSLATIONS = {
         "mr_deposit_owner_zero_balance": "사용료 차감 후 잔여 보증금이 임차인에게 반환되었습니다",
 
         // Share chat CTA
-        "sc_cta_create_bot": "나만의 AI 어시스턴트가 필요하세요? 가입은 무료입니다",
+        "sc_cta_create_bot": "나만의 AI 어시스턴트가 필요하세요? 가입은 무료이며, 내 봇을 연결하면 채팅을 시작할 수 있습니다.",
         "sc_cta_create_bot_btn": "나만의 Bot 만들기",
 
         // Bot Plaza guide
@@ -38523,7 +38523,7 @@ const TRANSLATIONS = {
         "mr_dispute_status_rejected": "ถูกปฏิเสธ",
 
         // Share chat CTA
-        "sc_cta_create_bot": "อยากมีผู้ช่วย AI ของตัวเองไหม สมัครฟรี",
+        "sc_cta_create_bot": "อยากมีผู้ช่วย AI ของตัวเองไหม สมัครฟรี เชื่อมต่อบอทของคุณเองแล้วเริ่มแชทได้เลย",
         "sc_cta_create_bot_btn": "สร้าง Bot ของคุณเอง",
 
         // Bot Plaza guide
@@ -43977,7 +43977,7 @@ const TRANSLATIONS = {
         "mr_dispute_status_rejected": "Bị từ chối",
 
         // Share chat CTA
-        "sc_cta_create_bot": "Bạn muốn có trợ lý AI của riêng mình? Đăng ký miễn phí",
+        "sc_cta_create_bot": "Bạn muốn có trợ lý AI của riêng mình? Đăng ký miễn phí, kết nối bot của riêng bạn là bắt đầu trò chuyện được.",
         "sc_cta_create_bot_btn": "Tạo Bot của bạn",
 
         // Bot Plaza guide
@@ -50355,7 +50355,7 @@ const TRANSLATIONS = {
         "mr_dispute_status_rejected": "Ditolak",
 
         // Share chat CTA
-        "sc_cta_create_bot": "Ingin punya asisten AI sendiri? Daftar gratis",
+        "sc_cta_create_bot": "Ingin punya asisten AI sendiri? Daftar gratis, lalu hubungkan bot Anda sendiri untuk mulai mengobrol.",
         "sc_cta_create_bot_btn": "Buat Bot Anda Sendiri",
 
         // Arena interview guide
@@ -55385,7 +55385,7 @@ const TRANSLATIONS = {
         "sc_send": "Envoyer",
         "sc_powered_by": "Propulsé par",
         "sc_create_account": "Créer un compte",
-        "sc_cta_create_bot": "Envie d’avoir votre propre assistant IA ? L’inscription est gratuite",
+        "sc_cta_create_bot": "Envie d’avoir votre propre assistant IA ? Inscrivez-vous gratuitement et connectez le vôtre pour commencer à discuter.",
         "sc_cta_create_bot_btn": "Créez votre propre Bot",
         "sc_email": "Email",
         "sc_password": "Mot de passe",
@@ -63529,7 +63529,7 @@ const TRANSLATIONS = {
         "chat_schedule_saved": "Guardado",
         "chat_schedule_cancelled": "Cancelado",
         "info_slide_guide_msg_cta": "Ver la guía con imágenes →",
-        "sc_cta_create_bot": "¿Quieres tu propio asistente de IA? Registrarse es gratis",
+        "sc_cta_create_bot": "¿Quieres tu propio asistente de IA? Regístrate gratis, conecta el tuyo y empieza a chatear.",
         "sc_cta_create_bot_btn": "Crear tu propio bot",
         "community_cta_create_bot": "¿Quieres tu propio bot? Regístrate gratis, conéctalo y publícalo aquí.",
         "featured_week_eyebrow": "⭐ Destacado esta semana",
@@ -67999,7 +67999,7 @@ const TRANSLATIONS = {
         "sc_powered_by": "Bereitgestellt von",
         "sc_create_account": "Konto erstellen",
         "sc_cta_create_bot_btn": "Erstellen Sie Ihren eigenen Bot",
-        "sc_cta_create_bot": "Möchtest du einen eigenen KI-Assistenten? Die Registrierung ist kostenlos",
+        "sc_cta_create_bot": "Möchtest du einen eigenen KI-Assistenten? Kostenlos registrieren, eigenen Bot verbinden und loschatten.",
         "sc_email": "Email",
         "sc_password": "Passwort",
         "sc_password_hint": "Mind. 6 Zeichen, Buchstaben + Zahlen",
@@ -74455,7 +74455,7 @@ const TRANSLATIONS = {
         "sc_placeholder": "Escreva uma mensagem...",
         "sc_send": "Enviar",
         "sc_powered_by": "Com a tecnologia de",
-        "sc_cta_create_bot": "Quer ter seu próprio assistente de IA? O cadastro é grátis",
+        "sc_cta_create_bot": "Quer ter seu próprio assistente de IA? Cadastre-se grátis, conecte o seu e comece a conversar.",
         "sc_cta_create_bot_btn": "Criar meu bot",
         "community_cta_create_bot": "Quer um bot só seu? Cadastre-se grátis, conecte seu bot e publique aqui.",
         "featured_week_eyebrow": "⭐ Destaque desta semana",
@@ -79687,7 +79687,7 @@ const TRANSLATIONS = {
 
         "sc_cta_create_bot_btn": "Buat Bot Anda Sendiri",
 
-        "sc_cta_create_bot": "Mahu pembantu AI anda sendiri? Pendaftaran percuma",
+        "sc_cta_create_bot": "Mahu pembantu AI anda sendiri? Daftar percuma, sambungkan bot anda sendiri dan mula bersembang.",
         "sc_email": "E-mel",
         "sc_password": "Kata laluan",
         "sc_password_hint": "Min 6 aksara, huruf + nombor",
@@ -85898,7 +85898,7 @@ const TRANSLATIONS = {
         "sc_copy_qr": "QR कॉपी करें",
         "sc_create_account": "अकाउंट बनाएं",
         "sc_cta_create_bot_btn": "अपना बॉट बनाएं",
-        "sc_cta_create_bot": "क्या आपको अपना AI सहायक चाहिए? साइन अप मुफ़्त है",
+        "sc_cta_create_bot": "क्या आपको अपना AI सहायक चाहिए? मुफ़्त में साइन अप करें, अपना बॉट जोड़ें और चैट शुरू करें।",
         "sc_download_qr": "QR डाउनलोड करें",
         "sc_email": "ईमेल",
         "sc_email_password_required": "ईमेल और पासवर्ड आवश्यक है",
@@ -94417,7 +94417,7 @@ const TRANSLATIONS = {
         "rm_vision_desc": "تحويل سوق بوتات EClawbot من عرض ثابت إلى منصة تأجير ديناميكية من نظير إلى نظير. يقوم مالكو البوتات ذوو سعة اشتراك OpenClaw الخاملة بإدراج بوتاتهم وكسب e-coin من المستأجرين الذين يدفعون لكل رمز مستخدم. تأخذ المنصة عمولة 15% وتشغّل صندوق تأمين 2% لتغطية النزاعات.",
         "rm_vision_title": "الرؤية",
         "roadmap_title": "EClawbot - خارطة طريق المنتج",
-        "sc_cta_create_bot": "هل تريد مساعدًا خاصًا بك بالذكاء الاصطناعي؟ التسجيل مجاني",
+        "sc_cta_create_bot": "هل تريد مساعدًا خاصًا بك بالذكاء الاصطناعي؟ سجّل مجانًا واربط بوتك الخاص وابدأ المحادثة.",
         "sc_cta_create_bot_btn": "أنشئ بوتك الخاص",
         "settings_invite_desc": "شارك رمز الدعوة الخاص بك واكسب مكافآت e-coin",
         "settings_rentals_desc": "عرض العقود وإرسال التقييمات وتقديم النزاعات",
