@@ -33,7 +33,7 @@ function buildJsonLd(card, canonicalUrl) {
         name: card.name,
         description,
         url: canonicalUrl,
-        primaryImageOfPage: 'https://eclawbot.com/assets/og-image.png',
+        primaryImageOfPage: 'https://eclawbot.com/assets/marketing/share-eclawbot-20261226b.jpg',
         about: {
             '@type': 'SoftwareApplication',
             name: card.name,
@@ -81,11 +81,13 @@ function renderBotPageHtml(card) {
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
 <meta property="og:site_name" content="EClawbot">
-<meta property="og:image" content="https://eclawbot.com/assets/og-image.png">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://eclawbot.com/assets/marketing/share-eclawbot-20261226b.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${escapeHtml(title)}">
 <meta name="twitter:description" content="${escapeHtml(description)}">
-<meta name="twitter:image" content="https://eclawbot.com/assets/og-image.png">
+<meta name="twitter:image" content="https://eclawbot.com/assets/marketing/share-eclawbot-20261226b.jpg">
 <script type="application/ld+json">${ldJson}</script>
 <style>
 :root{--bg:#0D0D1A;--card:#1A1A2E;--border:#333355;--text:#fff;--muted:#aaa;--primary:#6C63FF;--accent:#FFD23F}

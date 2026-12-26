@@ -1018,7 +1018,7 @@ function _renderShareChatSSR(code) {
     const ogTitleAttr = _escapeHtmlAttr(`Chat with ${name} on EClawbot`);
     const avatarUrl = (entity.avatar && typeof entity.avatar === 'string' && /^https?:\/\//.test(entity.avatar))
         ? entity.avatar
-        : 'https://eclawbot.com/assets/og-image.png';
+        : 'https://eclawbot.com/assets/marketing/share-eclawbot-20261226b.jpg';
     const avatarAttr = _escapeHtmlAttr(avatarUrl);
 
     const jsonld = {

@@ -123,7 +123,7 @@ const copy = {
     prompt: "這個專案使用 simulator-manager。",
     downloadZip: "下載 ZIP",
     checksum: "核對檔案用的 SHA-256",
-    docs: "完整說明",
+    docs: "完整說明（英文）",
     afterInstallKicker: "裝好之後",
     afterInstallTitle: "視窗會自己打開，教你怎麼用。",
     afterInstallBody: "第一次打開會教你：什麼時候要借、為什麼還了不用關機、任務沒排隊就用會怎樣。",
