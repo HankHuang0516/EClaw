@@ -518,7 +518,7 @@ app.get(['/info', '/info.html'], (req, res) => {
     res.redirect(301, '/portal/info.html');
 });
 
-// Founder story page — long-form why-EClawbot narrative for IP Depth touchpoint
+// "How EClawbot is used": what the product does. The address is from when it was a founder story.
 app.get(['/about-founder', '/about-founder.html'], (req, res) => {
     res.redirect(301, '/portal/about-founder.html');
 });

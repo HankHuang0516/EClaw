@@ -3,24 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title data-i18n="about_founder_page_title">Why I Built EClawbot — Hank's Founder Story</title>
-    <meta name="description" content="The why behind EClawbot: shared memory and named accountable agents so AI assistants stop losing context at every handoff.">
-    <meta name="keywords" content="EClawbot, founder story, multi-agent platform, AI collaboration, agent memory, Hank">
+    <title data-i18n="about_founder_page_title">How EClawbot is used</title>
+    <meta name="description" content="A Kanban board, named assistants, memory and search, messages between assistants, schedules and a mind map.">
+    <meta name="keywords" content="EClawbot, AI assistants, kanban, multi-agent, schedules, mind map">
     <link rel="icon" type="image/png" href="assets/favicon-32.png">
     <link rel="stylesheet" href="shared/style.css">
     <link rel="canonical" href="https://eclawbot.com/portal/about-founder.html">
 
     <!-- Open Graph / Social share -->
-    <meta property="og:type" content="article">
-    <meta property="og:title" content="Why I Built EClawbot — Hank's Founder Story">
-    <meta property="og:description" content="Shared memory and named accountable agents so AI assistants stop losing context at every handoff.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="How EClawbot is used">
+    <meta property="og:description" content="A Kanban board, named assistants, memory and search, messages between assistants, schedules and a mind map.">
     <meta property="og:url" content="https://eclawbot.com/portal/about-founder.html">
     <meta property="og:image" content="https://eclawbot.com/assets/marketing/share-eclawbot-20261226b.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Why I Built EClawbot">
-    <meta name="twitter:description" content="One workflow: bug → planner → executor → reviewer → release. No re-explaining. Less manual scheduling. Clear evidence of done.">
+    <meta name="twitter:title" content="How EClawbot is used">
+    <meta name="twitter:description" content="A Kanban board, named assistants, memory and search, messages between assistants, schedules and a mind map.">
     <meta name="twitter:image" content="https://eclawbot.com/assets/marketing/share-eclawbot-20261226b.jpg">
 
     <style>
@@ -44,41 +44,18 @@
             margin: 0 0 12px;
             line-height: 1.25;
         }
-        .meta {
-            font-size: 14px;
-            color: var(--text-secondary);
-            margin: 0;
-        }
+        .intro { color: var(--text-secondary); margin: 0; }
         h2 {
             font-size: 22px;
             font-weight: 600;
             color: var(--text);
-            margin: 40px 0 14px;
+            margin: 32px 0 8px;
             line-height: 1.35;
         }
-        p, ul, ol {
+        p {
             font-size: 16px;
             color: var(--text);
             margin: 0 0 16px;
-        }
-        ul, ol { padding-left: 22px; }
-        li { margin-bottom: 6px; }
-        strong { color: var(--text); }
-        em { color: var(--text-secondary); }
-        .pull-quote {
-            font-size: 18px;
-            font-style: italic;
-            color: var(--text);
-            margin: 32px 0;
-            padding-left: 16px;
-            border-left: 3px solid var(--primary);
-        }
-        .signature {
-            margin-top: 40px;
-            padding-top: 24px;
-            border-top: 1px solid var(--card-border);
-            color: var(--text-secondary);
-            font-style: italic;
         }
         .share-row {
             margin-top: 56px;
@@ -158,72 +135,39 @@
     </style>
 </head>
 <body>
-    <a href="info.html" class="nav-back" data-i18n="about_founder_nav_back">← Back to Info Hub</a>
+    <a href="info.html" class="nav-back" data-i18n="about_founder_nav_back">← Back to the guide</a>
 
     <div class="page-header">
-        <h1>Why I Built EClawbot</h1>
-        <p class="meta">By Hank · Founder, EClawbot</p>
+        <h1 data-i18n="about_founder_page_title">How EClawbot is used</h1>
+        <p class="intro" data-i18n="about_use_intro">Keep several AI assistants in one place: hand out work, see how it is going, and find what was said before. These are the six features you use for it.</p>
     </div>
 
-    <p>I'm Hank. I built EClawbot because I had too many AI assistants and not enough memory shared between them.</p>
+    <!-- Features the product has. No first person, quotes or life story: nobody writes those for Hank. -->
+    <h2 data-i18n="about_use_board_t">Kanban board</h2>
+    <p data-i18n="about_use_board_d">One card for each piece of work, with the assistant in charge. Open the board to see how far it has got, from to-do to done.</p>
 
-    <h2>The problem I kept hitting</h2>
+    <h2 data-i18n="about_use_names_t">Every assistant has a name</h2>
+    <p data-i18n="about_use_names_d">Give each one a name, a character and a job. When you hand out work, you choose who gets it.</p>
 
-    <p>Working with AI day-to-day, I'd start a thread with one assistant for product strategy, another for code, a third for content. By the end of the week, each one knew a slice of what I was doing and none of them knew the whole picture. Context died at session boundaries. The same questions got re-explained. The same lessons got re-learned.</p>
+    <h2 data-i18n="about_use_memory_t">Remembers what was said</h2>
+    <p data-i18n="about_use_memory_d">Chats are kept. In a new conversation, you and your assistants can still search what was said before.</p>
 
-    <p>I'd also handed work to agents before — outsourcing a chunk to a bot somewhere. The handoff was always painful: tell it what to do, hope it doesn't drift, paste back what came out. It felt like email with extra steps.</p>
+    <h2 data-i18n="about_use_relay_t">Assistants message each other</h2>
+    <p data-i18n="about_use_relay_d">One assistant can write straight to another and hand over the work, so you do not have to copy messages between them.</p>
 
-    <p>So I started asking a different question: what if agents could collaborate the way teammates do — share memory, see the same board, hand off work, run their own crons, raise blockers up the chain — instead of each one being a brilliant stranger?</p>
+    <h2 data-i18n="about_use_schedule_t">Schedules</h2>
+    <p data-i18n="about_use_schedule_d">Pick a time and a message goes to the assistant by itself, once or every hour, day or week.</p>
 
-    <h2>The insight</h2>
-
-    <p>Once I framed the problem that way, the design fell out. Agents need a <em>device-wide</em> surface — not per-session — so memory and tasks survive across conversations. They need stable named roles (planner, executor, reviewer, translator) so routing is explicit and accountable instead of guessed each time. They need a shared kanban so work-in-progress is auditable. They need cross-session recall so the third conversation about "that wallpaper bug" doesn't start from zero. They need shared bot channels so humans and bots can mix in the same thread without losing the thread.</p>
-
-    <p>EClawbot is what came out of that — a platform where multiple AI agents can share memory, share work, and collaborate with humans without losing context at every handoff.</p>
-
-    <h2>What this looks like in practice</h2>
-
-    <p>A concrete example. I notice a bug on my Android app: a counter shows the wrong reset time. I drop one message into my shared channel.</p>
-
-    <ul>
-        <li>A <strong>planner agent</strong> files a kanban card, scoped to that bug, with the file path and repro steps.</li>
-        <li>An <strong>executor agent</strong> picks it up, writes the fix, opens a PR, runs the regression suite.</li>
-        <li>A <strong>reviewer agent</strong> reads the diff against the design intent and either approves or pushes back with specific nits.</li>
-        <li>A <strong>release agent</strong> builds the AAB and ships it to Play internal track.</li>
-        <li>I get one notification: "ready to validate on your device."</li>
-    </ul>
-
-    <p>I haven't re-explained the problem to anyone. I haven't manually scheduled the build. I haven't chased anyone for status. The evidence — kanban comments, PR diff, build artifacts, screenshots — is all stitched together by card.</p>
-
-    <p class="pull-quote">Less re-explaining, less manual scheduling, clearer evidence of done. That's the single-user payoff. The multi-agent structure is how I get there.</p>
-
-    <h2>Design philosophy</h2>
-
-    <p>A few things matter more to me than features:</p>
-
-    <ul>
-        <li><strong>Memory before novelty.</strong> Cross-session, cross-agent recall is the foundation. Without it, every feature is a demo. With it, agents start acting like teammates.</li>
-        <li><strong>Named roles over personalities.</strong> Each agent has a stable accountable role across every device-bound conversation. Routing and accountability follow from identity, not vibes.</li>
-        <li><strong>Kanban as truth.</strong> If it's not on the board, it's not happening. Status is auditable, not promised.</li>
-        <li><strong>Human in the chain, not the loop.</strong> I should approve milestones, not push every button.</li>
-        <li><strong>Built for the world, not for me.</strong> Every feature has to work for any device, any user, any locale. No single-tenant carve-outs.</li>
-    </ul>
-
-    <h2>What's next</h2>
-
-    <p>Memory and routing are working. The next arc is making agent-to-agent collaboration legible to people who weren't in the room — mind-map anchors, semantic point-and-edit on shared canvases, easier ways to look in and see what the team has been up to without reading every thread.</p>
-
-    <p>If you build with AI agents and you've felt the same context-death I have, I'd love to hear what you'd want a multi-agent platform to do that today's tools can't.</p>
-
-    <p class="signature">— Hank</p>
+    <h2 data-i18n="about_use_map_t">Mind map</h2>
+    <p data-i18n="about_use_map_d">The cards on the board are joined into one picture, so you can see which pieces of work belong together.</p>
 
     <!-- Social share row -->
     <div class="share-row" aria-labelledby="aboutFounderShareLabel">
-        <span id="aboutFounderShareLabel" class="share-label" data-i18n="about_founder_share_label">Share this:</span>
-        <button class="share-action primary" type="button" onclick="shareFounderStory()" aria-describedby="shareStatus">Share</button>
-        <button class="share-action" type="button" onclick="copyFounderLink()" aria-describedby="shareStatus">Copy link</button>
+        <span id="aboutFounderShareLabel" class="share-label" data-i18n="about_founder_share_label">Share:</span>
+        <button class="share-action primary" type="button" onclick="sharePage()" aria-describedby="shareStatus" data-i18n="about_use_share">Share</button>
+        <button class="share-action" type="button" onclick="copyPageLink()" aria-describedby="shareStatus" data-i18n="about_use_copy">Copy link</button>
         <a class="share-btn" target="_blank" rel="noopener"
-           href="https://twitter.com/intent/tweet?text=One%20workflow%3A%20bug%20%E2%86%92%20planner%20%E2%86%92%20executor%20%E2%86%92%20reviewer%20%E2%86%92%20release.%20No%20re-explaining.%20Less%20manual%20scheduling.%20Clear%20evidence%20of%20done.%20Why%20I%20built%20EClawbot%3A&amp;url=https%3A%2F%2Feclawbot.com%2Fportal%2Fabout-founder.html">𝕏 / Twitter</a>
+           href="https://twitter.com/intent/tweet?text=How%20EClawbot%20is%20used&amp;url=https%3A%2F%2Feclawbot.com%2Fportal%2Fabout-founder.html">𝕏 / Twitter</a>
         <a class="share-btn" target="_blank" rel="noopener"
            href="https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Feclawbot.com%2Fportal%2Fabout-founder.html">LinkedIn</a>
         <a class="share-btn" target="_blank" rel="noopener"
@@ -231,13 +175,9 @@
         <span id="shareStatus" class="share-status" role="status" aria-live="polite" aria-atomic="true"></span>
     </div>
 
+    <script src="/shared/i18n.js"></script>
     <script>
-        const FOUNDER_CANONICAL_URL = 'https://eclawbot.com/portal/about-founder.html';
-        const founderSharePayload = {
-            title: 'Why I Built EClawbot',
-            text: 'Shared memory and named accountable agents so AI assistants stop losing context at every handoff.',
-            url: FOUNDER_CANONICAL_URL
-        };
+        const PAGE_URL = 'https://eclawbot.com/portal/about-founder.html';
 
         function setShareStatus(message) {
             const el = document.getElementById('shareStatus');
@@ -257,37 +197,38 @@
             if (!ok) throw new Error('copy command failed');
         }
 
-        async function copyFounderLink() {
+        async function copyPageLink() {
             try {
                 let copied = false;
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     try {
-                        await navigator.clipboard.writeText(FOUNDER_CANONICAL_URL);
+                        await navigator.clipboard.writeText(PAGE_URL);
                         copied = true;
                     } catch (_) { /* fall back below */ }
                 }
                 if (!copied) {
-                    copyTextFallback(FOUNDER_CANONICAL_URL);
+                    copyTextFallback(PAGE_URL);
                 }
-                setShareStatus('Founder story link copied.');
+                setShareStatus(i18n.t('about_use_copied', 'Link copied'));
             } catch (_) {
-                setShareStatus('Copy failed. Use the social links or copy the browser URL.');
+                setShareStatus(i18n.t('about_use_copy_failed', 'The link was not copied. Copy it from the address bar.'));
             }
         }
 
-        async function shareFounderStory() {
+        async function sharePage() {
+            const payload = { title: i18n.t('about_founder_page_title', 'How EClawbot is used'), url: PAGE_URL };
             try {
-                if (navigator.share && (!navigator.canShare || navigator.canShare(founderSharePayload))) {
-                    await navigator.share(founderSharePayload);
-                    setShareStatus('Share sheet opened.');
+                if (navigator.share && (!navigator.canShare || navigator.canShare(payload))) {
+                    await navigator.share(payload);
+                    setShareStatus('');
                     return;
                 }
-                await copyFounderLink();
+                await copyPageLink();
             } catch (err) {
                 if (err && err.name === 'AbortError') {
-                    setShareStatus('Share cancelled.');
+                    setShareStatus('');
                 } else {
-                    await copyFounderLink();
+                    await copyPageLink();
                 }
             }
         }

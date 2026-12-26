@@ -107,22 +107,33 @@ describe('a chat link that points to nobody', () => {
     });
 });
 
-describe('stories and founder pages', () => {
-    test('every text key of the stories pages exists in every language', () => {
+describe('the case study and "How EClawbot is used"', () => {
+    const story = JSON.parse(read('public/portal/stories/cases/hank-multi-bot-stack.json'));
+    const about = read('public/portal/about-founder.html');
+    const pairs = node => (node && typeof node === 'object' ? [...(node.key ? [node] : []), ...Object.values(node).flatMap(pairs)] : []);
+
+    test('every text of these pages exists in every language, and the fallback is the English text', () => {
         const index = JSON.parse(read('public/portal/stories/cases/index.json'));
-        const keys = [...(read('public/portal/stories/index.html') + read('public/portal/stories/case.html')).matchAll(/data-i18n="([^"]+)"/g)].map(m => m[1])
-            .concat('stories_case_read', 'stories_load_failed', ...index.cases.flatMap(c => [c.titleKey, c.summaryKey]));
+        const inHtml = [about, read('public/portal/stories/index.html'), read('public/portal/stories/case.html')]
+            .flatMap(html => [...html.matchAll(/data-i18n="([^"]+)"/g)].map(m => m[1]));
+        const keys = [...inHtml, 'info_tab_about_founder', 'about_use_copied', 'about_use_copy_failed', 'stories_case_read', 'stories_load_failed',
+            ...pairs(story).map(t => t.key), ...index.cases.flatMap(c => [c.titleKey, c.summaryKey])];
         for (const lang of LANGS) for (const key of keys) expect([lang, key, typeof TRANSLATIONS[lang][key]]).toEqual([lang, key, 'string']);
+        for (const { key, text } of pairs(story)) expect([key, text]).toEqual([key, TRANSLATIONS.en[key]]);
         for (const page of ['index', 'case']) expect(read(`public/portal/stories/${page}.html`)).toContain('href="/" data-i18n="stories_back_home"');
     });
-    test('the number of assistants is the number listed', () => {
-        const story = read('public/portal/stories/cases/hank-multi-bot-stack.json');
-        expect(JSON.parse(story).stack.agents).toHaveLength(6);
-        expect(story).not.toMatch(/\bfive (AI|specialised) agents|5-(bot|agent)/);
-        expect(JSON.parse(story).metrics.items[0].value).toBe('6');
+    test('six assistants are announced and six are listed', () => {
+        expect(story.sections[0].cards).toHaveLength(6);
     });
-    test('no internal draft note on a public page', () => {
-        expect(read('public/portal/about-founder.html')).not.toMatch(/draft|pending Hank/i);
+    test('nobody writes words, beliefs or a life story for Hank', () => {
+        const seen = html => html.replace(/<(script|style)[\s\S]*?<\/\1>|<!--[\s\S]*?-->|<[^>]+>/g, ' ');
+        const texts = [seen(about), ...LANGS.flatMap(lang => Object.entries(TRANSLATIONS[lang]).filter(([key]) => /^(about_|info_tab_about|stories_)/.test(key)).map(([, text]) => text)),
+            ...pairs(story).map(t => t.text)];
+        for (const text of texts) {
+            expect(text).not.toMatch(/\bHank\b|founder|創辦人|创办人|\bdraft\b/i);
+            expect(text).not.toMatch(/(?<!\p{L})I(['’](m|ve|d))?\s/u);
+        }
+        expect(Object.keys(story)).toEqual(['slug', 'title', 'summary', 'publishedAt', 'sections', 'links']); // no quote, no metrics
     });
 });
 

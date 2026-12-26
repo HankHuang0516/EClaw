@@ -11,14 +11,23 @@ describe('about-founder share controls', () => {
 
   test('adds native share and copy-link actions with an accessible status region', () => {
     expect(html).toContain('id="aboutFounderShareLabel"');
-    expect(html).toContain('onclick="shareFounderStory()" aria-describedby="shareStatus"');
-    expect(html).toContain('onclick="copyFounderLink()" aria-describedby="shareStatus"');
+    expect(html).toContain('onclick="sharePage()" aria-describedby="shareStatus"');
+    expect(html).toContain('onclick="copyPageLink()" aria-describedby="shareStatus"');
     expect(html).toContain('id="shareStatus" class="share-status" role="status" aria-live="polite" aria-atomic="true"');
-    expect(html).toContain('const FOUNDER_CANONICAL_URL = \'https://eclawbot.com/portal/about-founder.html\'');
+    expect(html).toContain('const PAGE_URL = \'https://eclawbot.com/portal/about-founder.html\'');
+  });
+
+  test('says "Link copied" only after copying, in every language', () => {
+    // Empty in the HTML and without data-i18n, so no translation can fill it in when the page opens.
+    const status = html.match(/<span id="shareStatus"([^>]*)>([^<]*)<\/span>/);
+    expect(status[1]).not.toMatch(/data-i18n/);
+    expect(status[2]).toBe('');
+    expect(html.match(/about_use_copied/g)).toHaveLength(1);
+    expect(html).toMatch(/copyTextFallback\(PAGE_URL\);\s*\}\s*setShareStatus\(i18n\.t\('about_use_copied'/);
   });
 
   test('keeps a browser-safe copy fallback and never leaks credentials', () => {
-    expect(html).toContain('navigator.clipboard.writeText(FOUNDER_CANONICAL_URL)');
+    expect(html).toContain('navigator.clipboard.writeText(PAGE_URL)');
     expect(html).toContain("document.execCommand('copy')");
     expect(html).toContain('navigator.share');
     expect(html).not.toMatch(/botSecret|deviceSecret|DATABASE_URL|CLOUDFLARE_API_TOKEN/);

@@ -3,9 +3,9 @@
         {
             "slug": "hank-multi-bot-stack",
             "titleKey": "stories_case_title",
-            "title": "One person and six AI assistants",
+            "title": "How one person shares the work among six AI assistants",
             "summaryKey": "stories_case_desc",
-            "summary": "Planning, building, social posts, translation and checks each have an assistant. The work is on one board, and they talk in one chat.",
+            "summary": "Planning, handing out work, building, text, translation and checks each have an assistant. The work is on one board, and they talk in one chat.",
             "publishedAt": "2026-05-25"
         }
     ]
