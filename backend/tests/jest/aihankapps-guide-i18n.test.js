@@ -71,6 +71,7 @@ test('有介紹頁開始帶多語版', () => {
 
 describe.each(GUIDES)('%s', page => {
     const html = read(`${page}index.html`);
+    const title = html.match(/<title>([^<]+)<\/title>/)[1];
     const dictionaries = Object.fromEntries(CODES.map(code => [code, readDictionary(path.join(root, dictDir(page), `${code}.js`))]));
 
     test('頁面接上共用引擎和自己的字典，語言選項放在工具列', () => {
@@ -88,7 +89,10 @@ describe.each(GUIDES)('%s', page => {
         expect(untranslated(html, dictionary)).toEqual([]);
         for (const [zh, text] of Object.entries(dictionary)) {
             expect([zh, text.trim() !== '', text.includes('\ufffd')]).toEqual([zh, true, false]);
-            if (!['zh-CN', 'ja'].includes(code)) expect([zh, HAN.test(text)]).toEqual([zh, false]);
+            // 頁面標題和大標可以在譯名後面用括號附上中文原名，其他句子不行。
+            const named = [title, title.split('｜')[0]].includes(zh);
+            const rest = named ? text.replace(/ \(\u2068?[\u3400-\u9fff]+\u2069?\)/, '') : text;
+            if (!['zh-CN', 'ja'].includes(code)) expect([zh, HAN.test(rest)]).toEqual([zh, false]);
             // 版本號、連結、換行和信箱要跟原文一樣；標題的斷行標籤是給中文用的，不比。
             for (const pattern of [/\{v\}/g, /<(?:a |br)[^>]*>/g, /[\w.]+@[\w.]+\w/g]) {
                 expect([zh, text.match(pattern) || []]).toEqual([zh, zh.match(pattern) || []]);
