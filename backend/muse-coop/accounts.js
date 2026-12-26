@@ -63,6 +63,18 @@ const MESSAGES = Object.freeze({
   display_name_unchanged: '新名稱跟現在的一樣，沒有要改的。',
   display_name_changed: '名稱剛剛被改過，請重新整理再改一次。',
   display_name_is_account: '這是他的平台帳號，總榜不放帳號。請用對方自己取的名稱；沒有就用創始成員加編號。',
+  member_id_reserved: '這個編號是主辦人投稿在用的，社員請換一個編號。',
+  member_left: '這位社員退出過。重新加入要怎麼算還沒定，先不要記，寫給 Mac。',
+  leave_kind_invalid: '只能填 left（自己退出）或 removed（被移出）。',
+  insufficient_points: '點數不夠，這篇沒有記進帳本，也沒有扣點。',
+  submission_closed: '這個投稿編號已經退回或取消，請換一個新的編號再送。',
+  work_url_invalid: '作品連結要填 http 或 https 開頭的完整網址。',
+  same_link_recent: '這個連結 7 天內投過了，這次先沒有記。',
+  insufficient_balance_halted: '他的點數不夠扣，所有給點和核可先停下來。先取消這筆扣回，或等他點數夠了再扣一次，然後恢復核可。',
+  unresolved_reversal: '還有扣不下去的那幾筆沒處理，先扣回或取消，再恢復核可。',
+  still_mismatched: '帳本還有對不起來的地方，不能恢復核可，先查清楚。',
+  unresolved_reversal_not_found: '找不到這一筆扣不下去的紀錄，可能已經處理過了。',
+  staff_invalid: '只能填一位 muse 的編號，例如 muse-7；不可以是 muse-1、現在的值班，代班和核對也不可以是同一位。要收回就填 null。',
   status_invalid: '狀態只能填 active（使用中）或 disabled（停用）。',
 });
 

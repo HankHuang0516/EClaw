@@ -9,7 +9,7 @@
 //     回應欄位最小化、Cache-Control private/no-store，403 不外洩資料。
 // 無真實會員資料、無憑證、無登入實作（G 登入技術待定，不接第三方登入、不新增憑證）。
 
-const ROLES = Object.freeze({ HANK: 'hank', REVIEWER: 'reviewer', MAC_READONLY: 'mac_readonly', SUPERVISOR: 'supervisor' });
+const ROLES = Object.freeze({ HANK: 'hank', REVIEWER: 'reviewer', MAC_READONLY: 'mac_readonly', SUPERVISOR: 'supervisor', AUDITOR: 'auditor' });
 
 const ACTIONS = Object.freeze([
   'view_roster',
@@ -24,16 +24,21 @@ const ACTIONS = Object.freeze([
   'write_audit_diff',
   'view_accounts', // 社員登記的平台帳號、每則回饋的核對紀錄（規章 v13）
   'manage_accounts', // 帳號改名、停用
+  'manage_members', // 社員退出、移除
+  'reverse_points', // 扣回點數、解除停核（2026-12-26 開放給 Mac）
+  'manage_staff', // 指定代班和核對人
 ]);
 
 const MATRIX = Object.freeze({
   hank: Object.freeze([...ACTIONS]),
   // muse-1 日常執行：審回饋、核准指派給自己的待審任務、依審核結果加扣點；申訴只看自己相關
-  reviewer: Object.freeze(['view_ledger', 'view_appeals', 'approve', 'adjust_points', 'view_accounts', 'manage_accounts']),
-  // Mac 唯讀查核：總表/流水/申訴唯讀＋寫差異；不能修改任何物件
-  mac_readonly: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'write_audit_diff', 'view_accounts', 'manage_accounts']),
-  // muse-11 第二層監督：唯讀監督工作狀況＋收差異追改善；不代作、不直接退回審核結果
-  supervisor: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'write_audit_diff', 'view_accounts', 'manage_accounts']),
+  reviewer: Object.freeze(['view_ledger', 'view_appeals', 'approve', 'adjust_points', 'view_accounts', 'manage_accounts', 'manage_members']),
+  // Mac 查核：總表/流水/申訴唯讀＋寫差異；可以扣回給錯的點數，不能給點、不能核可
+  mac_readonly: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'write_audit_diff', 'view_accounts', 'manage_accounts', 'manage_members', 'reverse_points']),
+  // 現在的值班：唯讀監督工作狀況＋收差異追改善、指定代班；不代作、不直接退回審核結果
+  supervisor: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'write_audit_diff', 'view_accounts', 'manage_accounts', 'manage_members', 'manage_staff']),
+  // 核對人：全部看得到，什麼都不能改
+  auditor: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'view_accounts']),
 });
 
 const isId = (v) => typeof v === 'string' && v.length > 0;

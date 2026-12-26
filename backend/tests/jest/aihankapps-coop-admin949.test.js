@@ -72,10 +72,12 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
     expect(sum.body.summary).toMatchObject({ members: 2, reconcileOk: true, reconcileDiff: 0 });
   });
 
-  test('三身分驗權：監督/Mac 唯讀改帳 403 留稽核，muse-1 看不到總表，公開只白名單', async () => {
+  test('三身分驗權：監督、核對人改帳 403 留稽核，Mac 只能扣回，muse-1 看不到總表，公開只白名單', async () => {
     const { svc, pool, store } = await setup();
     await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
-    for (const id of [SUP, MAC]) {
+    expect((await call(svc, MAC, 'GET', '/roster')).status).toBe(200);
+    expect((await call(svc, MAC, 'POST', '/backfill', { kind: 'join', memberId: 'z', displayName: '小子' })).status).toBe(403);
+    for (const id of [SUP, identityOfActor('muse-5')]) {
       expect((await call(svc, id, 'GET', '/roster')).status).toBe(200);
       const r = await call(svc, id, 'POST', '/ledger/1/reverse', { reason: 'x' });
       expect(r.status).toBe(403); expect(JSON.stringify(r.body)).not.toContain('小安');
