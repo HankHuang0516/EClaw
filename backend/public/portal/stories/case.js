@@ -16,82 +16,41 @@
         }[c]));
     }
 
-    function renderError(msg) {
-        root.innerHTML = `<div class="sc-error">${esc(msg)}</div>`;
+    // Every text is { key, text }: data-i18n keeps it in step with the language, text is the English fallback.
+    const attr = t => `data-i18n="${esc(t.key)}">${esc(i18n.t(t.key, t.text))}`;
+    const LOAD_FAILED = { key: 'stories_load_failed', text: 'This did not load. Reload the page.' };
+
+    function renderError() {
+        root.innerHTML = `<div class="sc-error" ${attr(LOAD_FAILED)}</div>`;
     }
 
     if (!slug) {
-        renderError('No case study selected. See the index at /portal/stories/.');
+        renderError();
         return;
     }
 
-    function sectionParas(s) {
-        if (!s || !Array.isArray(s.body) || s.body.length === 0) return '';
-        return `<section class="sc-section"><h2>${esc(s.title || '')}</h2>${
-            s.body.map(p => `<p>${esc(p)}</p>`).join('')
-        }</section>`;
-    }
-    function sectionList(s) {
-        if (!s || !Array.isArray(s.items) || s.items.length === 0) return '';
-        return `<section class="sc-section"><h2>${esc(s.title || '')}</h2><ul>${
-            s.items.map(it => {
-                if (typeof it === 'string') return `<li>${esc(it)}</li>`;
-                return `<li><b>${esc(it.label || '')}</b>${it.body ? ` — ${esc(it.body)}` : ''}</li>`;
-            }).join('')
-        }</ul></section>`;
-    }
-    function sectionStack(s) {
-        if (!s || !Array.isArray(s.agents) || s.agents.length === 0) return '';
-        return `<section class="sc-section"><h2>${esc(s.title || 'The stack')}</h2><div class="sc-stack">${
-            s.agents.map(a => `
+    function section(s) {
+        const list = tag => `<${tag}>${(s.steps || s.items).map(t => `<li ${attr(t)}</li>`).join('')}</${tag}>`;
+        const body = s.cards
+            ? `<div class="sc-stack">${s.cards.map(c => `
                 <div class="sc-stack-item">
-                    <div class="sc-stack-name">${esc(a.name || '')}</div>
-                    <div class="sc-stack-role">${esc(a.role || '')}</div>
-                </div>
-            `).join('')
-        }</div></section>`;
-    }
-    function sectionMetrics(s) {
-        if (!s || !Array.isArray(s.items) || s.items.length === 0) return '';
-        return `<section class="sc-section"><h2>${esc(s.title || 'By the numbers')}</h2><div class="sc-metrics">${
-            s.items.map(m => `
-                <div class="sc-metric">
-                    <div class="sc-metric-num">${esc(m.value || '')}</div>
-                    <div class="sc-metric-lab">${esc(m.label || '')}</div>
-                </div>
-            `).join('')
-        }</div></section>`;
-    }
-    function sectionQuote(s) {
-        if (!s || !s.text) return '';
-        return `<section class="sc-section"><h2>${esc(s.title || 'In their words')}</h2><div class="sc-quote">${esc(s.text)}</div>${
-            s.attribution ? `<div style="color:var(--text-dim);font-size:13px;">— ${esc(s.attribution)}</div>` : ''
-        }</section>`;
+                    <div class="sc-stack-name" ${attr(c.name)}</div>
+                    <div class="sc-stack-role" ${attr(c.role)}</div>
+                </div>`).join('')}</div>`
+            : list(s.steps ? 'ol' : 'ul');
+        return `<section class="sc-section"><h2 ${attr(s.title)}</h2>${body}</section>`;
     }
 
     function render(c) {
-        const meta = [];
-        if (c.persona) meta.push(c.persona);
-        if (c.location) meta.push(c.location);
-        if (c.publishedAt) meta.push(c.publishedAt);
-        const linksHtml = c.links ? `<div class="sc-cta">${
-            Object.entries(c.links).map(([label, url], i) => `<a class="${i === 0 ? 'primary' : ''}" href="${esc(url)}">${esc(label)}</a>`).join('')
-        }</div>` : '';
-
-        document.title = `${c.title || 'Case Study'} — EClawbot`;
+        const showTitle = () => { document.title = `${i18n.t(c.title.key, c.title.text)} — EClawbot`; };
+        showTitle();
+        i18n.onLanguageChange(showTitle);
         root.innerHTML = `
-            ${c.tag ? `<div class="sc-eyebrow">${esc(c.tag)}</div>` : ''}
-            <h1 class="sc-title">${esc(c.title || slug)}</h1>
-            ${c.summary ? `<p class="sc-sub">${esc(c.summary)}</p>` : ''}
-            ${meta.length ? `<div class="sc-meta">${meta.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
-            ${sectionParas(c.background)}
-            ${sectionStack(c.stack)}
-            ${sectionParas(c.workflow)}
-            ${sectionList(c.wins)}
-            ${sectionMetrics(c.metrics)}
-            ${sectionQuote(c.quote)}
-            ${sectionList(c.lessons)}
-            ${linksHtml}
+            <h1 class="sc-title" ${attr(c.title)}</h1>
+            <p class="sc-sub" ${attr(c.summary)}</p>
+            <div class="sc-meta"><span>${esc(c.publishedAt)}</span></div>
+            ${c.sections.map(section).join('')}
+            <div class="sc-cta">${c.links.map((l, i) => `<a class="${i === 0 ? 'primary' : ''}" href="${esc(l.url)}" ${attr(l)}</a>`).join('')}</div>
         `;
     }
 
@@ -99,13 +58,12 @@
         try {
             const r = await fetch(`/portal/stories/cases/${encodeURIComponent(slug)}.json`, { credentials: 'omit' });
             if (!r.ok) {
-                renderError(`No case study found for "${slug}". See the index at /portal/stories/.`);
+                renderError();
                 return;
             }
-            const data = await r.json();
-            render(data);
+            render(await r.json());
         } catch (e) {
-            renderError(`Failed to load: ${e.message}`);
+            renderError();
         }
     })();
 })();
