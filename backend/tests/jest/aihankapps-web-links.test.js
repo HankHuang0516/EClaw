@@ -23,7 +23,7 @@ function loadFunction(source, name, context = {}) {
   for (let end = source.indexOf('{', start); end < source.length; end++) {
     if (source[end] === '{') depth++;
     if (source[end] === '}' && --depth === 0) {
-      return vm.runInNewContext(`${source.slice(start, end + 1)}; ${name}`, context);
+      return vm.runInNewContext(`${source.slice(start, end + 1)}; ${name}`, { appName: app => app.name, ...context });
     }
   }
   throw new Error(`Missing function ${name}`);

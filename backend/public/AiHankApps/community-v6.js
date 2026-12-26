@@ -60,7 +60,7 @@
 
   function findCards() {
     return [...document.querySelectorAll('h3')].map(heading => {
-      const name = heading.textContent.trim();
+      const name = heading.dataset?.appName || heading.textContent.trim();
       const record = typeof appList !== 'undefined' ? appList.find(app => app.name === name) : null;
       const config = Object.values(apps).find(item => item.id === record?.communityId) || apps[name] || (record?.communityId ? { id: record.communityId, shots: [], guide: record.guide, guideLabel: record.guideLabel } : null);
       if (!config) return null;
