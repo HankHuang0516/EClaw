@@ -1,10 +1,15 @@
 diff --git a/backend/public/shared/i18n.js b/backend/public/shared/i18n.js
-index 07aee40..288c3b8 100644
+index 07aee40..88afb90 100644
 --- a/backend/public/shared/i18n.js
 +++ b/backend/public/shared/i18n.js
-@@ -1,5 +1,87 @@
+@@ -1,5 +1,92 @@
  const TRANSLATIONS = {
      en: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) processes the command\n  → pipe → Channel API Client produces the reply\n  → HTTP → EClawbot App / Portal shows the AI reply\n\nFlow:\n1. The user sends a message in EClawbot\n2. The EClawbot backend pushes it to the local WebSocket via the Channel callback\n3. The Channel plugin sends it into Claude Code over the fakechat protocol\n4. Claude Code processes it and replies\n5. The Channel plugin calls POST /api/channel/message to return the result\n6. The EClawbot character state updates and the user sees the reply",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask endpoint\n  ↓\nEClawbot rich card [✅ Approve] [✅ Always allow] [❌ Deny]\n  ↓\nUser taps a button\n  ↓\nHook gets the result → allow / deny / always\n  ↓\nClaude Code keeps running",
++        "guide_hermes_flow": "Flow:\n1. The user sends a message in the EClawbot App / Portal\n2. The EClawbot backend pushes it via the Channel callback to the Cloudflare named tunnel\n3. The tunnel forwards it to the bridge in the container (port 8644)\n4. The bridge verifies the Bearer token → POST /chat to the resident daemon → gets the reply over SSE\n5. The bridge calls POST /api/channel/message to return the result\n6. The EClawbot character state updates and the user sees the reply\n\n(2026-04-28 daemon refactor: the bridge no longer spawns `hermes chat` per message;\nthe daemon starts one resident `hermes --continue` child at boot, so the cold-start\ncost is paid only once. If `HERMES_DAEMON_URL` is unset or the daemon is unavailable,\nthe bridge falls back to the old subprocess mode — a zero-risk migration.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nCommander #2\\nDispatch + E2E\"]\n    D[\"🤖 Designer #0\\nMiniMax 2.7\\nGame design\"]\n    A[\"🎨 Artist #1\\nMiniMax 2.7\\nArt polish\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nReview + testing\"]\n    K[\"📋 Kanban board\\nTask cards flow\"]\n    G[\"🌐 GitHub\\nMiniGame Repo\"]\n\n    CC -->|Dispatch tasks| K\n    K -->|Design tasks| D\n    D -->|Push when done| G\n    K -->|Art tasks| A\n    A -->|Push when done| G\n    K -->|QA tasks| Q\n    Q -->|Bug reports| K\n    CC -->|E2E checks| G\n    G -->|Auto deploy| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: Assign an E2E task\n    Main->>Sub: unit.py dispatch (natural-language prompt)\n    Sub->>MCP: Call screenshot / click\n    MCP-->>Sub: Approval needed (elicitation)\n    Note over Sub: Pauses and waits\n    Main->>User: Tells you which window is asking\n    User->>Sub: Reviews it, taps Approve\n    Sub->>MCP: Continues per your decision\n    MCP-->>Sub: Screenshot / click succeeded\n    Sub->>Main: Reports results / bugs found\n    Main->>User: Verified + PR link",
 +        "guide_agentcard_example_cap_logistics": "Logistics tracking",
 +        "guide_agentcard_example_cap_orders": "Order tracking",
 +        "guide_agentcard_example_cap_recommend": "Product recommendations",
@@ -46,7 +51,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_yourKey",
 +        "guide_hermes_start_steps": "# The script will:\n#   1. Stop Hermes' built-in webhook gateway (the bridge takes over port 8644)\n#   2. Copy eclaw_bridge.py into the container\n#   3. Run the bridge with the Hermes venv Python (aiohttp included)\n#   4. Verify with curl /health",
 +        "guide_hermes_teardown_steps": "# In order:\n#   1. Kill the bridge and cloudflared containers\n#   2. DELETE /api/entity — safe unbind (keeps the entity slot, keeps history)\n#   3. Delete the Cloudflare tunnel + DNS CNAME\n#   4. Clear the tunnel token from the Keychain",
-+        "guide_hermes_token_placeholder": "<your CF TOKEN>",
++        "guide_hermes_token_placeholder": "&lt;your CF TOKEN&gt;",
 +        "guide_identity_example_boundaries": "Do not handle refunds",
 +        "guide_identity_example_instructions": "When an order inquiry comes in...",
 +        "guide_identity_example_role": "E-commerce support specialist",
@@ -90,10 +95,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "The roadmap is put away for now",
          "roadmap_paused_desc": "What you can use today is in the User Guide.",
          "roadmap_paused_btn": "Open the User Guide",
-@@ -6960,6 +7042,88 @@ const TRANSLATIONS = {
+@@ -6960,6 +7047,93 @@ const TRANSLATIONS = {
  },
  
      zh: {
++        "guide_cc_arch_flow": "EClawbot App / Portal（用戶送出訊息）\n  → HTTP → Claude Code Channel（Bun + WebSocket，fakechat WS Server）\n  → pipe → Claude Code（CLI / tmux）處理指令\n  → pipe → Channel API Client 產生回覆\n  → HTTP → EClawbot App / Portal 顯示 AI 回覆\n\n流程：\n1. 用戶在 EClawbot 傳訊息\n2. EClawbot 後端透過 Channel callback 推送到本機 WebSocket\n3. Channel plugin 將訊息透過 fakechat 協定送進 Claude Code\n4. Claude Code 處理後回覆\n5. Channel plugin 呼叫 POST /api/channel/message 回傳結果\n6. EClawbot 角色狀態更新，用戶看到回覆",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask 端點\n  ↓\nEClawbot 富文本卡片 [✅ 同意] [✅ 全程允許] [❌ 拒絕]\n  ↓\n使用者點擊\n  ↓\nHook 取得結果 → allow / deny / always\n  ↓\nClaude Code 繼續執行",
++        "guide_hermes_flow": "流程：\n1. 使用者在 EClawbot App / Portal 傳訊息\n2. EClawbot 後端透過 Channel callback 推送到 Cloudflare named tunnel\n3. Tunnel 轉發到容器內 bridge (port 8644)\n4. Bridge 驗證 Bearer token → POST /chat 給常駐 daemon → 走 SSE 拿回覆\n5. Bridge 呼叫 POST /api/channel/message 回傳結果\n6. EClawbot 角色狀態更新，使用者看到回覆\n\n（2026-04-28 daemon refactor：bridge 不再 per-message spawn `hermes chat`；\ndaemon 在 boot 時起一個 `hermes --continue` 常駐 child，冷啟成本只付一次。\n若 `HERMES_DAEMON_URL` 未設定或 daemon 不可用，bridge 自動 fallback 回舊的\nsubprocess 模式 — 零風險遷移。）",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\n總指揮 #2\\n任務派發+E2E\"]\n    D[\"🤖 設計師 #0\\nMiniMax 2.7\\n遊戲設計\"]\n    A[\"🎨 美術師 #1\\nMiniMax 2.7\\n美編優化\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\n審查測試\"]\n    K[\"📋 Kanban 看板\\n任務卡片流動\"]\n    G[\"🌐 GitHub\\nMiniGame Repo\"]\n\n    CC -->|派發任務| K\n    K -->|設計任務| D\n    D -->|完成 push| G\n    K -->|美化任務| A\n    A -->|完成 push| G\n    K -->|QA 任務| Q\n    Q -->|Bug 回報| K\n    CC -->|E2E 驗證| G\n    G -->|自動部署| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: 交辦 E2E 任務\n    Main->>Sub: unit.py dispatch (自然語言 prompt)\n    Sub->>MCP: 呼叫 screenshot / click\n    MCP-->>Sub: 需要授權 (elicitation)\n    Note over Sub: 停下來等回答\n    Main->>User: 告訴你哪個視窗在問\n    User->>Sub: 看過內容，按同意\n    Sub->>MCP: 照你的決定繼續\n    MCP-->>Sub: 截圖 / 點擊成功\n    Sub->>Main: 回報結果 / 發現 bug\n    Main->>User: 驗證完成 + PR 連結",
 +        "guide_agentcard_example_cap_logistics": "物流追蹤",
 +        "guide_agentcard_example_cap_orders": "訂單查詢",
 +        "guide_agentcard_example_cap_recommend": "商品推薦",
@@ -135,7 +145,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_你的Key",
 +        "guide_hermes_start_steps": "# 腳本會：\n#   1. 停掉 Hermes 自帶的 webhook gateway（bridge 要接手 port 8644）\n#   2. 把 eclaw_bridge.py 複製進容器\n#   3. 用 Hermes venv 的 Python 跑 bridge（aiohttp 已有）\n#   4. curl /health 驗證",
 +        "guide_hermes_teardown_steps": "# 會依序：\n#   1. 殺掉 bridge 與 cloudflared 容器\n#   2. DELETE /api/entity — safe unbind（保留 entity slot，不刪歷史）\n#   3. 刪除 Cloudflare tunnel + DNS CNAME\n#   4. 清除 Keychain 中該 tunnel 的 token",
-+        "guide_hermes_token_placeholder": "<你的CF TOKEN>",
++        "guide_hermes_token_placeholder": "&lt;你的CF TOKEN&gt;",
 +        "guide_identity_example_boundaries": "不處理退款",
 +        "guide_identity_example_instructions": "收到訂單查詢時...",
 +        "guide_identity_example_role": "電商客服專員",
@@ -179,10 +189,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "路線圖暫時收起來了",
          "roadmap_paused_desc": "現在就能用的功能，都寫在使用指南裡。",
          "roadmap_paused_btn": "看使用指南",
-@@ -13786,6 +13950,88 @@ const TRANSLATIONS = {
+@@ -13786,6 +13960,93 @@ const TRANSLATIONS = {
          "ai_chat_resize_on": "可調整視窗大小",
  },
  "zh-CN": {
++        "guide_cc_arch_flow": "EClawbot App / Portal（用户送出消息）\n  → HTTP → Claude Code Channel（Bun + WebSocket，fakechat WS Server）\n  → pipe → Claude Code（CLI / tmux）处理指令\n  → pipe → Channel API Client 产生回复\n  → HTTP → EClawbot App / Portal 显示 AI 回复\n\n流程：\n1. 用户在 EClawbot 传消息\n2. EClawbot 后端通过 Channel callback 推送到本机 WebSocket\n3. Channel plugin 将消息通过 fakechat 协议送进 Claude Code\n4. Claude Code 处理后回复\n5. Channel plugin 调用 POST /api/channel/message 回传结果\n6. EClawbot 角色状态更新，用户看到回复",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask 端点\n  ↓\nEClawbot 富文本卡片 [✅ 同意] [✅ 全程允许] [❌ 拒绝]\n  ↓\n使用者点击\n  ↓\nHook 取得结果 → allow / deny / always\n  ↓\nClaude Code 继续执行",
++        "guide_hermes_flow": "流程：\n1. 使用者在 EClawbot App / Portal 传消息\n2. EClawbot 后端通过 Channel callback 推送到 Cloudflare named tunnel\n3. Tunnel 转发到容器内 bridge (port 8644)\n4. Bridge 验证 Bearer token → POST /chat 给常驻 daemon → 走 SSE 拿回复\n5. Bridge 调用 POST /api/channel/message 回传结果\n6. EClawbot 角色状态更新，使用者看到回复\n\n（2026-04-28 daemon refactor：bridge 不再 per-message spawn `hermes chat`；\ndaemon 在 boot 时起一个 `hermes --continue` 常驻 child，冷启成本只付一次。\n若 `HERMES_DAEMON_URL` 未设定或 daemon 不可用，bridge 自动 fallback 回旧的\nsubprocess 模式 — 零风险迁移。）",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\n总指挥 #2\\n任务派发+E2E\"]\n    D[\"🤖 设计师 #0\\nMiniMax 2.7\\n游戏设计\"]\n    A[\"🎨 美术师 #1\\nMiniMax 2.7\\n美编优化\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\n审查测试\"]\n    K[\"📋 Kanban 看板\\n任务卡片流动\"]\n    G[\"🌐 GitHub\\nMiniGame Repo\"]\n\n    CC -->|派发任务| K\n    K -->|设计任务| D\n    D -->|完成 push| G\n    K -->|美化任务| A\n    A -->|完成 push| G\n    K -->|QA 任务| Q\n    Q -->|Bug 回报| K\n    CC -->|E2E 验证| G\n    G -->|自动部署| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: 交办 E2E 任务\n    Main->>Sub: unit.py dispatch (自然语言 prompt)\n    Sub->>MCP: 调用 screenshot / click\n    MCP-->>Sub: 需要授权 (elicitation)\n    Note over Sub: 停下来等回答\n    Main->>User: 告诉你哪个窗口在问\n    User->>Sub: 看过内容，按同意\n    Sub->>MCP: 照你的决定继续\n    MCP-->>Sub: 截图 / 点击成功\n    Sub->>Main: 回报结果 / 发现 bug\n    Main->>User: 验证完成 + PR 链接",
 +        "guide_agentcard_example_cap_logistics": "物流跟踪",
 +        "guide_agentcard_example_cap_orders": "订单查询",
 +        "guide_agentcard_example_cap_recommend": "商品推荐",
@@ -224,7 +239,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_你的Key",
 +        "guide_hermes_start_steps": "# 脚本会：\n#   1. 停掉 Hermes 自带的 webhook gateway（bridge 要接手 port 8644）\n#   2. 把 eclaw_bridge.py 复制进容器\n#   3. 用 Hermes venv 的 Python 运行 bridge（aiohttp 已有）\n#   4. curl /health 验证",
 +        "guide_hermes_teardown_steps": "# 会依序：\n#   1. 杀掉 bridge 与 cloudflared 容器\n#   2. DELETE /api/entity — safe unbind（保留 entity slot，不删历史记录）\n#   3. 删除 Cloudflare tunnel + DNS CNAME\n#   4. 清除 Keychain 中该 tunnel 的 token",
-+        "guide_hermes_token_placeholder": "<你的CF TOKEN>",
++        "guide_hermes_token_placeholder": "&lt;你的CF TOKEN&gt;",
 +        "guide_identity_example_boundaries": "不处理退款",
 +        "guide_identity_example_instructions": "收到订单查询时...",
 +        "guide_identity_example_role": "电商客服专员",
@@ -268,10 +283,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "路线图暂时收起来了",
          "roadmap_paused_desc": "现在就能用的功能，都写在使用指南里。",
          "roadmap_paused_btn": "看使用指南",
-@@ -20580,6 +20826,88 @@ const TRANSLATIONS = {
+@@ -20580,6 +20841,93 @@ const TRANSLATIONS = {
  },
  
      ja: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) がコマンドを処理\n  → pipe → Channel API Client が返信を生成\n  → HTTP → EClawbot App / Portal が AI の返信を表示\n\nフロー:\n1. ユーザーが EClawbot でメッセージを送信\n2. EClawbot バックエンドが Channel コールバック経由でローカル WebSocket にプッシュ\n3. Channel プラグインが fakechat プロトコルで Claude Code に送信\n4. Claude Code が処理して返信\n5. Channel プラグインが POST /api/channel/message を呼び出して結果を返す\n6. EClawbot のキャラクター状態が更新され、ユーザーが返信を見る",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask エンドポイント\n  ↓\nEClawbot リッチカード [✅ 承認] [✅ 常に許可] [❌ 拒否]\n  ↓\nユーザーがボタンをタップ\n  ↓\nHook が結果を取得 → allow / deny / always\n  ↓\nClaude Code が実行を継続",
++        "guide_hermes_flow": "フロー:\n1. ユーザーが EClawbot App / Portal でメッセージを送信\n2. EClawbot バックエンドが Channel コールバック経由で Cloudflare named tunnel にプッシュ\n3. tunnel がコンテナ内の bridge（ポート 8644）に転送\n4. bridge が Bearer トークンを検証 → 常駐 daemon に POST /chat → SSE 経由で返信を取得\n5. bridge が POST /api/channel/message を呼び出して結果を返す\n6. EClawbot のキャラクター状態が更新され、ユーザーが返信を見る\n\n（2026-04-28 daemon リファクタリング：bridge はメッセージごとに `hermes chat` を起動しなくなった;\ndaemon は起動時に常駐する `hermes --continue` 子プロセスを 1 つ開始するため、コールドスタートの\nコストは一度だけかかる。`HERMES_DAEMON_URL` が未設定、または daemon が利用できない場合、\nbridge は従来の subprocess モードにフォールバックする——リスクゼロの移行。）",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\n指揮官 #2\\n割り当て + E2E\"]\n    D[\"🤖 デザイナー #0\\nMiniMax 2.7\\nゲームデザイン\"]\n    A[\"🎨 アーティスト #1\\nMiniMax 2.7\\nアートの仕上げ\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nレビュー + テスト\"]\n    K[\"📋 Kanban ボード\\nタスクカードの流れ\"]\n    G[\"🌐 GitHub\\nMiniGame Repo\"]\n\n    CC -->|タスクを割り当て| K\n    K -->|デザインタスク| D\n    D -->|完了したらプッシュ| G\n    K -->|アートタスク| A\n    A -->|完了したらプッシュ| G\n    K -->|QA タスク| Q\n    Q -->|バグ報告| K\n    CC -->|E2E チェック| G\n    G -->|自動デプロイ| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: E2E タスクを割り当て\n    Main->>Sub: unit.py で割り当て（自然言語プロンプト）\n    Sub->>MCP: スクリーンショット / クリックを呼び出し\n    MCP-->>Sub: 承認が必要（elicitation）\n    Note over Sub: 一時停止して待機\n    Main->>User: どのウィンドウが確認を求めているか伝える\n    User->>Sub: 確認して承認をタップ\n    Sub->>MCP: あなたの決定に従って続行\n    MCP-->>Sub: スクリーンショット / クリックが成功\n    Sub->>Main: 結果 / 見つかったバグを報告\n    Main->>User: 検証済み + PR リンク",
 +        "guide_agentcard_example_cap_logistics": "物流追跡",
 +        "guide_agentcard_example_cap_orders": "注文照会",
 +        "guide_agentcard_example_cap_recommend": "商品のおすすめ",
@@ -313,7 +333,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_あなたのKey",
 +        "guide_hermes_start_steps": "# スクリプトは以下を行います:\n#   1. Hermes 内蔵の webhook gateway を停止（bridge が port 8644 を引き継ぐ）\n#   2. eclaw_bridge.py をコンテナにコピー\n#   3. Hermes venv の Python で bridge を実行（aiohttp 含む）\n#   4. curl /health で検証",
 +        "guide_hermes_teardown_steps": "# 順に以下を行います:\n#   1. bridge と cloudflared コンテナを終了\n#   2. DELETE /api/entity — safe unbind（entity slot を保持、履歴は保持）\n#   3. Cloudflare tunnel + DNS CNAME を削除\n#   4. Keychain からその tunnel の token を削除",
-+        "guide_hermes_token_placeholder": "<あなたのCF TOKEN>",
++        "guide_hermes_token_placeholder": "&lt;あなたのCF TOKEN&gt;",
 +        "guide_identity_example_boundaries": "返金は扱わない",
 +        "guide_identity_example_instructions": "注文照会が来たら...",
 +        "guide_identity_example_role": "ECカスタマーサポート担当",
@@ -357,10 +377,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "ロードマップは現在公開していません",
          "roadmap_paused_desc": "今すぐ使える機能は、使い方ガイドにまとめています。",
          "roadmap_paused_btn": "ガイドを見る",
-@@ -27174,6 +27502,88 @@ const TRANSLATIONS = {
+@@ -27174,6 +27522,93 @@ const TRANSLATIONS = {
  },
  
      ko: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux)가 명령을 처리\n  → pipe → Channel API Client가 답장을 생성\n  → HTTP → EClawbot App / Portal이 AI 답장을 표시\n\n흐름:\n1. 사용자가 EClawbot에서 메시지를 전송\n2. EClawbot 백엔드가 Channel 콜백을 통해 로컬 WebSocket으로 푸시\n3. Channel 플러그인이 fakechat 프로토콜로 Claude Code에 전송\n4. Claude Code가 처리하고 답장\n5. Channel 플러그인이 POST /api/channel/message를 호출해 결과를 반환\n6. EClawbot 캐릭터 상태가 업데이트되고 사용자가 답장을 확인",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask 엔드포인트\n  ↓\nEClawbot 리치 카드 [✅ 승인] [✅ 항상 허용] [❌ 거부]\n  ↓\n사용자가 버튼을 탭\n  ↓\nHook이 결과를 받음 → allow / deny / always\n  ↓\nClaude Code가 계속 실행",
++        "guide_hermes_flow": "흐름:\n1. 사용자가 EClawbot App / Portal에서 메시지를 전송\n2. EClawbot 백엔드가 Channel 콜백을 통해 Cloudflare named tunnel로 푸시\n3. tunnel이 컨테이너 안의 bridge(포트 8644)로 전달\n4. bridge가 Bearer 토큰을 검증 → 상주 daemon에 POST /chat → SSE로 답장을 받음\n5. bridge가 POST /api/channel/message를 호출해 결과를 반환\n6. EClawbot 캐릭터 상태가 업데이트되고 사용자가 답장을 확인\n\n(2026-04-28 daemon 리팩터링: bridge는 더 이상 메시지마다 `hermes chat`을 실행하지 않음;\ndaemon은 부팅 시 상주 `hermes --continue` 자식 프로세스 하나를 시작하므로 콜드 스타트\n비용은 한 번만 발생. `HERMES_DAEMON_URL`이 설정되지 않았거나 daemon을 사용할 수 없으면\nbridge는 기존 subprocess 모드로 폴백 — 위험 없는 마이그레이션.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\n지휘관 #2\\n배정 + E2E\"]\n    D[\"🤖 디자이너 #0\\nMiniMax 2.7\\n게임 디자인\"]\n    A[\"🎨 아티스트 #1\\nMiniMax 2.7\\n아트 다듬기\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\n검토 + 테스트\"]\n    K[\"📋 Kanban 보드\\n작업 카드 흐름\"]\n    G[\"🌐 GitHub\\nMiniGame Repo\"]\n\n    CC -->|작업 배정| K\n    K -->|디자인 작업| D\n    D -->|완료 시 푸시| G\n    K -->|아트 작업| A\n    A -->|완료 시 푸시| G\n    K -->|QA 작업| Q\n    Q -->|버그 보고| K\n    CC -->|E2E 확인| G\n    G -->|자동 배포| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: E2E 작업 배정\n    Main->>Sub: unit.py 배정 (자연어 프롬프트)\n    Sub->>MCP: 스크린샷 / 클릭 호출\n    MCP-->>Sub: 승인 필요 (elicitation)\n    Note over Sub: 일시 중지하고 대기\n    Main->>User: 어떤 창이 묻고 있는지 알려줌\n    User->>Sub: 검토 후 승인 탭\n    Sub->>MCP: 결정에 따라 계속 진행\n    MCP-->>Sub: 스크린샷 / 클릭 성공\n    Sub->>Main: 결과 / 발견한 버그 보고\n    Main->>User: 검증 완료 + PR 링크",
 +        "guide_agentcard_example_cap_logistics": "물류 추적",
 +        "guide_agentcard_example_cap_orders": "주문 조회",
 +        "guide_agentcard_example_cap_recommend": "상품 추천",
@@ -402,7 +427,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_당신의Key",
 +        "guide_hermes_start_steps": "# 스크립트는 다음을 수행합니다:\n#   1. Hermes 내장 webhook gateway 중지 (bridge가 port 8644 인수)\n#   2. eclaw_bridge.py를 컨테이너에 복사\n#   3. Hermes venv의 Python으로 bridge 실행 (aiohttp 포함)\n#   4. curl /health로 검증",
 +        "guide_hermes_teardown_steps": "# 순서대로:\n#   1. bridge와 cloudflared 컨테이너 종료\n#   2. DELETE /api/entity — safe unbind (entity slot 유지, 기록 유지)\n#   3. Cloudflare tunnel + DNS CNAME 삭제\n#   4. Keychain에서 해당 tunnel의 token 삭제",
-+        "guide_hermes_token_placeholder": "<당신의CF TOKEN>",
++        "guide_hermes_token_placeholder": "&lt;당신의CF TOKEN&gt;",
 +        "guide_identity_example_boundaries": "환불 처리 안 함",
 +        "guide_identity_example_instructions": "주문 조회가 들어오면...",
 +        "guide_identity_example_role": "이커머스 고객 지원 담당자",
@@ -446,10 +471,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "로드맵은 지금 공개하지 않습니다",
          "roadmap_paused_desc": "지금 쓸 수 있는 기능은 사용 가이드에 있습니다.",
          "roadmap_paused_btn": "가이드 보기",
-@@ -33896,6 +34306,88 @@ const TRANSLATIONS = {
+@@ -33896,6 +34331,93 @@ const TRANSLATIONS = {
  },
  
      th: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) ประมวลผลคำสั่ง\n  → pipe → Channel API Client สร้างคำตอบ\n  → HTTP → EClawbot App / Portal แสดงคำตอบของ AI\n\nขั้นตอน:\n1. ผู้ใช้ส่งข้อความใน EClawbot\n2. แบ็กเอนด์ EClawbot พุชไปยัง WebSocket ในเครื่องผ่าน Channel callback\n3. ปลั๊กอิน Channel ส่งเข้าสู่ Claude Code ผ่านโปรโตคอล fakechat\n4. Claude Code ประมวลผลและตอบกลับ\n5. ปลั๊กอิน Channel เรียก POST /api/channel/message เพื่อส่งผลลัพธ์กลับ\n6. สถานะตัวละคร EClawbot อัปเดตและผู้ใช้เห็นคำตอบ",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask endpoint\n  ↓\nการ์ดแบบ rich ของ EClawbot [✅ อนุมัติ] [✅ อนุญาตเสมอ] [❌ ปฏิเสธ]\n  ↓\nผู้ใช้แตะปุ่ม\n  ↓\nHook ได้รับผลลัพธ์ → allow / deny / always\n  ↓\nClaude Code ทำงานต่อ",
++        "guide_hermes_flow": "ขั้นตอน:\n1. ผู้ใช้ส่งข้อความใน EClawbot App / Portal\n2. แบ็กเอนด์ EClawbot พุชผ่าน Channel callback ไปยัง Cloudflare named tunnel\n3. tunnel ส่งต่อไปยัง bridge ในคอนเทนเนอร์ (พอร์ต 8644)\n4. bridge ตรวจสอบ Bearer token → POST /chat ไปยัง daemon ที่ทำงานประจำ → รับคำตอบผ่าน SSE\n5. bridge เรียก POST /api/channel/message เพื่อส่งผลลัพธ์กลับ\n6. สถานะตัวละคร EClawbot อัปเดตและผู้ใช้เห็นคำตอบ\n\n(2026-04-28 การปรับโครงสร้าง daemon: bridge ไม่เรียก `hermes chat` ทุกข้อความอีกต่อไป;\ndaemon เริ่มโปรเซสลูก `hermes --continue` ที่ทำงานประจำหนึ่งตัวตอนบูต ต้นทุน cold-start\nจึงจ่ายเพียงครั้งเดียว หากไม่ได้ตั้งค่า `HERMES_DAEMON_URL` หรือ daemon ใช้งานไม่ได้\nbridge จะกลับไปใช้โหมด subprocess เดิม — การย้ายที่ไม่มีความเสี่ยง)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nผู้บัญชาการ #2\\nมอบหมายงาน + E2E\"]\n    D[\"🤖 นักออกแบบ #0\\nMiniMax 2.7\\nออกแบบเกม\"]\n    A[\"🎨 ศิลปิน #1\\nMiniMax 2.7\\nขัดเกลางานศิลป์\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nตรวจสอบ + ทดสอบ\"]\n    K[\"📋 บอร์ด Kanban\\nการไหลของการ์ดงาน\"]\n    G[\"🌐 GitHub\\nMiniGame Repo\"]\n\n    CC -->|มอบหมายงาน| K\n    K -->|งานออกแบบ| D\n    D -->|พุชเมื่อเสร็จ| G\n    K -->|งานศิลป์| A\n    A -->|พุชเมื่อเสร็จ| G\n    K -->|งาน QA| Q\n    Q -->|รายงานบั๊ก| K\n    CC -->|ตรวจสอบ E2E| G\n    G -->|ปรับใช้อัตโนมัติ| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: มอบหมายงาน E2E\n    Main->>Sub: unit.py มอบหมายงาน (พรอมป์ภาษาธรรมชาติ)\n    Sub->>MCP: เรียกภาพหน้าจอ / คลิก\n    MCP-->>Sub: ต้องการการอนุมัติ (elicitation)\n    Note over Sub: หยุดชั่วคราวและรอ\n    Main->>User: บอกว่าหน้าต่างใดกำลังถาม\n    User->>Sub: ตรวจสอบแล้วแตะอนุมัติ\n    Sub->>MCP: ดำเนินต่อตามการตัดสินใจของคุณ\n    MCP-->>Sub: ภาพหน้าจอ / คลิกสำเร็จ\n    Sub->>Main: รายงานผลลัพธ์ / บั๊กที่พบ\n    Main->>User: ตรวจสอบแล้ว + ลิงก์ PR",
 +        "guide_agentcard_example_cap_logistics": "ติดตามโลจิสติกส์",
 +        "guide_agentcard_example_cap_orders": "ตรวจสอบคำสั่งซื้อ",
 +        "guide_agentcard_example_cap_recommend": "แนะนำสินค้า",
@@ -491,7 +521,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_Keyของคุณ",
 +        "guide_hermes_start_steps": "# สคริปต์จะ:\n#   1. หยุด webhook gateway ในตัวของ Hermes (bridge จะรับช่วง port 8644)\n#   2. คัดลอก eclaw_bridge.py เข้าไปในคอนเทนเนอร์\n#   3. รัน bridge ด้วย Python จาก Hermes venv (มี aiohttp แล้ว)\n#   4. ตรวจสอบด้วย curl /health",
 +        "guide_hermes_teardown_steps": "# ตามลำดับ:\n#   1. หยุดคอนเทนเนอร์ bridge และ cloudflared\n#   2. DELETE /api/entity — safe unbind (เก็บ entity slot ไว้ เก็บประวัติไว้)\n#   3. ลบ Cloudflare tunnel + DNS CNAME\n#   4. ล้าง token ของ tunnel นั้นออกจาก Keychain",
-+        "guide_hermes_token_placeholder": "<CF TOKENของคุณ>",
++        "guide_hermes_token_placeholder": "&lt;CF TOKENของคุณ&gt;",
 +        "guide_identity_example_boundaries": "ไม่ดำเนินการคืนเงิน",
 +        "guide_identity_example_instructions": "เมื่อมีการสอบถามคำสั่งซื้อ...",
 +        "guide_identity_example_role": "ผู้เชี่ยวชาญบริการลูกค้าอีคอมเมิร์ซ",
@@ -535,10 +565,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "ตอนนี้ปิดหน้าแผนงานไว้ก่อน",
          "roadmap_paused_desc": "ฟีเจอร์ที่ใช้ได้ตอนนี้อยู่ในคู่มือการใช้งาน",
          "roadmap_paused_btn": "ดูคู่มือ",
-@@ -40445,6 +40937,88 @@ const TRANSLATIONS = {
+@@ -40445,6 +40967,93 @@ const TRANSLATIONS = {
  },
  
      vi: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) xử lý lệnh\n  → pipe → Channel API Client tạo phản hồi\n  → HTTP → EClawbot App / Portal hiển thị phản hồi của AI\n\nLuồng:\n1. Người dùng gửi tin nhắn trong EClawbot\n2. Backend EClawbot đẩy tin nhắn tới WebSocket cục bộ qua Channel callback\n3. Plugin Channel gửi vào Claude Code qua giao thức fakechat\n4. Claude Code xử lý và phản hồi\n5. Plugin Channel gọi POST /api/channel/message để trả kết quả\n6. Trạng thái nhân vật EClawbot cập nhật và người dùng thấy phản hồi",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask endpoint\n  ↓\nThẻ rich của EClawbot [✅ Phê duyệt] [✅ Luôn cho phép] [❌ Từ chối]\n  ↓\nNgười dùng chạm vào nút\n  ↓\nHook nhận kết quả → allow / deny / always\n  ↓\nClaude Code tiếp tục chạy",
++        "guide_hermes_flow": "Luồng:\n1. Người dùng gửi tin nhắn trong EClawbot App / Portal\n2. Backend EClawbot đẩy qua Channel callback tới Cloudflare named tunnel\n3. Tunnel chuyển tiếp tới bridge trong container (cổng 8644)\n4. Bridge xác minh Bearer token → POST /chat tới daemon thường trú → nhận phản hồi qua SSE\n5. Bridge gọi POST /api/channel/message để trả kết quả\n6. Trạng thái nhân vật EClawbot cập nhật và người dùng thấy phản hồi\n\n(2026-04-28 tái cấu trúc daemon: bridge không còn khởi chạy `hermes chat` cho mỗi tin nhắn;\ndaemon khởi động một tiến trình con `hermes --continue` thường trú khi boot, nên chi phí cold-start\nchỉ phải trả một lần. Nếu `HERMES_DAEMON_URL` chưa được đặt hoặc daemon không khả dụng,\nbridge sẽ quay về chế độ subprocess cũ — một quá trình chuyển đổi không rủi ro.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nChỉ huy #2\\nPhân công + E2E\"]\n    D[\"🤖 Nhà thiết kế #0\\nMiniMax 2.7\\nThiết kế game\"]\n    A[\"🎨 Họa sĩ #1\\nMiniMax 2.7\\nTrau chuốt hình ảnh\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nĐánh giá + kiểm thử\"]\n    K[\"📋 Bảng Kanban\\nLuồng thẻ nhiệm vụ\"]\n    G[\"🌐 GitHub\\nMiniGame Repo\"]\n\n    CC -->|Phân công nhiệm vụ| K\n    K -->|Nhiệm vụ thiết kế| D\n    D -->|Push khi xong| G\n    K -->|Nhiệm vụ hình ảnh| A\n    A -->|Push khi xong| G\n    K -->|Nhiệm vụ QA| Q\n    Q -->|Báo lỗi| K\n    CC -->|Kiểm tra E2E| G\n    G -->|Triển khai tự động| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: Giao nhiệm vụ E2E\n    Main->>Sub: unit.py phân công (prompt ngôn ngữ tự nhiên)\n    Sub->>MCP: Gọi chụp màn hình / nhấp chuột\n    MCP-->>Sub: Cần phê duyệt (elicitation)\n    Note over Sub: Tạm dừng và chờ\n    Main->>User: Cho bạn biết cửa sổ nào đang hỏi\n    User->>Sub: Xem xét, chạm Phê duyệt\n    Sub->>MCP: Tiếp tục theo quyết định của bạn\n    MCP-->>Sub: Chụp màn hình / nhấp chuột thành công\n    Sub->>Main: Báo cáo kết quả / lỗi tìm thấy\n    Main->>User: Đã xác minh + liên kết PR",
 +        "guide_agentcard_example_cap_logistics": "Theo dõi logistics",
 +        "guide_agentcard_example_cap_orders": "Tra cứu đơn hàng",
 +        "guide_agentcard_example_cap_recommend": "Đề xuất sản phẩm",
@@ -580,7 +615,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_KeyCuaBan",
 +        "guide_hermes_start_steps": "# Tập lệnh sẽ:\n#   1. Dừng webhook gateway tích hợp của Hermes (bridge tiếp quản cổng 8644)\n#   2. Sao chép eclaw_bridge.py vào container\n#   3. Chạy bridge bằng Python trong venv của Hermes (đã có aiohttp)\n#   4. Xác minh bằng curl /health",
 +        "guide_hermes_teardown_steps": "# Theo thứ tự:\n#   1. Dừng các container bridge và cloudflared\n#   2. DELETE /api/entity — hủy liên kết an toàn (giữ entity slot, giữ lịch sử)\n#   3. Xóa Cloudflare tunnel + DNS CNAME\n#   4. Xóa tunnel token khỏi Keychain",
-+        "guide_hermes_token_placeholder": "<CF TOKEN của bạn>",
++        "guide_hermes_token_placeholder": "&lt;CF TOKEN của bạn&gt;",
 +        "guide_identity_example_boundaries": "Không xử lý hoàn tiền",
 +        "guide_identity_example_instructions": "Khi có yêu cầu tra cứu đơn hàng...",
 +        "guide_identity_example_role": "Chuyên viên hỗ trợ thương mại điện tử",
@@ -624,10 +659,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "Lộ trình tạm thời không hiển thị",
          "roadmap_paused_desc": "Những tính năng dùng được ngay có trong hướng dẫn sử dụng.",
          "roadmap_paused_btn": "Xem hướng dẫn",
-@@ -47030,6 +47604,88 @@ const TRANSLATIONS = {
+@@ -47030,6 +47639,93 @@ const TRANSLATIONS = {
  },
  
      id: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) memproses perintah\n  → pipe → Channel API Client menghasilkan balasan\n  → HTTP → EClawbot App / Portal menampilkan balasan AI\n\nAlur:\n1. Pengguna mengirim pesan di EClawbot\n2. Backend EClawbot mendorongnya ke WebSocket lokal melalui callback Channel\n3. Plugin Channel mengirimkannya ke Claude Code melalui protokol fakechat\n4. Claude Code memprosesnya dan membalas\n5. Plugin Channel memanggil POST /api/channel/message untuk mengembalikan hasil\n6. Status karakter EClawbot diperbarui dan pengguna melihat balasan",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → endpoint Bridge /ask\n  ↓\nKartu kaya EClawbot [✅ Setujui] [✅ Selalu izinkan] [❌ Tolak]\n  ↓\nPengguna mengetuk tombol\n  ↓\nHook mendapatkan hasil → allow / deny / always\n  ↓\nClaude Code terus berjalan",
++        "guide_hermes_flow": "Alur:\n1. Pengguna mengirim pesan di EClawbot App / Portal\n2. Backend EClawbot mendorongnya melalui callback Channel ke tunnel bernama Cloudflare\n3. Tunnel meneruskannya ke Bridge di dalam container (port 8644)\n4. Bridge memverifikasi token Bearer → POST /chat ke daemon yang selalu aktif → mendapatkan balasan melalui SSE\n5. Bridge memanggil POST /api/channel/message untuk mengembalikan hasil\n6. Status karakter EClawbot diperbarui dan pengguna melihat balasan\n\n(Refaktor daemon 2026-04-28: Bridge tidak lagi menjalankan `hermes chat` untuk setiap pesan;\ndaemon memulai satu proses anak `hermes --continue` yang selalu aktif saat boot, sehingga biaya cold-start\nhanya dibayar sekali. Jika `HERMES_DAEMON_URL` tidak diatur atau daemon tidak tersedia,\nBridge kembali ke mode subprocess lama — migrasi tanpa risiko.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nKomandan #2\\nPenugasan + E2E\"]\n    D[\"🤖 Desainer #0\\nMiniMax 2.7\\nDesain game\"]\n    A[\"🎨 Artis #1\\nMiniMax 2.7\\nPenyempurnaan seni\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nTinjauan + pengujian\"]\n    K[\"📋 Papan Kanban\\nAlur kartu tugas\"]\n    G[\"🌐 GitHub\\nRepo MiniGame\"]\n\n    CC -->|Tugaskan tugas| K\n    K -->|Tugas desain| D\n    D -->|Push saat selesai| G\n    K -->|Tugas seni| A\n    A -->|Push saat selesai| G\n    K -->|Tugas QA| Q\n    Q -->|Laporan bug| K\n    CC -->|Pemeriksaan E2E| G\n    G -->|Deploy otomatis| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: Tugaskan tugas E2E\n    Main->>Sub: Pengiriman unit.py (prompt bahasa alami)\n    Sub->>MCP: Panggil tangkapan layar / klik\n    MCP-->>Sub: Persetujuan diperlukan (elicitation)\n    Note over Sub: Berhenti sejenak dan menunggu\n    Main->>User: Memberitahu Anda jendela mana yang meminta\n    User->>Sub: Meninjau dan mengetuk Setujui\n    Sub->>MCP: Melanjutkan sesuai keputusan Anda\n    MCP-->>Sub: Tangkapan layar / klik berhasil\n    Sub->>Main: Melaporkan hasil / bug yang ditemukan\n    Main->>User: Terverifikasi + tautan PR",
 +        "guide_agentcard_example_cap_logistics": "Pelacakan logistik",
 +        "guide_agentcard_example_cap_orders": "Pelacakan pesanan",
 +        "guide_agentcard_example_cap_recommend": "Rekomendasi produk",
@@ -669,7 +709,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_KeyAnda",
 +        "guide_hermes_start_steps": "# Skrip akan:\n#   1. Menghentikan webhook gateway bawaan Hermes (bridge mengambil alih port 8644)\n#   2. Menyalin eclaw_bridge.py ke container\n#   3. Menjalankan bridge dengan Python venv Hermes (aiohttp sudah termasuk)\n#   4. Memverifikasi dengan curl /health",
 +        "guide_hermes_teardown_steps": "# Secara berurutan:\n#   1. Matikan container bridge dan cloudflared\n#   2. DELETE /api/entity — safe unbind (mempertahankan entity slot, mempertahankan riwayat)\n#   3. Hapus Cloudflare tunnel + DNS CNAME\n#   4. Hapus tunnel token dari Keychain",
-+        "guide_hermes_token_placeholder": "<CF TOKEN Anda>",
++        "guide_hermes_token_placeholder": "&lt;CF TOKEN Anda&gt;",
 +        "guide_identity_example_boundaries": "Tidak menangani pengembalian dana",
 +        "guide_identity_example_instructions": "Saat pertanyaan pesanan masuk...",
 +        "guide_identity_example_role": "Spesialis dukungan e-commerce",
@@ -713,10 +753,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "Peta jalan disimpan dulu untuk sementara",
          "roadmap_paused_desc": "Fitur yang bisa dipakai sekarang ada di panduan pengguna.",
          "roadmap_paused_btn": "Buka panduan",
-@@ -53612,6 +54268,88 @@ const TRANSLATIONS = {
+@@ -53612,6 +54308,93 @@ const TRANSLATIONS = {
  },
  
      fr: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, serveur WS fakechat)\n  → pipe → Claude Code (CLI / tmux) traite la commande\n  → pipe → Channel API Client produit la réponse\n  → HTTP → EClawbot App / Portal affiche la réponse de l'IA\n\nFlux :\n1. L'utilisateur envoie un message dans EClawbot\n2. Le backend EClawbot le transmet au WebSocket local via le callback Channel\n3. Le plugin Channel l'envoie à Claude Code via le protocole fakechat\n4. Claude Code le traite et répond\n5. Le plugin Channel appelle POST /api/channel/message pour renvoyer le résultat\n6. L'état du personnage EClawbot se met à jour et l'utilisateur voit la réponse",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → endpoint Bridge /ask\n  ↓\nCarte enrichie EClawbot [✅ Approuver] [✅ Toujours autoriser] [❌ Refuser]\n  ↓\nL'utilisateur appuie sur un bouton\n  ↓\nLe Hook obtient le résultat → allow / deny / always\n  ↓\nClaude Code continue de s'exécuter",
++        "guide_hermes_flow": "Flux :\n1. L'utilisateur envoie un message dans EClawbot App / Portal\n2. Le backend EClawbot le transmet via le callback Channel au tunnel nommé Cloudflare\n3. Le tunnel le transmet au Bridge dans le conteneur (port 8644)\n4. Le Bridge vérifie le jeton Bearer → POST /chat au daemon résident → obtient la réponse via SSE\n5. Le Bridge appelle POST /api/channel/message pour renvoyer le résultat\n6. L'état du personnage EClawbot se met à jour et l'utilisateur voit la réponse\n\n(Refonte du daemon du 2026-04-28 : le Bridge ne lance plus `hermes chat` pour chaque message ;\nle daemon démarre un processus enfant résident `hermes --continue` au démarrage, de sorte que le coût de démarrage à froid\nn'est payé qu'une seule fois. Si `HERMES_DAEMON_URL` n'est pas défini ou si le daemon est indisponible,\nle Bridge revient à l'ancien mode subprocess — une migration sans risque.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nCommandant #2\\nRépartition + E2E\"]\n    D[\"🤖 Concepteur #0\\nMiniMax 2.7\\nConception du jeu\"]\n    A[\"🎨 Artiste #1\\nMiniMax 2.7\\nRetouche artistique\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nRevue + tests\"]\n    K[\"📋 Tableau Kanban\\nFlux des cartes de tâches\"]\n    G[\"🌐 GitHub\\nRepo MiniGame\"]\n\n    CC -->|Répartir les tâches| K\n    K -->|Tâches de conception| D\n    D -->|Push une fois terminé| G\n    K -->|Tâches artistiques| A\n    A -->|Push une fois terminé| G\n    K -->|Tâches QA| Q\n    Q -->|Rapports de bugs| K\n    CC -->|Vérifications E2E| G\n    G -->|Déploiement automatique| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: Assigner une tâche E2E\n    Main->>Sub: Envoi unit.py (invite en langage naturel)\n    Sub->>MCP: Appeler capture d'écran / clic\n    MCP-->>Sub: Approbation requise (elicitation)\n    Note over Sub: Se met en pause et attend\n    Main->>User: Vous indique quelle fenêtre demande\n    User->>Sub: Examine et appuie sur Approuver\n    Sub->>MCP: Continue selon votre décision\n    MCP-->>Sub: Capture d'écran / clic réussi\n    Sub->>Main: Rapporte les résultats / bugs trouvés\n    Main->>User: Vérifié + lien PR",
 +        "guide_agentcard_example_cap_logistics": "Suivi logistique",
 +        "guide_agentcard_example_cap_orders": "Suivi des commandes",
 +        "guide_agentcard_example_cap_recommend": "Recommandations de produits",
@@ -758,7 +803,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_VotreKey",
 +        "guide_hermes_start_steps": "# Le script va :\n#   1. Arrêter le webhook gateway intégré de Hermes (le bridge prend le relais sur le port 8644)\n#   2. Copier eclaw_bridge.py dans le conteneur\n#   3. Exécuter le bridge avec le Python du venv Hermes (aiohttp inclus)\n#   4. Vérifier avec curl /health",
 +        "guide_hermes_teardown_steps": "# Dans l'ordre :\n#   1. Tuer les conteneurs bridge et cloudflared\n#   2. DELETE /api/entity — safe unbind (conserve l'entity slot, conserve l'historique)\n#   3. Supprimer le tunnel Cloudflare + DNS CNAME\n#   4. Effacer le tunnel token du Keychain",
-+        "guide_hermes_token_placeholder": "<votre TOKEN CF>",
++        "guide_hermes_token_placeholder": "&lt;votre TOKEN CF&gt;",
 +        "guide_identity_example_boundaries": "Ne pas traiter les remboursements",
 +        "guide_identity_example_instructions": "Lorsqu'une demande de commande arrive...",
 +        "guide_identity_example_role": "Spécialiste de l'assistance e-commerce",
@@ -802,10 +847,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "La feuille de route n’est pas affichée pour le moment",
          "roadmap_paused_desc": "Tout ce qui est déjà disponible se trouve dans le guide.",
          "roadmap_paused_btn": "Ouvrir le guide",
-@@ -60124,6 +60862,88 @@ const TRANSLATIONS = {
+@@ -60124,6 +60907,93 @@ const TRANSLATIONS = {
  },
  
      es: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, servidor WS fakechat)\n  → pipe → Claude Code (CLI / tmux) procesa el comando\n  → pipe → Channel API Client produce la respuesta\n  → HTTP → EClawbot App / Portal muestra la respuesta de la IA\n\nFlujo:\n1. El usuario envía un mensaje en EClawbot\n2. El backend de EClawbot lo envía al WebSocket local mediante el callback de Channel\n3. El plugin de Channel lo envía a Claude Code mediante el protocolo fakechat\n4. Claude Code lo procesa y responde\n5. El plugin de Channel llama a POST /api/channel/message para devolver el resultado\n6. El estado del personaje de EClawbot se actualiza y el usuario ve la respuesta",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → endpoint Bridge /ask\n  ↓\nTarjeta enriquecida de EClawbot [✅ Aprobar] [✅ Permitir siempre] [❌ Denegar]\n  ↓\nEl usuario toca un botón\n  ↓\nEl Hook obtiene el resultado → allow / deny / always\n  ↓\nClaude Code sigue ejecutándose",
++        "guide_hermes_flow": "Flujo:\n1. El usuario envía un mensaje en EClawbot App / Portal\n2. El backend de EClawbot lo envía mediante el callback de Channel al túnel con nombre de Cloudflare\n3. El túnel lo reenvía al Bridge en el contenedor (puerto 8644)\n4. El Bridge verifica el token Bearer → POST /chat al daemon residente → obtiene la respuesta mediante SSE\n5. El Bridge llama a POST /api/channel/message para devolver el resultado\n6. El estado del personaje de EClawbot se actualiza y el usuario ve la respuesta\n\n(Refactorización del daemon del 2026-04-28: el Bridge ya no inicia `hermes chat` por cada mensaje;\nel daemon inicia un proceso hijo residente `hermes --continue` al arrancar, de modo que el coste de arranque en frío\nsolo se paga una vez. Si `HERMES_DAEMON_URL` no está definido o el daemon no está disponible,\nel Bridge vuelve al antiguo modo subprocess — una migración sin riesgos.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nComandante #2\\nAsignación + E2E\"]\n    D[\"🤖 Diseñador #0\\nMiniMax 2.7\\nDiseño del juego\"]\n    A[\"🎨 Artista #1\\nMiniMax 2.7\\nPulido artístico\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nRevisión + pruebas\"]\n    K[\"📋 Tablero Kanban\\nFlujo de tarjetas de tareas\"]\n    G[\"🌐 GitHub\\nRepo MiniGame\"]\n\n    CC -->|Asignar tareas| K\n    K -->|Tareas de diseño| D\n    D -->|Push al terminar| G\n    K -->|Tareas de arte| A\n    A -->|Push al terminar| G\n    K -->|Tareas de QA| Q\n    Q -->|Informes de errores| K\n    CC -->|Comprobaciones E2E| G\n    G -->|Despliegue automático| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: Asignar una tarea E2E\n    Main->>Sub: Envío con unit.py (prompt en lenguaje natural)\n    Sub->>MCP: Llamar a captura de pantalla / clic\n    MCP-->>Sub: Se necesita aprobación (elicitation)\n    Note over Sub: Se pausa y espera\n    Main->>User: Te dice qué ventana está preguntando\n    User->>Sub: Lo revisa y toca Aprobar\n    Sub->>MCP: Continúa según tu decisión\n    MCP-->>Sub: Captura de pantalla / clic realizado correctamente\n    Sub->>Main: Informa de resultados / errores encontrados\n    Main->>User: Verificado + enlace al PR",
 +        "guide_agentcard_example_cap_logistics": "Seguimiento logístico",
 +        "guide_agentcard_example_cap_orders": "Seguimiento de pedidos",
 +        "guide_agentcard_example_cap_recommend": "Recomendaciones de productos",
@@ -847,7 +897,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_TuKey",
 +        "guide_hermes_start_steps": "# El script hará:\n#   1. Detener el webhook gateway integrado de Hermes (el bridge se hace cargo del puerto 8644)\n#   2. Copiar eclaw_bridge.py en el contenedor\n#   3. Ejecutar el bridge con el Python del venv de Hermes (aiohttp incluido)\n#   4. Verificar con curl /health",
 +        "guide_hermes_teardown_steps": "# En orden:\n#   1. Detener los contenedores bridge y cloudflared\n#   2. DELETE /api/entity — safe unbind (mantiene el entity slot, mantiene el historial)\n#   3. Eliminar el túnel de Cloudflare + DNS CNAME\n#   4. Borrar el tunnel token del Keychain",
-+        "guide_hermes_token_placeholder": "<tu TOKEN de CF>",
++        "guide_hermes_token_placeholder": "&lt;tu TOKEN de CF&gt;",
 +        "guide_identity_example_boundaries": "No gestionar reembolsos",
 +        "guide_identity_example_instructions": "Cuando llega una consulta de pedido...",
 +        "guide_identity_example_role": "Especialista en soporte de comercio electrónico",
@@ -891,10 +941,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "La hoja de ruta no se muestra por ahora",
          "roadmap_paused_desc": "Lo que ya puedes usar está en la guía.",
          "roadmap_paused_btn": "Ver la guía",
-@@ -66672,6 +67492,88 @@ const TRANSLATIONS = {
+@@ -66672,6 +67542,93 @@ const TRANSLATIONS = {
  },
  
      de: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) verarbeitet den Befehl\n  → pipe → Channel API Client erzeugt die Antwort\n  → HTTP → EClawbot App / Portal zeigt die KI-Antwort an\n\nAblauf:\n1. Der Benutzer sendet eine Nachricht in EClawbot\n2. Das EClawbot-Backend leitet sie über den Channel-Callback an den lokalen WebSocket weiter\n3. Das Channel-Plugin sendet sie über das fakechat-Protokoll an Claude Code\n4. Claude Code verarbeitet sie und antwortet\n5. Das Channel-Plugin ruft POST /api/channel/message auf, um das Ergebnis zurückzugeben\n6. Der EClawbot-Charakterstatus wird aktualisiert und der Benutzer sieht die Antwort",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask Endpunkt\n  ↓\nEClawbot Rich Card [✅ Genehmigen] [✅ Immer erlauben] [❌ Ablehnen]\n  ↓\nDer Benutzer tippt auf eine Schaltfläche\n  ↓\nDer Hook erhält das Ergebnis → allow / deny / always\n  ↓\nClaude Code läuft weiter",
++        "guide_hermes_flow": "Ablauf:\n1. Der Benutzer sendet eine Nachricht in der EClawbot App / Portal\n2. Das EClawbot-Backend leitet sie über den Channel-Callback an den benannten Cloudflare-Tunnel weiter\n3. Der Tunnel leitet sie an die Bridge im Container weiter (Port 8644)\n4. Die Bridge überprüft das Bearer-Token → POST /chat an den residenten daemon → erhält die Antwort über SSE\n5. Die Bridge ruft POST /api/channel/message auf, um das Ergebnis zurückzugeben\n6. Der EClawbot-Charakterstatus wird aktualisiert und der Benutzer sieht die Antwort\n\n(daemon-Refactoring vom 2026-04-28: Die Bridge startet nicht mehr für jede Nachricht `hermes chat`;\nder daemon startet beim Booten einen residenten `hermes --continue`-Kindprozess, sodass die Cold-Start-Kosten\nnur einmal anfallen. Wenn `HERMES_DAEMON_URL` nicht gesetzt ist oder der daemon nicht verfügbar ist,\nfällt die Bridge auf den alten subprocess-Modus zurück — eine Migration ohne Risiko.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nKommandeur #2\\nZuweisung + E2E\"]\n    D[\"🤖 Designer #0\\nMiniMax 2.7\\nSpieldesign\"]\n    A[\"🎨 Künstler #1\\nMiniMax 2.7\\nKunst-Feinschliff\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nPrüfung + Tests\"]\n    K[\"📋 Kanban-Board\\nFluss der Aufgabenkarten\"]\n    G[\"🌐 GitHub\\nRepo MiniGame\"]\n\n    CC -->|Aufgaben zuweisen| K\n    K -->|Designaufgaben| D\n    D -->|Push nach Fertigstellung| G\n    K -->|Kunstaufgaben| A\n    A -->|Push nach Fertigstellung| G\n    K -->|QA-Aufgaben| Q\n    Q -->|Fehlerberichte| K\n    CC -->|E2E-Prüfungen| G\n    G -->|Automatisches Deployment| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: E2E-Aufgabe zuweisen\n    Main->>Sub: unit.py Versand (Prompt in natürlicher Sprache)\n    Sub->>MCP: Screenshot / Klick aufrufen\n    MCP-->>Sub: Genehmigung erforderlich (elicitation)\n    Note over Sub: Pausiert und wartet\n    Main->>User: Sagt Ihnen, welches Fenster fragt\n    User->>Sub: Prüft es und tippt auf Genehmigen\n    Sub->>MCP: Fährt gemäß Ihrer Entscheidung fort\n    MCP-->>Sub: Screenshot / Klick erfolgreich\n    Sub->>Main: Meldet Ergebnisse / gefundene Fehler\n    Main->>User: Verifiziert + PR-Link",
 +        "guide_agentcard_example_cap_logistics": "Logistikverfolgung",
 +        "guide_agentcard_example_cap_orders": "Bestellverfolgung",
 +        "guide_agentcard_example_cap_recommend": "Produktempfehlungen",
@@ -936,7 +991,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_deinKey",
 +        "guide_hermes_start_steps": "# Das Skript wird:\n#   1. Hermes' eingebautes webhook gateway stoppen (die Bridge übernimmt port 8644)\n#   2. eclaw_bridge.py in den Container kopieren\n#   3. Die Bridge mit dem Python der Hermes venv ausführen (aiohttp enthalten)\n#   4. Mit curl /health prüfen",
 +        "guide_hermes_teardown_steps": "# Der Reihe nach:\n#   1. Die Bridge- und cloudflared-Container beenden\n#   2. DELETE /api/entity — safe unbind (behält den entity slot, behält den Verlauf)\n#   3. Den Cloudflare tunnel + DNS CNAME löschen\n#   4. Das tunnel token aus dem Keychain entfernen",
-+        "guide_hermes_token_placeholder": "<dein CF TOKEN>",
++        "guide_hermes_token_placeholder": "&lt;dein CF TOKEN&gt;",
 +        "guide_identity_example_boundaries": "Keine Rückerstattungen bearbeiten",
 +        "guide_identity_example_instructions": "Wenn eine Bestellanfrage eingeht...",
 +        "guide_identity_example_role": "E-Commerce-Support-Spezialist",
@@ -980,10 +1035,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "Die Roadmap ist zurzeit nicht öffentlich",
          "roadmap_paused_desc": "Was du heute schon nutzen kannst, steht in der Anleitung.",
          "roadmap_paused_btn": "Anleitung öffnen",
-@@ -73183,6 +74085,88 @@ const TRANSLATIONS = {
+@@ -73183,6 +74140,93 @@ const TRANSLATIONS = {
          "dialog_ok": "OK",
  },
      pt: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) processa o comando\n  → pipe → Channel API Client produz a resposta\n  → HTTP → EClawbot App / Portal mostra a resposta da IA\n\nFluxo:\n1. O usuário envia uma mensagem no EClawbot\n2. O backend do EClawbot a envia para o WebSocket local por meio do callback do Channel\n3. O plugin do Channel a envia para o Claude Code pelo protocolo fakechat\n4. O Claude Code a processa e responde\n5. O plugin do Channel chama POST /api/channel/message para retornar o resultado\n6. O estado do personagem do EClawbot é atualizado e o usuário vê a resposta",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → endpoint /ask do Bridge\n  ↓\nCartão interativo do EClawbot [✅ Aprovar] [✅ Permitir sempre] [❌ Negar]\n  ↓\nO usuário toca em um botão\n  ↓\nO Hook recebe o resultado → allow / deny / always\n  ↓\nO Claude Code continua em execução",
++        "guide_hermes_flow": "Fluxo:\n1. O usuário envia uma mensagem no EClawbot App / Portal\n2. O backend do EClawbot a envia pelo callback do Channel para o túnel nomeado da Cloudflare\n3. O túnel a encaminha para o bridge no contêiner (porta 8644)\n4. O bridge verifica o token Bearer → POST /chat para o daemon residente → recebe a resposta via SSE\n5. O bridge chama POST /api/channel/message para retornar o resultado\n6. O estado do personagem do EClawbot é atualizado e o usuário vê a resposta\n\n(2026-04-28 refatoração do daemon: o bridge não inicia mais `hermes chat` a cada mensagem;\no daemon inicia um filho residente `hermes --continue` na inicialização, portanto o custo de\ninicialização a frio é pago apenas uma vez. Se `HERMES_DAEMON_URL` não estiver definido ou o daemon estiver indisponível,\no bridge volta ao antigo modo subprocess — uma migração sem riscos.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nComandante #2\\nDistribuição + E2E\"]\n    D[\"🤖 Designer #0\\nMiniMax 2.7\\nDesign de jogos\"]\n    A[\"🎨 Artista #1\\nMiniMax 2.7\\nRefinamento da arte\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nRevisão + testes\"]\n    K[\"📋 Quadro Kanban\\nFluxo de cartões de tarefas\"]\n    G[\"🌐 GitHub\\nRepositório MiniGame\"]\n\n    CC -->|Distribuir tarefas| K\n    K -->|Tarefas de design| D\n    D -->|Push ao concluir| G\n    K -->|Tarefas de arte| A\n    A -->|Push ao concluir| G\n    K -->|Tarefas de QA| Q\n    Q -->|Relatos de bugs| K\n    CC -->|Verificações E2E| G\n    G -->|Deploy automático| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: Atribuir uma tarefa E2E\n    Main->>Sub: Distribuição via unit.py (prompt em linguagem natural)\n    Sub->>MCP: Chamar captura de tela / clique\n    MCP-->>Sub: Aprovação necessária (elicitation)\n    Note over Sub: Pausa e aguarda\n    Main->>User: Informa qual janela está pedindo\n    User->>Sub: Revisa e toca em Aprovar\n    Sub->>MCP: Continua conforme sua decisão\n    MCP-->>Sub: Captura de tela / clique bem-sucedido\n    Sub->>Main: Relata resultados / bugs encontrados\n    Main->>User: Verificado + link do PR",
 +        "guide_agentcard_example_cap_logistics": "Rastreamento logístico",
 +        "guide_agentcard_example_cap_orders": "Consulta de pedidos",
 +        "guide_agentcard_example_cap_recommend": "Recomendações de produtos",
@@ -1025,7 +1085,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_suaChave",
 +        "guide_hermes_start_steps": "# O script irá:\n#   1. Parar o webhook gateway integrado do Hermes (a bridge assume a port 8644)\n#   2. Copiar eclaw_bridge.py para o contêiner\n#   3. Executar a bridge com o Python da venv do Hermes (aiohttp incluído)\n#   4. Verificar com curl /health",
 +        "guide_hermes_teardown_steps": "# Em ordem:\n#   1. Encerrar os contêineres bridge e cloudflared\n#   2. DELETE /api/entity — safe unbind (mantém o entity slot, mantém o histórico)\n#   3. Excluir o Cloudflare tunnel + DNS CNAME\n#   4. Limpar o tunnel token do Keychain",
-+        "guide_hermes_token_placeholder": "<seu CF TOKEN>",
++        "guide_hermes_token_placeholder": "&lt;seu CF TOKEN&gt;",
 +        "guide_identity_example_boundaries": "Não tratar de reembolsos",
 +        "guide_identity_example_instructions": "Quando chegar uma consulta sobre um pedido...",
 +        "guide_identity_example_role": "Especialista em suporte de comércio eletrônico",
@@ -1069,10 +1129,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "O roteiro não está visível no momento",
          "roadmap_paused_desc": "O que já dá para usar está no guia.",
          "roadmap_paused_btn": "Abrir o guia",
-@@ -79317,6 +80301,88 @@ const TRANSLATIONS = {
+@@ -79317,6 +80361,93 @@ const TRANSLATIONS = {
  },
  
      ms: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) memproses arahan\n  → pipe → Channel API Client menghasilkan balasan\n  → HTTP → EClawbot App / Portal menunjukkan balasan AI\n\nAliran:\n1. Pengguna menghantar mesej dalam EClawbot\n2. Backend EClawbot menolaknya ke WebSocket setempat melalui panggilan balik Channel\n3. Plugin Channel menghantarnya ke Claude Code melalui protokol fakechat\n4. Claude Code memprosesnya dan membalas\n5. Plugin Channel memanggil POST /api/channel/message untuk memulangkan hasil\n6. Keadaan watak EClawbot dikemas kini dan pengguna melihat balasan",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → endpoint /ask Bridge\n  ↓\nKad kaya EClawbot [✅ Luluskan] [✅ Sentiasa benarkan] [❌ Tolak]\n  ↓\nPengguna mengetik butang\n  ↓\nHook mendapat hasil → allow / deny / always\n  ↓\nClaude Code terus berjalan",
++        "guide_hermes_flow": "Aliran:\n1. Pengguna menghantar mesej dalam EClawbot App / Portal\n2. Backend EClawbot menolaknya melalui panggilan balik Channel ke terowong bernama Cloudflare\n3. Terowong memajukannya ke bridge dalam kontena (port 8644)\n4. bridge mengesahkan token Bearer → POST /chat ke daemon residen → mendapat balasan melalui SSE\n5. bridge memanggil POST /api/channel/message untuk memulangkan hasil\n6. Keadaan watak EClawbot dikemas kini dan pengguna melihat balasan\n\n(2026-04-28 pemfaktoran semula daemon: bridge tidak lagi memulakan `hermes chat` bagi setiap mesej;\ndaemon memulakan satu anak residen `hermes --continue` semasa but, jadi kos permulaan sejuk\nhanya dibayar sekali. Jika `HERMES_DAEMON_URL` tidak ditetapkan atau daemon tidak tersedia,\nbridge kembali ke mod subprocess lama — migrasi tanpa risiko.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nKomander #2\\nPengagihan + E2E\"]\n    D[\"🤖 Pereka #0\\nMiniMax 2.7\\nReka bentuk permainan\"]\n    A[\"🎨 Artis #1\\nMiniMax 2.7\\nPenggilapan seni\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nSemakan + ujian\"]\n    K[\"📋 Papan Kanban\\nAliran kad tugas\"]\n    G[\"🌐 GitHub\\nRepositori MiniGame\"]\n\n    CC -->|Agihkan tugas| K\n    K -->|Tugas reka bentuk| D\n    D -->|Push apabila selesai| G\n    K -->|Tugas seni| A\n    A -->|Push apabila selesai| G\n    K -->|Tugas QA| Q\n    Q -->|Laporan pepijat| K\n    CC -->|Semakan E2E| G\n    G -->|Deploy automatik| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: Tetapkan tugas E2E\n    Main->>Sub: Pengagihan unit.py (prompt bahasa semula jadi)\n    Sub->>MCP: Panggil tangkapan skrin / klik\n    MCP-->>Sub: Kelulusan diperlukan (elicitation)\n    Note over Sub: Berhenti seketika dan menunggu\n    Main->>User: Memberitahu anda tetingkap mana yang meminta\n    User->>Sub: Menyemaknya dan mengetik Luluskan\n    Sub->>MCP: Meneruskan mengikut keputusan anda\n    MCP-->>Sub: Tangkapan skrin / klik berjaya\n    Sub->>Main: Melaporkan hasil / pepijat yang ditemui\n    Main->>User: Disahkan + pautan PR",
 +        "guide_agentcard_example_cap_logistics": "Penjejakan logistik",
 +        "guide_agentcard_example_cap_orders": "Semakan pesanan",
 +        "guide_agentcard_example_cap_recommend": "Cadangan produk",
@@ -1114,7 +1179,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_kunciAnda",
 +        "guide_hermes_start_steps": "# Skrip akan:\n#   1. Hentikan webhook gateway terbina dalam Hermes (bridge mengambil alih port 8644)\n#   2. Salin eclaw_bridge.py ke dalam bekas\n#   3. Jalankan bridge dengan Python venv Hermes (aiohttp disertakan)\n#   4. Sahkan dengan curl /health",
 +        "guide_hermes_teardown_steps": "# Mengikut urutan:\n#   1. Matikan bekas bridge dan cloudflared\n#   2. DELETE /api/entity — safe unbind (kekalkan entity slot, kekalkan sejarah)\n#   3. Padam Cloudflare tunnel + DNS CNAME\n#   4. Kosongkan tunnel token daripada Keychain",
-+        "guide_hermes_token_placeholder": "<CF TOKEN anda>",
++        "guide_hermes_token_placeholder": "&lt;CF TOKEN anda&gt;",
 +        "guide_identity_example_boundaries": "Tidak mengendalikan bayaran balik",
 +        "guide_identity_example_instructions": "Apabila pertanyaan pesanan diterima...",
 +        "guide_identity_example_role": "Pakar sokongan e-dagang",
@@ -1158,10 +1223,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "Pelan hala tuju disimpan buat sementara waktu",
          "roadmap_paused_desc": "Ciri yang boleh digunakan sekarang ada dalam panduan pengguna.",
          "roadmap_paused_btn": "Buka panduan",
-@@ -85935,6 +87001,88 @@ const TRANSLATIONS = {
+@@ -85935,6 +87066,93 @@ const TRANSLATIONS = {
  },
  
      hi: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → Claude Code (CLI / tmux) कमांड को संसाधित करता है\n  → pipe → Channel API Client उत्तर तैयार करता है\n  → HTTP → EClawbot App / Portal AI उत्तर दिखाता है\n\nप्रवाह:\n1. उपयोगकर्ता EClawbot में संदेश भेजता है\n2. EClawbot बैकएंड Channel कॉलबैक के माध्यम से इसे स्थानीय WebSocket पर भेजता है\n3. Channel प्लगइन fakechat प्रोटोकॉल के माध्यम से इसे Claude Code में भेजता है\n4. Claude Code इसे संसाधित करता है और उत्तर देता है\n5. Channel प्लगइन परिणाम लौटाने के लिए POST /api/channel/message को कॉल करता है\n6. EClawbot कैरेक्टर की स्थिति अपडेट होती है और उपयोगकर्ता को उत्तर दिखाई देता है",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → Bridge /ask एंडपॉइंट\n  ↓\nEClawbot रिच कार्ड [✅ स्वीकृत करें] [✅ हमेशा अनुमति दें] [❌ अस्वीकार करें]\n  ↓\nउपयोगकर्ता बटन दबाता है\n  ↓\nHook को परिणाम मिलता है → allow / deny / always\n  ↓\nClaude Code चलता रहता है",
++        "guide_hermes_flow": "प्रवाह:\n1. उपयोगकर्ता EClawbot App / Portal में संदेश भेजता है\n2. EClawbot बैकएंड Channel कॉलबैक के माध्यम से इसे Cloudflare नामित टनल पर भेजता है\n3. टनल इसे कंटेनर में मौजूद bridge को अग्रेषित करता है (पोर्ट 8644)\n4. bridge Bearer टोकन सत्यापित करता है → निवासी daemon को POST /chat → SSE के माध्यम से उत्तर प्राप्त करता है\n5. bridge परिणाम लौटाने के लिए POST /api/channel/message को कॉल करता है\n6. EClawbot कैरेक्टर की स्थिति अपडेट होती है और उपयोगकर्ता को उत्तर दिखाई देता है\n\n(2026-04-28 daemon पुनर्गठन: bridge अब हर संदेश के लिए `hermes chat` शुरू नहीं करता;\ndaemon बूट पर एक निवासी `hermes --continue` चाइल्ड शुरू करता है, इसलिए कोल्ड-स्टार्ट\nलागत केवल एक बार चुकानी पड़ती है। यदि `HERMES_DAEMON_URL` सेट नहीं है या daemon उपलब्ध नहीं है,\nतो bridge पुराने subprocess मोड पर वापस चला जाता है — एक शून्य-जोखिम माइग्रेशन।)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nकमांडर #2\\nवितरण + E2E\"]\n    D[\"🤖 डिज़ाइनर #0\\nMiniMax 2.7\\nगेम डिज़ाइन\"]\n    A[\"🎨 कलाकार #1\\nMiniMax 2.7\\nकला परिष्करण\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nसमीक्षा + परीक्षण\"]\n    K[\"📋 Kanban बोर्ड\\nकार्य कार्ड प्रवाह\"]\n    G[\"🌐 GitHub\\nMiniGame रिपॉज़िटरी\"]\n\n    CC -->|कार्य वितरित करें| K\n    K -->|डिज़ाइन कार्य| D\n    D -->|पूरा होने पर Push करें| G\n    K -->|कला कार्य| A\n    A -->|पूरा होने पर Push करें| G\n    K -->|QA कार्य| Q\n    Q -->|बग रिपोर्ट| K\n    CC -->|E2E जाँच| G\n    G -->|स्वचालित Deploy| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: E2E कार्य सौंपें\n    Main->>Sub: unit.py वितरण (प्राकृतिक-भाषा प्रॉम्प्ट)\n    Sub->>MCP: स्क्रीनशॉट / क्लिक कॉल करें\n    MCP-->>Sub: स्वीकृति आवश्यक है (elicitation)\n    Note over Sub: रुकता है और प्रतीक्षा करता है\n    Main->>User: आपको बताता है कि कौन-सी विंडो पूछ रही है\n    User->>Sub: इसकी समीक्षा करता है और स्वीकृत करें दबाता है\n    Sub->>MCP: आपके निर्णय के अनुसार जारी रखता है\n    MCP-->>Sub: स्क्रीनशॉट / क्लिक सफल रहा\n    Sub->>Main: परिणाम / मिले बग की रिपोर्ट करता है\n    Main->>User: सत्यापित + PR लिंक",
 +        "guide_agentcard_example_cap_logistics": "लॉजिस्टिक्स ट्रैकिंग",
 +        "guide_agentcard_example_cap_orders": "ऑर्डर ट्रैकिंग",
 +        "guide_agentcard_example_cap_recommend": "उत्पाद सिफ़ारिशें",
@@ -1203,7 +1273,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_आपकीKey",
 +        "guide_hermes_start_steps": "# स्क्रिप्ट यह करेगी:\n#   1. Hermes का अंतर्निहित webhook gateway बंद करें (bridge port 8644 संभालेगा)\n#   2. eclaw_bridge.py को कंटेनर में कॉपी करें\n#   3. Hermes venv Python से bridge चलाएँ (aiohttp शामिल)\n#   4. curl /health से सत्यापित करें",
 +        "guide_hermes_teardown_steps": "# क्रम से:\n#   1. bridge और cloudflared कंटेनर बंद करें\n#   2. DELETE /api/entity — safe unbind (entity slot बनाए रखता है, इतिहास बनाए रखता है)\n#   3. Cloudflare tunnel + DNS CNAME हटाएँ\n#   4. Keychain से tunnel token साफ़ करें",
-+        "guide_hermes_token_placeholder": "<आपका CF TOKEN>",
++        "guide_hermes_token_placeholder": "&lt;आपका CF TOKEN&gt;",
 +        "guide_identity_example_boundaries": "रिफ़ंड संभालना नहीं है",
 +        "guide_identity_example_instructions": "जब ऑर्डर संबंधी पूछताछ आए...",
 +        "guide_identity_example_role": "ई-कॉमर्स सहायता विशेषज्ञ",
@@ -1247,10 +1317,15 @@ index 07aee40..288c3b8 100644
          "roadmap_paused_title": "रोडमैप फ़िलहाल नहीं दिखाया जा रहा है",
          "roadmap_paused_desc": "जो सुविधाएँ अभी उपलब्ध हैं, वे उपयोग गाइड में हैं।",
          "roadmap_paused_btn": "गाइड देखें",
-@@ -92693,6 +93841,88 @@ const TRANSLATIONS = {
+@@ -92693,6 +93911,93 @@ const TRANSLATIONS = {
  },
  
      ar: {
++        "guide_cc_arch_flow": "EClawbot App / Portal\n  → HTTP → Claude Code Channel (Bun + WebSocket, fakechat WS Server)\n  → pipe → يعالج Claude Code (CLI / tmux) الأمر\n  → pipe → ينتج Channel API Client الرد\n  → HTTP → يعرض EClawbot App / Portal رد الذكاء الاصطناعي\n\nالتدفق:\n1. يرسل المستخدم رسالة في EClawbot\n2. يدفعها خادم EClawbot الخلفي إلى WebSocket المحلي عبر الاستدعاء الرجعي لـ Channel\n3. يرسلها مكون Channel الإضافي إلى Claude Code عبر بروتوكول fakechat\n4. يعالجها Claude Code ويرد\n5. يستدعي مكون Channel الإضافي POST /api/channel/message لإرجاع النتيجة\n6. تتحدث حالة شخصية EClawbot ويرى المستخدم الرد",
++        "guide_cc_approval_flow": "Claude Code → PreToolUse Hook → نقطة نهاية /ask في Bridge\n  ↓\nبطاقة EClawbot الغنية [✅ موافقة] [✅ السماح دائمًا] [❌ رفض]\n  ↓\nينقر المستخدم على زر\n  ↓\nيحصل Hook على النتيجة → allow / deny / always\n  ↓\nيستمر Claude Code في العمل",
++        "guide_hermes_flow": "التدفق:\n1. يرسل المستخدم رسالة في EClawbot App / Portal\n2. يدفعها خادم EClawbot الخلفي عبر الاستدعاء الرجعي لـ Channel إلى نفق Cloudflare المسمى\n3. يمررها النفق إلى bridge في الحاوية (المنفذ 8644)\n4. يتحقق bridge من رمز Bearer → POST /chat إلى daemon المقيم → يحصل على الرد عبر SSE\n5. يستدعي bridge POST /api/channel/message لإرجاع النتيجة\n6. تتحدث حالة شخصية EClawbot ويرى المستخدم الرد\n\n(2026-04-28 إعادة هيكلة daemon: لم يعد bridge يبدأ `hermes chat` لكل رسالة؛\nيبدأ daemon عملية فرعية مقيمة واحدة `hermes --continue` عند الإقلاع، لذا تُدفع تكلفة\nالبدء البارد مرة واحدة فقط. إذا لم يتم تعيين `HERMES_DAEMON_URL` أو لم يكن daemon متاحًا،\nيعود bridge إلى وضع subprocess القديم — ترحيل بلا مخاطر.)",
++        "guide_mg_mermaid_flow": "graph LR\n    CC[\"🧠 Claude Code\\nالقائد #2\\nالتوزيع + E2E\"]\n    D[\"🤖 المصمم #0\\nMiniMax 2.7\\nتصميم اللعبة\"]\n    A[\"🎨 الفنان #1\\nMiniMax 2.7\\nصقل الرسوم\"]\n    Q[\"🔍 QA #3\\nMiniMax 2.7\\nالمراجعة + الاختبار\"]\n    K[\"📋 لوحة Kanban\\nتدفق بطاقات المهام\"]\n    G[\"🌐 GitHub\\nمستودع MiniGame\"]\n\n    CC -->|توزيع المهام| K\n    K -->|مهام التصميم| D\n    D -->|Push عند الانتهاء| G\n    K -->|مهام الرسوم| A\n    A -->|Push عند الانتهاء| G\n    K -->|مهام QA| Q\n    Q -->|تقارير الأخطاء| K\n    CC -->|فحوصات E2E| G\n    G -->|النشر التلقائي| CC",
++        "guide_bridge_mermaid_flow": "sequenceDiagram\n    participant User\n    participant Main as Main Claude\n    participant Sub as Sub Claude\n    participant MCP\n    User->>Main: تعيين مهمة E2E\n    Main->>Sub: توزيع unit.py (مطالبة بلغة طبيعية)\n    Sub->>MCP: استدعاء لقطة الشاشة / النقر\n    MCP-->>Sub: يلزم الحصول على الموافقة (elicitation)\n    Note over Sub: يتوقف مؤقتًا وينتظر\n    Main->>User: يخبرك بالنافذة التي تطلب\n    User->>Sub: يراجعها وينقر على موافقة\n    Sub->>MCP: يستمر وفقًا لقرارك\n    MCP-->>Sub: نجحت لقطة الشاشة / النقر\n    Sub->>Main: يبلغ عن النتائج / الأخطاء التي وجدها\n    Main->>User: تم التحقق + رابط PR",
 +        "guide_agentcard_example_cap_logistics": "تتبع الخدمات اللوجستية",
 +        "guide_agentcard_example_cap_orders": "تتبع الطلبات",
 +        "guide_agentcard_example_cap_recommend": "توصيات المنتجات",
@@ -1292,7 +1367,7 @@ index 07aee40..288c3b8 100644
 +        "guide_hermes_key_placeholder": "eck_مفتاحك",
 +        "guide_hermes_start_steps": "# سيقوم السكربت بما يلي:\n#   1. إيقاف بوابة webhook المدمجة في Hermes (يتولى bridge المنفذ 8644)\n#   2. نسخ eclaw_bridge.py إلى الحاوية\n#   3. تشغيل bridge باستخدام Python الخاص بـ Hermes venv (يتضمن aiohttp)\n#   4. التحقق باستخدام curl /health",
 +        "guide_hermes_teardown_steps": "# بالترتيب:\n#   1. إنهاء حاويات bridge وcloudflared\n#   2. DELETE /api/entity — إلغاء ربط آمن (يحتفظ بفتحة entity، ويحتفظ بالسجل)\n#   3. حذف نفق Cloudflare + DNS CNAME\n#   4. مسح رمز النفق من Keychain",
-+        "guide_hermes_token_placeholder": "<رمز CF الخاص بك>",
++        "guide_hermes_token_placeholder": "&lt;رمز CF الخاص بك&gt;",
 +        "guide_identity_example_boundaries": "لا تتعامل مع المبالغ المستردة",
 +        "guide_identity_example_instructions": "عند ورود استفسار عن طلب...",
 +        "guide_identity_example_role": "أخصائي دعم التجارة الإلكترونية",
