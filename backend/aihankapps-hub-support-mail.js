@@ -31,6 +31,7 @@ const STALE_MS = 3 * 3600000;                             // three heartbeats mi
 const KEEP_DAYS = 90, DAY = 86400000;
 const DAILY_MAX = 300;                                    // more than this in a day is a flood: refused, and counted as missed
 const LIST_MAX = 60;
+const MISSED_WINDOW_MS = 60000;                           // a timeout after the hub stored the mail is reported missed just after it arrived
 const SECRET_MIN = 32;
 const SUBJECT_MAX = 300;
 const KNOWN_MAX = 30;                                     // names and addresses to look for, the sender's first
@@ -148,8 +149,17 @@ async function readMail(query, { since, now }) {
         WHERE received_at >= $1 ORDER BY received_at DESC LIMIT ${LIST_MAX + 1}`, [new Date(since)])).rows;
     const seenAt = new Date(state.seen_at).getTime(), stale = now - seenAt > STALE_MS;
     const missedAt = state.missed_at ? new Date(state.missed_at).getTime() : null;
+    // The mail program can time out waiting for the hub's answer after the hub stored the message, and then report it
+    // missed. Exactly as many messages received in the minute before that report are those messages, so nothing is
+    // missing; any other count (none, fewer, or more) is a real gap and stays incomplete.
+    let missedCovered = state.missed === 0;
+    if (!missedCovered && missedAt !== null) {
+        const received = (await query(`SELECT COUNT(*)::int AS n FROM ${TABLE} WHERE received_at >= $1 AND received_at <= $2`,
+            [new Date(missedAt - MISSED_WINDOW_MS), new Date(missedAt)])).rows[0];
+        missedCovered = Boolean(received) && received.n === state.missed;
+    }
     return {
-        connected: true, complete: !stale && state.missed === 0 && rows.length <= LIST_MAX,
+        connected: true, complete: !stale && missedCovered && rows.length <= LIST_MAX,
         extra: { lastSeenAt: seenAt, stale, missed: state.missed, lastMissedAt: missedAt },
         items: rows.slice(0, LIST_MAX).map(r => ({
             id: 'mail-' + r.id, app: r.app, category: r.automatic ? 'mail-auto' : 'mail', at: new Date(r.received_at).getTime(), hasContact: r.has_contact,
@@ -198,4 +208,4 @@ function mount(router, { getPool, isReady = () => true, env = process.env, now =
     router.use('/support-mail', api);
 }
 
-module.exports = { TABLE, STATE_TABLE, BODY_MAX, CLOCK_MS, STALE_MS, DAILY_MAX, LIST_MAX, KEEP_DAYS, sign, readMessage, store, heartbeat, isConnected, readMail, mount };
+module.exports = { TABLE, STATE_TABLE, BODY_MAX, CLOCK_MS, STALE_MS, DAILY_MAX, LIST_MAX, MISSED_WINDOW_MS, KEEP_DAYS, sign, readMessage, store, heartbeat, isConnected, readMail, mount };

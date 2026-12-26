@@ -35,7 +35,7 @@ function fakePool() {
         if (/^CREATE |^BEGIN|^COMMIT|^ROLLBACK|^SET LOCAL/.test(sql)) return { rows: [] };
         if (sql.includes('to_regclass')) return { rows: [{ t: values[0] === mail.STATE_TABLE && pool.state ? values[0] : null }] };
         if (sql.startsWith('SELECT 1 FROM ' + mail.TABLE)) return { rows: pool.rows.filter(r => r.id === values[0]) };
-        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM ' + mail.TABLE)) return { rows: [{ n: pool.rows.filter(r => r.received_at > values[0]).length }] };
+        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM ' + mail.TABLE)) return { rows: [{ n: pool.rows.filter(r => (values.length > 1 ? r.received_at >= values[0] && r.received_at <= values[1] : r.received_at > values[0])).length }] };
         if (sql.startsWith('INSERT INTO ' + mail.TABLE + ' ')) {
             const [id, received_at, app, automatic, has_contact, state, subject, body, attachments, partial, trimmed] = values;
             pool.rows.push({ id, received_at, app, automatic, has_contact, state, subject, body, attachments: JSON.parse(attachments), partial, trimmed });
@@ -462,6 +462,28 @@ describe('once, and honest about gaps', () => {
         await beat({ missed: 2, missedAt: NOW }).expect(200);
         expect((await inbox()).sources.supportMail).toMatchObject({ complete: false, stale: false, missed: 2, lastMissedAt: NOW });
         for (const bad of [{ missed: -1 }, { missed: '1' }, null, { missed: 1, missedAt: 'x' }]) await beat(bad).expect(400);
+    });
+    test('missed reported just after the same number arrived is not a gap; a real gap still is (#1085)', async () => {
+        // receivedAt offsets from the missed report, how many were reported missed, and whether the inbox is complete.
+        const cases = [
+            { received: [-30000], missed: 1, complete: true },                    // stored, then the answer timed out
+            { received: [-mail.MISSED_WINDOW_MS], missed: 1, complete: true },   // exactly a minute before still counts
+            { received: [-20000, -10000], missed: 2, complete: true },           // same number, more than one
+            { received: [], missed: 1, complete: false },                        // really missed: nothing arrived
+            { received: [-10000], missed: 2, complete: false },                  // fewer arrived than reported missed
+            { received: [-20000, -10000], missed: 1, complete: false },          // more arrived: not the same messages
+            { received: [-mail.MISSED_WINDOW_MS - 1], missed: 1, complete: false }, // outside the minute: no offset
+        ];
+        for (const { received, missed, complete } of cases) {
+            const { post, beat, inbox, state } = await setup();
+            for (const [index, offset] of received.entries()) {
+                state.now = NOW + offset;
+                await post(letter({ id: `<msg-1085-${index}@example.com>` })).expect(200);
+            }
+            state.now = NOW;
+            await beat({ missed, missedAt: NOW }).expect(200);
+            expect((await inbox()).sources.supportMail).toMatchObject({ complete, missed, lastMissedAt: NOW });
+        }
     });
     test('the database fails: 503 without quoting it; a flood stops at the daily limit; old mail goes', async () => {
         const { post, pool, log, beat, state } = await setup();
