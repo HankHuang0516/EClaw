@@ -8,7 +8,7 @@
   const SETTLE_MS = 8000;
   const PREFIX = 'app-';
 
-  const topOf = card => Math.round(card.getBoundingClientRect().top);
+  const topOf = card => card.getBoundingClientRect().top;
   const visible = card => {
     const box = card.getBoundingClientRect();
     return box.bottom > 0 && box.top < window.innerHeight;
@@ -20,7 +20,8 @@
   let clicked = null;
   function save() {
     const cards = [...document.querySelectorAll('#appGrid .card[id]')];
-    const card = clicked && clicked.isConnected && visible(clicked) ? clicked : cards.find(visible);
+    const card = clicked && clicked.isConnected && visible(clicked) ? clicked
+      : cards.find(item => visible(item) && topOf(item) >= 0) || cards.find(visible);
     const spot = { y: Math.round(window.scrollY), category: activeCategory, query: searchInput.value, sort: sortSelect.value };
     if (card && spot.y > 0) Object.assign(spot, { id: card.id, top: topOf(card) });
     try { history.replaceState({ ...history.state, portfolio: spot }, ''); } catch { /* 有些瀏覽器會限制次數 */ }
