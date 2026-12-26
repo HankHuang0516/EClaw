@@ -85,6 +85,12 @@
     html += '<h3>申訴</h3>' + ((d.appeals || []).map(function (a) {
       return '<div class="coop-card">申訴 ' + esc(a.id) + '・' + esc(a.memberId) + '・' + esc(a.kind || '') + '・' + esc(a.status) + '</div>';
     }).join('') || '<p class="coop-empty">目前沒有申訴。</p>');
+    html += '<h3>內部檢討（muse-1 各類別動態進度，只給內部看）</h3>' + ((d.internalReview || []).map(function (x) {
+      return '<div class="coop-card"><div><b>' + esc(x.label) + '</b></div>'
+        + '<div class="coop-review-text">' + esc(x.text || '尚未更新。') + '</div>'
+        + '<div class="coop-meta">' + (x.updatedAt ? '更新 ' + esc(String(x.updatedAt).slice(0, 16).replace('T', ' ')) + ' UTC' : '還沒更新過')
+        + '・來源 #' + esc(x.sourceCard) + (x.text ? '・' + [...x.text].length + '/500 字' : '') + '</div></div>';
+    }).join('') || '<p class="coop-empty">尚無內部檢討。</p>');
     html += '<h3>流水帳（每筆一張卡，不橫向捲動）</h3><div class="coop-ledger">' + d.ledger.map(ledgerCard).join('') + '</div>';
     el.innerHTML = html;
     el.querySelectorAll('[data-member]').forEach(function (b) {
@@ -128,7 +134,7 @@
   }
   function load(el) {
     var gen = state.generation;
-    Promise.all([api('/summary'), api('/roster'), api('/ledger'), api('/submissions'), api('/pending')]).then(function (rs) {
+    Promise.all([api('/summary'), api('/roster'), api('/ledger'), api('/submissions'), api('/pending'), api('/internal-review')]).then(function (rs) {
       if (gen !== state.generation) return;
       // 全部來源成功才顯示內容；任一失敗明示不可用，不把未知當零（Dot 必修1）
       if (rs.some(function (r) { return r.status !== 200; })) {
@@ -138,7 +144,7 @@
         render(el); return;
       }
       state.data = { role: rs[0].body.role, summary: rs[0].body.summary,
-        members: rs[1].body.members || [], ledger: rs[2].body.ledger || [],
+        members: rs[1].body.members || [], ledger: rs[2].body.ledger || [], internalReview: rs[5].body.internalReview || [],
         submissions: rs[3].body.submissions || [], appeals: rs[4].body.appeals || [] };
       render(el);
     }).catch(function () {

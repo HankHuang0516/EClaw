@@ -31,3 +31,5 @@
 .coop-rename-form input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line, #ccc); border-radius: 8px; background: var(--surface, #fff); color: inherit; font: inherit; font-size: 16px; }
 .coop-rename-msg { margin: 0; color: #b91c1c; font-weight: 700; }
 .coop-rename-btns { display: flex; gap: 10px; }
+
+.coop-review-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; line-height: 1.6; }

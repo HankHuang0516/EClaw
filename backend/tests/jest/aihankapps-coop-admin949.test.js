@@ -389,3 +389,24 @@ describe('#949 Dot event23702 三反例', () => {
     expect(roster.find(m => m.memberId === 'late').available).toBe(60);
   });
 });
+
+describe('#1113 內部檢討', () => {
+  test('十類齊、每類≤500、超限白話擋下、未授權不能寫、內容不進公開列', async () => {
+    const { svc } = await setup();
+    let r = await call(svc, H, 'GET', '/internal-review');
+    expect(r.status).toBe(200);
+    expect(r.body.internalReview.map(x => x.label)).toEqual(['入社申請','待審貼文','待補三題','待核回饋','申訴','等他回','海巡與私訊邀請','每日短片貼文','主辦人投稿','社群留言巡查']);
+    r = await call(svc, M1, 'POST', '/internal-review', { category: 'join', text: '成員4位，申請已放行。' });
+    expect(r.status).toBe(200);
+    r = await call(svc, H, 'GET', '/internal-review');
+    expect(r.body.internalReview[0]).toMatchObject({ text: '成員4位，申請已放行。', sourceCard: 954, updatedBy: 'muse-1' });
+    expect(r.body.internalReview[0].updatedAt).toBeTruthy();
+    r = await call(svc, M1, 'POST', '/internal-review', { category: 'join', text: '字'.repeat(501) });
+    expect(r.status).toBe(400); expect(r.body.message).toContain('超過 500 字上限');
+    r = await call(svc, MAC, 'POST', '/internal-review', { category: 'join', text: 'x' });
+    expect(r.status).toBe(403);
+    r = await call(svc, null, 'GET', '/internal-review');
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(publicRows)).not.toContain('成員4位');
+  });
+});

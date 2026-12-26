@@ -21,6 +21,15 @@ const accounts = require('./muse-coop/accounts');
 const HEADERS = Object.freeze({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
 const isId = (v) => typeof v === 'string' && v.length > 0;
 const POLICY = Object.freeze({ accumulate: true, stackJoinMonth: false });
+// 看板 #1113 內部檢討：類別固定清單（標籤與來源卡號可公開，進度內容只存後台 world.internalReview）
+const REVIEW_CATEGORIES = Object.freeze([
+  ['join', '入社申請', 954], ['submissions', '待審貼文', 954], ['threeQuestions', '待補三題', 954],
+  ['feedback', '待核回饋', 954], ['appeals', '申訴', 954], ['waiting', '等他回', 954],
+  ['outreach', '海巡與私訊邀請', 971], ['dailyVideo', '每日短片貼文', 974],
+  ['hostPost', '主辦人投稿', 1071], ['communityPatrol', '社群留言巡查', 950],
+].map(([key, label, sourceCard]) => Object.freeze({ key, label, sourceCard })));
+const REVIEW_MAX = 500;
+
 
 function roleOfActor(actor) {
   if (!isId(actor)) return null;
@@ -312,10 +321,41 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
         }
         return ok({ pending, appeals });
       }
+      if (path === '/internal-review') {
+        if (!identity) return deny(identity, 'view_internal_review', 'forbidden');
+        const saved = world.internalReview || {};
+        return ok({ internalReview: REVIEW_CATEGORIES.map(c => {
+          const s = saved[c.key] || {};
+          return { ...c, text: s.text || '', updatedAt: s.updatedAt || null,
+            updatedBy: s.updatedBy || null, sourceCard: s.sourceCard || c.sourceCard };
+        }) });
+      }
       return deny(identity, `GET ${path}`, 'unknown_route');
     }
 
     // POST
+    if (path === '/internal-review') {
+      if (!identity || !['muse-1', 'muse-11', 'hank'].includes(identity.id))
+        return deny(identity, 'write_internal_review', 'forbidden');
+      const cat = REVIEW_CATEGORIES.find(c => c.key === (body && body.category));
+      if (!cat) return { status: 400, headers: HEADERS, body: { success: false,
+        error: 'category_invalid', message: '類別不對，請從清單裡選一類。' } };
+      const text = typeof (body && body.text) === 'string' ? body.text.trim() : '';
+      const len = [...text].length;
+      if (!text) return { status: 400, headers: HEADERS, body: { success: false,
+        error: 'text_required', message: '進度文字不能空白。' } };
+      if (len > REVIEW_MAX) return { status: 400, headers: HEADERS, body: { success: false,
+        error: 'text_too_long', length: len, maxLength: REVIEW_MAX,
+        message: `這一類進度 ${len} 字，超過 ${REVIEW_MAX} 字上限，請刪短一點再存。` } };
+      const sourceCard = Number.isInteger(body.sourceCard) ? body.sourceCard : cat.sourceCard;
+      return mutate(identity, 'write_internal_review', { reason: cat.label, sourceId: `#${sourceCard}` },
+        (coop, world) => {
+          world.internalReview = world.internalReview || {};
+          world.internalReview[cat.key] = { text, sourceCard,
+            updatedAt: new Date(now()).toISOString(), updatedBy: identity.id };
+          return ok({ category: cat.key, length: len });
+        });
+    }
     if (seg[0] === 'feedback' && seg[2] === 'approve') {
       if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role)) return deny(identity, 'approve', 'forbidden');
       const ev = accounts.parseEvidence(body || {});
@@ -729,5 +769,5 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
   return { service, stopEager: () => { if (eagerTimer) clearTimeout(eagerTimer); } };
 }
 
-module.exports = { createCoopAdmin949, leaderboardRows, publicRows, roleOfActor,
+module.exports = { createCoopAdmin949, leaderboardRows, publicRows, roleOfActor, REVIEW_CATEGORIES, REVIEW_MAX,
   identityOfActor, mount, startMonthlyScheduler, POLICY };

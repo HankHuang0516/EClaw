@@ -31,11 +31,11 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     for(const r of er)if(!ids.has(Number(r.entry_id)))mism.push({entryId:Number(r.entry_id),kind:'extra_mirror'});
     if(mism.length)throw new Error('halted: state_entries_mismatch '+JSON.stringify(mism));
   }
-  const emptyWorld=()=>({memberMeta:{},assignments:{},diffReports:[]});
+  const emptyWorld=()=>({memberMeta:{},assignments:{},diffReports:[],internalReview:{}});
   async function loadWorld(client){
     const{rows}=await client.query('SELECT data FROM muse_coop_meta WHERE env=$1',[env]);
     const w=rows[0]?rows[0].data:emptyWorld();
-    return{memberMeta:w.memberMeta||{},assignments:w.assignments||{},diffReports:w.diffReports||[]};
+    return{memberMeta:w.memberMeta||{},assignments:w.assignments||{},diffReports:w.diffReports||[],internalReview:w.internalReview||{}};
   }
   // load／persist（規章 v13 帳號登記）：同一把鎖、同一筆交易裡，先讀這次要用的列給 fn，fn 過了再寫；任何一步失敗整筆退回。
   async function withCoop(actor,action,fn,{reason=null,sourceId=null,load=null,persist=null}={}){
