@@ -1242,10 +1242,10 @@ test('home: in every language the note fits beside the zoom buttons and above th
     const places = [['zh-TW', 'Asia/Taipei'], ['zh-CN', 'Asia/Shanghai'], ['en-GB', 'Europe/London'], ['ja-JP', 'Asia/Tokyo'], ['ko-KR', 'Asia/Seoul'], ['th-TH', 'Asia/Bangkok'], ['vi-VN', 'Asia/Saigon'], ['id-ID', 'Asia/Jakarta']];
     for (const width of [360, 1280]) for (const [locale, timezone] of places) await withElsewhere([], { width, height: 800, locale, timezone, before: () => { state.whole = wholeOf([], 15102); } }, async ({ page }) => {
         await until(async () => { const seen = await note(page); return seen && /15[,.]117/.test(seen[1]); }, `${locale} ${width}: the note`);
-        // All of China on a wide map may also show Vienna: with animals in sight, only the button.
+        // A large country, or a near one, on a wide map may also show Vienna: with animals in sight, only the button.
         await page.waitForTimeout(400);
         const vienna = (await mapView(page)).shows(VIENNA);
-        assert.ok(!vienna || (locale === 'zh-CN' && width === 1280), `${locale} ${width}: Vienna`); assert.equal((await note(page))[0] === '', vienna, `${locale} ${width}: the words`);
+        assert.ok(!vienna || (['zh-CN', 'en-GB'].includes(locale) && width === 1280), `${locale} ${width}: Vienna`); assert.equal((await note(page))[0] === '', vienna, `${locale} ${width}: the words`);
         const boxes = await page.evaluate(() => Object.fromEntries([['note', '#map-notice'], ['go', '#map-notice-go'], ['zoom', '.leaflet-control-zoom'], ['mark', '#report-open-map'], ['frame', '.map-frame']].map(([name, selector]) => { const { left, right, top, bottom } = document.querySelector(selector).getBoundingClientRect(); return [name, { left, right, top, bottom }]; })));
         const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, inside = (a, b) => a.left >= b.left + 6 && a.right <= b.right - 6 && a.top >= b.top + 6 && a.bottom <= b.bottom - 6;
         assert.ok(!meets(boxes.note, boxes.zoom) && !meets(boxes.note, boxes.mark) && inside(boxes.note, boxes.frame) && (vienna || inside(boxes.go, boxes.note)), `${locale} ${width}: ${JSON.stringify(boxes)}`);
