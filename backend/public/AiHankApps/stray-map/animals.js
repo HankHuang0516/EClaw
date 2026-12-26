@@ -27,5 +27,9 @@
     // The photo-card page filters by these kinds; every other type counts as its "other".
     const KIND_OF = { cat: 'CAT', dog: 'DOG', bird: 'BIRD', rabbit: 'RABBIT' };
     for (const list of [COMMON, LAND, WATER]) for (const type of list) if (!Object.hasOwn(ANIMALS, type)) throw Error(`animal type ${type} has no entry`);
-    window.StrayMapAnimals = Object.freeze({ ANIMALS, COMMON, LAND, WATER, STATUSES, CONDITIONS, ANSWERS, RINGS, URGENT: new Set(URGENT), KIND_OF });
+    // A list's photo comes as Flickr's "_q": a 150-pixel square cut out of its middle. That does for a pin on the map; a card is
+    // larger, and an animal at the edge of its photo would lose its head. The whole photo, in the size a card needs.
+    const SQUARE = /^(https:\/\/live\.staticflickr\.com\/\d+\/\d+_[a-f0-9]+)_q\.jpg$/;
+    const wholePhoto = url => String(url).replace(SQUARE, (_, photo) => `${photo}_${window.devicePixelRatio > 1 ? 'z' : 'n'}.jpg`);
+    window.StrayMapAnimals = Object.freeze({ wholePhoto, ANIMALS, COMMON, LAND, WATER, STATUSES, CONDITIONS, ANSWERS, RINGS, URGENT: new Set(URGENT), KIND_OF });
 })();

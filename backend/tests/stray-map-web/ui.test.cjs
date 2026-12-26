@@ -131,6 +131,7 @@ async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'A
             return route.continue();
         }
         if (url.hostname === 'tile.openstreetmap.org') return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL });
+        if (url.origin === FLICKR && brokenPhotos.includes(url.href)) return route.fulfill({ status: 404, body: '' });
         if (url.origin === FLICKR) return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG });
         if (url.origin === MEDIA) {
             if (net.holdPhoto && url.pathname.endsWith(net.holdPhoto.id)) { await net.holdPhoto.until; return route.fulfill({ status: 404, body: '' }); }
@@ -873,6 +874,17 @@ test('list: scrolled to the end it goes on until every animal of the area has be
     await withElsewhere([], { locale: 'de-AT', timezone: 'Europe/Vienna', before: () => { state.whole = () => honestAnswer([near]); state.list = () => listAnswer([near]); } }, async ({ page }) => {
         await page.evaluate(() => window.StrayMapLanguage.setLocale('zh-Hant')); await page.locator('#show-list').click(); await until(async () => await page.locator('#cards-note').isVisible(), 'the end of the area');
         assert.equal(await text(page, '#cards-note'), '以上是這個範圍全部 1 隻。'); await page.locator('#search').fill('狗'); await until(async () => !await page.locator('#cards-note').isVisible(), 'a search');
+    });
+});
+test('list: a card shows the whole photo, not the square cut out of its middle, and the square where there is no other', async () => {
+    const photo = (n, size) => `${FLICKR}/65535/${54000 + n}_0123456789_${size}.jpg`, broken = [photo(2, 'n')];
+    const animals = [1, 2].map(n => markAt(25.05, 121.52 + n / 100, n, { collected: true, sighted: false, notice: false, old: false, photoUrl: photo(n, 'q') }));
+    await withElsewhere([], { width: 1280, height: 800, brokenPhotos: broken, before: () => { state.whole = () => honestAnswer(animals); state.list = () => listAnswer(animals); state.records = animals; } }, async ({ page }) => {
+        await page.locator('#show-list').click();
+        const images = page.locator('#marks-list-grid .card img'), sources = () => images.evaluateAll(list => list.map(img => img.getAttribute('src')).sort());
+        await until(async () => await images.count() === 2 && (await sources())[1] === photo(2, 'q'), 'the square, when the whole one does not come');
+        assert.deepEqual(await sources(), [photo(1, 'n'), photo(2, 'q')]);
+        assert.equal(await images.first().evaluate(img => getComputedStyle(img).objectFit), 'contain');
     });
 });
 test('list: an animal whose photo may show an injury says so where its photo would be, and only its own page has the photo', async () => {

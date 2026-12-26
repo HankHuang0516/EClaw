@@ -123,6 +123,8 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 .region-sheet.rise.open .thumb { animation: rise .3s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
+/* A card shows the whole photo, never an animal without its head. */
+.card .photo img { object-fit: contain; }
 .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 22px; align-items: start; }
 .card-kind { display: block; margin-top: 10px; font-size: 16px; font-weight: 650; line-height: 1.4; }
 .card-region { display: block; margin-top: 2px; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
