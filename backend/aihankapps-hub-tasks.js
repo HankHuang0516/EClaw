@@ -159,7 +159,7 @@ function allowedTransitions(task) {
         // used to list coding here, so checkers (muse-18, muse-25) kept retrying coding.
         verifying: [task.kind === 'code' ? 'coding' : 'claimed', 'awaiting_acceptance', 'blocked', 'cancelled'],
         awaiting_acceptance: ['accepted', 'coding', 'verifying', 'reopened', 'blocked', 'cancelled'],
-        blocked: [task.blocked_from, 'cancelled'].filter(Boolean),
+        blocked: [...new Set([task.blocked_from, task.claimed_by && 'awaiting_acceptance', 'cancelled'])].filter(Boolean),
         accepted: [], cancelled: [],
     };
     return byStatus[task.status] || [];
@@ -365,6 +365,21 @@ function decideTransition(task, actor, input, holder = null) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
     } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
         // No new evidence here: restoring a blocked state is not a new workflow step.
+    } else if (from === 'blocked' && to === 'awaiting_acceptance' && task.claimed_by &&
+        (actor === 'commander' || actor === 'console' || (holder !== null && actor === holder))) {
+        // 12/26 escalate-5795: the Mac took #1151 over while it was blocked (waiting on the Mac) and shipped it, and the
+        // verifier passed every item, yet submitting it was a 409: the seat had to unblock, move to verifying, then submit.
+        // The seat, commander and console submit it in one step, always with proof (merge SHA or what went live).
+        if (!evidence && !mergeSha) {
+            fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: ['evidence'], example: { to, evidence: '已上線：…', mergeSha: '<合併 SHA>' },
+                    hint: '卡住直接轉等驗收要附證據：evidence 寫上線說明，或帶 mergeSha（兩個給一個就可以）' }));
+        }
+        if (mergeSha) next.merge_sha = mergeSha;
+        next.evidence = evidence || note || '已合併：' + mergeSha;
+        if (actor === 'console') {
+            message = notice('console', holder || 'commander', 'info', '工作總站：已附上線證據並轉等驗收，請驗收');
+        } else submitted();
     } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder || (isReviewer && task.reviewer === actor) || maySupervise) && note) {
         next.blocked_from = from;
         // 12/24 escalate-4256: #928 only waited on Hank, but the seat holder could not mark it blocked (409), so it kept
@@ -558,6 +573,10 @@ function decideTransition(task, actor, input, holder = null) {
                 ? { hint: 'claimed 轉審查中限 coder、接手者或值班席位現任並帶 prUrl；驗的人與非參與者不能代轉，請通知接手者掛 PR' }
                 : from === 'blocked' && to === 'blocked'
                     ? { hint: '這張卡已經是卡住。只改在等誰：PATCH /tasks/' + task.id + ' 帶 { waitingOn: "mac"／"hank"／null, reason }；補說明用留言' }
+                : from === 'blocked' && to === 'awaiting_acceptance'
+                    ? { hint: task.claimed_by
+                        ? '卡住直接轉等驗收只限值班席位現任、總指揮和 console，並附 evidence 或 mergeSha；其他人留言附證據，請值班轉'
+                        : '這張卡還沒有人接，不能直接等驗收：先回到待接，有人接手後再交件' }
                 : checkerSendBack
                     ? { hint: '卡還在執行者手上，核對退回不用轉狀態：留言寫清楚缺什麼，執行者補完你再核對；核對通過就直接轉 awaiting_acceptance 並帶 evidence' }
                     : {}));
@@ -567,7 +586,8 @@ function decideTransition(task, actor, input, holder = null) {
         next.blocked_by = null;
         next.waiting_on = null;
     }
-    if (next.status === 'awaiting_acceptance' && from !== 'awaiting_acceptance' && from !== 'blocked') {
+    if (next.status === 'awaiting_acceptance' && from !== 'awaiting_acceptance' &&
+        !(from === 'blocked' && task.blocked_from === 'awaiting_acceptance')) {
         // Record this round's submitter identity (the assignee/coder the guard checks), apart from
         // claimed_by/coder themselves: a later reassign must not let the submitter accept their own card.
         // Restoring from blocked keeps the original submission; it is not a new round.
@@ -882,7 +902,8 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         if (!task) fail('TASK_NOT_FOUND');
         const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
         if (unchanged) return present(task, now(), holder);
-        if (next.status === 'awaiting_acceptance' && !['awaiting_acceptance', 'blocked'].includes(task.status)) {
+        const restored = task.status === 'blocked' && task.blocked_from === 'awaiting_acceptance';
+        if (next.status === 'awaiting_acceptance' && task.status !== 'awaiting_acceptance' && !restored) {
             await requireScreenshots(client, task, next, holder);
         }
         // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:

@@ -879,7 +879,13 @@ function createRouters(options) {
         req.url = '/index.html';
         next();
     });
-    page.get('/:name', (req, res) => {
+    // 12/26 急件 5795: a signed-in muse that is not on duty may not read the seat, commands or duty chat; the page used to ask
+    // anyway and got a 403 every 10 seconds. Tell it up front. Everyone else gets index.html exactly as before.
+    async function outsideChat(req) {
+        const id = passcodeLogin.identityOf(req);
+        return !!id && !['commander', 'console'].includes(id) && id !== await hubCommander.currentHolder(getPool());
+    }
+    page.get('/:name', async (req, res) => {
         const type = Object.prototype.hasOwnProperty.call(PAGE_FILES, req.params.name) ? PAGE_FILES[req.params.name] : null;
         if (!type) return res.status(404).json({ success: false, error: 'Admin hub page not found' });
         let file;
@@ -899,8 +905,13 @@ function createRouters(options) {
             res.removeHeader('Expires');
             if (req.fresh) return res.status(304).end();
         }
-        res.set('Content-Type', type).set('Content-Length', String(file.body.length));
-        return req.method === 'HEAD' ? res.end() : res.end(file.body);
+        let body = file.body;
+        if (req.params.name === 'index.html' && await outsideChat(req)) {
+            body = Buffer.from(body.toString('utf8')
+                .replace('<meta name="hub-page-version"', '<meta name="hub-commander-reader" content="no">\n<meta name="hub-page-version"'));
+        }
+        res.set('Content-Type', type).set('Content-Length', String(body.length));
+        return req.method === 'HEAD' ? res.end() : res.end(body);
     });
     page.use((_req, res) => res.status(404).json({ success: false, error: 'Admin hub page not found' }));
 

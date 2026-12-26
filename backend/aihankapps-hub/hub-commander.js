@@ -105,6 +105,12 @@
   // 失權代號：401／對話 403 時遞增，作廢更早送出、晚到的舊請求（輪詢／送出／編輯），
   // 它們回 200 也不得把已清掉的訊息寫回畫面。
   let chatEpoch = 0;
+  // 這個身分看不看得到席位、指令和值班對話（Hank、總指揮、工作總站、現任值班）。看不到的，伺服器送頁面時就寫在
+  // <meta name="hub-commander-reader" content="no">，一開始就不問，不用先被拒絕一次（12/26 急件 5795）。
+  // 開著頁面時換班：每分鐘那次每小時回報會帶「我是誰、現任是誰」，跟著改。重畫這一頁也記得，所以放在外層。
+  const notReader = document.querySelector && document.querySelector('meta[name="hub-commander-reader"]');
+  let chatReader = !(notReader && notReader.getAttribute('content') === 'no');
+  const READERS_ONLY = '席位、指令和值班對話只有現任值班總指揮和管理者看得到。';
   // Hank #309 (看板 #445): the whole hub page redraws in the background
   // (data refresh / alert change), which remounts this chat. Remember the
   // reader's scroll across remounts at module level: a scrolled-up reader
@@ -641,8 +647,8 @@
       });
       for (const id of [...chatItemCache.keys()]) if (!live.has(id)) chatItemCache.delete(id);
       chatList.replaceChildren(...items);
-      if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
-      chatInput.setAttribute('placeholder', chatHolder === null
+      if (!ordered.length) chatList.append(node('p', 'commander-empty', chatReader ? '還沒有訊息。' : '這個身分看不到值班對話。'));
+      chatInput.setAttribute('placeholder', !chatReader ? '只有現任值班總指揮和管理者可以傳訊息' : chatHolder === null
         ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
       if (force) savedChatScroll = null; // auth loss: forget position too
       if (stick) scrollChatBottom();
@@ -655,8 +661,37 @@
       rememberChatScroll();
       renderHourly();
     }
+    // Chat area lost: drop loaded messages and any open editor at once, board area untouched.
+    // The task popup closes and empties too (on a chat-only 403, just one opened from a chat reference),
+    // and the redraw is forced so no old message stays behind it.
+    function dropChat(chatOnly) {
+      chatMessages.clear();
+      chatSeq = 0;
+      editingId = null;
+      const tasks = window.HubTasks || {}, close = (chatOnly && tasks.closeChatTask) || tasks.closeTask;
+      if (close) close();
+      renderChat(true);
+    }
+    // 這個身分看不到：跟收到 403 一樣清乾淨（草稿、已載入訊息、進行中的請求），之後不再問席位、指令和對話。
+    function leaveChat() {
+      chatReader = false;
+      chatEpoch++;
+      drafts.forbidden('commander');
+      status.textContent = READERS_ONLY;
+      dropChat(true);
+    }
+    // 每小時回報的回答帶著我是誰、現任是誰：接了班就開始問，交了班就停。
+    function checkReader(data) {
+      if (!data.me) return;
+      const reader = ['hank', 'commander', 'console'].includes(data.me) || data.me === data.holder;
+      if (reader === chatReader) return;
+      if (!reader) { leaveChat(); return; }
+      chatReader = true;
+      render();
+      pollChat();
+    }
     async function pollChat() {
-      if (disposed || document.visibilityState !== 'visible') return;
+      if (disposed || !chatReader || document.visibilityState !== 'visible') return;
       // Permission polling continues while editing (handover must be noticed); a successful
       // poll just does not rebuild under the in-progress edit (typed text + focus survive).
       try {
@@ -685,16 +720,8 @@
         else renderHourly();
       } catch (error) {
         if (error && (error.status === 401 || error.status === 403)) {
-          // Chat area lost (401 full clear / 403 area clear already ran in api()):
-          // drop loaded messages and any open editor at once, board area untouched.
-          // The task popup closes and empties too (on a chat-only 403, just one opened from a chat reference),
-          // and the redraw is forced so no old message stays behind it.
-          chatMessages.clear();
-          chatSeq = 0;
-          editingId = null;
-          const tasks = window.HubTasks || {}, close = (error.status === 403 && tasks.closeChatTask) || tasks.closeTask;
-          if (close) close();
-          renderChat(true);
+          // 401 full clear / 403 area clear already ran in api().
+          if (error.status === 403) leaveChat(); else dropChat(false);
         }
       }
     }
@@ -840,6 +867,7 @@
         if (disposed) return;
         hourlyMessage = data.report || null; hourlyError = null; hourlyLoaded = true;
         hourlyFails = 0;
+        checkReader(data);
       } catch (error) {
         if (disposed) return;
         const status = error && error.status;
@@ -855,7 +883,7 @@
       }
       renderHourly();
     }
-    render();
+    if (chatReader) render(); else leaveChat();
     pollHourly();
     pollChat();
     // Poll only while the page is visible; a background tab stays quiet.
