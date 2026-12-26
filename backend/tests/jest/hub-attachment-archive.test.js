@@ -1,7 +1,7 @@
 'use strict';
 // Hub screenshots: 3 days in the database, then on Flickr. Synthetic pictures only.
 const sharp = require('sharp');
-const { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, ARCHIVE_SCHEMA } = require('../../hub-attachment-archive');
+const { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, md5, ARCHIVE_SCHEMA } = require('../../hub-attachment-archive');
 
 const DAY = 86400000;
 const NOW = Date.UTC(2026, 11, 24);
@@ -18,9 +18,18 @@ function fakeDb(rows, { locked = false } = {}) {
             const noClips = sql.includes("mime <> 'video/mp4'"); // only when the real SQL says so
             return { rows: state.rows.filter(r => r.data && r.created_at < cutoff && r.id > afterId && !(noClips && r.mime === 'video/mp4')).sort((a, b) => a.id - b.id).slice(0, 1).map(r => ({ ...r })) };
         }
-        if (sql.includes('SET archive_id = $1')) { Object.assign(state.rows.find(r => r.id === params[3]), { archive_id: params[0], archive_sha256: params[1], archive_mime: params[2] }); return { rowCount: 1 }; }
-        if (sql.includes('SET archive_id = NULL')) { Object.assign(state.rows.find(r => r.id === params[0]), { archive_id: null, archive_sha256: null, archive_mime: null }); return { rowCount: 1 }; }
-        if (sql.includes('SET data = NULL')) { const r = state.rows.find(x => x.id === params[1]); if (r.archive_id) Object.assign(r, { data: null, archived_at: params[0] }); return { rowCount: 1 }; }
+        if (sql.includes('SET archive_id = $1')) {
+            const r = state.rows.find(x => x.id === params[3]);
+            if (sql.includes('md5(data) = $5') && !(r.data && md5(r.data) === params[4])) return { rowCount: 0 };
+            Object.assign(r, { archive_id: params[0], archive_sha256: params[1], archive_mime: params[2] }); return { rowCount: 1 };
+        }
+        if (sql.includes('SET archive_id = NULL')) { Object.assign(state.rows.find(r => r.id === params[0] && r.archive_id === params[1]) || {}, { archive_id: null, archive_sha256: null, archive_mime: null }); return { rowCount: 1 }; }
+        if (sql.includes('SET data = NULL')) {
+            const r = state.rows.find(x => x.id === params[1] && x.archive_id && (!sql.includes('archive_id = $3') || x.archive_id === params[2]));
+            if (!r) return { rowCount: 0 };
+            Object.assign(r, { data: null, archived_at: params[0] }); return { rowCount: 1 };
+        }
+        if (sql.includes('array_append(replaced_archive_ids')) { const r = state.rows.find(x => x.id === params[1]); r.replaced_archive_ids = [...(r.replaced_archive_ids || []), params[0]]; return { rowCount: 1 }; }
         throw new Error('unexpected SQL: ' + sql);
     };
     return { state, connect: async () => ({ query, release: () => { state.released++; } }) };
@@ -81,6 +90,27 @@ test('a restart between upload and verification does not upload twice', async ()
     expect(db.state.rows[0]).toMatchObject({ archive_id: '1000' }); expect(db.state.rows[0].data).toBe(data);
     expect(await run(db, f)).toMatchObject({ moved: 1 });
     expect(f.uploads).toHaveLength(1);
+});
+
+// 2026-12-26: a picture can be exchanged on its card at any moment, also while this job is working on it.
+test('a picture exchanged while it is being moved is never overwritten by the old one; the next round moves the new one', async () => {
+    const before = await picture('#ff8800'), after = await picture('#336699');
+    const exchange = row => {
+        if (row.archive_id) row.replaced_archive_ids = [...(row.replaced_archive_ids || []), row.archive_id];
+        Object.assign(row, { data: after, size: after.length, archive_id: null, archive_sha256: null, archive_mime: null, archived_at: null });
+    };
+    for (const step of ['during the upload', 'during the check']) {
+        const db = fakeDb([{ id: 5, mime: 'image/webp', size: before.length, data: before, created_at: new Date(NOW - 5 * DAY) }]), f = fakeFlickr();
+        let once = true;
+        const hook = (name, work) => async (...args) => { const out = await work(...args); if (once && step === name) { once = false; exchange(db.state.rows[0]); } return out; };
+        const g = { ...f, uploadPrivate: hook('during the upload', f.uploadPrivate) };
+        expect(await run(db, g, { fetchImpl: hook('during the check', f.fetchImpl) })).toMatchObject({ moved: 0, failed: 1 });
+        expect(db.state.rows[0]).toMatchObject({ data: after, archive_id: null, replaced_archive_ids: ['1000'] }); // the old copy is on record
+        expect(await run(db, f)).toMatchObject({ moved: 1, failed: 0 });
+        expect(db.state.rows[0]).toMatchObject({ data: null, archive_id: '1001' });
+        const back = await readArchived(db.state.rows[0], { flickr: f, fetchImpl: f.fetchImpl });
+        expect((await compareBlocks(back, after, sharp)).same).toBe(true);
+    }
 });
 
 test('Flickr down: stops after 5 failures in a row, nothing leaves the database', async () => {

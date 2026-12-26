@@ -78,9 +78,9 @@ function fakeHub({ tasks, attachments, sizeBytes = 810, relationBytes = null, no
             return { rows };
         }
         if (sql.startsWith('UPDATE aihankapps_hub_task_attachments')) {
-            const [filename, mime, size, data, id] = params;
+            const [filename, mime, size, data, id, hash] = params;
             const row = state.attachments.find(a => a.id === id);
-            if (!row) return { rowCount: 0 };
+            if (!row || (sql.includes('md5(data) = $6') && require('crypto').createHash('md5').update(row.data).digest('hex') !== hash)) return { rowCount: 0 };
             Object.assign(row, { filename, mime, size, data });
             state.order.push(`update:${id}`);
             return { rowCount: 1 };
@@ -152,6 +152,21 @@ describe('convertClosedTaskAttachments (#888)', () => {
         expect(open).toMatchObject({ filename: 'open.png', mime: 'image/png', size: 1000 });
         const converted = hub.state.attachments.find(a => a.id === 1);
         expect(converted).toMatchObject({ filename: 's0.webp', mime: 'image/webp', size: 100 });
+    });
+
+    test('a picture exchanged on its card while it is being converted is left alone', async () => {
+        const hub = fakeHub({ tasks: [{ id: 1, status: 'accepted', closed_at: new Date(0) }],
+            attachments: [{ id: 1, task_id: 1, filename: 'a.png', mime: 'image/png', size: 1000, data: Buffer.alloc(1000), created_at: new Date(0) }] });
+        const next = Buffer.alloc(900, 7);
+        const result = await convertClosedTaskAttachments({ query: async (sql, params) => {
+            const res = await hub.query(sql, params);
+            return res.rows ? { rows: res.rows.map(r => ({ ...r })) } : res; // rows are copies, like from a database
+        } }, { pauseMs: 0, compressAttachment: async input => {
+            Object.assign(hub.state.attachments[0], { filename: 'b.png', size: 900, data: next });
+            return { filename: 'a.webp', mime: 'image/webp', data: Buffer.alloc(100) };
+        } });
+        expect(result).toMatchObject({ converted: 0, failed: 1 });
+        expect(hub.state.attachments[0]).toMatchObject({ filename: 'b.png', mime: 'image/png', data: next });
     });
 
     test('a round cut short by a restart continues next time; a finished round waits 24h', async () => {

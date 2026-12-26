@@ -1339,6 +1339,45 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
     });
 }
 
+// 看板附件換圖（2026-12-26）: a picture on a card can be exchanged for a new one; its id and address stay, so every link
+// to it shows the new picture. Whoever uploaded it, the seat holder and the supervisors may do it, also on a closed card.
+// The per-card limits are not checked: no picture is added. The old bytes are gone at once; a copy already on Flickr is
+// unlinked and its id kept in replaced_archive_ids, because this server may upload there but not delete.
+const REPLACE_REASON_MAX = 500;
+const replaceNote = (attachmentId, reason) => '附件 #' + attachmentId + ' 換成遮好的圖（' + reason + '）';
+async function replaceAttachment(pool, id, attachmentId, actor, upload, holder = null) {
+    if (!isMuse(actor) && !['dot', 'commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        const row = (await client.query(`SELECT id, task_id, filename, mime, size, data, uploaded_by, created_at, archive_id, removed_at
+            FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 AND id = $2 FOR UPDATE`, [id, attachmentId])).rows[0];
+        if (!row) fail('TASK_NOT_FOUND');
+        if (actor !== row.uploaded_by && actor !== holder && !['commander', 'console', 'admin'].includes(actor)) {
+            fail('TASK_FORBIDDEN', { reason: 'not_the_uploader', uploadedBy: row.uploaded_by,
+                hint: '只有上傳這張圖的人、值班席位和總指揮可以換。請上傳的人換，或留言請值班處理。' });
+        }
+        if (row.mime === video.VIDEO_MIME || upload.mime === video.VIDEO_MIME) {
+            fail('TASK_ATTACHMENT_TYPE', { reason: 'video_not_replaceable', hint: '只能用圖片換圖片，影片不能換。' });
+        }
+        if (row.removed_at || (!row.data && !row.archive_id)) fail('TASK_ATTACHMENT_EXPIRED');
+        const reason = safeText(upload.reason, { required: true, max: REPLACE_REASON_MAX, field: 'reason' });
+        const input = await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
+        // A reply that broke off is sent again: the picture is already there, so no second entry in the history.
+        if (row.data && input.filename === row.filename && input.data.equals(Buffer.from(row.data))) {
+            return { ...presentAttachment(row), unchanged: true };
+        }
+        const updated = (await client.query(`UPDATE ${ATTACHMENT_TABLE} SET filename = $2, mime = $3, size = $4, data = $5,
+            replaced_archive_ids = CASE WHEN archive_id IS NULL THEN replaced_archive_ids ELSE array_append(replaced_archive_ids, archive_id) END,
+            archive_id = NULL, archive_sha256 = NULL, archive_mime = NULL, archived_at = NULL
+            WHERE id = $1 RETURNING id, task_id, filename, mime, size, uploaded_by, created_at`,
+        [attachmentId, input.filename, input.mime, input.data.length, input.data])).rows[0];
+        await record(client, id, actor, task.status, task.status, replaceNote(attachmentId, reason));
+        return presentAttachment(updated);
+    });
+}
+
 // The list keeps every clip ever handed in (removedAt marks the cleared ones); a card's detail, which is read
 // far more often, leaves the cleared ones out.
 async function listAttachments(pool, id, { clearedVideos = true } = {}) {
@@ -1504,8 +1543,9 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         return next();
     }));
     api.use(guard(async (req, res, next) => {
-        const attachment = req.method === 'POST' && /^\/\d+\/attachments$/.test(req.path);
-        const isVideo = attachment && mimeOf(req) === video.VIDEO_MIME;
+        const replacing = req.method === 'POST' && /^\/\d+\/attachments\/\d+\/replace$/.test(req.path); // pictures only
+        const attachment = replacing || (req.method === 'POST' && /^\/\d+\/attachments$/.test(req.path));
+        const isVideo = attachment && !replacing && mimeOf(req) === video.VIDEO_MIME;
         if (isVideo && !await enterUpload(res)) {
             if (res.destroyed) return undefined;
             res.set('Retry-After', '60');
@@ -1542,6 +1582,13 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
             mime: mimeOf(req),
             data: req.body,
         }, now, await getHolder()) })));
+    api.post('/:id/attachments/:attachmentId/replace', guard(async (req, res) => res.json({ success: true,
+        attachment: await replaceAttachment(getPool(), taskId(req.params.id), taskId(req.params.attachmentId), req.taskActor, {
+            filename: req.query.filename,
+            reason: req.query.reason,
+            mime: mimeOf(req),
+            data: req.body,
+        }, await getHolder()) })));
     api.get('/:id/attachments', guard(async (req, res) => res.json({ success: true,
         attachments: await listAttachments(getPool(), taskId(req.params.id)) })));
     api.get('/:id/attachments/:attachmentId', guard(async (req, res) => {

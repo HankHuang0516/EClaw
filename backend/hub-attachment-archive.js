@@ -15,6 +15,9 @@ const crypto = require('crypto');
 //   data set, archive_id set       -> uploaded, not yet verified
 //   data NULL, archive_id set      -> on Flickr only
 //   data NULL, removed_at set      -> past its 90 days, removed
+// A picture can be exchanged on its card at any moment (aihankapps-hub-tasks.js replaceAttachment). That empties
+// archive_id and keeps the old one in replaced_archive_ids, copies nobody links to any more. So every write below
+// also checks that the row still holds what this round read; an exchanged picture is moved by the next round.
 // Clips (video/mp4, 2026-12-24) are not pictures: the mover never touches them, and after the same 3 days
 // expireOldVideos clears their bytes for good, keeping the row as the record of who handed in what.
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
@@ -33,6 +36,7 @@ const ARCHIVE_SCHEMA = [
     `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS archive_mime TEXT`,
     `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`,
     `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ`,
+    `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS replaced_archive_ids TEXT[] NOT NULL DEFAULT '{}'`,
     `DO $$ BEGIN
         IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = '${ATTACHMENT_TABLE}'
             AND column_name = 'data' AND is_nullable = 'NO') THEN
@@ -44,6 +48,8 @@ const ARCHIVE_SCHEMA = [
 const archiveTitle = id => 'hub-att-' + Number(id);
 
 const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
+// Same value as md5(data) in the database: "is this still the picture I read?"
+const md5 = data => crypto.createHash('md5').update(data).digest('hex');
 
 // Flickr accepts JPEG, PNG and GIF but not WebP ("Filetype was not recognised").
 async function toFlickrImage(mime, data, sharp) {
@@ -123,17 +129,23 @@ async function archiveOldAttachments(pool, {
                     photoId = up.photoId;
                     sent = sha256(image.data);
                     // Recorded before verifying: a restart here must not upload a second copy.
-                    await client.query(`UPDATE ${ATTACHMENT_TABLE} SET archive_id = $1, archive_sha256 = $2, archive_mime = $3 WHERE id = $4`,
-                        [photoId, sent, up.mime, row.id]);
+                    const linked = await client.query(`UPDATE ${ATTACHMENT_TABLE} SET archive_id = $1, archive_sha256 = $2, archive_mime = $3
+                        WHERE id = $4 AND md5(data) = $5`, [photoId, sent, up.mime, row.id, md5(original)]);
+                    if (!linked.rowCount) {
+                        await client.query(`UPDATE ${ATTACHMENT_TABLE} SET replaced_archive_ids = array_append(replaced_archive_ids, $1::text) WHERE id = $2`,
+                            [photoId, row.id]);
+                        throw new Error('picture changed meanwhile');
+                    }
                 }
                 const back = await download(await flickr.originalUrl(photoId), fetchImpl);
                 if (sha256(back) !== sent) {
                     // Forget the bad copy so the next run uploads again; the original stays.
-                    await client.query(`UPDATE ${ATTACHMENT_TABLE} SET archive_id = NULL, archive_sha256 = NULL, archive_mime = NULL WHERE id = $1`, [row.id]);
+                    await client.query(`UPDATE ${ATTACHMENT_TABLE} SET archive_id = NULL, archive_sha256 = NULL, archive_mime = NULL WHERE id = $1 AND archive_id = $2`, [row.id, photoId]);
                     throw new Error('copy differs');
                 }
-                await client.query(`UPDATE ${ATTACHMENT_TABLE} SET data = NULL, archived_at = $1 WHERE id = $2 AND archive_id IS NOT NULL`,
-                    [new Date(now), row.id]);
+                const cleared = await client.query(`UPDATE ${ATTACHMENT_TABLE} SET data = NULL, archived_at = $1 WHERE id = $2 AND archive_id = $3`,
+                    [new Date(now), row.id, photoId]);
+                if (!cleared.rowCount) throw new Error('picture changed meanwhile');
                 result.moved++;
                 result.bytes += Number(row.size);
                 streak = 0;
@@ -206,5 +218,5 @@ function startArchiver(pool, flickr, {
     return { tick, timers };
 }
 
-module.exports = { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, archiveTitle,
+module.exports = { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, md5, archiveTitle,
     ARCHIVE_SCHEMA, ATTACHMENT_TABLE, KEEP_IN_DB_DAYS, VIDEO_MIME, TAG };
