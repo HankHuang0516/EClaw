@@ -249,6 +249,10 @@
     // 失權清除：關閉任務卡視窗並清空內容，任務詳情不留在隱藏的 dialog 裡；
     // detailSeq 遞增作廢進行中的詳情請求，晚到的舊回應不會把內容寫回。
     const closeTask=()=>{ ++detailSeq; if(dialog.open) dialog.close(); dialog.replaceChildren(); };
+    // 從對話引用開的卡：讀不到對話時跟著關。從看板或 #tasks-N 開的是看板自己的權限，不受影響
+    //（12/26 #1151：非值班的 muse 讀不到對話，卡片一打開就被對話輪詢關掉）。
+    let fromChat=false;
+    const closeChatTask=()=>{ if(fromChat) closeTask(); };
     const offClear=drafts.onClear ? drafts.onClear(closeTask) : null;
     const schedule=node('section','task-schedule'); schedule.setAttribute('aria-label','排程任務');
     // #881 統一管理：排程區由 routine 旗標推導（未結案例行卡），不再寫死清單；
@@ -548,6 +552,7 @@
 
     async function showDetail(id,target,readOnly=false) {
       const seq=++detailSeq, body=shell('任務 #'+id,target);
+      fromChat=readOnly;
       body.append(node('p','','正在讀取任務…'));
       try {
         const data=await api('/'+encodeURIComponent(id));
@@ -690,10 +695,11 @@
     }
     window.HubTasks.isTaskOpen=()=>dialog.open;
     window.HubTasks.closeTask=closeTask;
+    window.HubTasks.closeChatTask=closeChatTask;
     // 新增任務選的照片，視窗關掉還留著（#243）；中樞改版要重新整理前先問這裡，有照片就等。
     window.HubTasks.hasPhotos=()=>!!createPhoto&&(createPhoto.processing()||createPhoto.ready().length>0||createPhoto.failed().length>0);
     return ()=>{controller.abort();if(offClear) offClear();if(disposeCommander) disposeCommander();closeTask();
-      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;delete window.HubTasks.closeTask;delete window.HubTasks.hasPhotos;}};
+      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;delete window.HubTasks.closeTask;delete window.HubTasks.closeChatTask;delete window.HubTasks.hasPhotos;}};
   }
 
   window.HubTasks={mount};
