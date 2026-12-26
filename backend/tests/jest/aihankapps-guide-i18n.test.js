@@ -183,6 +183,9 @@ test('App 畫面只有中文的兩頁，每種語言都先講清楚；紙上彈�
         }
         expect(text('paper-flick-soldiers').filter(value => value.includes('English support information is at the end'))).toEqual([]);
     }
+    const text = guide => fs.readFileSync(path.join(root, `guides/${guide}/index.html`), 'utf8');
+    expect(text('piggy-growth').replace(/<[^>]+>/g, '')).toContain('確認時不用輸入密碼，請家長自己按。');
+    expect(text('paper-flick-soldiers')).toContain('點圖可以放大看。');
     expect(readDictionary(path.join(root, 'guides/timehut/i18n/en.js'))['把成長，慢慢收好。']).toBe('Every stage of growing up, kept in one place.');
 });
 

@@ -105,6 +105,14 @@ test('按瀏覽器的上一頁停在原位置，比網址上的代號優先；�
     expect(read('index.html')).toContain('if (categories.includes(kept.category)) activeCategory = kept.category;');
 });
 
+test('網址壞掉（#app-%）當成沒有指定卡片，記位置的功能照常', () => {
+    const now = page({ hash: '#app-%' });
+    expect(now.world.y).toBe(0);
+    now.world.y = 700;
+    now.emit('pagehide');
+    expect(now.history.state.portfolio).toMatchObject({ y: 700 });
+});
+
 test('訪客一動手就不再幫他捲', () => {
     const now = page({ hash: '#app-two' });
     now.emit('wheel');
