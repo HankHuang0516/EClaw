@@ -841,7 +841,7 @@
         const facts = h('dl', { class: 'mark-facts' },
             ...[[T.t('statusLabel'), statusText(animal)], [T.t('conditionLabel'), conditionText(animal)],
                 [T.t('earTippedLabel'), ear === 'unknown' ? '' : T.t(ANSWERS[ear])], [T.t('sterilizedLabel'), sterile === 'unknown' ? '' : T.t(ANSWERS[sterile])],   // nobody knows: nothing to say
-                [T.t('sightingsLabel'), seenBySomebody(animal) ? number(Number(animal.sightingsCount) || 0) : ''], [T.t('reporterLabel'), personName(animal.reporterName)]]
+                [T.t('sightingsLabel'), seenBySomebody(animal) ? number(Number(animal.sightingsCount) || 0) : ''], ...[animal.collected === true ? [T.t('sourceLabel'), T.t(animal.notice ? 'sourceWebNotice' : 'sourceWebPost')] : [T.t('reporterLabel'), personName(animal.reporterName)]]]
                 .filter(([, value]) => value).map(([term, value]) => h('div', {}, h('dt', { text: term }), h('dd', { text: value }))));
         renderSaw();
         deleteButton.textContent = `🗑️ ${T.t('deleteMyAnimal')}`; deleteButton.disabled = deleteBusy;

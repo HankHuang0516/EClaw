@@ -344,13 +344,15 @@
     // server is still counting, the photo cards that are not on screen. It never puts a number on what it could not
     // read, says "or more" when the source sent only the newest of a longer list, and names no country for the marked
     // animals: they come with a spot, not with a country.
+    // Until the first answer has come there is no count (null): the photo cards alone would look like all there is.
     let lastCounts = null, lastListCounts = null;
     function countParts() {
         const cards = [filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : T.t('photosCount', { count: countText(items.length) })];
         const list = mode === 'list' ? window.StrayMapList?.state() : null;
         if (list?.phase === 'loading' && lastListCounts && !list.late) return lastListCounts;   // for the moment until this question is answered
         // No number for what is not known; that it cannot be read, the list says itself.
-        if (list?.phase === 'loading' || list?.phase === 'failed') return [...(filtered.length ? [T.t('photosCount', { count: countText(filtered.length) })] : []), ...(list.phase === 'loading' ? [T.t('loading')] : [])];
+        if (list?.phase === 'loading') return null;
+        if (list?.phase === 'failed') return filtered.length ? [T.t('photosCount', { count: countText(filtered.length) })] : [];
         if (list?.known) {
             const parts = [];
             if ((list.reading || list.partial) && !list.total) parts.push(T.t('gathering'));   // none found so far is not none; some are at least that many
@@ -361,8 +363,10 @@
             return lastListCounts = parts;
         }
         const marks = map && mode === 'map' ? window.StrayMapMarks?.inView() : null;
-        if (!marks || marks.state === 'failed') return cards;
-        if (marks.state === 'loading') return lastCounts || cards;   // for the moment until the answer for this view comes
+        if (mode === 'map' && !map && mapState !== 'failed') return lastCounts;   // the map itself is still on its way
+        if (!marks) return cards;
+        if (marks.state === 'failed') return lastCounts = cards;
+        if (marks.state === 'loading') return lastCounts;   // for the moment until the answer for this view comes
         const total = marks.world === null ? null : marks.world + filtered.length - map.unplacedCount();
         const rest = map.cardsOffScreen(), here = filtered.length - map.unplacedCount() - rest.length + marks.count;
         const parts = [];
@@ -379,17 +383,18 @@
     const connectionText = () => navigator.onLine ? T.t('connectionLost', { time: clock(failureAt) }) : T.t('offline');
     const unknownList = () => Boolean(failureAt) && items.length === 0;
     let slow = false;   // the first answer has not come for some seconds: the page says why nothing is there yet
-    setTimeout(() => { slow = true; if (!lastUpdated && !failureAt) try { renderStatus(); } catch (error) { console.error(error); } }, SLOW_MS);
+    setTimeout(() => { slow = true; if (!failureAt) try { renderStatus(); } catch (error) { console.error(error); } }, SLOW_MS);
     function renderStatus() {
         const parts = [], spoken = [];
         const say = (text, aloud = true) => { parts.push(text); if (aloud) spoken.push(text); };
         // With the connection down and every card past its time, the page does not know the count: it says so by saying nothing.
-        if (lastUpdated && !unknownList()) for (const part of countParts()) say(part);
+        const counts = lastUpdated && !unknownList() ? countParts() : [];
+        for (const part of counts || []) say(part);
         if (failureAt) say(connectionText());
-        else if (lastUpdated) {
+        else if (lastUpdated && counts) {
             say(T.t('updated', { time: clock(lastUpdated) }), false);   // the clock changes every minute; not worth reading aloud
             if (cursor) say(T.t(reading && pagesLoaded < wantedPages() ? 'loadingMore' : 'moreHint'));
-        } else say(T.t(slow ? 'slowConnection' : 'loading'));
+        } else say(T.t(slow && !lastCounts && !lastListCounts ? 'slowConnection' : 'loading'));
         if (mapState === 'failed') say(T.t('mapNoMap'));
         // Each part stays in one piece where it fits, so a narrow screen breaks the line between parts.
         const line = parts.join(' · ');
