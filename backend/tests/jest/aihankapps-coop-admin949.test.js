@@ -392,7 +392,7 @@ describe('#949 Dot event23702 三反例', () => {
 
 describe('#1113 內部檢討', () => {
   test('十類齊、每類≤500、超限白話擋下、未授權不能寫、內容不進公開列', async () => {
-    const { svc } = await setup();
+    const { svc, store } = await setup();
     let r = await call(svc, H, 'GET', '/internal-review');
     expect(r.status).toBe(200);
     expect(r.body.internalReview.map(x => x.label)).toEqual(['入社申請','待審貼文','待補三題','待核回饋','申訴','等他回','海巡與私訊邀請','每日短片貼文','主辦人投稿','社群留言巡查']);
@@ -407,7 +407,8 @@ describe('#1113 內部檢討', () => {
     expect(r.status).toBe(403);
     r = await call(svc, null, 'GET', '/internal-review');
     expect(r.status).toBe(403);
-    expect(JSON.stringify(publicRows)).not.toContain('成員4位');
+    const { coop, world } = await store.readCoop();
+    expect(JSON.stringify(publicRows(coop, world.memberMeta))).not.toContain('成員4位');
   });
   test('前端：台北時間、標題白話、沒寫過寫還沒有進度', () => {
     const js = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-coop-admin.js'), 'utf8');
