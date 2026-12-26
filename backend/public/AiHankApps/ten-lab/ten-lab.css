@@ -24,7 +24,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .cell{aspect-ratio:1;border:2px solid #d7e6ef;border-radius:14px;display:grid;place-items:center;background:#fff;min-width:0}
 .cell.empty{border:3px solid #ffb020;color:#ffb020;font-size:20px;font-weight:900}
 .cell.flash{animation:flash .55s 3}
-@keyframes flash{50%{background:#ffe1a8;border-color:#ff8a00}}
+@keyframes flash{50%{background:#ffe1a8;border-color:#ff8a00;box-shadow:0 0 0 4px #ff8a00}}/* 圓點幾乎蓋滿格子，外面加一圈才看得出來 */
 .dot{width:72%;aspect-ratio:1;border-radius:50%;border:0;padding:0;flex:none;position:relative}
 .dot::after{content:"";position:absolute;left:22%;top:16%;width:26%;height:20%;border-radius:50%;background:rgba(255,255,255,.75)}
 .cell .dot{min-width:0;min-height:0}
@@ -78,7 +78,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .trayHint{margin:0;color:#8a97a5;font-size:16px;font-weight:700;text-align:right;order:-1}
 .formula{margin-top:10px;padding:8px 14px 10px;text-align:center;background:#eaf4fd;border-color:#cfe6f8}
 .formulaMain{font-size:32px;font-weight:900;letter-spacing:2px}
-.formulaSub{font-size:15px;color:#6b7a89;font-weight:700}
+.formulaSub{font-size:15px;color:#6b7a89;font-weight:700;word-break:keep-all;text-wrap:balance}
 .actions{display:flex;gap:14px;margin-top:14px}
 .actions button{flex:1;border-radius:999px;font-size:22px;min-height:62px;color:#fff}
 .listenBtn{background:linear-gradient(180deg,#3aa7ec,#1b82d6);box-shadow:0 4px 0 #12619e}
@@ -91,7 +91,8 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .doneFrameCard .frame{max-width:400px;margin:0 auto}
 .tenOnes{text-align:center;color:#18a862;font-weight:900;font-size:19px;margin:8px 0 0}
 .arrowRow{display:flex;align-items:center;gap:6px;margin:8px 26px 0;color:#25b96b}
-.arrowDots{flex:0 0 90px;height:14px;background:radial-gradient(circle at 6px 10px,#5fd598 5px,transparent 6px) 0 0/26px 14px repeat-x}
+.arrowDots{flex:0 0 90px;height:14px;background:radial-gradient(circle at 6px 7px,#5fd598 5px,transparent 6px) 0 0/26px 14px repeat-x}
+.arrowRow[hidden]{display:none}.arrowRow[hidden]+.doneSub{margin-top:12px}
 .arrowLine{flex:1;height:5px;border-radius:3px;background:#25b96b}
 .arrowHead{font-size:24px;line-height:1}
 .doneSub{text-align:center;color:#7a5fc0;font-size:21px;font-weight:900;margin:4px 0 10px}
@@ -106,7 +107,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 @keyframes fly{0%{transform:translate(90px,-70px) scale(.45);opacity:0}100%{transform:none;opacity:1}}
 .onesRest{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;min-height:110px;align-content:center}
 .onesRest .dot{flex:0 1 calc(25% - 6px);max-width:46px;height:auto;min-width:0;min-height:0;box-shadow:0 3px 6px rgba(180,100,0,.25)}
-.doneEq{text-align:center;font-size:31px;font-weight:900;margin:10px 0 2px;letter-spacing:1px}
+.doneEq{text-align:center;font-size:min(31px,7.7vw);font-weight:900;margin:10px 0 2px;letter-spacing:1px}
 .doneEq.asking{font-size:42px;letter-spacing:2px;line-height:1.1}
 .askText{text-align:center;color:#7a5fc0;font-size:18px;font-weight:800;line-height:1.3;min-height:24px;margin:2px 0 0}
 .choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
@@ -148,7 +149,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
  .tenOnes{margin-top:6px;font-size:17px}
  .arrowRow{margin-top:5px}.doneSub{font-size:19px;margin:2px 0 8px}
  .placeBox{min-height:140px}.bar{height:94px}.onesRest{min-height:94px}
- .doneEq{font-size:27px;margin-top:8px}.doneEq.asking{font-size:36px}
+ .doneEq{font-size:min(27px,7.7vw);margin-top:8px}.doneEq.asking{font-size:36px}
  .choices{margin-top:8px}.choice{min-height:60px;font-size:32px}
 }
 @media(min-width:900px){.app{max-width:620px;padding-top:28px;padding-bottom:16px}}
@@ -165,3 +166,6 @@ button.dot{cursor:pointer}
 .tray .dot.stay{cursor:default}
 @media(max-height:700px){.op{min-height:56px;font-size:19px}.demo .frame{max-width:240px}.level{min-height:70px}}
 #frame .dot{width:88%}
+/* 窄畫面：減法的算式固定分兩行，第二行從「=」開始；矮的手機把先放著的個位縮小（不能點），8 顆排一行，提示鈕才不會被擠出去 */
+@media(max-width:599px){.formulaMain,.doneEq{white-space:pre-line}.formulaMain{font-size:min(32px,8vw)}}
+@media(max-width:599px) and (max-height:700px){.formulaMain{font-size:27px;line-height:1.25}.formula{margin-top:8px;padding:6px 14px 8px}.tray .dot.stay{width:33px;height:33px;min-width:33px;min-height:33px}}
