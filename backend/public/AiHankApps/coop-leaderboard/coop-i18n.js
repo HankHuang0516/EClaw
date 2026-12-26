@@ -31,6 +31,12 @@
      demand only; zh-Hant readers download none. */
   var SCRIPT_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
   var DICT_BASE = SCRIPT_SRC.replace(/coop-i18n\.js(\?.*)?$/, 'i18n/');
+  /* A page with its own texts (the app introductions) names its dictionary:
+     <script src="…/coop-i18n.js" data-dict="i18n/{lang}.js?v=1">, relative to the page. */
+  var PAGE_DICT = (typeof document !== 'undefined' && document.currentScript && document.currentScript.dataset &&
+    document.currentScript.dataset.dict) || '';
+  /* Pages under /AiHankApps/ that follow the reader's language. */
+  var TRANSLATED = /^\/AiHankApps\/(coop-leaderboard\/(rules\/)?|guides\/(stray-map)\/)?$/;
   function dicts() { return window.COOP_I18N_DICT || (window.COOP_I18N_DICT = {}); }
   function spellDicts() { return window.COOP_I18N_SPELLS || (window.COOP_I18N_SPELLS = {}); }
 
@@ -52,7 +58,7 @@
       waiters.forEach(function (fn) { fn(ok && !!dicts()[code]); });
     }
     var script = document.createElement('script');
-    script.src = DICT_BASE + code + '.js?v=1226d';
+    script.src = PAGE_DICT ? PAGE_DICT.replace('{lang}', code) : DICT_BASE + code + '.js?v=1226f';
     script.onload = function () { finish(true); };
     script.onerror = function () { finish(false); };
     setTimeout(function () { finish(false); }, 6000);
@@ -109,11 +115,21 @@
 
   function dict() { return dicts()[current] || null; }
 
+  /* Version numbers change with every release, so a sentence that carries them is
+     kept once with {v} in their place and gets the numbers from the page. */
+  function find(d, zh) {
+    var key = norm(zh);
+    if (typeof d[key] === 'string') return d[key];
+    var versions = key.match(/\d+(?:\.\d+)+/g);
+    if (!versions) return null;
+    var hit = d[key.replace(/\d+(?:\.\d+)+/g, '{v}')];
+    return typeof hit === 'string' ? hit.replace(/\{v\}/g, function () { return versions.shift(); }) : null;
+  }
+
   function t(zh) {
     var d = dict();
-    if (!d) return zh;
-    var hit = d[norm(zh)];
-    return typeof hit === 'string' ? hit : zh;
+    var hit = d && find(d, zh);
+    return hit === null || !d ? zh : hit;
   }
 
   function spells() {
@@ -169,20 +185,20 @@
       var tag = el.tagName;
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA') return;
       if (el.hasAttribute && el.hasAttribute('data-i18n-skip')) return;
-      var key = norm(el.innerHTML);
-      if (key && typeof d[key] === 'string') {
+      var whole = find(d, el.innerHTML);
+      if (whole !== null) {
         if (!el.__coopOrig) { el.__coopOrig = el.innerHTML; originals.push({ el: el, html: el.__coopOrig }); }
-        el.innerHTML = d[key];
+        el.innerHTML = whole;
         return;
       }
       var nodes = el.childNodes;
       for (var k = 0; k < nodes.length; k++) {
         var node = nodes[k];
         if (node.nodeType === 3) {
-          var tkey = norm(node.nodeValue);
-          if (tkey && typeof d[tkey] === 'string') {
+          var text = find(d, node.nodeValue);
+          if (text !== null) {
             if (!node.__coopOrig) { node.__coopOrig = node.nodeValue; originals.push({ node: node, text: node.__coopOrig }); }
-            node.nodeValue = node.nodeValue.replace(tkey, d[tkey]);
+            node.nodeValue = node.nodeValue.replace(/^(\s*)[\s\S]*?(\s*)$/, function (_all, before, after) { return before + text + after; });
           }
         } else {
           walk(node);
@@ -192,11 +208,11 @@
 
     for (var j = 0; j < attrOriginals.length; j++) {
       var rec = attrOriginals[j];
-      var hit = d[norm(rec.value)];
-      if (typeof hit === 'string') rec.el.setAttribute(rec.attr, hit);
+      var hit = find(d, rec.value);
+      if (hit !== null) rec.el.setAttribute(rec.attr, hit);
     }
-    var titleHit = d[norm(titleOriginal)];
-    if (typeof titleHit === 'string') document.title = titleHit;
+    var titleHit = find(d, titleOriginal);
+    if (titleHit !== null) document.title = titleHit;
   }
 
   function localeOf(code) {
@@ -208,7 +224,9 @@
     if (document.getElementById('coop-lang-switch')) return;
     var style = document.createElement('style');
     style.textContent =
-      '.brand{white-space:normal;min-width:0}.brand span{overflow-wrap:anywhere}' +
+      '.brand{white-space:normal;min-width:min-content}' +
+      /* 中文字型（PingFang TC 等）的越南文聲調符號會跑位，越南文改用系統字型。 */
+      'html[lang=vi] :not(code):not(pre){font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif!important}' +
       'html[dir=rtl] .skip{left:auto;right:-9999px}html[dir=rtl] .skip:focus{right:12px}' +
       'html[dir=rtl] .menu-list{right:auto;left:0}' +
       'h1,h2,h3,p,li,a,button{overflow-wrap:break-word}' +
@@ -266,11 +284,14 @@
     wrap.appendChild(select);
     var menuList = document.querySelector('.menu-list');
     var topbar = document.querySelector('.topbar-in');
+    var introBar = document.querySelector('.portfolio-intro-toolbar');
     var heroTitle = document.querySelector('.hero h1');
     if (menuList) {
       menuList.appendChild(wrap);
     } else if (topbar) {
       topbar.appendChild(wrap);
+    } else if (introBar) {
+      introBar.appendChild(wrap);
     } else if (heroTitle && heroTitle.parentNode) {
       var hero = document.querySelector('.hero');
       if (hero && hero.classList) hero.classList.add('coop-lang-hero');
@@ -349,13 +370,17 @@
     for (var i = 0; i < anchors.length; i++) {
       var raw = anchors[i].getAttribute('href');
       if (!raw || raw.charAt(0) === '#') continue;
-      var url;
-      try { url = new URL(raw, location.href); } catch (e) { continue; }
-      if (url.origin !== location.origin) continue;
-      if (!/^\/AiHankApps\/(coop-leaderboard\/(rules\/)?)?$/.test(url.pathname)) continue;
-      url.searchParams.set('lang', current);
-      anchors[i].setAttribute('href', url.pathname + url.search + url.hash);
+      var next = withLang(raw);
+      if (next !== raw) anchors[i].setAttribute('href', next);
     }
+  }
+
+  function withLang(raw) {
+    var url;
+    try { url = new URL(raw, location.href); } catch (e) { return raw; }
+    if (url.origin !== location.origin || !TRANSLATED.test(url.pathname)) return raw;
+    url.searchParams.set('lang', current);
+    return url.pathname + url.search + url.hash;
   }
 
   function applyLang(code, remember) {
@@ -408,6 +433,8 @@
     norm: norm,
     t: t,
     spells: spells,
+    /* The same address with the reader's language, for links scripts add later. */
+    withLang: withLang,
     setLang: function (code) { setLang(code, true); },
     onChange: function (fn) { listeners.push(fn); }
   };

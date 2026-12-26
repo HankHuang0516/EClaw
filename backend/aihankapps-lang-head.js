@@ -6,7 +6,7 @@
 //
 // - 沒帶 ?lang（或不在 15 種裡）完全不處理，交給後面原本的靜態檔，內容和快取不變。
 //   不看 Accept-Language：同一個網址永遠是同一份內容，中間的快取才不會混到別人的語言。
-// - 譯文用前端的 coop-leaderboard/i18n/<語言>.js，以頁面上的繁中原文當鍵；
+// - 譯文用前端的字典（coop-leaderboard/i18n/、介紹頁自己的 i18n/），以頁面上的繁中原文當鍵；
 //   只有分享卡放不下的 og:title、og:description 用 aihankapps-share-text.js 的短版。
 // - 網址上的值只拿來查白名單，回應裡只會出現白名單自己的代碼。
 
@@ -34,7 +34,9 @@ const LOCALES = [
     { code: 'hi', ogLocale: 'hi_IN' },
     { code: 'ar', ogLocale: 'ar_AR', dir: 'rtl' }
 ];
-const PAGES = ['/', '/coop-leaderboard/', '/coop-leaderboard/rules/'];
+const PAGES = ['/', '/coop-leaderboard/', '/coop-leaderboard/rules/', '/guides/stray-map/'];
+// APP 介紹頁的字典跟著那一頁放（guides/<名稱>/i18n/），其他頁共用一份。
+const dictDir = page => (page.startsWith('/guides/') ? path.join(page, 'i18n') : 'coop-leaderboard/i18n');
 
 // 使用者在網頁上換語言時，coop-i18n.js 以為 <head> 是繁中原文，查不到就會停在打開時的語言；
 // 原文留在 data-zh，換語言後照原文再翻一次。
@@ -133,9 +135,9 @@ function createLangHead({ dir, stamp = html => html, setHeaders }) {
     function translator(code) {
         if (code === SOURCE) return zh => zh;
         if (!dictionaries.has(code)) {
-            const all = readDictionary(path.join(dir, 'coop-leaderboard/i18n', `${code}.js`));
             const used = new Map();
             for (const page of PAGES) {
+                const all = readDictionary(path.join(dir, dictDir(page), `${code}.js`));
                 const html = fs.readFileSync(path.join(dir, page, 'index.html'), 'utf8');
                 localizeHead(html, page, code, zh => { used.set(zh, all[zh]); return zh; });
             }
@@ -167,4 +169,4 @@ function createLangHead({ dir, stamp = html => html, setHeaders }) {
     };
 }
 
-module.exports = { LOCALES, PAGES, normalizeLang, readDictionary, localizeHead, createLangHead };
+module.exports = { LOCALES, PAGES, dictDir, normalizeLang, readDictionary, localizeHead, createLangHead };
