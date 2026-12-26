@@ -177,7 +177,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         monthFeedback: board.get(memberId) ? board.get(memberId).monthFeedback : 0,
         queued, appeals, left: !!v.left, leftAt: meta.leftAt || null, leftKind: meta.leftKind || null,
         needsAttention: appeals > 0 || queued > 0 || v.available < 0,
-        attentionReason: appeals ? '有申訴待處理' : queued ? '投稿等 muse-1 看過' : v.available < 0 ? '點數異常' : null,
+        attentionReason: [appeals && '有申訴待處理', v.available < 0 && '點數異常', queued && '投稿等 muse-1 看過'].filter(Boolean).join('、') || null,
       };
     }).sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention) || Number(a.left) - Number(b.left));
   }

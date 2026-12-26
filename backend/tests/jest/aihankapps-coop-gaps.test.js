@@ -471,6 +471,21 @@ describe('管理總表畫面', () => {
     expect(off).not.toContain('可以恢復');
     expect(draw({ summary: { ...calm, halted: true, reconcileOk: false, unresolvedReversals: 1 } })).not.toMatch(/沖銷|停核/);
   });
+  test('要 Hank 處理的社員放黃框下面，等 muse-1 的另外一區，不混在一起', () => {
+    const m = (id, over) => ({ memberId: id, displayName: `社員${id}`, memberCode: id, available: 30, reserved: 0, earned: 0, queued: 0, appeals: 0, left: false, needsAttention: true, ...over });
+    const HEAD = '<h3>等 muse-1 處理（點卡看明細）</h3>';
+    const members = [m('q1', { queued: 1, attentionReason: '投稿等 muse-1 看過' }), m('a1', { appeals: 1, queued: 1, attentionReason: '有申訴待處理' }), m('n1', { available: -3, attentionReason: '點數異常' })];
+    const html = draw({ summary: { ...calm, appeals: 1 }, members });
+    expect(html).not.toContain('需要處理（');
+    const at = (text) => { expect(html.split(text)).toHaveLength(2); return html.indexOf(text); };
+    expect(at('今天要你處理')).toBeLessThan(at('data-member="a1"'));
+    for (const id of ['a1', 'n1']) expect(at(`data-member="${id}"`)).toBeLessThan(at(HEAD));
+    expect(at(HEAD)).toBeLessThan(at('data-member="q1"'));
+    expect(draw({ summary: calm, members: [members[1]] })).not.toContain(HEAD);
+    expect(draw({ summary: calm, members: [members[0]] })).toContain('今天沒有要你處理的');
+    // 下面有要他處理的卡，標題就不可以寫沒有
+    for (const queuedSubmissions of [0, 1]) expect(draw({ summary: { ...calm, queuedSubmissions }, members: [members[2]] })).toContain('今天要你處理');
+  });
   test('停核那張卡的紅字：被擋才出現；最後一筆處理掉就跟著消失，不會跟「可以恢復」同時出現', async () => {
     const item = { entryId: 7, memberId: 'b', displayName: '乙', needed: 30, available: 20, reason: 'x' };
     let list = [item], reply;

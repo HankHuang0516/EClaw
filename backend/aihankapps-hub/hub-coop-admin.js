@@ -41,13 +41,13 @@
     var sign = (e.type === 'reserve' || e.type === 'spend' || e.type === 'forfeit') ? '-' : (e.delta >= 0 ? '+' : '');
     return sign + e.delta + ' 點';
   }
-  function summaryHtml(s) {
+  function summaryHtml(s, mine) { // mine＝下面有幾張要 Hank 處理的社員卡
     var late = s.pendingOver24h == null ? s.pendingFeedback : s.pendingOver24h;
     // 有事的才用紅字；停著時寫得出下一步，帳本對不起來就不寫「可以恢復」
     var item = function (hot, text) { return hot ? '<span class="coop-alert">' + text + '</span>' : text; };
     var book = s.halted ? '給點和核可停著，' + (s.unresolvedReversals ? '還有 ' + s.unresolvedReversals + ' 筆扣不下去' : s.reconcileDiff ? '對帳差 ' + s.reconcileDiff + ' 筆' : '可以恢復了')
       : s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆';
-    var busy = s.appeals || late || s.halted || !s.reconcileOk;
+    var busy = mine || s.appeals || late || s.halted || !s.reconcileOk;
     if (!busy && !s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok">今天沒有要你處理的</div>';
     return '<div class="coop-summary"><div class="coop-summary-title">' + (busy ? '今天要你處理' : '今天沒有要你處理的') + '</div>'
       + '<div>' + item(s.appeals, '申訴 ' + s.appeals + ' 件') + '・' + item(s.halted || !s.reconcileOk, book) + '</div>'
@@ -112,14 +112,17 @@
     var d = state.data;
     if (!d) { el.innerHTML = '<p class="coop-empty">載入中…</p>'; return; }
     if (d.error) { el.innerHTML = '<p class="coop-empty">' + esc(d.error) + '</p>'; return; }
-    var attn = d.members.filter(function (m) { return m.needsAttention; });
+    // 申訴、點數異常要 Hank 處理，放黃框下面；其他（投稿）等 muse-1
+    var isMine = function (m) { return m.needsAttention && (m.appeals > 0 || m.available < 0); };
+    var mine = d.members.filter(isMine);
+    var attn = d.members.filter(function (m) { return m.needsAttention && !isMine(m); });
     var normal = d.members.filter(function (m) { return !m.needsAttention && !m.left; });
     var left = d.members.filter(function (m) { return !m.needsAttention && m.left; });
     var ROLE = { hank: '身分：Hank（管理者）', supervisor: '身分：值班監督（唯讀）', mac_readonly: '身分：Mac（查核）', reviewer: '身分：執行', auditor: '身分：核對（只能看）' };
     var html = '<h2>Muse 共好圈（非官方）管理總表</h2>'
-      + (ROLE[d.role] ? '<p class="coop-role">' + ROLE[d.role] + '</p>' : '') + staffHtml(d.summary.staff) + summaryHtml(d.summary) + haltHtml(d);
+      + (ROLE[d.role] ? '<p class="coop-role">' + ROLE[d.role] + '</p>' : '') + staffHtml(d.summary.staff) + summaryHtml(d.summary, mine.length) + mine.map(memberRow).join('') + haltHtml(d);
     if (!d.members.length) html += '<p class="coop-empty">還沒有會員。</p>';
-    if (attn.length) html += '<h3>需要處理（排最前，點卡看明細）</h3>' + attn.map(memberRow).join('');
+    if (attn.length) html += '<h3>等 muse-1 處理（點卡看明細）</h3>' + attn.map(memberRow).join('');
     if (normal.length) {
       html += '<button type="button" class="coop-toggle" data-toggle-normal>正常會員 ' + normal.length + ' 人（' + (state.showNormal ? '收起' : '展開') + '）</button>';
       if (state.showNormal) html += normal.map(memberRow).join('');
