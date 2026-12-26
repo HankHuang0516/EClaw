@@ -157,8 +157,8 @@
       font-family: "IBM Plex Mono", monospace;
       white-space: nowrap;
     }
-    .ticker div { display: inline-block; min-width: 100%; animation: marquee 24s linear infinite; }
-    @keyframes marquee { to { transform: translateX(-100%); } }
+    .ticker div { width: max-content; animation: marquee 160s linear infinite; }
+    @keyframes marquee { to { transform: translateX(-50%); } }
 
     .section { padding: clamp(70px, 10vw, 140px) clamp(20px, 7vw, 110px); }
     .section-head { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 30px; margin-bottom: 54px; }
@@ -311,7 +311,7 @@
     </div>
   </header>
 
-  <div class="ticker" aria-hidden="true"><div>🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　</div></div>
+  <div class="ticker" aria-hidden="true"><div>🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　🌳 公園　·　🚰 飲水機　·　🚻 公廁　·　📶 免費 Wi-Fi　·　📚 圖書館　·　🌏 全球 OpenStreetMap 資料　·　📍 依裝置位置搜尋　·　</div></div>
 
   <main>
     <section class="section" id="start">
@@ -407,7 +407,7 @@
           <select id="demo-language">
             <option>自動（跟隨裝置）</option><option>繁體中文</option><option>简体中文</option><option>English</option><option>日本語</option><option>한국어</option><option>ไทย</option><option>Tiếng Việt</option><option>Bahasa Indonesia</option>
           </select>
-          <p>切換後，按鈕、狀態訊息、地圖彈窗與股市幽默句會立即更新。</p>
+          <p>這個選單只是示意，選了網頁不會變。<br>在 App 裡切換，按鈕、狀態訊息、地圖彈窗與股市幽默句會立即更新。</p>
         </div>
         <div class="lang-list">
           <div class="lang-item"><b>繁體中文</b><span>zh-TW</span></div>

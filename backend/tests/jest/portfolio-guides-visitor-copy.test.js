@@ -179,12 +179,25 @@ describe('介紹頁的標題和跑馬燈', () => {
       expect([page, html.match(/<h[1-3][^>]*>[^<]*<br ?\/?>[^<]+/g)]).toEqual([page, null]);
     }
   });
-  test('活字戰紀跑馬燈：任何螢幕寬度都填滿，接回開頭時也不會跳', () => {
-    const html = guide('typeforge');
+  test.each([['typeforge', 13], ['sleep-park', 16]])('%s 跑馬燈：任何螢幕寬度都填滿，接回開頭時也不會跳', (page, size) => {
+    const html = guide(page);
     const text = html.match(/<div class="ticker"[^>]*><div>([^<]*)<\/div>/)[1];
     const half = text.slice(0, text.length / 2);
     expect(half + half).toBe(text); // 動畫走一半就接回開頭
-    expect(half.length * 13).toBeGreaterThan(5120); // 字 13px，不算字距
+    // 估寬：中文字和全形空格算一個字寬，圖案、英數字算半個，不算字距
+    const width = [...half].reduce((sum, c) => sum + (/[\u3000-\u9fff]/.test(c) ? size : size / 2), 0);
+    expect(width).toBeGreaterThan(5120);
     expect(html).toContain('to { transform: translateX(-50%); }');
+  });
+  test('有跑馬燈的介紹頁都在上面那條檢查裡', () => {
+    const pages = fs.readdirSync(path.join(root, 'guides'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+    expect(pages.filter(page => /class="ticker"|@keyframes (?:marquee|ticker)/.test(guide(page)))).toEqual(['sleep-park', 'typeforge']);
+  });
+  test('睡公園的語言選單寫明是示意', () => {
+    expect(guide('sleep-park')).toMatch(/id="demo-language"[\s\S]*?<p>這個選單只是示意，選了網頁不會變。/);
+  });
+  test('Wishlist.ai 介紹頁最上面放 App 畫面，不放圖示', () => {
+    const hero = guide('weesh').match(/<header class="intro-hero"[\s\S]*?<\/header>/)[0];
+    expect(hero.match(/<img[^>]*src="([^"]+)"/)[1]).toBe('../../promo/wishlist-current/ios-01.jpg');
   });
 });
