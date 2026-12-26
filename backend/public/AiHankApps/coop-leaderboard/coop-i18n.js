@@ -224,7 +224,14 @@
          menu holds just this row. */
       '@media (max-width:860px){.menu-list .coop-lang-switch{border-top:1px solid #e6dccd}}' +
       '.menu-list .coop-lang-switch select{flex:1;max-width:none;min-width:0;font-weight:600}' +
-      '.coop-lang-row{display:flex;margin:10px 0 2px}' +
+      /* #1087: pages without a menu (the portfolio home) put the switcher
+         at the top corner of the hero, on the title row, instead of a
+         whole row of its own between the title and the category chips. */
+      '.hero.coop-lang-hero{position:relative}' +
+      '.hero.coop-lang-hero h1{padding-inline-end:110px}' +
+      '.coop-lang-row{display:contents}' +
+      '.coop-lang-row .coop-lang-switch{position:absolute;top:0;inset-inline-end:0;z-index:5}' +
+      '@media (max-width:600px){.coop-lang-row .coop-lang-switch{top:-2px}}' +
       'html.coop-i18n-pending body{visibility:hidden}' +
       '.coop-i18n-note{margin:12px auto;max-width:760px;padding:10px 14px;border:1px solid #e3d5bd;border-radius:10px;' +
       'background:#fff8ec;color:#5c4a2f;font-size:14px;line-height:1.6}';
@@ -259,6 +266,8 @@
     } else if (topbar) {
       topbar.appendChild(wrap);
     } else if (heroTitle && heroTitle.parentNode) {
+      var hero = document.querySelector('.hero');
+      if (hero && hero.classList) hero.classList.add('coop-lang-hero');
       var row = document.createElement('div');
       row.className = 'coop-lang-row';
       row.appendChild(wrap);
