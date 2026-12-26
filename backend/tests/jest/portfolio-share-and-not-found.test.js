@@ -60,6 +60,26 @@ describe('EClawbot 網站的分享預覽圖', () => {
     expect(images[0]).not.toContain('vector-hero-v1');
     expect(jpegSize(path.join(backend, 'public', images[0]))).toEqual([1200, 630]);
   });
+
+  // 公開頁都不再用舊名字的正方形圖示；寫了尺寸就要跟圖一樣。
+  test('公開頁、公開介紹頁和分享聊天都換成現在的圖', () => {
+    const pages = ['arena/index', 'arena/exam', 'promo-meta', 'privacy-policy', ...['about-founder', 'bot/about', 'community', 'compare', 'index', 'info',
+      'invite', 'marketplace', 'petdx-browser', 'share-chat', 'stories/case', 'stories/index'].map(name => `portal/${name}`)].map(name => `public/${name}.html`);
+    for (const file of [...pages, 'community-ssr.js']) {
+      const text = fs.readFileSync(path.join(backend, file), 'utf8');
+      const images = [...text.matchAll(/<meta (?:property="og:image"|name="twitter:image") content="https:\/\/eclawbot\.com([^"]*)"/g)].map(match => match[1]);
+      expect([file, images.length > 0]).toEqual([file, true]);
+      for (const image of images) expect([file, image, ...jpegSize(path.join(backend, 'public', image))]).toEqual([file, image, 1200, 630]);
+      for (const [, side, size] of text.matchAll(/og:image:(width|height)" content="(\d+)"/g)) expect([file, side, size]).toEqual([file, side, side === 'width' ? '1200' : '630']);
+      expect([file, text.includes('name="twitter:card" content="summary_large_image"')]).toEqual([file, true]);
+    }
+  });
+  test('支援、隱私和遊戲資料站也有自己的圖', () => {
+    for (const page of ['anthill/privacy.html', 'anthill/support.html', 'piggy-growth/privacy.html', 'piggy-growth/support.html', 'support/paper-flick-soldiers/index.html', 'guides/typeforge/database/index.html', 'stray-map-settings/index.html']) {
+      const image = fs.readFileSync(path.join(root, page), 'utf8').match(/<meta property="og:image" content="https:\/\/eclawbot\.com\/AiHankApps\/([^"]+)">/);
+      expect([page, ...jpegSize(path.join(root, image[1]))]).toEqual([page, 1200, 630]);
+    }
+  });
 });
 
 describe('打錯網址', () => {

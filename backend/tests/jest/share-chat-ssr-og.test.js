@@ -65,7 +65,7 @@ describe('share-chat SSR helper', () => {
     });
 
     it('avatar URL falls back to default when not absolute http(s)', () => {
-        expect(helperBlock).toMatch(/avatarUrl = .*\^https\?:\\\/\\\/.*entity\.avatar.*og-image\.png/s);
+        expect(helperBlock).toMatch(/avatarUrl = .*\^https\?:\\\/\\\/.*entity\.avatar.*share-eclawbot-\d+\w*\.jpg/s);
     });
 
     it('personalises canonical link', () => {
