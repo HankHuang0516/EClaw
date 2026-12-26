@@ -372,6 +372,9 @@
 
   window.CoopI18n = {
     get lang() { return current; },
+    /* For Intl date and number formats. Western calendar and digits in every
+       language, like the dates written on the pages (th and ar differ by default). */
+    get locale() { return (current === SOURCE ? 'zh-TW' : current) + '-u-ca-gregory-nu-latn'; },
     locales: LOCALES,
     isAvailable: isAvailable,
     detect: detect,

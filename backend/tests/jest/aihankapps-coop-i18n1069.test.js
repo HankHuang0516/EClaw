@@ -207,6 +207,29 @@ describe('阿拉伯文由右到左：日期、比數、加減點數不可以倒�
   });
 });
 
+describe('日期和數字照頁面語言寫', () => {
+  test('每種語言都有自己的寫法，一律西曆和 0-9', () => {
+    const engine = loadEngine();
+    expect(engine.locale).toMatch(/^zh-TW-/);
+    const src = read(path.join(COOP, 'coop-i18n.js')).match(/get locale\(\) \{ return (.*); \}/)[1];
+    const seen = new Set();
+    for (const code of ['zh-Hant', ...EXPECTED]) {
+      const locale = vm.runInNewContext(src, { current: code, SOURCE: 'zh-Hant' });
+      const text = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei' }).format(new Date('2026-12-25T07:04:00Z'));
+      expect([code, text]).toEqual([code, expect.stringMatching(/2026/)]);
+      expect([code, text.replace(/[^\p{Nd}]/gu, '')]).toEqual([code, expect.stringMatching(/^[0-9]+$/)]);
+      seen.add(text);
+    }
+    expect(seen.size).toBeGreaterThan(10);
+  });
+  test('作品集和共好圈的程式沒有把日期、數字寫死成中文格式', () => {
+    const files = ['index.html', 'community-v6.js', 'portfolio-analytics.js', 'gift-sidebar.js', 'coop-leaderboard/index.html', 'coop-leaderboard/coop-leaderboard.js',
+      'coop-leaderboard/coop-site.js', 'coop-leaderboard/coop-spells.js', 'coop-leaderboard/rules/index.html', 'coop-leaderboard/rules/rules.js'];
+    const fixed = files.flatMap((f) => (read(path.join(PUB, f)).match(/(?:Intl\.\w+|toLocale\w*String)\(\s*['"]zh[^)]*\)/g) || []).map((m) => `${f}: ${m}`));
+    expect(fixed).toEqual([]);
+  });
+});
+
 describe('#1069 language detection', () => {
   const i18n = loadEngine();
   test('device language mapping', () => {

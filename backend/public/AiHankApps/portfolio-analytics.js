@@ -11,7 +11,6 @@
   const isIntro = Boolean(introScript || introId);
   const production = ['eclawbot.com', 'www.eclawbot.com', 'eclw.twopiggyhavefun.chatgpt.site',
     'rebound-tactical-archive.twopiggyhavefun.chatgpt.site'].includes(location.hostname) && location.protocol === 'https:';
-  const format = new Intl.NumberFormat('zh-TW');
   let catalog = window.AIHANK_APP_CATALOG?.apps || (typeof appList !== 'undefined' ? appList : []);
   let data = null;
   let fetching = false;
@@ -43,7 +42,7 @@
   `;
   document.head.appendChild(style);
 
-  const count = value => Number.isSafeInteger(value) ? format.format(value) : '--';
+  const count = value => Number.isSafeInteger(value) ? new Intl.NumberFormat(window.CoopI18n?.locale || 'zh-TW').format(value) : '--';
   function render() {
     const summary = document.getElementById('portfolio-traffic-summary');
     if (summary) {

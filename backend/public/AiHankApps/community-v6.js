@@ -35,6 +35,7 @@
 
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('coop-lang-change', () => {
+      document.querySelectorAll('.comment-meta time').forEach(showCommentTime);
       document.querySelectorAll('.like-label').forEach((el) => { el.textContent = t('喜歡'); });
       document.querySelectorAll('.discussion-toggle').forEach((el) => {
         const m = el.textContent.match(/(\d+)\s*$/);
@@ -94,6 +95,11 @@
     head.insertAdjacentElement('afterend', gallery);
   }
 
+  function showCommentTime(time) {
+    const locale = (window.CoopI18n && window.CoopI18n.locale) || 'zh-TW';
+    time.textContent = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(time.dateTime));
+  }
+
   function makeCommentItem(comment) {
     const item = document.createElement('li');
     item.className = 'comment-item';
@@ -104,7 +110,7 @@
     author.textContent = comment.nickname;
     const time = document.createElement('time');
     time.dateTime = comment.createdAt;
-    time.textContent = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(comment.createdAt));
+    showCommentTime(time);
     const body = document.createElement('p');
     body.className = 'comment-body';
     body.textContent = comment.content;
@@ -347,7 +353,7 @@
   const source = document.currentScript;
   if (!source) return;
   const tracker = document.createElement('script');
-  tracker.src = new URL('portfolio-analytics.js?v=web-version-clicks-20261225', source.src).href;
+  tracker.src = new URL('portfolio-analytics.js?v=locale-numbers-20261226', source.src).href;
   tracker.dataset.portfolioTrafficLoader = 'true';
   document.head.appendChild(tracker);
 })();
