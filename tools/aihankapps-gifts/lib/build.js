@@ -8,7 +8,7 @@
 // published files match the campaign files.
 const fs = require('fs');
 const path = require('path');
-const { LOCALES, TEXT, endedLine } = require('./copy');
+const { LOCALES, TEXT, receiptLine, pendingLine, endedLine } = require('./copy');
 const { withAllLocales } = require('./campaign');
 const { PUBLIC_DIR, PROMO_DIR, loadGames, sha256 } = require('./store');
 const { formatTaipei, toMs } = require('./time');
@@ -51,16 +51,17 @@ function publicHoliday(campaign) {
   for (const locale of LOCALES) {
     const source = campaign.copy[locale];
     const lines = gameLines(campaign, locale);
+    const verified = source.games.filter(game => receipts.has(game.gameId))
+      .map(game => receiptLine(locale, game.name, receipts.get(game.gameId)));
     copy[locale] = {
       title: source.title,
       upcoming: [source.intro, ...lines, source.eligibility, source.starts, source.deadline],
-      // How many mails were sent is our own bookkeeping (campaign.receipts); players have no use for it.
-      active: [source.intro, ...lines, source.eligibility, source.deadline],
+      active: [source.intro, ...lines, source.eligibility, source.deadline, ...(verified.length ? verified : [pendingLine(locale)])],
       // Presentation after the published eligibility cutoff. Never edit the approved,
       // frozen campaign/mail, or imply that the backend's final delivery pass has stopped.
       eligibilityEnded: [TEXT[locale].eligibilityEnded(formatTaipei(campaign.deliveryEndsAt)),
         ...source.games.map(game => [game.line, game.value].filter(Boolean).join(TEXT[locale].gap)),
-        TEXT[locale].stillClaimable, source.deadline],
+        TEXT[locale].stillClaimable, source.deadline, ...(verified.length ? verified : [pendingLine(locale)])],
       ended: endedLine(locale, campaign, total)
     };
   }

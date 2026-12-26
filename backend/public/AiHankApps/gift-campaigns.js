@@ -35,14 +35,18 @@
             "《REBOUND：元素戰機》：火花 3,000 點、戰機復活卡 1 張、1H 戰利品加倍卡 1 張。商品標價換算約 NT$150，非現金價值。",
             "《活字戰紀：雙城烽火》：金幣 100。還沒開過遊戲內信箱的玩家，請先打開一次信箱建立收件帳號；活動期間才打開的，禮包通常隔天寄到。",
             "2026/12/25 10:00 至 2027/01/01 10:00（台北時間）之間已有帳號或新加入的玩家，每帳號一封；新帳號通常在加入後一天內收到。",
-            "領取截止：2027/01/25 10:00（台北時間），到期後無法領取。"
+            "領取截止：2027/01/25 10:00（台北時間），到期後無法領取。",
+            "《REBOUND：元素戰機》已寄出 164 封（2026/12/25 10:13 核對）；這是寄送數，不代表領取數。",
+            "《活字戰紀：雙城烽火》已寄出 53 封（2026/12/25 10:13 核對）；這是寄送數，不代表領取數。"
           ],
           "eligibilityEnded": [
             "公告收件帳號資格期已於 2027/01/01 10:00（台北時間）截止，之後新加入或首次建立收件帳號不在本次公告資格期內。",
             "《REBOUND：元素戰機》：火花 3,000 點、戰機復活卡 1 張、1H 戰利品加倍卡 1 張。商品標價換算約 NT$150，非現金價值。",
             "《活字戰紀：雙城烽火》：金幣 100。",
             "截止前已符合資格者的權益與已寄出的信件不變；已收到的禮包仍可在領取期限前於遊戲內信箱領取。",
-            "領取截止：2027/01/25 10:00（台北時間），到期後無法領取。"
+            "領取截止：2027/01/25 10:00（台北時間），到期後無法領取。",
+            "《REBOUND：元素戰機》已寄出 164 封（2026/12/25 10:13 核對）；這是寄送數，不代表領取數。",
+            "《活字戰紀：雙城烽火》已寄出 53 封（2026/12/25 10:13 核對）；這是寄送數，不代表領取數。"
           ],
           "ended": "2026/12/25 – 2027/01/25｜共寄出 217 封"
         },
@@ -61,14 +65,18 @@
             "《REBOUND：元素戰機》：火花 3,000 点、战机复活卡 1 张、1H 战利品加倍卡 1 张。商品标价换算约 NT$150，非现金价值。",
             "《活字战纪：双城烽火》：金币 100。还没开过游戏内信箱的玩家，请先打开一次信箱建立收件账号；活动期间才打开的，礼包通常隔天寄到。",
             "2026/12/25 10:00 至 2027/01/01 10:00（台北时间）之间已有账号或新加入的玩家，每账号一封；新账号通常在加入后一天内收到。",
-            "领取截止：2027/01/25 10:00（台北时间），到期后无法领取。"
+            "领取截止：2027/01/25 10:00（台北时间），到期后无法领取。",
+            "《REBOUND：元素戰機》已寄出 164 封（2026/12/25 10:13 核对）；这是寄送数，不代表领取数。",
+            "《活字战纪：双城烽火》已寄出 53 封（2026/12/25 10:13 核对）；这是寄送数，不代表领取数。"
           ],
           "eligibilityEnded": [
             "公告收件账号资格期已于 2027/01/01 10:00（台北时间）截止，之后新加入或首次建立收件账号不在本次公告资格期内。",
             "《REBOUND：元素戰機》：火花 3,000 点、战机复活卡 1 张、1H 战利品加倍卡 1 张。商品标价换算约 NT$150，非现金价值。",
             "《活字战纪：双城烽火》：金币 100。",
             "截止前已符合资格者的权益与已寄出的信件不变；已收到的礼包仍可在领取期限前于游戏内信箱领取。",
-            "领取截止：2027/01/25 10:00（台北时间），到期后无法领取。"
+            "领取截止：2027/01/25 10:00（台北时间），到期后无法领取。",
+            "《REBOUND：元素戰機》已寄出 164 封（2026/12/25 10:13 核对）；这是寄送数，不代表领取数。",
+            "《活字战纪：双城烽火》已寄出 53 封（2026/12/25 10:13 核对）；这是寄送数，不代表领取数。"
           ],
           "ended": "2026/12/25 – 2027/01/25｜共寄出 217 封"
         },
@@ -87,14 +95,18 @@
             "REBOUND: Elemental Fighter: 3,000 Sparks, fighter revive ×1, 1-hour double loot card ×1. Approximate listed item value: NT$150. No cash value.",
             "Typeforge: Twin Cities: 100 gold. If you have never opened the in-game mailbox, open it once to set up your account. If you first open it during the event, the gift usually arrives the next day.",
             "Every account that exists or joins between 2026/12/25 10:00 and 2027/01/01 10:00 (Taipei time) receives one mail. New accounts usually receive it within a day of joining.",
-            "Claim by 2027/01/25 10:00 (Taipei time). Unclaimed gifts expire after that."
+            "Claim by 2027/01/25 10:00 (Taipei time). Unclaimed gifts expire after that.",
+            "REBOUND: Elemental Fighter: 164 mails delivered (verified 2026/12/25 10:13). This is a delivery count, not a claim count.",
+            "Typeforge: Twin Cities: 53 mails delivered (verified 2026/12/25 10:13). This is a delivery count, not a claim count."
           ],
           "eligibilityEnded": [
             "The announced recipient eligibility window closed at 2027/01/01 10:00 (Taipei time). Accounts joining or first setting up a mailbox after this cutoff are outside that window.",
             "REBOUND: Elemental Fighter: 3,000 Sparks, fighter revive ×1, 1-hour double loot card ×1. Approximate listed item value: NT$150. No cash value.",
             "Typeforge: Twin Cities: 100 gold.",
             "Eligibility established before the cutoff and mail already sent remain unchanged. Gifts already received can still be claimed from the in-game mailbox before the claim deadline.",
-            "Claim by 2027/01/25 10:00 (Taipei time). Unclaimed gifts expire after that."
+            "Claim by 2027/01/25 10:00 (Taipei time). Unclaimed gifts expire after that.",
+            "REBOUND: Elemental Fighter: 164 mails delivered (verified 2026/12/25 10:13). This is a delivery count, not a claim count.",
+            "Typeforge: Twin Cities: 53 mails delivered (verified 2026/12/25 10:13). This is a delivery count, not a claim count."
           ],
           "ended": "2026/12/25 – 2027/01/25｜217 mails delivered"
         },
@@ -113,14 +125,18 @@
             "「REBOUND: Elemental Fighter」：スパーク3,000、戦闘機復活カード1枚、1時間戦利品2倍カード1枚。商品表示価格換算で約NT$150。現金価値はありません。",
             "「タイプフォージ：双城戦記」：ゴールド100。ゲーム内メールを一度も開いたことがない場合は、先に一度開いて受取用アカウントを作成してください。期間中に初めて開いた場合、ギフトは通常翌日に届きます。",
             "2026/12/25 10:00から2027/01/01 10:00（台北時間）までに存在する、または新しく参加したアカウントに1通ずつ配布します。新規アカウントには通常、参加から1日以内に届きます。",
-            "受取期限：2027/01/25 10:00（台北時間）。期限後は受け取れません。"
+            "受取期限：2027/01/25 10:00（台北時間）。期限後は受け取れません。",
+            "「REBOUND: Elemental Fighter」：164通を配布済み（2026/12/25 10:13確認）。受取数ではなく配布数です。",
+            "「タイプフォージ：双城戦記」：53通を配布済み（2026/12/25 10:13確認）。受取数ではなく配布数です。"
           ],
           "eligibilityEnded": [
             "告知された受取アカウントの対象期間は2027/01/01 10:00（台北時間）に終了しました。それ以降に参加、または初めて受取用アカウントを作成した場合は対象期間外です。",
             "「REBOUND: Elemental Fighter」：スパーク3,000、戦闘機復活カード1枚、1時間戦利品2倍カード1枚。商品表示価格換算で約NT$150。現金価値はありません。",
             "「タイプフォージ：双城戦記」：ゴールド100。",
             "期限前に成立した対象資格と配布済みメールは変わりません。届いているギフトは、受取期限までゲーム内メールから受け取れます。",
-            "受取期限：2027/01/25 10:00（台北時間）。期限後は受け取れません。"
+            "受取期限：2027/01/25 10:00（台北時間）。期限後は受け取れません。",
+            "「REBOUND: Elemental Fighter」：164通を配布済み（2026/12/25 10:13確認）。受取数ではなく配布数です。",
+            "「タイプフォージ：双城戦記」：53通を配布済み（2026/12/25 10:13確認）。受取数ではなく配布数です。"
           ],
           "ended": "2026/12/25 – 2027/01/25｜配布数 217通"
         },
@@ -139,14 +155,18 @@
             "「REBOUND: Elemental Fighter」: 스파크 3,000개, 전투기 부활 카드 1장, 1시간 전리품 2배 카드 1장. 표시 상품 가격 기준 약 NT$150. 현금 가치가 아닙니다.",
             "「타입포지: 두 도시의 전쟁」: 골드 100. 게임 내 우편함을 한 번도 연 적이 없다면 먼저 한 번 열어 수령 계정을 만들어 주세요. 이벤트 기간 중 처음 연 경우 선물은 보통 다음 날 도착합니다.",
             "2026/12/25 10:00부터 2027/01/01 10:00(타이베이 시간)까지 이미 있거나 새로 가입한 계정에 우편 1통씩 발송됩니다. 신규 계정은 보통 가입 후 하루 안에 받습니다.",
-            "수령 마감: 2027/01/25 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다."
+            "수령 마감: 2027/01/25 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다.",
+            "「REBOUND: Elemental Fighter」: 우편 164통 발송 완료(2026/12/25 10:13 확인). 수령 수가 아닌 발송 수입니다.",
+            "「타입포지: 두 도시의 전쟁」: 우편 53통 발송 완료(2026/12/25 10:13 확인). 수령 수가 아닌 발송 수입니다."
           ],
           "eligibilityEnded": [
             "공지된 수령 계정 자격 기간은 2027/01/01 10:00(타이베이 시간)에 종료되었습니다. 이후 가입하거나 수령 계정을 처음 만든 경우는 해당 기간에 포함되지 않습니다.",
             "「REBOUND: Elemental Fighter」: 스파크 3,000개, 전투기 부활 카드 1장, 1시간 전리품 2배 카드 1장. 표시 상품 가격 기준 약 NT$150. 현금 가치가 아닙니다.",
             "「타입포지: 두 도시의 전쟁」: 골드 100.",
             "마감 전에 충족한 자격과 이미 발송된 우편은 그대로 유지됩니다. 이미 받은 선물은 수령 기한 전까지 게임 내 우편함에서 받을 수 있습니다.",
-            "수령 마감: 2027/01/25 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다."
+            "수령 마감: 2027/01/25 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다.",
+            "「REBOUND: Elemental Fighter」: 우편 164통 발송 완료(2026/12/25 10:13 확인). 수령 수가 아닌 발송 수입니다.",
+            "「타입포지: 두 도시의 전쟁」: 우편 53통 발송 완료(2026/12/25 10:13 확인). 수령 수가 아닌 발송 수입니다."
           ],
           "ended": "2026/12/25 – 2027/01/25｜우편 217통 발송"
         },
@@ -165,14 +185,18 @@
             "REBOUND: Elemental Fighter: ประกายไฟ (Sparks) 3,000 แต้ม, การ์ดคืนชีพเครื่องบินรบ 1 ใบ, การ์ดของดรอปสองเท่า 1 ชั่วโมง 1 ใบ",
             "Typeforge: Twin Cities: เหรียญทอง 100 เหรียญ หากยังไม่เคยเปิดกล่องจดหมายในเกม โปรดเปิดหนึ่งครั้งก่อนเพื่อสร้างบัญชีรับของ หากเพิ่งเปิดครั้งแรกในช่วงกิจกรรม ของขวัญมักจะมาถึงในวันถัดไป",
             "ทุกบัญชีที่มีอยู่แล้วหรือเข้าร่วมใหม่ระหว่าง 2026/12/25 10:00 ถึง 2027/01/01 10:00 (เวลาไทเป) จะได้รับจดหมายบัญชีละ 1 ฉบับ บัญชีใหม่มักจะได้รับภายในหนึ่งวันหลังเข้าร่วม",
-            "รับได้ถึง: 2027/01/25 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้"
+            "รับได้ถึง: 2027/01/25 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้",
+            "REBOUND: Elemental Fighter: ส่งแล้ว 164 ฉบับ (ตรวจสอบเมื่อ 2026/12/25 10:13) นี่คือจำนวนที่ส่ง ไม่ใช่จำนวนที่รับแล้ว",
+            "Typeforge: Twin Cities: ส่งแล้ว 53 ฉบับ (ตรวจสอบเมื่อ 2026/12/25 10:13) นี่คือจำนวนที่ส่ง ไม่ใช่จำนวนที่รับแล้ว"
           ],
           "eligibilityEnded": [
             "ช่วงเวลามีสิทธิ์ของบัญชีผู้รับตามประกาศสิ้นสุดแล้วเมื่อ 2027/01/01 10:00 (เวลาไทเป) บัญชีที่เข้าร่วมหรือสร้างบัญชีรับของครั้งแรกหลังจากนั้นไม่อยู่ในช่วงดังกล่าว",
             "REBOUND: Elemental Fighter: ประกายไฟ (Sparks) 3,000 แต้ม, การ์ดคืนชีพเครื่องบินรบ 1 ใบ, การ์ดของดรอปสองเท่า 1 ชั่วโมง 1 ใบ",
             "Typeforge: Twin Cities: เหรียญทอง 100 เหรียญ",
             "สิทธิ์ที่ได้ก่อนสิ้นสุดช่วงเวลาและจดหมายที่ส่งไปแล้วไม่เปลี่ยนแปลง ของขวัญที่มาถึงแล้วยังรับได้จากกล่องจดหมายในเกมก่อนหมดเขตรับ",
-            "รับได้ถึง: 2027/01/25 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้"
+            "รับได้ถึง: 2027/01/25 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้",
+            "REBOUND: Elemental Fighter: ส่งแล้ว 164 ฉบับ (ตรวจสอบเมื่อ 2026/12/25 10:13) นี่คือจำนวนที่ส่ง ไม่ใช่จำนวนที่รับแล้ว",
+            "Typeforge: Twin Cities: ส่งแล้ว 53 ฉบับ (ตรวจสอบเมื่อ 2026/12/25 10:13) นี่คือจำนวนที่ส่ง ไม่ใช่จำนวนที่รับแล้ว"
           ],
           "ended": "2026/12/25 – 2027/01/25｜ส่งแล้ว 217 ฉบับ"
         },
@@ -191,14 +215,18 @@
             "REBOUND: Elemental Fighter: 3.000 tia lửa (Sparks), 1 thẻ hồi sinh chiến cơ, 1 thẻ nhân đôi chiến lợi phẩm 1 giờ.",
             "Typeforge: Song Thành: 100 vàng. Nếu bạn chưa từng mở hộp thư trong game, hãy mở một lần trước để tạo tài khoản nhận quà. Nếu lần đầu mở là trong thời gian sự kiện, quà thường đến vào ngày hôm sau.",
             "Mỗi tài khoản đã có sẵn hoặc mới tham gia trong khoảng từ 2026/12/25 10:00 đến 2027/01/01 10:00 (giờ Đài Bắc) nhận được một thư. Tài khoản mới thường nhận được trong vòng một ngày sau khi tham gia.",
-            "Hạn nhận: 2027/01/25 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa."
+            "Hạn nhận: 2027/01/25 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa.",
+            "REBOUND: Elemental Fighter: đã gửi 164 thư (kiểm tra lúc 2026/12/25 10:13). Đây là số thư đã gửi, không phải số quà đã nhận.",
+            "Typeforge: Song Thành: đã gửi 53 thư (kiểm tra lúc 2026/12/25 10:13). Đây là số thư đã gửi, không phải số quà đã nhận."
           ],
           "eligibilityEnded": [
             "Thời gian xét tài khoản nhận quà theo thông báo đã kết thúc lúc 2027/01/01 10:00 (giờ Đài Bắc). Tài khoản tham gia hoặc tạo tài khoản nhận quà lần đầu sau thời điểm này không thuộc đợt này.",
             "REBOUND: Elemental Fighter: 3.000 tia lửa (Sparks), 1 thẻ hồi sinh chiến cơ, 1 thẻ nhân đôi chiến lợi phẩm 1 giờ.",
             "Typeforge: Song Thành: 100 vàng.",
             "Quyền nhận quà có được trước thời hạn và các thư đã gửi không thay đổi. Quà đã đến vẫn có thể nhận trong hộp thư của game trước hạn nhận.",
-            "Hạn nhận: 2027/01/25 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa."
+            "Hạn nhận: 2027/01/25 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa.",
+            "REBOUND: Elemental Fighter: đã gửi 164 thư (kiểm tra lúc 2026/12/25 10:13). Đây là số thư đã gửi, không phải số quà đã nhận.",
+            "Typeforge: Song Thành: đã gửi 53 thư (kiểm tra lúc 2026/12/25 10:13). Đây là số thư đã gửi, không phải số quà đã nhận."
           ],
           "ended": "2026/12/25 – 2027/01/25｜Đã gửi 217 thư"
         },
@@ -217,14 +245,18 @@
             "REBOUND: Elemental Fighter: 3.000 percikan (Sparks), 1 kartu pemulih pesawat tempur, 1 kartu jarahan ganda 1 jam.",
             "Typeforge: Kota Kembar: 100 emas. Jika kamu belum pernah membuka kotak surat dalam game, buka sekali dulu untuk membuat akun penerima. Jika baru pertama kali dibuka selama acara, hadiah biasanya tiba keesokan harinya.",
             "Setiap akun yang sudah ada atau baru bergabung antara 2026/12/25 10:00 dan 2027/01/01 10:00 (waktu Taipei) menerima satu surat. Akun baru biasanya menerimanya dalam sehari setelah bergabung.",
-            "Ambil paling lambat: 2027/01/25 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi."
+            "Ambil paling lambat: 2027/01/25 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi.",
+            "REBOUND: Elemental Fighter: 164 surat terkirim (diperiksa 2026/12/25 10:13). Ini jumlah yang dikirim, bukan jumlah yang sudah diambil.",
+            "Typeforge: Kota Kembar: 53 surat terkirim (diperiksa 2026/12/25 10:13). Ini jumlah yang dikirim, bukan jumlah yang sudah diambil."
           ],
           "eligibilityEnded": [
             "Periode kelayakan akun penerima yang diumumkan telah berakhir pada 2027/01/01 10:00 (waktu Taipei). Akun yang bergabung atau pertama kali membuat akun penerima setelah itu tidak termasuk dalam periode ini.",
             "REBOUND: Elemental Fighter: 3.000 percikan (Sparks), 1 kartu pemulih pesawat tempur, 1 kartu jarahan ganda 1 jam.",
             "Typeforge: Kota Kembar: 100 emas.",
             "Hak yang sudah diperoleh sebelum batas waktu dan surat yang sudah dikirim tidak berubah. Hadiah yang sudah tiba masih dapat diambil dari kotak surat dalam game sebelum batas pengambilan.",
-            "Ambil paling lambat: 2027/01/25 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi."
+            "Ambil paling lambat: 2027/01/25 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi.",
+            "REBOUND: Elemental Fighter: 164 surat terkirim (diperiksa 2026/12/25 10:13). Ini jumlah yang dikirim, bukan jumlah yang sudah diambil.",
+            "Typeforge: Kota Kembar: 53 surat terkirim (diperiksa 2026/12/25 10:13). Ini jumlah yang dikirim, bukan jumlah yang sudah diambil."
           ],
           "ended": "2026/12/25 – 2027/01/25｜217 surat terkirim"
         },
@@ -243,14 +275,18 @@
             "REBOUND: Elemental Fighter: 3,000 percikan (Sparks), 1 kad pemulih pesawat pejuang, 1 kad rampasan berganda 1 jam.",
             "Typeforge: Kota Kembar: 100 emas. Jika anda belum pernah membuka peti mel dalam permainan, buka sekali dahulu untuk mewujudkan akaun penerima. Jika pertama kali dibuka semasa acara, hadiah biasanya tiba pada hari berikutnya.",
             "Setiap akaun yang sedia ada atau baru menyertai antara 2026/12/25 10:00 hingga 2027/01/01 10:00 (waktu Taipei) menerima satu mel. Akaun baharu biasanya menerimanya dalam masa sehari selepas menyertai.",
-            "Tuntut sebelum: 2027/01/25 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi."
+            "Tuntut sebelum: 2027/01/25 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi.",
+            "REBOUND: Elemental Fighter: 164 mel telah dihantar (disemak 2026/12/25 10:13). Ini jumlah yang dihantar, bukan jumlah yang telah dituntut.",
+            "Typeforge: Kota Kembar: 53 mel telah dihantar (disemak 2026/12/25 10:13). Ini jumlah yang dihantar, bukan jumlah yang telah dituntut."
           ],
           "eligibilityEnded": [
             "Tempoh kelayakan akaun penerima yang diumumkan telah tamat pada 2027/01/01 10:00 (waktu Taipei). Akaun yang menyertai atau kali pertama mewujudkan akaun penerima selepas itu tidak termasuk dalam tempoh ini.",
             "REBOUND: Elemental Fighter: 3,000 percikan (Sparks), 1 kad pemulih pesawat pejuang, 1 kad rampasan berganda 1 jam.",
             "Typeforge: Kota Kembar: 100 emas.",
             "Kelayakan yang diperoleh sebelum tarikh tutup dan mel yang telah dihantar tidak berubah. Hadiah yang sudah tiba masih boleh dituntut daripada peti mel dalam permainan sebelum tarikh akhir tuntutan.",
-            "Tuntut sebelum: 2027/01/25 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi."
+            "Tuntut sebelum: 2027/01/25 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi.",
+            "REBOUND: Elemental Fighter: 164 mel telah dihantar (disemak 2026/12/25 10:13). Ini jumlah yang dihantar, bukan jumlah yang telah dituntut.",
+            "Typeforge: Kota Kembar: 53 mel telah dihantar (disemak 2026/12/25 10:13). Ini jumlah yang dihantar, bukan jumlah yang telah dituntut."
           ],
           "ended": "2026/12/25 – 2027/01/25｜217 mel telah dihantar"
         },
@@ -269,14 +305,18 @@
             "REBOUND: Elemental Fighter: 3.000 chispas (Sparks), tarjeta de reanimación del caza ×1, tarjeta de botín doble durante 1 hora ×1.",
             "Typeforge: Twin Cities: 100 de oro. Si nunca has abierto el buzón del juego, ábrelo una vez para crear tu cuenta de recepción. Si lo abres por primera vez durante el evento, el regalo suele llegar al día siguiente.",
             "Cada cuenta que ya exista o se una entre el 2026/12/25 10:00 y el 2027/01/01 10:00 (hora de Taipéi) recibe un mensaje. Las cuentas nuevas suelen recibirlo en el plazo de un día tras unirse.",
-            "Fecha límite para recogerlo: 2027/01/25 10:00 (hora de Taipéi). Después ya no se podrá recoger."
+            "Fecha límite para recogerlo: 2027/01/25 10:00 (hora de Taipéi). Después ya no se podrá recoger.",
+            "REBOUND: Elemental Fighter: 164 mensajes enviados (verificado el 2026/12/25 10:13). Es el número de envíos, no de regalos recogidos.",
+            "Typeforge: Twin Cities: 53 mensajes enviados (verificado el 2026/12/25 10:13). Es el número de envíos, no de regalos recogidos."
           ],
           "eligibilityEnded": [
             "El periodo anunciado para las cuentas con derecho al regalo terminó el 2027/01/01 10:00 (hora de Taipéi). Las cuentas que se unan o creen su cuenta de recepción por primera vez después quedan fuera de ese periodo.",
             "REBOUND: Elemental Fighter: 3.000 chispas (Sparks), tarjeta de reanimación del caza ×1, tarjeta de botín doble durante 1 hora ×1.",
             "Typeforge: Twin Cities: 100 de oro.",
             "El derecho adquirido antes del cierre y los mensajes ya enviados no cambian. Los regalos que ya han llegado se pueden recoger en el buzón del juego antes de la fecha límite.",
-            "Fecha límite para recogerlo: 2027/01/25 10:00 (hora de Taipéi). Después ya no se podrá recoger."
+            "Fecha límite para recogerlo: 2027/01/25 10:00 (hora de Taipéi). Después ya no se podrá recoger.",
+            "REBOUND: Elemental Fighter: 164 mensajes enviados (verificado el 2026/12/25 10:13). Es el número de envíos, no de regalos recogidos.",
+            "Typeforge: Twin Cities: 53 mensajes enviados (verificado el 2026/12/25 10:13). Es el número de envíos, no de regalos recogidos."
           ],
           "ended": "2026/12/25 – 2027/01/25｜217 mensajes enviados"
         },
@@ -295,14 +335,18 @@
             "REBOUND: Elemental Fighter : 3 000 étincelles (Sparks), carte de réanimation du chasseur ×1, carte de butin doublé pendant 1 heure ×1.",
             "Typeforge: Twin Cities : 100 pièces d’or. Si vous n’avez jamais ouvert la boîte aux lettres du jeu, ouvrez-la une fois pour créer votre compte de réception. Si vous l’ouvrez pour la première fois pendant l’événement, le cadeau arrive généralement le lendemain.",
             "Chaque compte existant ou créé entre le 2026/12/25 10:00 et le 2027/01/01 10:00 (heure de Taipei) reçoit un message. Les nouveaux comptes le reçoivent généralement dans la journée qui suit leur arrivée.",
-            "À récupérer avant le 2027/01/25 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré."
+            "À récupérer avant le 2027/01/25 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré.",
+            "REBOUND: Elemental Fighter : 164 messages envoyés (vérifié le 2026/12/25 10:13). Il s’agit du nombre d’envois, pas du nombre de cadeaux récupérés.",
+            "Typeforge: Twin Cities : 53 messages envoyés (vérifié le 2026/12/25 10:13). Il s’agit du nombre d’envois, pas du nombre de cadeaux récupérés."
           ],
           "eligibilityEnded": [
             "La période d’éligibilité annoncée pour les comptes destinataires s’est terminée le 2027/01/01 10:00 (heure de Taipei). Les comptes arrivés ou configurés pour la première fois après cette date n’en font pas partie.",
             "REBOUND: Elemental Fighter : 3 000 étincelles (Sparks), carte de réanimation du chasseur ×1, carte de butin doublé pendant 1 heure ×1.",
             "Typeforge: Twin Cities : 100 pièces d’or.",
             "Les droits acquis avant la clôture et les messages déjà envoyés restent inchangés. Les cadeaux déjà reçus peuvent encore être récupérés dans la boîte aux lettres du jeu avant la date limite.",
-            "À récupérer avant le 2027/01/25 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré."
+            "À récupérer avant le 2027/01/25 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré.",
+            "REBOUND: Elemental Fighter : 164 messages envoyés (vérifié le 2026/12/25 10:13). Il s’agit du nombre d’envois, pas du nombre de cadeaux récupérés.",
+            "Typeforge: Twin Cities : 53 messages envoyés (vérifié le 2026/12/25 10:13). Il s’agit du nombre d’envois, pas du nombre de cadeaux récupérés."
           ],
           "ended": "2026/12/25 – 2027/01/25｜217 messages envoyés"
         },
@@ -321,14 +365,18 @@
             "REBOUND: Elemental Fighter: 3.000 Funken (Sparks), Wiederbelebungskarte für den Jäger ×1, Karte für 1 Stunde doppelte Beute ×1.",
             "Typeforge: Twin Cities: 100 Gold. Wenn du den Posteingang im Spiel noch nie geöffnet hast, öffne ihn zuerst einmal, damit dein Empfangskonto angelegt wird. Öffnest du ihn erst während der Aktion zum ersten Mal, kommt das Geschenk in der Regel am nächsten Tag an.",
             "Jedes Konto, das zwischen 2026/12/25 10:00 und 2027/01/01 10:00 (Taipeh-Zeit) bereits besteht oder neu dazukommt, erhält eine Nachricht. Neue Konten erhalten sie in der Regel innerhalb eines Tages nach dem Beitritt.",
-            "Abholbar bis: 2027/01/25 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden."
+            "Abholbar bis: 2027/01/25 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden.",
+            "REBOUND: Elemental Fighter: 164 Nachrichten versendet (geprüft am 2026/12/25 10:13). Das ist die Zahl der Sendungen, nicht der abgeholten Geschenke.",
+            "Typeforge: Twin Cities: 53 Nachrichten versendet (geprüft am 2026/12/25 10:13). Das ist die Zahl der Sendungen, nicht der abgeholten Geschenke."
           ],
           "eligibilityEnded": [
             "Der angekündigte Zeitraum für empfangsberechtigte Konten ist am 2027/01/01 10:00 (Taipeh-Zeit) abgelaufen. Konten, die danach beitreten oder ihr Empfangskonto erstmals anlegen, gehören nicht mehr dazu.",
             "REBOUND: Elemental Fighter: 3.000 Funken (Sparks), Wiederbelebungskarte für den Jäger ×1, Karte für 1 Stunde doppelte Beute ×1.",
             "Typeforge: Twin Cities: 100 Gold.",
             "Vor Ablauf erworbene Ansprüche und bereits versendete Nachrichten bleiben unverändert. Bereits angekommene Geschenke können bis zum Ende der Abholfrist im Posteingang des Spiels abgeholt werden.",
-            "Abholbar bis: 2027/01/25 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden."
+            "Abholbar bis: 2027/01/25 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden.",
+            "REBOUND: Elemental Fighter: 164 Nachrichten versendet (geprüft am 2026/12/25 10:13). Das ist die Zahl der Sendungen, nicht der abgeholten Geschenke.",
+            "Typeforge: Twin Cities: 53 Nachrichten versendet (geprüft am 2026/12/25 10:13). Das ist die Zahl der Sendungen, nicht der abgeholten Geschenke."
           ],
           "ended": "2026/12/25 – 2027/01/25｜217 Nachrichten versendet"
         },
@@ -347,14 +395,18 @@
             "REBOUND: Elemental Fighter: 3.000 faíscas (Sparks), cartão para reviver o caça ×1, cartão de espólios em dobro por 1 hora ×1.",
             "Typeforge: Twin Cities: 100 de ouro. Se você nunca abriu a caixa de correio do jogo, abra-a uma vez para criar sua conta de recebimento. Se abrir pela primeira vez durante o evento, o presente costuma chegar no dia seguinte.",
             "Cada conta que já exista ou entre no jogo entre 2026/12/25 10:00 e 2027/01/01 10:00 (horário de Taipei) recebe uma mensagem. Contas novas costumam receber em até um dia depois de entrar.",
-            "Resgate até: 2027/01/25 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar."
+            "Resgate até: 2027/01/25 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar.",
+            "REBOUND: Elemental Fighter: 164 mensagens enviadas (conferido em 2026/12/25 10:13). Este é o número de envios, não de presentes resgatados.",
+            "Typeforge: Twin Cities: 53 mensagens enviadas (conferido em 2026/12/25 10:13). Este é o número de envios, não de presentes resgatados."
           ],
           "eligibilityEnded": [
             "O período anunciado para as contas com direito ao presente terminou em 2027/01/01 10:00 (horário de Taipei). Contas que entrarem ou criarem a conta de recebimento pela primeira vez depois disso ficam fora desse período.",
             "REBOUND: Elemental Fighter: 3.000 faíscas (Sparks), cartão para reviver o caça ×1, cartão de espólios em dobro por 1 hora ×1.",
             "Typeforge: Twin Cities: 100 de ouro.",
             "O direito garantido antes do encerramento e as mensagens já enviadas não mudam. Os presentes que já chegaram ainda podem ser resgatados na caixa de correio do jogo antes do prazo final.",
-            "Resgate até: 2027/01/25 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar."
+            "Resgate até: 2027/01/25 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar.",
+            "REBOUND: Elemental Fighter: 164 mensagens enviadas (conferido em 2026/12/25 10:13). Este é o número de envios, não de presentes resgatados.",
+            "Typeforge: Twin Cities: 53 mensagens enviadas (conferido em 2026/12/25 10:13). Este é o número de envios, não de presentes resgatados."
           ],
           "ended": "2026/12/25 – 2027/01/25｜217 mensagens enviadas"
         },
@@ -373,14 +425,18 @@
             "REBOUND: Elemental Fighter: 3,000 स्पार्क (Sparks), फ़ाइटर रिवाइव कार्ड ×1, 1 घंटे का डबल लूट कार्ड ×1।",
             "Typeforge: Twin Cities: 100 गोल्ड। अगर आपने गेम का मेलबॉक्स कभी नहीं खोला है, तो पहले उसे एक बार खोलें ताकि आपका प्राप्तकर्ता खाता बन जाए। अगर आप उसे पहली बार इवेंट के दौरान खोलते हैं, तो उपहार आम तौर पर अगले दिन पहुँचता है।",
             "2026/12/25 10:00 से 2027/01/01 10:00 (ताइपे समय) के बीच पहले से मौजूद या नए जुड़ने वाले हर खाते को एक मेल मिलेगा। नए खातों को यह आम तौर पर जुड़ने के एक दिन के भीतर मिल जाता है।",
-            "पाने की अंतिम तिथि: 2027/01/25 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।"
+            "पाने की अंतिम तिथि: 2027/01/25 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।",
+            "REBOUND: Elemental Fighter: 164 मेल भेजे गए (2026/12/25 10:13 को जाँचा गया)। यह भेजे गए मेल की संख्या है, लिए गए उपहारों की नहीं।",
+            "Typeforge: Twin Cities: 53 मेल भेजे गए (2026/12/25 10:13 को जाँचा गया)। यह भेजे गए मेल की संख्या है, लिए गए उपहारों की नहीं।"
           ],
           "eligibilityEnded": [
             "घोषित प्राप्तकर्ता खातों की पात्रता अवधि 2027/01/01 10:00 (ताइपे समय) पर समाप्त हो गई। इसके बाद जुड़ने वाले या पहली बार प्राप्तकर्ता खाता बनाने वाले इस अवधि में शामिल नहीं हैं।",
             "REBOUND: Elemental Fighter: 3,000 स्पार्क (Sparks), फ़ाइटर रिवाइव कार्ड ×1, 1 घंटे का डबल लूट कार्ड ×1।",
             "Typeforge: Twin Cities: 100 गोल्ड।",
             "अवधि समाप्त होने से पहले मिली पात्रता और भेजे जा चुके मेल नहीं बदलते। जो उपहार पहुँच चुके हैं, उन्हें अंतिम तिथि से पहले गेम के मेलबॉक्स से लिया जा सकता है।",
-            "पाने की अंतिम तिथि: 2027/01/25 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।"
+            "पाने की अंतिम तिथि: 2027/01/25 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।",
+            "REBOUND: Elemental Fighter: 164 मेल भेजे गए (2026/12/25 10:13 को जाँचा गया)। यह भेजे गए मेल की संख्या है, लिए गए उपहारों की नहीं।",
+            "Typeforge: Twin Cities: 53 मेल भेजे गए (2026/12/25 10:13 को जाँचा गया)। यह भेजे गए मेल की संख्या है, लिए गए उपहारों की नहीं।"
           ],
           "ended": "2026/12/25 – 2027/01/25｜217 मेल भेजे गए"
         },
@@ -399,14 +455,18 @@
             "REBOUND: Elemental Fighter:‏ 3,000 شرارة (Sparks)، بطاقة إحياء المقاتلة ×1، بطاقة مضاعفة الغنائم لمدة ساعة ×1.",
             "Typeforge: Twin Cities:‏ 100 ذهب. إذا لم تفتح صندوق البريد داخل اللعبة من قبل، فافتحه مرة واحدة أولًا لإنشاء حساب الاستلام. وإذا فتحته لأول مرة خلال الفعالية، فستصل الهدية عادةً في اليوم التالي.",
             "يحصل كل حساب موجود مسبقًا أو ينضم حديثًا بين 2026/12/25 10:00 و2027/01/01 10:00 (بتوقيت تايبيه) على رسالة واحدة. وتصل الرسالة إلى الحسابات الجديدة عادةً خلال يوم من الانضمام.",
-            "آخر موعد للاستلام: 2027/01/25 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك."
+            "آخر موعد للاستلام: 2027/01/25 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك.",
+            "REBOUND: Elemental Fighter: عدد الرسائل المرسلة 164 (تم التحقق في 2026/12/25 10:13). هذا عدد الرسائل المرسلة وليس عدد الهدايا المستلمة.",
+            "Typeforge: Twin Cities: عدد الرسائل المرسلة 53 (تم التحقق في 2026/12/25 10:13). هذا عدد الرسائل المرسلة وليس عدد الهدايا المستلمة."
           ],
           "eligibilityEnded": [
             "انتهت فترة أهلية الحسابات المستلِمة المعلنة في 2027/01/01 10:00 (بتوقيت تايبيه). الحسابات التي تنضم أو تنشئ حساب الاستلام لأول مرة بعد ذلك لا تشملها هذه الفترة.",
             "REBOUND: Elemental Fighter:‏ 3,000 شرارة (Sparks)، بطاقة إحياء المقاتلة ×1، بطاقة مضاعفة الغنائم لمدة ساعة ×1.",
             "Typeforge: Twin Cities:‏ 100 ذهب.",
             "لا تتغير الأهلية المكتسبة قبل انتهاء الفترة ولا الرسائل المرسلة بالفعل. ويمكن استلام الهدايا التي وصلت من صندوق البريد داخل اللعبة قبل آخر موعد للاستلام.",
-            "آخر موعد للاستلام: 2027/01/25 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك."
+            "آخر موعد للاستلام: 2027/01/25 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك.",
+            "REBOUND: Elemental Fighter: عدد الرسائل المرسلة 164 (تم التحقق في 2026/12/25 10:13). هذا عدد الرسائل المرسلة وليس عدد الهدايا المستلمة.",
+            "Typeforge: Twin Cities: عدد الرسائل المرسلة 53 (تم التحقق في 2026/12/25 10:13). هذا عدد الرسائل المرسلة وليس عدد الهدايا المستلمة."
           ],
           "ended": "2026/12/25 – 2027/01/25｜عدد الرسائل المرسلة: 217"
         }
@@ -439,14 +499,18 @@
             "《REBOUND：元素戰機》：火花 3,000 點、戰機復活卡 1 張、1H 戰利品加倍卡 1 張。商品標價換算約 NT$150，非現金價值。",
             "《活字戰紀：雙城烽火》：金幣 100。還沒開過遊戲內信箱的玩家，請先打開一次信箱建立收件帳號；活動期間才打開的，禮包通常隔天寄到。",
             "2026/11/11 10:00 至 2026/11/18 10:00（台北時間）之間已有帳號或新加入的玩家，每帳號一封；新帳號通常在加入後一天內收到。",
-            "領取截止：2026/12/11 10:00（台北時間），到期後無法領取。"
+            "領取截止：2026/12/11 10:00（台北時間），到期後無法領取。",
+            "《REBOUND：元素戰機》已寄出 158 封（2026/11/18 10:10 核對）；這是寄送數，不代表領取數。",
+            "《活字戰紀：雙城烽火》已寄出 51 封（2026/11/18 10:10 核對）；這是寄送數，不代表領取數。"
           ],
           "eligibilityEnded": [
             "公告收件帳號資格期已於 2026/11/18 10:00（台北時間）截止，之後新加入或首次建立收件帳號不在本次公告資格期內。",
             "《REBOUND：元素戰機》：火花 3,000 點、戰機復活卡 1 張、1H 戰利品加倍卡 1 張。商品標價換算約 NT$150，非現金價值。",
             "《活字戰紀：雙城烽火》：金幣 100。",
             "截止前已符合資格者的權益與已寄出的信件不變；已收到的禮包仍可在領取期限前於遊戲內信箱領取。",
-            "領取截止：2026/12/11 10:00（台北時間），到期後無法領取。"
+            "領取截止：2026/12/11 10:00（台北時間），到期後無法領取。",
+            "《REBOUND：元素戰機》已寄出 158 封（2026/11/18 10:10 核對）；這是寄送數，不代表領取數。",
+            "《活字戰紀：雙城烽火》已寄出 51 封（2026/11/18 10:10 核對）；這是寄送數，不代表領取數。"
           ],
           "ended": "2026/11/11 – 2026/12/11｜共寄出 209 封"
         },
@@ -465,14 +529,18 @@
             "《REBOUND：元素戰機》：火花 3,000 点、战机复活卡 1 张、1H 战利品加倍卡 1 张。商品标价换算约 NT$150，非现金价值。",
             "《活字战纪：双城烽火》：金币 100。还没开过游戏内信箱的玩家，请先打开一次信箱建立收件账号；活动期间才打开的，礼包通常隔天寄到。",
             "2026/11/11 10:00 至 2026/11/18 10:00（台北时间）之间已有账号或新加入的玩家，每账号一封；新账号通常在加入后一天内收到。",
-            "领取截止：2026/12/11 10:00（台北时间），到期后无法领取。"
+            "领取截止：2026/12/11 10:00（台北时间），到期后无法领取。",
+            "《REBOUND：元素戰機》已寄出 158 封（2026/11/18 10:10 核对）；这是寄送数，不代表领取数。",
+            "《活字战纪：双城烽火》已寄出 51 封（2026/11/18 10:10 核对）；这是寄送数，不代表领取数。"
           ],
           "eligibilityEnded": [
             "公告收件账号资格期已于 2026/11/18 10:00（台北时间）截止，之后新加入或首次建立收件账号不在本次公告资格期内。",
             "《REBOUND：元素戰機》：火花 3,000 点、战机复活卡 1 张、1H 战利品加倍卡 1 张。商品标价换算约 NT$150，非现金价值。",
             "《活字战纪：双城烽火》：金币 100。",
             "截止前已符合资格者的权益与已寄出的信件不变；已收到的礼包仍可在领取期限前于游戏内信箱领取。",
-            "领取截止：2026/12/11 10:00（台北时间），到期后无法领取。"
+            "领取截止：2026/12/11 10:00（台北时间），到期后无法领取。",
+            "《REBOUND：元素戰機》已寄出 158 封（2026/11/18 10:10 核对）；这是寄送数，不代表领取数。",
+            "《活字战纪：双城烽火》已寄出 51 封（2026/11/18 10:10 核对）；这是寄送数，不代表领取数。"
           ],
           "ended": "2026/11/11 – 2026/12/11｜共寄出 209 封"
         },
@@ -491,14 +559,18 @@
             "REBOUND: Elemental Fighter: 3,000 Sparks, fighter revive ×1, 1-hour double loot card ×1. Approximate listed item value: NT$150. No cash value.",
             "Typeforge: Twin Cities: 100 gold. If you have never opened the in-game mailbox, open it once to set up your account. If you first open it during the event, the gift usually arrives the next day.",
             "Every account that exists or joins between 2026/11/11 10:00 and 2026/11/18 10:00 (Taipei time) receives one mail. New accounts usually receive it within a day of joining.",
-            "Claim by 2026/12/11 10:00 (Taipei time). Unclaimed gifts expire after that."
+            "Claim by 2026/12/11 10:00 (Taipei time). Unclaimed gifts expire after that.",
+            "REBOUND: Elemental Fighter: 158 mails delivered (verified 2026/11/18 10:10). This is a delivery count, not a claim count.",
+            "Typeforge: Twin Cities: 51 mails delivered (verified 2026/11/18 10:10). This is a delivery count, not a claim count."
           ],
           "eligibilityEnded": [
             "The announced recipient eligibility window closed at 2026/11/18 10:00 (Taipei time). Accounts joining or first setting up a mailbox after this cutoff are outside that window.",
             "REBOUND: Elemental Fighter: 3,000 Sparks, fighter revive ×1, 1-hour double loot card ×1. Approximate listed item value: NT$150. No cash value.",
             "Typeforge: Twin Cities: 100 gold.",
             "Eligibility established before the cutoff and mail already sent remain unchanged. Gifts already received can still be claimed from the in-game mailbox before the claim deadline.",
-            "Claim by 2026/12/11 10:00 (Taipei time). Unclaimed gifts expire after that."
+            "Claim by 2026/12/11 10:00 (Taipei time). Unclaimed gifts expire after that.",
+            "REBOUND: Elemental Fighter: 158 mails delivered (verified 2026/11/18 10:10). This is a delivery count, not a claim count.",
+            "Typeforge: Twin Cities: 51 mails delivered (verified 2026/11/18 10:10). This is a delivery count, not a claim count."
           ],
           "ended": "2026/11/11 – 2026/12/11｜209 mails delivered"
         },
@@ -517,14 +589,18 @@
             "「REBOUND: Elemental Fighter」：スパーク3,000、戦闘機復活カード1枚、1時間戦利品2倍カード1枚。商品表示価格換算で約NT$150。現金価値はありません。",
             "「タイプフォージ：双城戦記」：ゴールド100。ゲーム内メールを一度も開いたことがない場合は、先に一度開いて受取用アカウントを作成してください。期間中に初めて開いた場合、ギフトは通常翌日に届きます。",
             "2026/11/11 10:00から2026/11/18 10:00（台北時間）までに存在する、または新しく参加したアカウントに1通ずつ配布します。新規アカウントには通常、参加から1日以内に届きます。",
-            "受取期限：2026/12/11 10:00（台北時間）。期限後は受け取れません。"
+            "受取期限：2026/12/11 10:00（台北時間）。期限後は受け取れません。",
+            "「REBOUND: Elemental Fighter」：158通を配布済み（2026/11/18 10:10確認）。受取数ではなく配布数です。",
+            "「タイプフォージ：双城戦記」：51通を配布済み（2026/11/18 10:10確認）。受取数ではなく配布数です。"
           ],
           "eligibilityEnded": [
             "告知された受取アカウントの対象期間は2026/11/18 10:00（台北時間）に終了しました。それ以降に参加、または初めて受取用アカウントを作成した場合は対象期間外です。",
             "「REBOUND: Elemental Fighter」：スパーク3,000、戦闘機復活カード1枚、1時間戦利品2倍カード1枚。商品表示価格換算で約NT$150。現金価値はありません。",
             "「タイプフォージ：双城戦記」：ゴールド100。",
             "期限前に成立した対象資格と配布済みメールは変わりません。届いているギフトは、受取期限までゲーム内メールから受け取れます。",
-            "受取期限：2026/12/11 10:00（台北時間）。期限後は受け取れません。"
+            "受取期限：2026/12/11 10:00（台北時間）。期限後は受け取れません。",
+            "「REBOUND: Elemental Fighter」：158通を配布済み（2026/11/18 10:10確認）。受取数ではなく配布数です。",
+            "「タイプフォージ：双城戦記」：51通を配布済み（2026/11/18 10:10確認）。受取数ではなく配布数です。"
           ],
           "ended": "2026/11/11 – 2026/12/11｜配布数 209通"
         },
@@ -543,14 +619,18 @@
             "「REBOUND: Elemental Fighter」: 스파크 3,000개, 전투기 부활 카드 1장, 1시간 전리품 2배 카드 1장. 표시 상품 가격 기준 약 NT$150. 현금 가치가 아닙니다.",
             "「타입포지: 두 도시의 전쟁」: 골드 100. 게임 내 우편함을 한 번도 연 적이 없다면 먼저 한 번 열어 수령 계정을 만들어 주세요. 이벤트 기간 중 처음 연 경우 선물은 보통 다음 날 도착합니다.",
             "2026/11/11 10:00부터 2026/11/18 10:00(타이베이 시간)까지 이미 있거나 새로 가입한 계정에 우편 1통씩 발송됩니다. 신규 계정은 보통 가입 후 하루 안에 받습니다.",
-            "수령 마감: 2026/12/11 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다."
+            "수령 마감: 2026/12/11 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다.",
+            "「REBOUND: Elemental Fighter」: 우편 158통 발송 완료(2026/11/18 10:10 확인). 수령 수가 아닌 발송 수입니다.",
+            "「타입포지: 두 도시의 전쟁」: 우편 51통 발송 완료(2026/11/18 10:10 확인). 수령 수가 아닌 발송 수입니다."
           ],
           "eligibilityEnded": [
             "공지된 수령 계정 자격 기간은 2026/11/18 10:00(타이베이 시간)에 종료되었습니다. 이후 가입하거나 수령 계정을 처음 만든 경우는 해당 기간에 포함되지 않습니다.",
             "「REBOUND: Elemental Fighter」: 스파크 3,000개, 전투기 부활 카드 1장, 1시간 전리품 2배 카드 1장. 표시 상품 가격 기준 약 NT$150. 현금 가치가 아닙니다.",
             "「타입포지: 두 도시의 전쟁」: 골드 100.",
             "마감 전에 충족한 자격과 이미 발송된 우편은 그대로 유지됩니다. 이미 받은 선물은 수령 기한 전까지 게임 내 우편함에서 받을 수 있습니다.",
-            "수령 마감: 2026/12/11 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다."
+            "수령 마감: 2026/12/11 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다.",
+            "「REBOUND: Elemental Fighter」: 우편 158통 발송 완료(2026/11/18 10:10 확인). 수령 수가 아닌 발송 수입니다.",
+            "「타입포지: 두 도시의 전쟁」: 우편 51통 발송 완료(2026/11/18 10:10 확인). 수령 수가 아닌 발송 수입니다."
           ],
           "ended": "2026/11/11 – 2026/12/11｜우편 209통 발송"
         },
@@ -569,14 +649,18 @@
             "REBOUND: Elemental Fighter: ประกายไฟ (Sparks) 3,000 แต้ม, การ์ดคืนชีพเครื่องบินรบ 1 ใบ, การ์ดของดรอปสองเท่า 1 ชั่วโมง 1 ใบ",
             "Typeforge: Twin Cities: เหรียญทอง 100 เหรียญ หากยังไม่เคยเปิดกล่องจดหมายในเกม โปรดเปิดหนึ่งครั้งก่อนเพื่อสร้างบัญชีรับของ หากเพิ่งเปิดครั้งแรกในช่วงกิจกรรม ของขวัญมักจะมาถึงในวันถัดไป",
             "ทุกบัญชีที่มีอยู่แล้วหรือเข้าร่วมใหม่ระหว่าง 2026/11/11 10:00 ถึง 2026/11/18 10:00 (เวลาไทเป) จะได้รับจดหมายบัญชีละ 1 ฉบับ บัญชีใหม่มักจะได้รับภายในหนึ่งวันหลังเข้าร่วม",
-            "รับได้ถึง: 2026/12/11 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้"
+            "รับได้ถึง: 2026/12/11 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้",
+            "REBOUND: Elemental Fighter: ส่งแล้ว 158 ฉบับ (ตรวจสอบเมื่อ 2026/11/18 10:10) นี่คือจำนวนที่ส่ง ไม่ใช่จำนวนที่รับแล้ว",
+            "Typeforge: Twin Cities: ส่งแล้ว 51 ฉบับ (ตรวจสอบเมื่อ 2026/11/18 10:10) นี่คือจำนวนที่ส่ง ไม่ใช่จำนวนที่รับแล้ว"
           ],
           "eligibilityEnded": [
             "ช่วงเวลามีสิทธิ์ของบัญชีผู้รับตามประกาศสิ้นสุดแล้วเมื่อ 2026/11/18 10:00 (เวลาไทเป) บัญชีที่เข้าร่วมหรือสร้างบัญชีรับของครั้งแรกหลังจากนั้นไม่อยู่ในช่วงดังกล่าว",
             "REBOUND: Elemental Fighter: ประกายไฟ (Sparks) 3,000 แต้ม, การ์ดคืนชีพเครื่องบินรบ 1 ใบ, การ์ดของดรอปสองเท่า 1 ชั่วโมง 1 ใบ",
             "Typeforge: Twin Cities: เหรียญทอง 100 เหรียญ",
             "สิทธิ์ที่ได้ก่อนสิ้นสุดช่วงเวลาและจดหมายที่ส่งไปแล้วไม่เปลี่ยนแปลง ของขวัญที่มาถึงแล้วยังรับได้จากกล่องจดหมายในเกมก่อนหมดเขตรับ",
-            "รับได้ถึง: 2026/12/11 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้"
+            "รับได้ถึง: 2026/12/11 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้",
+            "REBOUND: Elemental Fighter: ส่งแล้ว 158 ฉบับ (ตรวจสอบเมื่อ 2026/11/18 10:10) นี่คือจำนวนที่ส่ง ไม่ใช่จำนวนที่รับแล้ว",
+            "Typeforge: Twin Cities: ส่งแล้ว 51 ฉบับ (ตรวจสอบเมื่อ 2026/11/18 10:10) นี่คือจำนวนที่ส่ง ไม่ใช่จำนวนที่รับแล้ว"
           ],
           "ended": "2026/11/11 – 2026/12/11｜ส่งแล้ว 209 ฉบับ"
         },
@@ -595,14 +679,18 @@
             "REBOUND: Elemental Fighter: 3.000 tia lửa (Sparks), 1 thẻ hồi sinh chiến cơ, 1 thẻ nhân đôi chiến lợi phẩm 1 giờ.",
             "Typeforge: Song Thành: 100 vàng. Nếu bạn chưa từng mở hộp thư trong game, hãy mở một lần trước để tạo tài khoản nhận quà. Nếu lần đầu mở là trong thời gian sự kiện, quà thường đến vào ngày hôm sau.",
             "Mỗi tài khoản đã có sẵn hoặc mới tham gia trong khoảng từ 2026/11/11 10:00 đến 2026/11/18 10:00 (giờ Đài Bắc) nhận được một thư. Tài khoản mới thường nhận được trong vòng một ngày sau khi tham gia.",
-            "Hạn nhận: 2026/12/11 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa."
+            "Hạn nhận: 2026/12/11 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa.",
+            "REBOUND: Elemental Fighter: đã gửi 158 thư (kiểm tra lúc 2026/11/18 10:10). Đây là số thư đã gửi, không phải số quà đã nhận.",
+            "Typeforge: Song Thành: đã gửi 51 thư (kiểm tra lúc 2026/11/18 10:10). Đây là số thư đã gửi, không phải số quà đã nhận."
           ],
           "eligibilityEnded": [
             "Thời gian xét tài khoản nhận quà theo thông báo đã kết thúc lúc 2026/11/18 10:00 (giờ Đài Bắc). Tài khoản tham gia hoặc tạo tài khoản nhận quà lần đầu sau thời điểm này không thuộc đợt này.",
             "REBOUND: Elemental Fighter: 3.000 tia lửa (Sparks), 1 thẻ hồi sinh chiến cơ, 1 thẻ nhân đôi chiến lợi phẩm 1 giờ.",
             "Typeforge: Song Thành: 100 vàng.",
             "Quyền nhận quà có được trước thời hạn và các thư đã gửi không thay đổi. Quà đã đến vẫn có thể nhận trong hộp thư của game trước hạn nhận.",
-            "Hạn nhận: 2026/12/11 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa."
+            "Hạn nhận: 2026/12/11 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa.",
+            "REBOUND: Elemental Fighter: đã gửi 158 thư (kiểm tra lúc 2026/11/18 10:10). Đây là số thư đã gửi, không phải số quà đã nhận.",
+            "Typeforge: Song Thành: đã gửi 51 thư (kiểm tra lúc 2026/11/18 10:10). Đây là số thư đã gửi, không phải số quà đã nhận."
           ],
           "ended": "2026/11/11 – 2026/12/11｜Đã gửi 209 thư"
         },
@@ -621,14 +709,18 @@
             "REBOUND: Elemental Fighter: 3.000 percikan (Sparks), 1 kartu pemulih pesawat tempur, 1 kartu jarahan ganda 1 jam.",
             "Typeforge: Kota Kembar: 100 emas. Jika kamu belum pernah membuka kotak surat dalam game, buka sekali dulu untuk membuat akun penerima. Jika baru pertama kali dibuka selama acara, hadiah biasanya tiba keesokan harinya.",
             "Setiap akun yang sudah ada atau baru bergabung antara 2026/11/11 10:00 dan 2026/11/18 10:00 (waktu Taipei) menerima satu surat. Akun baru biasanya menerimanya dalam sehari setelah bergabung.",
-            "Ambil paling lambat: 2026/12/11 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi."
+            "Ambil paling lambat: 2026/12/11 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi.",
+            "REBOUND: Elemental Fighter: 158 surat terkirim (diperiksa 2026/11/18 10:10). Ini jumlah yang dikirim, bukan jumlah yang sudah diambil.",
+            "Typeforge: Kota Kembar: 51 surat terkirim (diperiksa 2026/11/18 10:10). Ini jumlah yang dikirim, bukan jumlah yang sudah diambil."
           ],
           "eligibilityEnded": [
             "Periode kelayakan akun penerima yang diumumkan telah berakhir pada 2026/11/18 10:00 (waktu Taipei). Akun yang bergabung atau pertama kali membuat akun penerima setelah itu tidak termasuk dalam periode ini.",
             "REBOUND: Elemental Fighter: 3.000 percikan (Sparks), 1 kartu pemulih pesawat tempur, 1 kartu jarahan ganda 1 jam.",
             "Typeforge: Kota Kembar: 100 emas.",
             "Hak yang sudah diperoleh sebelum batas waktu dan surat yang sudah dikirim tidak berubah. Hadiah yang sudah tiba masih dapat diambil dari kotak surat dalam game sebelum batas pengambilan.",
-            "Ambil paling lambat: 2026/12/11 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi."
+            "Ambil paling lambat: 2026/12/11 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi.",
+            "REBOUND: Elemental Fighter: 158 surat terkirim (diperiksa 2026/11/18 10:10). Ini jumlah yang dikirim, bukan jumlah yang sudah diambil.",
+            "Typeforge: Kota Kembar: 51 surat terkirim (diperiksa 2026/11/18 10:10). Ini jumlah yang dikirim, bukan jumlah yang sudah diambil."
           ],
           "ended": "2026/11/11 – 2026/12/11｜209 surat terkirim"
         },
@@ -647,14 +739,18 @@
             "REBOUND: Elemental Fighter: 3,000 percikan (Sparks), 1 kad pemulih pesawat pejuang, 1 kad rampasan berganda 1 jam.",
             "Typeforge: Kota Kembar: 100 emas. Jika anda belum pernah membuka peti mel dalam permainan, buka sekali dahulu untuk mewujudkan akaun penerima. Jika pertama kali dibuka semasa acara, hadiah biasanya tiba pada hari berikutnya.",
             "Setiap akaun yang sedia ada atau baru menyertai antara 2026/11/11 10:00 hingga 2026/11/18 10:00 (waktu Taipei) menerima satu mel. Akaun baharu biasanya menerimanya dalam masa sehari selepas menyertai.",
-            "Tuntut sebelum: 2026/12/11 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi."
+            "Tuntut sebelum: 2026/12/11 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi.",
+            "REBOUND: Elemental Fighter: 158 mel telah dihantar (disemak 2026/11/18 10:10). Ini jumlah yang dihantar, bukan jumlah yang telah dituntut.",
+            "Typeforge: Kota Kembar: 51 mel telah dihantar (disemak 2026/11/18 10:10). Ini jumlah yang dihantar, bukan jumlah yang telah dituntut."
           ],
           "eligibilityEnded": [
             "Tempoh kelayakan akaun penerima yang diumumkan telah tamat pada 2026/11/18 10:00 (waktu Taipei). Akaun yang menyertai atau kali pertama mewujudkan akaun penerima selepas itu tidak termasuk dalam tempoh ini.",
             "REBOUND: Elemental Fighter: 3,000 percikan (Sparks), 1 kad pemulih pesawat pejuang, 1 kad rampasan berganda 1 jam.",
             "Typeforge: Kota Kembar: 100 emas.",
             "Kelayakan yang diperoleh sebelum tarikh tutup dan mel yang telah dihantar tidak berubah. Hadiah yang sudah tiba masih boleh dituntut daripada peti mel dalam permainan sebelum tarikh akhir tuntutan.",
-            "Tuntut sebelum: 2026/12/11 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi."
+            "Tuntut sebelum: 2026/12/11 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi.",
+            "REBOUND: Elemental Fighter: 158 mel telah dihantar (disemak 2026/11/18 10:10). Ini jumlah yang dihantar, bukan jumlah yang telah dituntut.",
+            "Typeforge: Kota Kembar: 51 mel telah dihantar (disemak 2026/11/18 10:10). Ini jumlah yang dihantar, bukan jumlah yang telah dituntut."
           ],
           "ended": "2026/11/11 – 2026/12/11｜209 mel telah dihantar"
         },
@@ -673,14 +769,18 @@
             "REBOUND: Elemental Fighter: 3.000 chispas (Sparks), tarjeta de reanimación del caza ×1, tarjeta de botín doble durante 1 hora ×1.",
             "Typeforge: Twin Cities: 100 de oro. Si nunca has abierto el buzón del juego, ábrelo una vez para crear tu cuenta de recepción. Si lo abres por primera vez durante el evento, el regalo suele llegar al día siguiente.",
             "Cada cuenta que ya exista o se una entre el 2026/11/11 10:00 y el 2026/11/18 10:00 (hora de Taipéi) recibe un mensaje. Las cuentas nuevas suelen recibirlo en el plazo de un día tras unirse.",
-            "Fecha límite para recogerlo: 2026/12/11 10:00 (hora de Taipéi). Después ya no se podrá recoger."
+            "Fecha límite para recogerlo: 2026/12/11 10:00 (hora de Taipéi). Después ya no se podrá recoger.",
+            "REBOUND: Elemental Fighter: 158 mensajes enviados (verificado el 2026/11/18 10:10). Es el número de envíos, no de regalos recogidos.",
+            "Typeforge: Twin Cities: 51 mensajes enviados (verificado el 2026/11/18 10:10). Es el número de envíos, no de regalos recogidos."
           ],
           "eligibilityEnded": [
             "El periodo anunciado para las cuentas con derecho al regalo terminó el 2026/11/18 10:00 (hora de Taipéi). Las cuentas que se unan o creen su cuenta de recepción por primera vez después quedan fuera de ese periodo.",
             "REBOUND: Elemental Fighter: 3.000 chispas (Sparks), tarjeta de reanimación del caza ×1, tarjeta de botín doble durante 1 hora ×1.",
             "Typeforge: Twin Cities: 100 de oro.",
             "El derecho adquirido antes del cierre y los mensajes ya enviados no cambian. Los regalos que ya han llegado se pueden recoger en el buzón del juego antes de la fecha límite.",
-            "Fecha límite para recogerlo: 2026/12/11 10:00 (hora de Taipéi). Después ya no se podrá recoger."
+            "Fecha límite para recogerlo: 2026/12/11 10:00 (hora de Taipéi). Después ya no se podrá recoger.",
+            "REBOUND: Elemental Fighter: 158 mensajes enviados (verificado el 2026/11/18 10:10). Es el número de envíos, no de regalos recogidos.",
+            "Typeforge: Twin Cities: 51 mensajes enviados (verificado el 2026/11/18 10:10). Es el número de envíos, no de regalos recogidos."
           ],
           "ended": "2026/11/11 – 2026/12/11｜209 mensajes enviados"
         },
@@ -699,14 +799,18 @@
             "REBOUND: Elemental Fighter : 3 000 étincelles (Sparks), carte de réanimation du chasseur ×1, carte de butin doublé pendant 1 heure ×1.",
             "Typeforge: Twin Cities : 100 pièces d’or. Si vous n’avez jamais ouvert la boîte aux lettres du jeu, ouvrez-la une fois pour créer votre compte de réception. Si vous l’ouvrez pour la première fois pendant l’événement, le cadeau arrive généralement le lendemain.",
             "Chaque compte existant ou créé entre le 2026/11/11 10:00 et le 2026/11/18 10:00 (heure de Taipei) reçoit un message. Les nouveaux comptes le reçoivent généralement dans la journée qui suit leur arrivée.",
-            "À récupérer avant le 2026/12/11 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré."
+            "À récupérer avant le 2026/12/11 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré.",
+            "REBOUND: Elemental Fighter : 158 messages envoyés (vérifié le 2026/11/18 10:10). Il s’agit du nombre d’envois, pas du nombre de cadeaux récupérés.",
+            "Typeforge: Twin Cities : 51 messages envoyés (vérifié le 2026/11/18 10:10). Il s’agit du nombre d’envois, pas du nombre de cadeaux récupérés."
           ],
           "eligibilityEnded": [
             "La période d’éligibilité annoncée pour les comptes destinataires s’est terminée le 2026/11/18 10:00 (heure de Taipei). Les comptes arrivés ou configurés pour la première fois après cette date n’en font pas partie.",
             "REBOUND: Elemental Fighter : 3 000 étincelles (Sparks), carte de réanimation du chasseur ×1, carte de butin doublé pendant 1 heure ×1.",
             "Typeforge: Twin Cities : 100 pièces d’or.",
             "Les droits acquis avant la clôture et les messages déjà envoyés restent inchangés. Les cadeaux déjà reçus peuvent encore être récupérés dans la boîte aux lettres du jeu avant la date limite.",
-            "À récupérer avant le 2026/12/11 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré."
+            "À récupérer avant le 2026/12/11 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré.",
+            "REBOUND: Elemental Fighter : 158 messages envoyés (vérifié le 2026/11/18 10:10). Il s’agit du nombre d’envois, pas du nombre de cadeaux récupérés.",
+            "Typeforge: Twin Cities : 51 messages envoyés (vérifié le 2026/11/18 10:10). Il s’agit du nombre d’envois, pas du nombre de cadeaux récupérés."
           ],
           "ended": "2026/11/11 – 2026/12/11｜209 messages envoyés"
         },
@@ -725,14 +829,18 @@
             "REBOUND: Elemental Fighter: 3.000 Funken (Sparks), Wiederbelebungskarte für den Jäger ×1, Karte für 1 Stunde doppelte Beute ×1.",
             "Typeforge: Twin Cities: 100 Gold. Wenn du den Posteingang im Spiel noch nie geöffnet hast, öffne ihn zuerst einmal, damit dein Empfangskonto angelegt wird. Öffnest du ihn erst während der Aktion zum ersten Mal, kommt das Geschenk in der Regel am nächsten Tag an.",
             "Jedes Konto, das zwischen 2026/11/11 10:00 und 2026/11/18 10:00 (Taipeh-Zeit) bereits besteht oder neu dazukommt, erhält eine Nachricht. Neue Konten erhalten sie in der Regel innerhalb eines Tages nach dem Beitritt.",
-            "Abholbar bis: 2026/12/11 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden."
+            "Abholbar bis: 2026/12/11 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden.",
+            "REBOUND: Elemental Fighter: 158 Nachrichten versendet (geprüft am 2026/11/18 10:10). Das ist die Zahl der Sendungen, nicht der abgeholten Geschenke.",
+            "Typeforge: Twin Cities: 51 Nachrichten versendet (geprüft am 2026/11/18 10:10). Das ist die Zahl der Sendungen, nicht der abgeholten Geschenke."
           ],
           "eligibilityEnded": [
             "Der angekündigte Zeitraum für empfangsberechtigte Konten ist am 2026/11/18 10:00 (Taipeh-Zeit) abgelaufen. Konten, die danach beitreten oder ihr Empfangskonto erstmals anlegen, gehören nicht mehr dazu.",
             "REBOUND: Elemental Fighter: 3.000 Funken (Sparks), Wiederbelebungskarte für den Jäger ×1, Karte für 1 Stunde doppelte Beute ×1.",
             "Typeforge: Twin Cities: 100 Gold.",
             "Vor Ablauf erworbene Ansprüche und bereits versendete Nachrichten bleiben unverändert. Bereits angekommene Geschenke können bis zum Ende der Abholfrist im Posteingang des Spiels abgeholt werden.",
-            "Abholbar bis: 2026/12/11 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden."
+            "Abholbar bis: 2026/12/11 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden.",
+            "REBOUND: Elemental Fighter: 158 Nachrichten versendet (geprüft am 2026/11/18 10:10). Das ist die Zahl der Sendungen, nicht der abgeholten Geschenke.",
+            "Typeforge: Twin Cities: 51 Nachrichten versendet (geprüft am 2026/11/18 10:10). Das ist die Zahl der Sendungen, nicht der abgeholten Geschenke."
           ],
           "ended": "2026/11/11 – 2026/12/11｜209 Nachrichten versendet"
         },
@@ -751,14 +859,18 @@
             "REBOUND: Elemental Fighter: 3.000 faíscas (Sparks), cartão para reviver o caça ×1, cartão de espólios em dobro por 1 hora ×1.",
             "Typeforge: Twin Cities: 100 de ouro. Se você nunca abriu a caixa de correio do jogo, abra-a uma vez para criar sua conta de recebimento. Se abrir pela primeira vez durante o evento, o presente costuma chegar no dia seguinte.",
             "Cada conta que já exista ou entre no jogo entre 2026/11/11 10:00 e 2026/11/18 10:00 (horário de Taipei) recebe uma mensagem. Contas novas costumam receber em até um dia depois de entrar.",
-            "Resgate até: 2026/12/11 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar."
+            "Resgate até: 2026/12/11 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar.",
+            "REBOUND: Elemental Fighter: 158 mensagens enviadas (conferido em 2026/11/18 10:10). Este é o número de envios, não de presentes resgatados.",
+            "Typeforge: Twin Cities: 51 mensagens enviadas (conferido em 2026/11/18 10:10). Este é o número de envios, não de presentes resgatados."
           ],
           "eligibilityEnded": [
             "O período anunciado para as contas com direito ao presente terminou em 2026/11/18 10:00 (horário de Taipei). Contas que entrarem ou criarem a conta de recebimento pela primeira vez depois disso ficam fora desse período.",
             "REBOUND: Elemental Fighter: 3.000 faíscas (Sparks), cartão para reviver o caça ×1, cartão de espólios em dobro por 1 hora ×1.",
             "Typeforge: Twin Cities: 100 de ouro.",
             "O direito garantido antes do encerramento e as mensagens já enviadas não mudam. Os presentes que já chegaram ainda podem ser resgatados na caixa de correio do jogo antes do prazo final.",
-            "Resgate até: 2026/12/11 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar."
+            "Resgate até: 2026/12/11 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar.",
+            "REBOUND: Elemental Fighter: 158 mensagens enviadas (conferido em 2026/11/18 10:10). Este é o número de envios, não de presentes resgatados.",
+            "Typeforge: Twin Cities: 51 mensagens enviadas (conferido em 2026/11/18 10:10). Este é o número de envios, não de presentes resgatados."
           ],
           "ended": "2026/11/11 – 2026/12/11｜209 mensagens enviadas"
         },
@@ -777,14 +889,18 @@
             "REBOUND: Elemental Fighter: 3,000 स्पार्क (Sparks), फ़ाइटर रिवाइव कार्ड ×1, 1 घंटे का डबल लूट कार्ड ×1।",
             "Typeforge: Twin Cities: 100 गोल्ड। अगर आपने गेम का मेलबॉक्स कभी नहीं खोला है, तो पहले उसे एक बार खोलें ताकि आपका प्राप्तकर्ता खाता बन जाए। अगर आप उसे पहली बार इवेंट के दौरान खोलते हैं, तो उपहार आम तौर पर अगले दिन पहुँचता है।",
             "2026/11/11 10:00 से 2026/11/18 10:00 (ताइपे समय) के बीच पहले से मौजूद या नए जुड़ने वाले हर खाते को एक मेल मिलेगा। नए खातों को यह आम तौर पर जुड़ने के एक दिन के भीतर मिल जाता है।",
-            "पाने की अंतिम तिथि: 2026/12/11 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।"
+            "पाने की अंतिम तिथि: 2026/12/11 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।",
+            "REBOUND: Elemental Fighter: 158 मेल भेजे गए (2026/11/18 10:10 को जाँचा गया)। यह भेजे गए मेल की संख्या है, लिए गए उपहारों की नहीं।",
+            "Typeforge: Twin Cities: 51 मेल भेजे गए (2026/11/18 10:10 को जाँचा गया)। यह भेजे गए मेल की संख्या है, लिए गए उपहारों की नहीं।"
           ],
           "eligibilityEnded": [
             "घोषित प्राप्तकर्ता खातों की पात्रता अवधि 2026/11/18 10:00 (ताइपे समय) पर समाप्त हो गई। इसके बाद जुड़ने वाले या पहली बार प्राप्तकर्ता खाता बनाने वाले इस अवधि में शामिल नहीं हैं।",
             "REBOUND: Elemental Fighter: 3,000 स्पार्क (Sparks), फ़ाइटर रिवाइव कार्ड ×1, 1 घंटे का डबल लूट कार्ड ×1।",
             "Typeforge: Twin Cities: 100 गोल्ड।",
             "अवधि समाप्त होने से पहले मिली पात्रता और भेजे जा चुके मेल नहीं बदलते। जो उपहार पहुँच चुके हैं, उन्हें अंतिम तिथि से पहले गेम के मेलबॉक्स से लिया जा सकता है।",
-            "पाने की अंतिम तिथि: 2026/12/11 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।"
+            "पाने की अंतिम तिथि: 2026/12/11 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।",
+            "REBOUND: Elemental Fighter: 158 मेल भेजे गए (2026/11/18 10:10 को जाँचा गया)। यह भेजे गए मेल की संख्या है, लिए गए उपहारों की नहीं।",
+            "Typeforge: Twin Cities: 51 मेल भेजे गए (2026/11/18 10:10 को जाँचा गया)। यह भेजे गए मेल की संख्या है, लिए गए उपहारों की नहीं।"
           ],
           "ended": "2026/11/11 – 2026/12/11｜209 मेल भेजे गए"
         },
@@ -803,14 +919,18 @@
             "REBOUND: Elemental Fighter:‏ 3,000 شرارة (Sparks)، بطاقة إحياء المقاتلة ×1، بطاقة مضاعفة الغنائم لمدة ساعة ×1.",
             "Typeforge: Twin Cities:‏ 100 ذهب. إذا لم تفتح صندوق البريد داخل اللعبة من قبل، فافتحه مرة واحدة أولًا لإنشاء حساب الاستلام. وإذا فتحته لأول مرة خلال الفعالية، فستصل الهدية عادةً في اليوم التالي.",
             "يحصل كل حساب موجود مسبقًا أو ينضم حديثًا بين 2026/11/11 10:00 و2026/11/18 10:00 (بتوقيت تايبيه) على رسالة واحدة. وتصل الرسالة إلى الحسابات الجديدة عادةً خلال يوم من الانضمام.",
-            "آخر موعد للاستلام: 2026/12/11 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك."
+            "آخر موعد للاستلام: 2026/12/11 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك.",
+            "REBOUND: Elemental Fighter: عدد الرسائل المرسلة 158 (تم التحقق في 2026/11/18 10:10). هذا عدد الرسائل المرسلة وليس عدد الهدايا المستلمة.",
+            "Typeforge: Twin Cities: عدد الرسائل المرسلة 51 (تم التحقق في 2026/11/18 10:10). هذا عدد الرسائل المرسلة وليس عدد الهدايا المستلمة."
           ],
           "eligibilityEnded": [
             "انتهت فترة أهلية الحسابات المستلِمة المعلنة في 2026/11/18 10:00 (بتوقيت تايبيه). الحسابات التي تنضم أو تنشئ حساب الاستلام لأول مرة بعد ذلك لا تشملها هذه الفترة.",
             "REBOUND: Elemental Fighter:‏ 3,000 شرارة (Sparks)، بطاقة إحياء المقاتلة ×1، بطاقة مضاعفة الغنائم لمدة ساعة ×1.",
             "Typeforge: Twin Cities:‏ 100 ذهب.",
             "لا تتغير الأهلية المكتسبة قبل انتهاء الفترة ولا الرسائل المرسلة بالفعل. ويمكن استلام الهدايا التي وصلت من صندوق البريد داخل اللعبة قبل آخر موعد للاستلام.",
-            "آخر موعد للاستلام: 2026/12/11 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك."
+            "آخر موعد للاستلام: 2026/12/11 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك.",
+            "REBOUND: Elemental Fighter: عدد الرسائل المرسلة 158 (تم التحقق في 2026/11/18 10:10). هذا عدد الرسائل المرسلة وليس عدد الهدايا المستلمة.",
+            "Typeforge: Twin Cities: عدد الرسائل المرسلة 51 (تم التحقق في 2026/11/18 10:10). هذا عدد الرسائل المرسلة وليس عدد الهدايا المستلمة."
           ],
           "ended": "2026/11/11 – 2026/12/11｜عدد الرسائل المرسلة: 209"
         }

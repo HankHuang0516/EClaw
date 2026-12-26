@@ -235,7 +235,7 @@ describe('a campaign through its life', () => {
     expect(view.aside).toBe(before);
     expect(view.card(christmasId).text).toContain('距離開始 0 天 00 時 00 分 01 秒');
   });
-  test('at the start it becomes live, and counts down to the claim deadline', () => {
+  test('at the start it becomes live, counts down to the claim deadline and says the count is pending', () => {
     const view = page({ data: sampleData(), now: '2026-12-25T01:59:59Z' });
     const before = view.aside;
     view.tick('2026-12-25T02:00:00Z');
@@ -244,16 +244,18 @@ describe('a campaign through its life', () => {
     expect(card.attributes['data-state']).toBe('active');
     expect(card.text).toContain('進行中');
     expect(card.text).toContain('領取倒數 31 天 00 時 00 分 00 秒');
+    expect(card.text).toContain('寄送數量核對後會更新在這裡。');
     expect(card.text).not.toContain('開始寄送');
   });
-  test('how many mails were sent stays out of the announcement', () => {
+  test('verified receipts are shown as delivery counts', () => {
     const receipts = [
       { gameId: 'rebound', verifiedAt: '2026-12-25T02:07:00.000Z', mails: 150, claimed: 3, final: false },
       { gameId: 'typeforge-twin-cities', verifiedAt: '2026-12-25T02:08:00.000Z', mails: 1234, claimed: 0, final: false }
     ];
     const card = page({ data: sampleData({ receipts }), now: '2026-12-26T02:00:00Z' }).card(christmasId);
-    expect(card.text).toContain('領取截止：2027/01/25 10:00（台北時間）');
-    expect(card.text).not.toMatch(/已寄出|寄送數|核對/);
+    expect(card.text).toContain('《REBOUND：元素戰機》已寄出 150 封（2026/12/25 10:07 核對）；這是寄送數，不代表領取數。');
+    expect(card.text).toContain('《活字戰紀：雙城烽火》已寄出 1,234 封');
+    expect(card.text).not.toContain('寄送數量核對後會更新在這裡。');
   });
   test('at the claim deadline the sidebar disappears on its own', () => {
     const view = page({ data: sampleData(), now: '2027-01-25T01:59:59Z' });
