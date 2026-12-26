@@ -126,7 +126,8 @@ describe('#958 coop spells', () => {
   test('總榜查不到名字：先問本人要不要直接投，說好就投；點數不足才不投', () => {
     const post = buildSpells(fake)[2];
     const w = {}; new Function('window', fs.readFileSync(path.join(DIR, 'rules/rules-config.js'), 'utf8'))(w);
-    expect(post).toContain('總榜查不到我的名字時，先問我：「你可能剛入會，規章寫入會有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點；要不要直接投？」我說好就投。');
+    expect(post).toContain('總榜查不到我的名字時，先問我：「你可能剛入會，3 個問題補齊後才有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點；補齊了嗎？要不要直接投？」我說好就投。');
+    expect(post).toContain('今天也還沒投滿 ' + w.COOP_RULES_CONFIG.maxPostsPerDay + ' 篇');
     expect(post).toContain('不到 ' + w.COOP_RULES_CONFIG.postCost + ' 點就告訴我還差多少，先不要投。');
     expect(post).toContain('點數夠（或我剛才說好）');
     expect(post).not.toMatch(/查不到也告訴我/);

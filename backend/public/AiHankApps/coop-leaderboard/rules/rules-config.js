@@ -15,8 +15,8 @@
     exitPointsVoid: true,
     leaderboardRemoveSameDay: false,
     ledgerKeepMonths: 6,
-    maxFeedbackPerDay: 5,
-    maxPostsPerDay: 1,
+    maxFeedbackPerDay: 10,
+    maxPostsPerDay: 2,
     noLinkPostDays: 7,
     fixHours: 24,
     minIntervalMinutes: 10
