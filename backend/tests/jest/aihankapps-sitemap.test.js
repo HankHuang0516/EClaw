@@ -75,3 +75,28 @@ describe('加到手機主畫面', () => {
     }
   });
 });
+
+// 12/26：兩款兒童 App 的分享圖原本指到 b/<版本>/og.png，換兩次版就 404。圖改放 og/（部署不會動），這裡看住：頁面指到的檔都要在
+describe('兒童 App 的分享圖和搜尋頁的遊戲畫面', () => {
+  const jpegSize = file => {
+    const data = fs.readFileSync(file);
+    for (let i = 2; i < data.length; i += 2 + data.readUInt16BE(i + 2)) {
+      if (data[i + 1] >= 0xc0 && data[i + 1] <= 0xc2) return [data.readUInt16BE(i + 7), data.readUInt16BE(i + 5)];
+    }
+    return null;
+  };
+
+  test.each([
+    ['chinesewords-20261226.jpg', 1200, 630], ['bpmf-20261226.jpg', 1200, 630], ['chinesewords-play-20261226.jpg', 960, 504]
+  ])('%s 在固定位置，尺寸跟頁面寫的一樣', (name, width, height) => {
+    expect(jpegSize(path.join(root, 'og', name))).toEqual([width, height]);
+  });
+
+  test('國小、ㄅㄆㄇ 首頁和每一課的頁指到 og/ 的圖都在', () => {
+    const seo = path.join(root, 'chinesewords/seo');
+    const pages = [path.join(root, 'chinesewords/index.html'), path.join(root, 'bpmf/index.html'),
+      ...fs.readdirSync(seo).map(name => path.join(seo, name))];
+    const used = new Set(pages.flatMap(page => [...fs.readFileSync(page, 'utf8').matchAll(/https:\/\/eclawbot\.com\/AiHankApps\/(og\/[^"?]+)/g)].map(match => match[1])));
+    expect([...used].filter(file => !fs.existsSync(path.join(root, file)))).toEqual([]);
+  });
+});
