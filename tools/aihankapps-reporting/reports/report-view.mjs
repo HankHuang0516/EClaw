@@ -109,7 +109,7 @@ export function missingReason(app, field) {
   if (field === 'appleDownloads' && !app.platforms.apple) return '不適用';
   if (['googleInstalls', 'crashRate', 'anrRate', 'rating'].includes(field) && !app.platforms.google) return '不適用';
   if (field === 'rating') return '還沒有評分資料';
-  if (field === 'admobRevenue') return '還沒有廣告收益資料';
+  if (field === 'admobRevenue') return app.platforms.google || app.platforms.apple ? '還沒有廣告收益資料' : '不適用';
   if (field === 'crashRate' || field === 'anrRate') return '使用人數太少，Google 還沒提供';
   return '商店還沒有提供資料';
 }

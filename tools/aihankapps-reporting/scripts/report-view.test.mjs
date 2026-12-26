@@ -56,6 +56,9 @@ test('missing reasons distinguish unsupported platforms from delayed reports', (
   assert.equal(missingReason(androidOnly, 'crashRate'), '使用人數太少，Google 還沒提供');
   assert.equal(missingReason(androidOnly, 'rating'), '還沒有評分資料');
   assert.equal(missingReason({ platforms: { google: false, apple: true } }, 'rating'), '不適用');
+  assert.equal(missingReason(androidOnly, 'admobRevenue'), '還沒有廣告收益資料');
+  const webOnly = { platforms: { google: false, apple: false } };
+  for (const field of ['googleInstalls', 'appleDownloads', 'admobRevenue', 'rating', 'crashRate', 'anrRate']) assert.equal(missingReason(webOnly, field), '不適用', field);
 });
 test('cross-platform visual total combines only observed source rows', () => {
   const value = combinedAcquisition({

@@ -73,6 +73,11 @@ test('vitals rates keep crash and ANR separate and prefer the newest snapshot', 
     { id: 'one', date: '2026-09-01', type: 'crash', value: 0.1 },
   ]);
 });
+test('a rate Google gives with its lowest user count is unknown, not zero', () => {
+  const row = (day, value, users) => ({ startTime: { year: 2026, month: 9, day }, metrics: [{ metric: 'crashRate', decimalValue: { value } }, { metric: 'distinctUsers', decimalValue: { value: users } }] });
+  const snapshot = { rank: 1, from: '2026-09-01', to: '2026-09-03', id: 'one', package: 'app.one', type: 'crash', response: { rows: [row(1, '0.0000', '10'), row(2, '0.0000', '20'), row(3, '0.0125', '100')] } };
+  assert.deepEqual(aggregateGoogleVitals([snapshot], catalog).points.map(point => point.value), [null, 0, 0.0125]);
+});
 test('period summaries distinguish missing, zero and partial coverage', () => {
   assert.deepEqual(periodTotal([], '2026-09-01', '2026-09-02'), { value: null, coveredDays: 0, expectedDays: 2, complete: false });
   assert.deepEqual(periodTotal([{ date: '2026-09-01', value: 0 }], '2026-09-01', '2026-09-02'), { value: 0, coveredDays: 1, expectedDays: 2, complete: false });
