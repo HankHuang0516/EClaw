@@ -355,7 +355,7 @@
   const source = document.currentScript;
   if (!source) return;
   const tracker = document.createElement('script');
-  tracker.src = new URL('portfolio-analytics.js?v=locale-numbers-20261226', source.src).href;
+  tracker.src = new URL('portfolio-analytics.js?v=reserved-20261226', source.src).href;
   tracker.dataset.portfolioTrafficLoader = 'true';
   document.head.appendChild(tracker);
 })();

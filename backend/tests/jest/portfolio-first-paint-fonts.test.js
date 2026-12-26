@@ -85,3 +85,59 @@ describe('推廣頁按鈕寫「打開 EClawbot」、評測頁的分數寫「15 �
     expect(page).not.toMatch(/\}pt</);
   });
 });
+
+describe('介紹頁、隱私權政策、詐騙帝國企劃：第一次顯示不等 Google 字型', () => {
+  const own = ['privacy/index.html', 'projects/fraud-empire/index.html', 'guides/sleep-park/index.html', 'guides/typeforge/index.html'];
+  const shared = fs.readdirSync(path.join(root, 'guides')).map(name => `guides/${name}/index.html`)
+    .filter(name => fs.existsSync(path.join(root, name)) && read(name).includes('intro-page.css'));
+
+  test('作品集裡沒有任何一頁的網路字型會擋住第一個字', () => {
+    expect(shared).toHaveLength(8);
+    for (const name of [...own, ...shared]) {
+      const links = read(name).replace(/<noscript>[\s\S]*?<\/noscript>/g, '').match(/<link\b[^>]*fonts\.googleapis\.com\/css2[^>]*>/g);
+      expect([name, links.length]).toEqual([name, 1]);
+      expect(links[0]).toContain('media="print" onload="this.media=\'all\'"');
+      expect(read(name)).toContain(`<noscript><link rel="stylesheet" href="${/href="([^"]+)"/.exec(links[0])[1]}"></noscript>`);
+    }
+    for (const css of fs.readdirSync(root).filter(name => name.endsWith('.css'))) expect([css, /@import[^;]*fonts\./.test(read(css))]).toEqual([css, false]);
+  });
+  test('換字時用同一組調過行高的系統字；不跟 Google 要它沒有的字型', () => {
+    const css = read('intro-page.css');
+    for (const text of [css, ...own.map(read)]) {
+      expect(text.match(/@font-face\{font-family:"AH Serif"/g)).toHaveLength(4);
+      expect(text).toMatch(/"Noto Serif TC", ?"AH Serif"/);
+    }
+    expect(css).toContain('--sans:"Noto Sans TC","AH Sans"');
+    expect(read('guides/typeforge/index.html')).not.toContain('family=IBM+Plex+Sans+TC');
+  });
+});
+
+describe('首頁的瀏覽次數先佔好位置，讀到、讀不到、很慢都不推動下面', () => {
+  const note = '台灣時間 {date} · 瀏覽次數，非不重複人數';
+  test('一開始就在頁面上，高度照最長那句', () => {
+    const html = read('index.html');
+    expect(html).toMatch(/id="categoryChips"><\/div>\s*<!--[^>]*-->\s*<div class="portfolio-traffic-summary" id="portfolio-traffic-summary">/);
+    expect(html).toContain(`<small><span data-size aria-hidden="true">${note}</span><span data-note>統計載入中</span></small>`);
+    expect(html).toMatch(/\.portfolio-traffic-summary \[data-size\] \{ visibility: hidden;/);
+    expect(html).toMatch(/\.portfolio-traffic-summary small > span \{ grid-area: 1 \/ 1; \}/);
+    // 外語版在顯示以前就換成那個語言，佔的高度才會對；所以這兩句要剛好是翻譯表裡的字
+    for (const file of fs.readdirSync(path.join(root, 'coop-leaderboard/i18n')).filter(name => name.endsWith('.js'))) {
+      const dict = read(`coop-leaderboard/i18n/${file}`);
+      expect([file, dict.includes(`"${note}":`), dict.includes('"統計載入中":')]).toEqual([file, true, true]);
+    }
+    expect(read('portfolio-analytics.js')).not.toContain('.portfolio-traffic-summary{'); // 樣式晚到就會跳
+  });
+  test('每種狀態只換字，佔位的那句不變；第一次回應以前不寫讀不到', () => {
+    const js = read('portfolio-analytics.js');
+    const body = /function render\(\) \{[\s\S]*?\n {4}\}\n/.exec(js)[0].replace('function render() {', '');
+    const show = (data, asked) => {
+      const el = {};
+      const summary = { querySelector: key => (el[key] = el[key] || {}) };
+      new Function('document', 'data', 'asked', 'production', 't', 'count', body)({ getElementById: () => summary }, data, asked, true, s => s, n => n ?? '--');
+      return [el['[data-note]'].textContent, el['[data-size]'], el['[data-today]'].textContent];
+    };
+    expect(show(null, false)).toEqual(['統計載入中', undefined, '--']);
+    expect(show(null, true)).toEqual(['統計暫不可用，稍後重試', undefined, '--']);
+    expect(show({ day: '2027-01-03', site: { today: 7, total: 9 } }, true)).toEqual([note.replace('{date}', '2027-01-03'), undefined, 7]);
+  });
+});

@@ -21,11 +21,18 @@
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Noto+Serif+TC:wght@500;600&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..500&family=Noto+Serif+TC:wght@500..600&display=swap" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..500&family=Noto+Serif+TC:wght@500..600&display=swap"></noscript>
     <style>
+      /* 先用裝置裡的字，網路字型載好再換（<head> 裡的 media="print"）。這幾組把系統字的行高和英數寬度調成跟網路字型差不多，換字時版面不會跳。 */
+      @font-face{font-family:"AH Sans";font-weight:400 500;src:local("PingFangTC-Regular"),local("PingFang TC"),local("NotoSansCJKtc-Regular"),local("Noto Sans CJK TC"),local("Microsoft JhengHei");ascent-override:116%;descent-override:28.8%;line-gap-override:0%}
+      @font-face{font-family:"AH Sans";font-weight:600 900;src:local("PingFangTC-Semibold"),local("NotoSansCJKtc-Bold"),local("Noto Sans CJK TC Bold"),local("Microsoft JhengHei Bold");ascent-override:116%;descent-override:28.8%;line-gap-override:0%}
+      @font-face{font-family:"AH Sans";font-weight:400 500;src:local("ArialMT"),local("Arial"),local("Roboto"),local("Helvetica");size-adjust:103%;ascent-override:112.6%;descent-override:28.0%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+      @font-face{font-family:"AH Sans";font-weight:600 900;src:local("Arial-BoldMT"),local("Arial Bold"),local("Roboto-Bold"),local("Helvetica-Bold");size-adjust:106%;ascent-override:109.4%;descent-override:27.2%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+      @font-face{font-family:"AH Serif";font-weight:400 500;src:local("STSongti-TC-Regular"),local("Songti TC"),local("NotoSerifCJKtc-Regular"),local("PMingLiU");ascent-override:115.1%;descent-override:28.6%;line-gap-override:0%}
+      @font-face{font-family:"AH Serif";font-weight:600 900;src:local("STSongti-TC-Bold"),local("Songti TC Bold"),local("NotoSerifCJKtc-Bold"),local("PMingLiU");ascent-override:115.1%;descent-override:28.6%;line-gap-override:0%}
+      @font-face{font-family:"AH Serif";font-weight:400 500;src:local("TimesNewRomanPSMT"),local("Times New Roman"),local("NotoSerif");size-adjust:113%;ascent-override:101.9%;descent-override:25.3%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
+      @font-face{font-family:"AH Serif";font-weight:600 900;src:local("TimesNewRomanPS-BoldMT"),local("Times New Roman Bold"),local("NotoSerif-Bold");size-adjust:116%;ascent-override:99.2%;descent-override:24.7%;line-gap-override:0%;unicode-range:U+20-7E,U+B7,U+2013}
       :root {
         --paper: #f6f1e7;
         --paper-light: #fffdf8;
@@ -41,7 +48,7 @@
         margin: 0;
         min-height: 100vh;
         color: var(--ink);
-        font-family: "Noto Sans TC", sans-serif;
+        font-family: "Noto Sans TC", "AH Sans", sans-serif;
         background:
           radial-gradient(circle at 12% 12%, rgba(110, 139, 116, 0.12), transparent 28rem),
           repeating-linear-gradient(0deg, rgba(80, 69, 48, 0.025) 0 1px, transparent 1px 4px),
@@ -67,7 +74,7 @@
       }
 
       h1, h2 {
-        font-family: "Noto Serif TC", serif;
+        font-family: "Noto Serif TC", "AH Serif", serif;
         font-weight: 600;
       }
 
