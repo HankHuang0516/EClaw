@@ -5,6 +5,7 @@
   "start_url": "/AiHankApps/stray-map/",
   "scope": "/AiHankApps/stray-map/",
   "icons": [
-    { "src": "../icons/store-stray-map-1b4433d42006.jpg", "sizes": "512x512", "type": "image/jpeg" }
+    { "src": "../icons/home-stray-map-192-4c65867a0b93.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../icons/home-stray-map-512-60c5093006b4.png", "sizes": "512x512", "type": "image/png" }
   ]
 }

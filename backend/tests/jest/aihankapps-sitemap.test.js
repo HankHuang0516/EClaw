@@ -68,6 +68,10 @@ describe('加到手機主畫面', () => {
     expect(manifest.start_url).toBe(`/AiHankApps/${app}/`);
     expect(manifest.scope).toBe(`/AiHankApps/${app}/`);
     expect(manifest.icons.length).toBeGreaterThan(0);
-    for (const icon of manifest.icons) expect(fs.existsSync(path.join(root, app, icon.src))).toBe(true);
+    for (const icon of manifest.icons) {
+      // Chrome 的主畫面圖示只收 PNG、SVG、WebP，JPG 會被當成沒有圖示
+      expect(icon.type).toBe('image/png');
+      expect(fs.existsSync(path.join(root, app, icon.src))).toBe(true);
+    }
   });
 });
