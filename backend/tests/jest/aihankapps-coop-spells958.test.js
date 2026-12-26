@@ -321,7 +321,7 @@ describe('#958 coop spells', () => {
     for (const t of ['rules-config.js?v=1226a', 'rules.js?v=1225b', 'coop-spells.js?v=1225d', 'coop-leaderboard.css?v=1225a', 'coop-leaderboard.js?v=1225a']) expect(home).toContain(t);
     for (const t of ['rules-config.js?v=1226a', 'rules.js?v=1225b']) expect(rules).toContain(t);
     // 規章版本寫在各語言字典裡：字典換了版本字串，來過的人才不會拿舊字典、整行變回中文
-    for (const page of [home, rules, fs.readFileSync(path.join(DIR, '../index.html'), 'utf8')]) expect(page).toContain('coop-i18n.js?v=1080a');
-    expect(fs.readFileSync(path.join(DIR, 'coop-i18n.js'), 'utf8')).toContain("DICT_BASE + code + '.js?v=1069d'");
+    for (const page of [home, rules, fs.readFileSync(path.join(DIR, '../index.html'), 'utf8')]) expect(page).toContain('coop-i18n.js?v=1080b');
+    expect(fs.readFileSync(path.join(DIR, 'coop-i18n.js'), 'utf8')).toContain("DICT_BASE + code + '.js?v=1080b'");
   });
 });
