@@ -30,7 +30,7 @@ async function board(linkedId, hash) {
             HubLinkify: { linkify: (el, text) => { el.textContent = text; }, paragraph: (_c, text) => new El('p', text) } } }).load(read('hub-tasks.js'));
     const dispose = tab.window.HubTasks.mount(tab.get('board'), linkedId);
     await settle();
-    return { asked, replaced, location, dispose, dialog: tab.document.querySelector('.task-drawer') };
+    return { asked, replaced, location, dispose, api: tab.window.HubTasks, dialog: tab.document.querySelector('.task-drawer') };
 }
 
 describe('看板 #N 連結直接開那張卡', () => {
@@ -59,6 +59,19 @@ describe('看板 #N 連結直接開那張卡', () => {
             window: { HubTasks: { mount: (_el, id) => mounts.push(id) } } });
         redraw('#tasks-12'); redraw('#tasks');
         expect(mounts).toEqual([12, null]);
+    });
+    test('讀不到對話（403）只關從對話開的卡；從連結開的留著，登入失效才全關', async () => {
+        const t = await board(12, '#tasks-12');
+        t.api.closeChatTask();
+        expect([t.dialog.open, t.location.hash]).toEqual([true, '#tasks-12']);
+        t.api.openTask(12); await settle();
+        t.api.closeChatTask();
+        expect(t.dialog.open).toBe(false);
+        const all = await board(12, '#tasks-12');
+        all.api.closeTask();
+        expect(all.dialog.open).toBe(false);
+        const poll = read('hub-commander.js');
+        expect(poll).toContain("(error.status === 403 && tasks.closeChatTask) || tasks.closeTask");
     });
     test('警示卡上的看板按鈕帶卡號', () => {
         expect(app).toContain('href="#tasks-\' + esc(a.decision.taskId)');

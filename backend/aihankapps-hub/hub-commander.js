@@ -687,12 +687,13 @@
         if (error && (error.status === 401 || error.status === 403)) {
           // Chat area lost (401 full clear / 403 area clear already ran in api()):
           // drop loaded messages and any open editor at once, board area untouched.
-          // The task popup (opened from a chat reference) closes and empties too,
+          // The task popup closes and empties too (on a chat-only 403, just one opened from a chat reference),
           // and the redraw is forced so no old message stays behind it.
           chatMessages.clear();
           chatSeq = 0;
           editingId = null;
-          if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
+          const tasks = window.HubTasks || {}, close = (error.status === 403 && tasks.closeChatTask) || tasks.closeTask;
+          if (close) close();
           renderChat(true);
         }
       }
