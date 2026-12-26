@@ -119,6 +119,79 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
     });
   });
 
+  describe('退出後再加入', () => {
+    const leave = (over = {}, id = M1) => call(id, 'POST', '/members/leave', { memberId: 'b', reason: '自己退出社團', ...over });
+    const rejoin = (over = {}, id = M1) => call(id, 'POST', '/members/rejoin', { memberId: 'b', reason: '重新申請，已放行', occurredAt: '2026-12-26T15:00:00+08:00', ...over });
+    const types = async () => (await store.readCoop()).coop.ledger().filter(e => e.memberId === 'b').map(e => e.type);
+    test('退出時點數作廢；回來用原本的編號和平台帳號，從 0 開始，不再送 30 點', async () => {
+      await post(); await feedback(); // 乙 33 點，帳號登記好了
+      expect((await leave()).body.forfeitedPoints).toBe(33);
+      expect(await points('b')).toEqual({ available: 0, reserved: 0 });
+      const r = await rejoin();
+      expect([r.status, r.body]).toEqual([200, expect.objectContaining({ memberId: 'b', displayName: '乙', points: 0 })]);
+      expect(await types()).toEqual(['grant', 'feedback', 'forfeit']);
+      expect((await board()).find(x => x.displayName === '乙')).toMatchObject({ balance: 0, feedbackPoints: 0, monthlyFeedbackCount: 0 });
+      expect(await summary()).toMatchObject({ members: 3, leftMembers: 0, reconcileOk: true });
+      expect((await call(H, 'GET', '/roster')).body.members.find(m => m.memberId === 'b')).toMatchObject({ left: false, leftKind: null, leftAt: null });
+      // 原本的平台帳號直接能用；同一篇拿過的不再給
+      await post({ workId: 'w2', ...at('26', '15:10') });
+      expect((await feedback({ workId: 'w2', commentId: 'c2', ...at('26', '15:30') })).status).toBe(200);
+      expect((await points('b')).available).toBe(3);
+      expect((await board()).find(x => x.displayName === '乙')).toMatchObject({ balance: 3, feedbackPoints: 3, monthlyFeedbackCount: 1 });
+      refused(await feedback({ commentId: 'c3', ...at('26', '15:40') }), 409, 'already_reviewed');
+      expect((await actions()).filter(x => x === 'member_rejoin')).toHaveLength(1);
+    });
+    test('離開期間和回來那個月的 30 點不補，下個月起照發', async () => {
+      await leave();
+      await store.runMonthly(new Date('2027-01-05T00:00:00Z'));
+      svc = createCoopAdmin949({ store, now: () => Date.parse('2027-02-10T12:00:00+08:00') });
+      expect((await rejoin({ occurredAt: '2027-02-10T10:00:00+08:00' })).status).toBe(200);
+      await store.runMonthly(new Date('2027-02-11T00:00:00Z'));
+      expect((await points('b')).available).toBe(0);
+      expect((await points('a')).available).toBe(90);
+      await store.runMonthly(new Date('2027-03-01T00:00:00Z'));
+      await store.runMonthly(new Date('2027-03-02T00:00:00Z'));
+      expect((await points('b')).available).toBe(30);
+    });
+    test('自己退出的，muse-1、代班、值班、Mac、Hank 都能恢復；被移出的只有 Mac 和 Hank', async () => {
+      for (const id of [M1, DEPUTY, SUP, MAC, H]) {
+        await leave();
+        expect([id.id, (await rejoin({}, id)).status]).toEqual([id.id, 200]);
+      }
+      for (const id of [AUDITOR, identityOfActor('muse-30'), null]) expect((await rejoin({}, id)).status).toBe(403);
+      for (const ok of [MAC, H]) {
+        await leave({ kind: 'removed', reason: '賣東西勸過兩次' }, MAC);
+        for (const id of [M1, DEPUTY, SUP]) refused(await rejoin({}, id), 403, 'removed_needs_mac');
+        expect((await rejoin({}, ok)).status).toBe(200);
+      }
+    });
+    test('欄位不對、沒退出過、名字被別人用走，都講得出原因；重送不重複', async () => {
+      expect((await rejoin()).body.duplicate).toBe(true); // 本來就在
+      refused(await rejoin({ memberId: 'nobody' }), 404, 'member_not_found');
+      await leave();
+      refused(await rejoin({ reason: '' }), 400, 'reason_required');
+      refused(await rejoin({ occurredAt: '昨天' }), 400, 'occurred_at_untrusted_format');
+      refused(await rejoin({ occurredAt: '2026-12-28T00:00:00+08:00' }), 400, 'future_event_not_allowed');
+      await join('d', '乙');
+      refused(await rejoin(), 409, 'display_name_taken');
+      expect((await rejoin({ displayName: '乙二' })).body.displayName).toBe('乙二');
+      expect((await rejoin({ displayName: '乙二' })).body.duplicate).toBe(true);
+      expect(await types()).toEqual(['grant', 'forfeit']);
+      refused(await post({ memberId: 'b', workId: 'old', ...at('25') }), 409, 'event_before_join'); // 不在社團那段時間的不收
+    });
+    test('作廢前的流水不能再扣回或退點；記錯人退出時，Mac 扣回「作廢」那一筆就還他', async () => {
+      await leave();
+      await rejoin();
+      const ledger = (await store.readCoop()).coop.ledger().filter(e => e.memberId === 'b');
+      refused(await call(MAC, 'POST', `/ledger/${ledger[0].id}/reverse`, { reason: '入會給錯' }), 409, 'entry_forfeited');
+      expect((await summary()).halted).toBe(false);
+      expect((await call(MAC, 'POST', `/ledger/${ledger[1].id}/reverse`, { reason: '退出記錯人' })).status).toBe(200);
+      expect((await points('b')).available).toBe(30);
+      expect(await summary()).toMatchObject({ reconcileOk: true, halted: false });
+      expect((await board()).find(x => x.displayName === '乙').balance).toBe(30);
+    });
+  });
+
   describe('扣回與停核', () => {
     const reverse = (id, n = 2, reason = '給錯了') => call(id, 'POST', `/ledger/${n}/reverse`, { reason });
     const joinEntry = async (m) => (await store.readCoop()).coop.ledger().find(e => e.memberId === m && e.reason === 'join').id;
@@ -239,13 +312,38 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
 
   describe('沒收的投稿', () => {
     test('點數不夠回 409 說差多少，編號沒被佔，補足後同一個編號換時間照樣收', async () => {
-      for (const n of [1, 2, 3]) await post({ workId: `x${n}` }); // 甲剩 0
-      const r = await post({ workId: 'w9' });
+      for (const n of [1, 2, 3]) expect((await post({ workId: `x${n}`, ...at(`2${n}`) })).status).toBe(200); // 甲剩 0
+      const r = await post({ workId: 'w9', ...at('24') });
       refused(r, 409, 'insufficient_points');
       expect(r.body.message).toContain('他現在有 0 點');
       expect((await store.readCoop()).world.assignments.backfillProvenance['submission:w9']).toBeUndefined();
       await store.runMonthly(new Date('2027-01-05T00:00:00Z'));
       expect((await post({ workId: 'w9', ...at('21') })).body.status).toBe('approved');
+    });
+    test('每位社員一天最多 2 篇，台北時間 0 點換日；第三篇說明天再投，編號沒被佔', async () => {
+      expect((await post({ workId: 'd1', ...at('25', '00:00') })).status).toBe(200);
+      expect((await post({ workId: 'd2', approved: false, ...at('25', '23:59') })).status).toBe(200); // 還在等看過的也算一篇
+      const ledger = (await store.readCoop()).coop.ledger().length;
+      const r = await post({ workId: 'd3', ...at('25', '12:00') });
+      refused(r, 409, 'daily_submission_limit');
+      expect(r.body.message).toBe('今天已經投 2 篇了，明天再投。');
+      expect((await store.readCoop()).coop.ledger()).toHaveLength(ledger);
+      expect((await post({ workId: 'd1', ...at('25', '00:00') })).body.duplicate).toBe(true); // 原樣重送不算新的一篇
+      expect((await post({ memberId: 'b', workId: 'e1', ...at('25', '12:00') })).status).toBe(200); // 別人不受影響
+      expect((await post({ workId: 'd3', ...at('26', '00:00') })).status).toBe(200); // 隔天同一個編號照樣收
+    });
+    test('被退回、扣點又還回去的不佔當天的篇數；主辦人投稿不受限', async () => {
+      await post({ workId: 'd1', approved: false, ...at('25') });
+      await call(M1, 'POST', '/submissions/d1/reject', { reason: '連結打不開' });
+      expect((await post({ workId: 'd2', ...at('25') })).status).toBe(200);
+      expect((await post({ workId: 'd3', ...at('25') })).status).toBe(200);
+      refused(await post({ workId: 'd4', ...at('25') }), 409, 'daily_submission_limit');
+      const spend = (await store.readCoop()).coop.ledger().find(e => e.type === 'spend' && e.workId === 'd3').id;
+      expect((await call(MAC, 'POST', `/ledger/${spend}/reverse`, { reason: '這篇記錯了' })).status).toBe(200);
+      expect((await post({ workId: 'd4', ...at('25') })).status).toBe(200);
+      for (const n of [1, 2, 3]) {
+        expect((await call(M1, 'POST', '/backfill', { kind: 'host_submission', workId: `h${n}`, reason: '主辦人的貼文', ...at('25') })).status).toBe(200);
+      }
     });
     test('還沒入會回 409，入會後同一個編號照樣收', async () => {
       refused(await post({ memberId: 'z', workId: 'wz' }), 409, 'not_active_member');
@@ -268,6 +366,8 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
     expect((await join('n', '  小  新 ')).status).toBe(200);
     expect((await store.readCoop()).world.memberMeta.n.displayName).toBe('小 新');
     expect((await join('n', '  小  新 ')).body.duplicate).toBe(true);
+    // 已經有名稱的人重送時沒填名稱、填錯格式：照原本的名稱，不出錯
+    for (const displayName of [undefined, '', null, 5]) expect([displayName, (await join('n', displayName)).status]).toEqual([displayName, 200]);
   });
 
   describe('同一個連結再投', () => {
@@ -334,5 +434,99 @@ describe('管理總表畫面', () => {
       submissions: [{ workId: 'h1', displayName: '主辦人', host: true, status: 'approved', approvedBy: 'muse-7', approvedAt: '2026-12-20T01:00:00Z', approveReason: 'x' }] });
     for (const text of ['執行 muse-1', '代班 muse-7', '值班 muse-11', '核對 muse-5', 'muse-7 看過', '主辦人投稿，不扣點', '已退出 1 人']) expect(html).toContain(text);
     expect(html).not.toContain('正常會員 1 人');
+  });
+  test('投稿和申訴的狀態寫白話，不露英文代碼；時間用台北時間', () => {
+    const one = (status) => draw({ submissions: [{ workId: 'w1', displayName: '甲', status, approvedAt: '2026-12-20T17:05:00Z', approveReason: 'x', sourceUrl: 'https://example.invalid/1', occurredAt: '2026-12-21T00:30:00+08:00' }] });
+    for (const [status, text] of [['queued', '等 muse-1 看過'], ['approved', '已刊出'], ['rejected', '已退回'], ['cancelled_left', '退出社團，已取消'], ['cancelled_reversal', '已取消，點數還他了'], ['something_new', '其他狀態']]) {
+      expect(one(status)).toContain(`w1・${text}</div>`);
+      expect(one(status)).not.toContain(status);
+    }
+    expect(one('approved')).toContain('看過 2026-12-21 01:05');
+    expect(one('approved')).toContain('原始時間 2026-12-21 00:30');
+    const appeals = draw({ appeals: [{ id: 3, memberId: 'b', kind: 'mutual', status: 'appeal_pending' }, { id: 4, memberId: 'c', kind: 'self', status: 'appeal_pending' }] });
+    expect(appeals).toContain('兩個人固定互相回饋・等處理');
+    expect(appeals).toContain('回饋自己的作品・等處理');
+    expect(appeals).not.toMatch(/mutual|appeal_pending|self/);
+  });
+  const calm = { needsAttention: 0, halted: false, reconcileOk: true, reconcileDiff: 0, appeals: 0, pendingFeedback: 0, pendingOver24h: 0, unresolvedReversals: 0, unresolvedList: [], members: 3, queuedSubmissions: 1 };
+  const red = (over) => (draw({ summary: { ...calm, ...over } }).match(/<span class="coop-alert">[^<]*/g) || []).map((x) => x.split('>')[1]);
+  test('最上面那一塊：是 0 的不用紅字，都沒事就不寫「要你處理」；停著時講白話', () => {
+    expect(red({})).toEqual([]);
+    for (const over of [{}, { queuedSubmissions: 0 }]) {
+      const html = draw({ summary: { ...calm, ...over } });
+      expect(html).toContain('今天沒有要你處理的<');
+      expect(html).not.toContain('今天要你處理');
+    }
+    expect(red({ appeals: 2 })).toEqual(['申訴 2 件']);
+    expect(red({ pendingOver24h: 1 })).toEqual(['超過一天還沒審 1 則']);
+    expect(red({ reconcileOk: false, reconcileDiff: 1 })).toEqual(['對帳差 1 筆']);
+    expect(red({ halted: true, reconcileOk: false, unresolvedReversals: 1 })).toEqual(['給點和核可停著，還有 1 筆扣不下去']);
+    expect(red({ halted: true, reconcileOk: false })).toEqual(['給點和核可停著，可以恢復了']);
+    for (const over of [{ appeals: 2 }, { pendingOver24h: 1 }, { reconcileOk: false, reconcileDiff: 1 }, { halted: true, reconcileOk: false }]) {
+      expect(draw({ summary: { ...calm, ...over } })).toContain('今天要你處理');
+    }
+    // 帳本對不起來時按恢復會被擋，不可以寫「可以恢復」
+    const off = draw({ summary: { ...calm, halted: true, reconcileOk: false, reconcileDiff: 2 } });
+    expect(off).toContain('給點和核可停著，對帳差 2 筆');
+    expect(off).not.toContain('可以恢復');
+    expect(draw({ summary: { ...calm, halted: true, reconcileOk: false, unresolvedReversals: 1 } })).not.toMatch(/沖銷|停核/);
+  });
+  test('要 Hank 處理的社員放黃框下面，等 muse-1 的另外一區，不混在一起', () => {
+    const m = (id, over) => ({ memberId: id, displayName: `社員${id}`, memberCode: id, available: 30, reserved: 0, earned: 0, queued: 0, appeals: 0, left: false, needsAttention: true, ...over });
+    const HEAD = '<h3>等 muse-1 處理（點卡看明細）</h3>';
+    const members = [m('q1', { queued: 1, attentionReason: '投稿等 muse-1 看過' }), m('a1', { appeals: 1, queued: 1, attentionReason: '有申訴待處理' }), m('n1', { available: -3, attentionReason: '點數異常' })];
+    const html = draw({ summary: { ...calm, appeals: 1 }, members });
+    expect(html).not.toContain('需要處理（');
+    const at = (text) => { expect(html.split(text)).toHaveLength(2); return html.indexOf(text); };
+    expect(at('今天要你處理')).toBeLessThan(at('data-member="a1"'));
+    for (const id of ['a1', 'n1']) expect(at(`data-member="${id}"`)).toBeLessThan(at(HEAD));
+    expect(at(HEAD)).toBeLessThan(at('data-member="q1"'));
+    expect(draw({ summary: calm, members: [members[1]] })).not.toContain(HEAD);
+    expect(draw({ summary: calm, members: [members[0]] })).toContain('今天沒有要你處理的');
+    // 下面有要他處理的卡，標題就不可以寫沒有
+    for (const queuedSubmissions of [0, 1]) expect(draw({ summary: { ...calm, queuedSubmissions }, members: [members[2]] })).toContain('今天要你處理');
+  });
+  test('停核那張卡的紅字：被擋才出現；最後一筆處理掉就跟著消失，不會跟「可以恢復」同時出現', async () => {
+    const item = { entryId: 7, memberId: 'b', displayName: '乙', needed: 30, available: 20, reason: 'x' };
+    let list = [item], reply;
+    const win = {}, buttons = {};
+    const el = { set innerHTML(v) { this.html = v; }, get innerHTML() { return this.html; }, querySelector: () => null,
+      querySelectorAll: (sel) => (sel !== '[data-unhalt]' ? [] : [...el.html.matchAll(/data-unhalt="(\w+)" data-entry="(\w*)"/g)].map(([, action, entry]) => ({
+        getAttribute: (k) => (k === 'data-unhalt' ? action : entry), addEventListener: (_, fn) => { buttons[action] = fn; } }))) };
+    const summary = () => ({ ...calm, halted: true, reconcileOk: false, unresolvedReversals: list.length, unresolvedList: list });
+    const fetch = async (url, opts) => ((opts || {}).method === 'POST' ? { status: reply.status, json: async () => reply.body }
+      : { status: 200, json: async () => (/summary/.test(url) ? { role: 'hank', summary: summary() } : {}) });
+    require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-coop-admin.js'), 'utf8'),
+      { window: win, fetch, document: { createElement: () => el }, location: {}, Intl, Date, Promise });
+    win.HubCoopAdmin.mountView({ appendChild() {} });
+    const settle = () => new Promise((r) => setTimeout(r, 5));
+    const RED = 'coop-rename-msg';
+    await settle();
+    expect(el.html).toContain('取消這筆扣回');
+    expect(el.html).not.toContain(RED);
+    // 按取消被擋：紅字出現，那一筆還在
+    reply = { status: 503, body: { message: '暫時存不進去' } };
+    buttons.cancel(); await settle();
+    expect(el.html).toContain('暫時存不進去');
+    // 別人已經把最後一筆處理掉：重新讀過之後紅字消失
+    reply = { status: 404, body: { error: 'unresolved_reversal_not_found', message: '找不到這一筆' } }; list = [];
+    buttons.cancel(); await settle();
+    expect(el.html).toContain('可以恢復');
+    expect(el.html).not.toContain(RED);
+    // 按恢復被擋，因為又多了一筆：卡片跟著列出那一筆，不再寫可以恢復
+    reply = { status: 409, body: { error: 'unresolved_reversal', message: '還有扣不下去的那幾筆沒處理' } }; list = [item];
+    buttons.resume(); await settle();
+    expect(el.html).toContain('還有扣不下去的那幾筆沒處理');
+    expect(el.html).toContain('取消這筆扣回');
+    expect(el.html).not.toContain('可以恢復');
+    // 取消最後一筆成功：紅字跟著消失
+    reply = { status: 200, body: {} }; list = [];
+    buttons.cancel(); await settle();
+    expect(el.html).toContain('可以恢復');
+    expect(el.html).not.toContain(RED);
+    // 真的被擋（例如斷線）還是要講
+    reply = { status: 503, body: { message: '暫時存不進去' } };
+    buttons.resume(); await settle();
+    expect(el.html).toContain('暫時存不進去');
   });
 });

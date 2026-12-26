@@ -57,6 +57,12 @@ const identityOfActor = (actor, who) => {
 const isReviewer = (identity) => !!identity && identity.role === ROLES.REVIEWER;
 // 排給 muse-1 的工作，代班也接得到
 const dutyOf = (identity, assignedId) => (isReviewer(identity) && assignedId === REVIEWER_ID ? identity.id : assignedId);
+// 只收帶時區的時間，不得晚於現在（容忍 5 分鐘時鐘誤差）。回 { ms } 或 { error }。
+const parseOccurredAt = (v, nowMs) => {
+  const ms = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v) ? Date.parse(v) : NaN;
+  if (Number.isNaN(ms)) return { error: 'occurred_at_untrusted_format' };
+  return ms > nowMs + 5 * 60 * 1000 ? { error: 'future_event_not_allowed' } : { ms };
+};
 const textOf = (v, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const leftIdsOf = (coop) => new Set((JSON.parse(coop.serialize()).members || []).filter(([, m]) => m && m.left).map(([id]) => id));
 const nameTaken = (coop, world, memberId, displayName) => {
@@ -171,7 +177,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         monthFeedback: board.get(memberId) ? board.get(memberId).monthFeedback : 0,
         queued, appeals, left: !!v.left, leftAt: meta.leftAt || null, leftKind: meta.leftKind || null,
         needsAttention: appeals > 0 || queued > 0 || v.available < 0,
-        attentionReason: appeals ? '有申訴待處理' : queued ? '投稿等 muse-1 看過' : v.available < 0 ? '點數異常' : null,
+        attentionReason: [appeals && '有申訴待處理', v.available < 0 && '點數異常', queued && '投稿等 muse-1 看過'].filter(Boolean).join('、') || null,
       };
     }).sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention) || Number(a.left) - Number(b.left));
   }
@@ -242,6 +248,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         const halted = err(409, 'insufficient_balance_halted');
         return { ...halted, body: { ...halted.body, halted: true } };
       }
+      if (e && /entry forfeited/.test(e.message)) return err(409, 'entry_forfeited');
       if (e && /already reversed|cannot be reversed|unknown entry|not found/i.test(e.message))
         return err(409, String(e.message));
       return err(503, 'persist_failed');
@@ -513,7 +520,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         return ok({ staff: { reviewer: REVIEWER_ID, supervisor: holder, ...staff } });
       });
     }
-    // 退出、移除：總榜當下拿掉名字、還預留、之後不再每月加點，也不能再投稿和回饋。流水照留。
+    // 退出、移除：總榜當下拿掉名字、點數作廢、之後不再每月加點，也不能再投稿和回饋。流水照留。
     if (path === '/members/leave') {
       if (!can('manage_members')) return deny(identity, 'manage_members', 'forbidden');
       const b = body || {};
@@ -528,8 +535,40 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         const meta = world.memberMeta[b.memberId] || {};
         if (view.left) return ok({ memberId: b.memberId, kind: meta.leftKind || null, duplicate: true });
         const r = coop.leave(b.memberId);
+        const forfeitedPoints = coop.forfeit(b.memberId, { reason: '退出後點數作廢', reviewer: identity.id });
         world.memberMeta[b.memberId] = { ...meta, leftAt: new Date(now()).toISOString(), leftKind: kind };
-        return ok({ memberId: b.memberId, kind, releasedPoints: r.reservedReleased, cancelledSubmissions: r.queuedCancelled });
+        return ok({ memberId: b.memberId, kind, releasedPoints: r.reservedReleased, forfeitedPoints, cancelledSubmissions: r.queuedCancelled });
+      });
+    }
+    // 退出後再加入：原本的編號和平台帳號，點數從 0 開始，不再送入會 30 點；離開期間和回來那個月的每月點數不補。
+    // 被移出的人只有 Mac 和 Hank 能恢復。occurredAt＝重新放行的時間，沒填就是現在。
+    if (path === '/members/rejoin') {
+      if (!can('manage_members')) return deny(identity, 'manage_members', 'forbidden');
+      const b = body || {};
+      if (!isId(b.memberId)) return err(400, 'member_required');
+      const reason = textOf(b.reason);
+      if (!reason) return err(400, 'reason_required');
+      const back = b.occurredAt === undefined ? { ms: now() } : parseOccurredAt(b.occurredAt, now());
+      if (back.error) return err(400, back.error);
+      const name = isId(b.displayName) ? accounts.parseDisplayName(b.displayName) : null;
+      if (name && name.error) return err(400, name.error);
+      return mutate(identity, 'member_rejoin', { reason, sourceId: b.memberId,
+        load: (client, env) => accounts.loadMemberAccounts(client, env, b.memberId) }, (coop, world, own) => {
+        const view = coop.memberView(b.memberId);
+        if (!view) return err(404, 'member_not_found');
+        const meta = { ...world.memberMeta[b.memberId] }, { leftKind } = meta;
+        delete meta.leftAt; delete meta.leftKind;
+        if (!view.left) return ok({ memberId: b.memberId, displayName: meta.displayName || null, duplicate: true });
+        if (leftKind === 'removed' && !can('reverse_points')) return err(403, 'removed_needs_mac');
+        const displayName = name ? name.value : meta.displayName;
+        if (!displayName) return err(400, 'display_name_required');
+        if (nameTaken(coop, world, b.memberId, displayName)) return err(409, 'display_name_taken');
+        if (own.some(a => accounts.sameName(a, displayName))) return err(409, 'display_name_is_account');
+        const through = new Date(back.ms + 8 * 3600 * 1000).toISOString().slice(0, 7); // 台北時間的那個月
+        const r = coop.rejoin(b.memberId, { through, reason: '退出後點數作廢', reviewer: identity.id });
+        if (!r.ok) return err(409, r.reason);
+        world.memberMeta[b.memberId] = { ...meta, displayName, rejoinedAt: new Date(back.ms).toISOString() };
+        return ok({ memberId: b.memberId, displayName, points: coop.balance(b.memberId).available });
       });
     }
     // 改社員名稱（總榜上看到的那個）：只動 memberMeta.displayName，點數、帳號、流水都不碰。
@@ -623,17 +662,14 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
       // 補登逐筆對回 #954（Dot 必修3）：原始手記來源連結與事件時間必填保存
       if (!isId(b.sourceUrl) || !isId(b.occurredAt))
         return err(400, 'source_url_and_occurred_at_required');
-      // 未來事件拒絕（Dot event23702 必修1）：只收帶時區 ISO 時間、
-      // 不得晚於現在（容忍 5 分鐘時鐘誤差），不能提前給點。
-      const occurredMs = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(b.occurredAt)
-        ? Date.parse(b.occurredAt) : NaN;
-      if (Number.isNaN(occurredMs)) return err(400, 'occurred_at_untrusted_format');
-      if (occurredMs > now() + 5 * 60 * 1000) return err(400, 'future_event_not_allowed');
+      // 未來事件拒絕（Dot event23702 必修1）：不能提前給點
+      const { ms: occurredMs, error: badTime } = parseOccurredAt(b.occurredAt, now());
+      if (badTime) return err(400, badTime);
       // 合格回饋補登必記核准理由（Dot event23513 必修2），缺理由拒絕不加點
       if (((b.kind === 'feedback' && b.approved) || isHost) && !(isId(b.reason) && b.reason.trim()))
         return err(400, 'reason_required');
       if (b.kind === 'join' && b.memberId === HOST_ID) return err(400, 'member_id_reserved');
-      const joinName = b.kind === 'join' && b.displayName !== undefined ? accounts.parseDisplayName(b.displayName) : null;
+      const joinName = b.kind === 'join' && isId(b.displayName) ? accounts.parseDisplayName(b.displayName) : null;
       const hasLink = (b.kind === 'submission' || isHost) && b.workUrl !== undefined && b.workUrl !== null && b.workUrl !== '';
       const workLink = hasLink ? normalizeWorkUrl(b.workUrl) : null;
       if (hasLink && !workLink) return err(400, 'work_url_invalid');
@@ -664,6 +700,8 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
           // 缺狀態時退回帳本入會/扣點流水時間，皆無則視為無法驗證。
           const state = JSON.parse(coop.serialize());
           const joinedMs = (id) => {
+            const back = (world.memberMeta[id] || {}).rejoinedAt; // 退出後再加入的，從回來那一刻算
+            if (back) return Date.parse(back);
             const m = (state.members || []).find(([k]) => k === id);
             if (m && m[1].joinedAt) return Date.parse(m[1].joinedAt);
             const g = coop.ledger().find(e => e.type === 'grant' && e.reason === 'join' && e.memberId === id);
@@ -743,6 +781,8 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
               return err(409, 'event_before_join');
             const prevStatus = submissionStatus(coop, b.workId);
             if (prevStatus && !['approved', 'queued'].includes(prevStatus)) return err(409, 'submission_closed');
+            if (!prevStatus && accounts.submissionsOnDay(coop, b.memberId, at) >= accounts.DAILY_SUBMISSIONS)
+              return err(409, 'daily_submission_limit');
             const conflict = (prevStatus ? null : recentSameLink()) || claimProvenance(`submission:${b.workId}`);
             if (conflict) return conflict;
             const s = coop.submit({ memberId: b.memberId, workId: b.workId, at, recordedAt });

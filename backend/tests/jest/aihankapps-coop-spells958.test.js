@@ -284,18 +284,15 @@ describe('#958 coop spells', () => {
     expect(html).toContain('收到我們的私訊？直接看三步加入。');
     expect(html).toContain('非官方社群｜主辦人 Hank｜前 50 位加入永久免費｜社團開在臉書');
     const qs = [...html.matchAll(/<details class="qa"><summary>([^<]+)<\/summary>/g)].map(m => m[1]);
-    expect(qs.slice(0, 11)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '邀請訊息是 AI 寫的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
+    expect(qs.slice(0, 10)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
       '社團用什麼語言？', '沒有臉書帳號可以加入嗎？', '追蹤數很少可以嗎？', '申請了多久會放行？', '現在裡面有多少人？', '我的作品在 TikTok，可是別人沒有 TikTok 帳號怎麼辦？', '怎麼退出？']);
     for (const q of ['為什麼要收費？', '怎麼取消？', '訂閱後臉書帶我進了另一個社團？', '付了錢還沒被放行怎麼辦？', '福利社跟共好圈是同一個社團嗎']) expect(qs).not.toContain(q);
     for (const q of ['muse 是什麼？', '怎樣才算一則合格回饋？', '回報少了東西怎麼辦？', '作品不能留言，或我的留言不見了？', '一定要有 muse 嗎？', '加入後會漲粉嗎？', '會公開我的哪些資料？']) expect(qs).toContain(q);
     expect(new Set(qs).size).toBe(qs.length);
     const answer = q => { const a = html.slice(html.indexOf('<summary>' + q + '</summary>')); return a.slice(0, a.indexOf('</details>')); };
-    // 邀請是 muse 找人、寫、送的：照實寫「代寫代發」，不只寫「代發」
-    for (const q of ['我收到私訊邀請，是真的嗎？', '邀請訊息是 AI 寫的嗎？']) {
-      expect(answer(q)).toContain('訊息裡會寫明是 muse 代寫代發');
-      expect(answer(q)).not.toMatch(/muse 代發|一個人只邀請一次/);
-    }
-    expect(answer('邀請訊息是 AI 寫的嗎？')).toContain('主辦人不會每一則先看');
+    // 12/26 需求方：公開頁不說明主辦人的訊息是誰寫、誰送的（兩種說法都不寫）
+    expect(qs).not.toContain('邀請訊息是 AI 寫的嗎？');
+    expect(answer('我收到私訊邀請，是真的嗎？')).not.toMatch(/muse|AI|代寫|代發|本人寫|親自|一個人只邀請一次/);
     expect(answer('我收到私訊邀請，是真的嗎？')).toContain('同一個帳號只邀請一次，你回一句「不用」就不再聯絡');
     // 12/26 需求方：「直接放行」→ 申請就放行，前 50 位不分誰找來的都永久免費；滿 50 位以後的事不寫
     expect(answer('要錢嗎？以後會收嗎？')).toContain('前 50 位加入的都是創始成員，永久免費，不用留信用卡，以後也不會跟創始成員收費。我們邀請的、自己來申請的都一樣：放行後就是創始成員。');

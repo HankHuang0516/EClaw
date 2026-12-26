@@ -5,7 +5,12 @@
 (function () {
   'use strict';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
-  var TYPE = { grant: '入會／每月點數', feedback: '合格回饋', reserve: '投稿預留', spend: '投稿扣點', release: '退回預留', reversal: '扣回', refund: '退回投稿點數' };
+  var TYPE = { grant: '入會／每月點數', feedback: '合格回饋', reserve: '投稿預留', spend: '投稿扣點', release: '退回預留', reversal: '扣回', refund: '退回點數', forfeit: '退出，點數作廢' };
+  // 後端的狀態代碼一律寫成白話；沒列到的寫「其他狀態」，不把英文代碼放上畫面
+  var SUBMISSION = { queued: '等 muse-1 看過', approved: '已刊出', rejected: '已退回', cancelled_left: '退出社團，已取消', cancelled_reversal: '已取消，點數還他了' };
+  var APPEAL = { appeal_pending: '等處理' };
+  var APPEAL_KIND = { self: '回饋自己的作品', mutual: '兩個人固定互相回饋' };
+  var plain = function (map, v) { return map[v] || '其他狀態'; };
   var state = { data: null, showNormal: false, showLeft: false, detail: null, rename: null, unhalt: null, generation: 0 };
 
   function api(path, opts) {
@@ -19,6 +24,11 @@
       .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
     return p;
   }
+  // 完整時間也用台北時間：2026-12-20 09:00
+  function timeText(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? String(iso || '') : new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  }
   function updatedText(iso) {
     var d = new Date(iso);
     if (isNaN(d)) return '更新 ' + String(iso).slice(0, 16).replace('T', ' ');
@@ -28,14 +38,20 @@
   }
   function deltaText(e) {
     if (e.type === 'reversal') return '扣回 ' + Math.abs(e.delta) + ' 點' + (e.reason ? '：' + e.reason : '');
-    var sign = (e.type === 'reserve' || e.type === 'spend') ? '-' : (e.delta >= 0 ? '+' : '');
+    var sign = (e.type === 'reserve' || e.type === 'spend' || e.type === 'forfeit') ? '-' : (e.delta >= 0 ? '+' : '');
     return sign + e.delta + ' 點';
   }
-  function summaryHtml(s) {
-    if (!s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok">今天沒有要你處理的事</div>';
-    return '<div class="coop-summary"><div class="coop-summary-title">今天要你處理</div>'
-      + '<div class="coop-alert">申訴 ' + s.appeals + ' 件・' + (s.halted ? '核准已停核，未解沖銷 ' + (s.unresolvedReversals || 0) + ' 筆' : s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆') + '</div>'
-      +  '<div class="coop-alert">' + (s.pendingOver24h == null ? '待審回饋 ' + s.pendingFeedback + ' 則' : '超過一天還沒審 ' + s.pendingOver24h + ' 則') + '</div>'
+  function summaryHtml(s, mine) { // mine＝下面有幾張要 Hank 處理的社員卡
+    var late = s.pendingOver24h == null ? s.pendingFeedback : s.pendingOver24h;
+    // 有事的才用紅字；停著時寫得出下一步，帳本對不起來就不寫「可以恢復」
+    var item = function (hot, text) { return hot ? '<span class="coop-alert">' + text + '</span>' : text; };
+    var book = s.halted ? '給點和核可停著，' + (s.unresolvedReversals ? '還有 ' + s.unresolvedReversals + ' 筆扣不下去' : s.reconcileDiff ? '對帳差 ' + s.reconcileDiff + ' 筆' : '可以恢復了')
+      : s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆';
+    var busy = mine || s.appeals || late || s.halted || !s.reconcileOk;
+    if (!busy && !s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok">今天沒有要你處理的</div>';
+    return '<div class="coop-summary"><div class="coop-summary-title">' + (busy ? '今天要你處理' : '今天沒有要你處理的') + '</div>'
+      + '<div>' + item(s.appeals, '申訴 ' + s.appeals + ' 件') + '・' + item(s.halted || !s.reconcileOk, book) + '</div>'
+      + '<div>' + item(late, (s.pendingOver24h == null ? '待審回饋 ' : '超過一天還沒審 ') + late + ' 則') + '</div>'
       + '<div>會員 ' + s.members + ' 人・排隊投稿 ' + s.queuedSubmissions + ' 篇</div></div>';
   }
   // 停核時：卡在哪幾筆、怎麼解除。按鈕只有 Hank 和 Mac 看得到（真正的權限在後端）
@@ -48,7 +64,7 @@
     var s = d.summary, list = s.unresolvedList || [], can = CAN_UNHALT[d.role];
     if (!s.halted) return '';
     return '<section class="coop-halt"><h3>給點和核可都停著</h3>'
-      + (list.length ? '<p>下面這幾筆要扣回，但他的點數不夠。先取消這筆扣回，全部處理完再恢復。</p>' : '<p>扣不下去的都處理完了，可以恢復。</p>')
+      + (list.length ? '<p>下面這幾筆要扣回，但他的點數不夠。先取消這筆扣回，全部處理完再恢復。</p>' : s.reconcileDiff ? '<p>帳本有 ' + s.reconcileDiff + ' 筆對不起來，查清楚再恢復。</p>' : '<p>扣不下去的都處理完了，可以恢復。</p>')
       + list.map(function (u) {
         return '<div class="coop-card"><b>' + esc(u.displayName) + '</b> 要扣 ' + u.needed + ' 點，他只剩 ' + u.available + ' 點'
           + (u.reason ? '<div class="coop-meta">扣回的原因：' + esc(u.reason) + '</div>' : '')
@@ -89,21 +105,24 @@
   function ledgerCard(e) {
     return '<div class="coop-card"><div><b>' + esc(e.displayName) + '</b> <small>' + esc(e.memberCode) + '</small> '
       + (e.type === 'reversal' ? '' : esc(TYPE[e.type] || e.type) + ' ') + esc(deltaText(e)) + '</div>'
-      + '<div class="coop-meta">#' + e.id + ' · ' + esc(String(e.at || '').slice(0, 16).replace('T', ' '))
+      + '<div class="coop-meta">#' + e.id + ' · ' + esc(timeText(e.at))
       + (e.commentId ? ' · 原始回饋 ' + esc(e.commentId) : '') + (e.reviewer ? ' · 審核 ' + esc(e.reviewer) : '') + '</div></div>';
   }
   function render(el) {
     var d = state.data;
     if (!d) { el.innerHTML = '<p class="coop-empty">載入中…</p>'; return; }
     if (d.error) { el.innerHTML = '<p class="coop-empty">' + esc(d.error) + '</p>'; return; }
-    var attn = d.members.filter(function (m) { return m.needsAttention; });
+    // 申訴、點數異常要 Hank 處理，放黃框下面；其他（投稿）等 muse-1
+    var isMine = function (m) { return m.needsAttention && (m.appeals > 0 || m.available < 0); };
+    var mine = d.members.filter(isMine);
+    var attn = d.members.filter(function (m) { return m.needsAttention && !isMine(m); });
     var normal = d.members.filter(function (m) { return !m.needsAttention && !m.left; });
     var left = d.members.filter(function (m) { return !m.needsAttention && m.left; });
     var ROLE = { hank: '身分：Hank（管理者）', supervisor: '身分：值班監督（唯讀）', mac_readonly: '身分：Mac（查核）', reviewer: '身分：執行', auditor: '身分：核對（只能看）' };
     var html = '<h2>Muse 共好圈（非官方）管理總表</h2>'
-      + (ROLE[d.role] ? '<p class="coop-role">' + ROLE[d.role] + '</p>' : '') + staffHtml(d.summary.staff) + summaryHtml(d.summary) + haltHtml(d);
+      + (ROLE[d.role] ? '<p class="coop-role">' + ROLE[d.role] + '</p>' : '') + staffHtml(d.summary.staff) + summaryHtml(d.summary, mine.length) + mine.map(memberRow).join('') + haltHtml(d);
     if (!d.members.length) html += '<p class="coop-empty">還沒有會員。</p>';
-    if (attn.length) html += '<h3>需要處理（排最前，點卡看明細）</h3>' + attn.map(memberRow).join('');
+    if (attn.length) html += '<h3>等 muse-1 處理（點卡看明細）</h3>' + attn.map(memberRow).join('');
     if (normal.length) {
       html += '<button type="button" class="coop-toggle" data-toggle-normal>正常會員 ' + normal.length + ' 人（' + (state.showNormal ? '收起' : '展開') + '）</button>';
       if (state.showNormal) html += normal.map(memberRow).join('');
@@ -119,13 +138,13 @@
         + (m.entries || []).map(ledgerCard).join('') + '</section>';
     }
     html += '<h3>投稿（看過時間與理由）</h3>' + ((d.submissions || []).map(function (x) {
-      return '<div class="coop-card"><div><b>' + esc(x.displayName) + '</b> ' + esc(x.workId) + '・' + esc(x.host ? '主辦人投稿，不扣點' : x.status) + '</div>'
-        + (x.approvedAt ? '<div class="coop-meta">' + esc(x.approvedBy || 'muse-1') + ' 看過 ' + esc(String(x.approvedAt).slice(0, 16).replace('T', ' ')) + '・理由：' + esc(x.approveReason || '') + '</div>' : '')
+      return '<div class="coop-card"><div><b>' + esc(x.displayName) + '</b> ' + esc(x.workId) + '・' + esc(x.host ? '主辦人投稿，不扣點' : plain(SUBMISSION, x.status)) + '</div>'
+        + (x.approvedAt ? '<div class="coop-meta">' + esc(x.approvedBy || 'muse-1') + ' 看過 ' + esc(timeText(x.approvedAt)) + '・理由：' + esc(x.approveReason || '') + '</div>' : '')
         + (x.rejectReason ? '<div class="coop-meta">退回理由：' + esc(x.rejectReason) + '</div>' : '')
-        + (x.sourceUrl ? '<div class="coop-meta">原始來源 ' + esc(x.sourceUrl) + (x.occurredAt ? '・原始時間 ' + esc(x.occurredAt) : '') + '</div>' : '')
+        + (x.sourceUrl ? '<div class="coop-meta">原始來源 ' + esc(x.sourceUrl) + (x.occurredAt ? '・原始時間 ' + esc(timeText(x.occurredAt)) : '') + '</div>' : '')
         + '</div>'; }).join('') || '<p class="coop-empty">尚無投稿。</p>');
     html += '<h3>申訴</h3>' + ((d.appeals || []).map(function (a) {
-      return '<div class="coop-card">申訴 ' + esc(a.id) + '・' + esc(a.memberId) + '・' + esc(a.kind || '') + '・' + esc(a.status) + '</div>';
+      return '<div class="coop-card">申訴 ' + esc(a.id) + '・' + esc(a.memberId) + '・' + esc(plain(APPEAL_KIND, a.kind)) + '・' + esc(plain(APPEAL, a.status)) + '</div>';
     }).join('') || '<p class="coop-empty">目前沒有申訴。</p>');
     html += '<h3>內部檢討：muse-1 各項進度（只有內部看得到）</h3>' + ((d.internalReview || []).map(function (x) {
       return '<div class="coop-card"><div><b>' + esc(x.label) + '</b></div>'
@@ -164,8 +183,16 @@
     var t = el.querySelector('[data-toggle-normal]');
     if (t) t.addEventListener('click', function () { state.showNormal = !state.showNormal; render(el); });
   }
+  // 重新讀過之後，紅字講的那件事已經沒了就拿掉，不可以跟「可以恢復」同時出現
+  function dropOldUnhaltMessage(s) {
+    var u = state.unhalt, list = s.unresolvedList || [];
+    if (!u || u.saving) return;
+    var gone = u.action === 'cancel' ? !list.some(function (x) { return String(x.entryId) === String(u.entryId); })
+      : u.code === 'unresolved_reversal' && !list.length;
+    if (!s.halted || gone) state.unhalt = null;
+  }
   function unhalt(el, action, entryId) {
-    var gen = state.generation, u = { saving: true, message: '' };
+    var gen = state.generation, u = { saving: true, message: '', action: action, entryId: entryId, code: null };
     if (state.unhalt && state.unhalt.saving) return;
     state.unhalt = u; render(el);
     var fail = function (message) {
@@ -177,7 +204,9 @@
       body: JSON.stringify({ reason: action === 'cancel' ? '在管理總表取消這筆扣回' : '在管理總表恢復給點和核可' }) }).then(function (out) {
       if (gen !== state.generation || state.unhalt !== u) return;
       if (out.status === 200) { state.unhalt = null; load(el); return; }
+      u.code = out.body.error || null;
       fail(out.body.message || (out.status === 403 ? '這個身分不能解除。' : '沒有存成功，還是停著。'));
+      if (out.status === 404 || out.status === 409) load(el); // 畫面上的那幾筆可能舊了，重新讀
     }).catch(function () { fail('連線中斷，不確定有沒有存成功，請重新整理再看。'); });
   }
   function saveRename(el, form) {
@@ -209,6 +238,7 @@
       state.data = { role: rs[0].body.role, summary: rs[0].body.summary,
         members: rs[1].body.members || [], ledger: rs[2].body.ledger || [], internalReview: rs[5].body.internalReview || [],
         submissions: rs[3].body.submissions || [], appeals: rs[4].body.appeals || [] };
+      dropOldUnhaltMessage(state.data.summary);
       render(el);
     }).catch(function () {
       if (gen !== state.generation) return;

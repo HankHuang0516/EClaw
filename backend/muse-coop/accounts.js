@@ -18,6 +18,7 @@ const STATUS_TEXT = Object.freeze({ active: '使用中', disabled: '停用', ren
 const METHODS = Object.freeze({ link: '點進連結看到', screenshot: '看截圖替代' });
 const EXCEPTIONS = Object.freeze({ comment_hidden: '留言被平台藏起來', comments_closed: '作品不能留言' });
 const DAILY_LIMIT = 10;
+const DAILY_SUBMISSIONS = 2; // 每位社員一天最多幾篇投稿（主辦人投稿不算）
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS muse_coop_accounts(env text NOT NULL, platform text NOT NULL CHECK(platform IN ('threads','ig','fb','youtube','tiktok','other')), account text NOT NULL CHECK(account<>''), member_id text NOT NULL, status text NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled','renamed')), renamed_to text, first_registered_at timestamptz NOT NULL DEFAULT now(), basis text NOT NULL, registered_by text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by text NOT NULL, CONSTRAINT muse_coop_accounts_one_member PRIMARY KEY(env,platform,account));
@@ -41,7 +42,8 @@ const MESSAGES = Object.freeze({
   screenshot_reused: '這張截圖用過了，請社員重新截一張。',
   already_reviewed: '這位社員在這一篇已經算過一次，不再給點。',
   self_review: '這是他自己的作品，不給點。',
-  daily_limit: `這位社員這一天已經有 ${DAILY_LIMIT} 則給過點，不再給點。`,
+  daily_limit: `今天已經有 ${DAILY_LIMIT} 則回饋給過點了，明天再回報。`,
+  daily_submission_limit: `今天已經投 ${DAILY_SUBMISSIONS} 篇了，明天再投。`,
   source_conflict: '這一則已經記過，這次送的內容跟上次不一樣。',
   event_before_join: '回報時間比入會時間早，先查清楚。',
   event_before_publication: '帳本裡這篇投稿還沒刊出，或回報時間比刊出早。',
@@ -64,7 +66,9 @@ const MESSAGES = Object.freeze({
   display_name_changed: '名稱剛剛被改過，請重新整理再改一次。',
   display_name_is_account: '這是他的平台帳號，總榜不放帳號。請用對方自己取的名稱；沒有就用創始成員加編號。',
   member_id_reserved: '這個編號是主辦人投稿在用的，社員請換一個編號。',
-  member_left: '這位社員退出過。重新加入要怎麼算還沒定，先不要記，寫給 Mac。',
+  member_left: '這位社員退出過，不要重新記入會。用 POST /members/rejoin 恢復原本的編號。',
+  removed_needs_mac: '這位是被移出的，要 Mac 或 Hank 才能恢復，先寫給 Mac。',
+  entry_forfeited: '這筆點數在他退出時已經作廢，不用再扣回。',
   leave_kind_invalid: '只能填 left（自己退出）或 removed（被移出）。',
   insufficient_points: '點數不夠，這篇沒有記進帳本，也沒有扣點。',
   submission_closed: '這個投稿編號已經退回或取消，請換一個新的編號再送。',
@@ -153,6 +157,16 @@ function countOnDay(coop, memberId, occurredAt) {
     && !reversed.has(e.id) && taipeiDay(e.at) === day).length;
 }
 
+// 那一天（台北時間）投了幾篇：等著看的和已刊出的都算；被退回、取消、扣點又還回去的不算。
+function submissionsOnDay(coop, memberId, occurredAt) {
+  const ledger = coop.ledger(), day = taipeiDay(occurredAt);
+  const undone = new Set(ledger.filter(e => e.type === 'refund').map(e => e.reverses));
+  const refunded = new Set(ledger.filter(e => e.type === 'spend' && undone.has(e.id)).map(e => e.workId));
+  const live = new Set(((coop.memberView(memberId) || {}).queue || [])
+    .filter(s => ['queued', 'approved'].includes(s.status) && !refunded.has(s.workId)).map(s => s.workId));
+  return ledger.filter(e => e.type === 'reserve' && e.memberId === memberId && live.has(e.workId) && taipeiDay(e.at) === day).length;
+}
+
 // 登記／改名要動哪幾列。rows＝這次用到的帳號目前在資料庫的樣子。
 function planAccount(rows, { memberId, platform, account, previousAccount }) {
   const find = (name) => rows.find(r => r.platform === platform && r.account === name) || null;
@@ -229,4 +243,4 @@ async function listChecks(q, env, { memberId = null, workId = null } = {}) {
 }
 
 module.exports = { SCHEMA, MESSAGES, PLATFORMS, STATUS_TEXT, DAILY_LIMIT, normalizePlatform, normalizeAccount, normalizeText,
-  parseEvidence, parseDisplayName, sameName, planAccount, applyAccount, loadAccounts, loadMemberAccounts, loadChecks, checkFeedback, saveCheck, codeOfDbError, listAccounts, listChecks };
+  parseEvidence, parseDisplayName, sameName, planAccount, applyAccount, loadAccounts, loadMemberAccounts, loadChecks, checkFeedback, submissionsOnDay, DAILY_SUBMISSIONS, saveCheck, codeOfDbError, listAccounts, listChecks };

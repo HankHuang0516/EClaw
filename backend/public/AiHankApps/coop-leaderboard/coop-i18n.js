@@ -58,7 +58,7 @@
       waiters.forEach(function (fn) { fn(ok && !!dicts()[code]); });
     }
     var script = document.createElement('script');
-    script.src = PAGE_DICT ? PAGE_DICT.replace('{lang}', code) : DICT_BASE + code + '.js?v=1226f';
+    script.src = PAGE_DICT ? PAGE_DICT.replace('{lang}', code) : DICT_BASE + code + '.js?v=1226k';
     script.onload = function () { finish(true); };
     script.onerror = function () { finish(false); };
     setTimeout(function () { finish(false); }, 6000);
