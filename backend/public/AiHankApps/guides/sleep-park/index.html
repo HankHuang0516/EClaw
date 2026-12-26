@@ -108,7 +108,8 @@
     .hero-copy { max-width: 650px; font-size: clamp(17px, 2vw, 22px); }
     .hero-copy strong { background: linear-gradient(transparent 55%, rgba(242,200,102,.65) 55%); }
 
-    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; max-width: 360px; }
+    @media (max-width: 480px) { .actions { gap: 10px; } .actions .cta { padding-inline: 15px; } }
     .cta {
       display: inline-flex;
       align-items: center;
@@ -300,7 +301,9 @@
       <h1>城市很貴，<br><em>公園免費。</em></h1>
       <p class="hero-copy">「睡公園」是一張全球可用的免費生存地圖。它會利用你的目前位置，找出附近的<strong>公園、飲水機、公廁、免費 Wi-Fi 與圖書館</strong>。</p>
       <div class="actions">
-        <a class="cta primary" href="#start">三步開始使用 ↓</a>
+        <a class="cta primary" href="https://play.google.com/store/apps/details?id=com.hankhuang.sleeppark" target="_blank" rel="noopener noreferrer">Google Play 下載</a>
+        <a class="cta primary" href="https://apps.apple.com/tw/app/id6792406616" target="_blank" rel="noopener noreferrer">App Store 下載</a>
+        <a class="cta" href="#start">三步開始使用 ↓</a>
         <a class="cta" href="#privacy">了解位置與資料</a>
       </div>
     </div>

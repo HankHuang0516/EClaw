@@ -196,6 +196,34 @@ describe('介紹頁的標題和跑馬燈', () => {
   test('睡公園的語言選單寫明是示意', () => {
     expect(guide('sleep-park')).toMatch(/id="demo-language"[\s\S]*?<p>這個選單只是示意，選了網頁不會變。/);
   });
+  // 12/26 螞蟻王國最大的按鈕是「遊戲支援」，下載要自己到頂端找；每一頁最上面第一顆實心按鈕都要能下載或打開。
+  test('最上面的主按鈕是下載或打開，不是支援、玩法或看圖', () => {
+    const pages = fs.readdirSync(path.join(root, 'guides'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+    const main = {};
+    for (const page of pages) {
+      const hero = guide(page).match(/<header class="(?:intro-)?hero"[\s\S]*?<\/header>/)?.[0] || '';
+      const first = hero.match(/<a [^>]*class="[^"]*\bprimary\b[^"]*"[^>]*>([^<]+)</) || hero.match(/<a [^>]*class="primary-action[^"]*"[^>]*>([^<]+)</);
+      if (first) main[page] = first[1].trim();
+    }
+    expect(Object.keys(main)).toEqual(expect.arrayContaining(['anthill', 'paper-flick-soldiers', 'sleep-park', 'summit-battle', 'timehut', 'typeforge', 'weesh']));
+    for (const [page, label] of Object.entries(main)) expect([page, label]).toEqual([page, expect.stringMatching(/下載|前往|開啟|打開/)]);
+  });
+  test('螞蟻王國：下載在前、支援還在旁邊，有三張看得到螞蟻的遊戲畫面', () => {
+    const html = guide('anthill');
+    const hero = html.match(/<header class="intro-hero"[\s\S]*?<\/header>/)[0];
+    expect([...hero.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1])).toEqual([
+      'https://play.google.com/store/apps/details?id=com.hankhuang.anthill', 'https://eclawbot.com/AiHankApps/anthill/support.html']);
+    expect(visible(html)).toContain('iPhone 版還在開發中');
+    const shots = [...html.matchAll(/src="\.\.\/\.\.\/(promo\/anthill\/[^"]+-([0-9a-f]{12})\.jpg)"/g)];
+    expect(shots).toHaveLength(3);
+    for (const [, file, hash] of shots) {
+      expect(require('crypto').createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex').slice(0, 12)).toBe(hash);
+    }
+  });
+  test('介紹頁沒有像內部備註的說法', () => {
+    const pages = fs.readdirSync(path.join(root, 'guides'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+    for (const page of pages) expect([page, guide(page).match(/現行功能|以上方狀態為準|目前公開版本的基本體驗|以各平台目前介面為準|回到頁首查看下載連結/)]).toEqual([page, null]);
+  });
   test('Wishlist.ai 介紹頁最上面放 App 畫面，不放圖示', () => {
     const hero = guide('weesh').match(/<header class="intro-hero"[\s\S]*?<\/header>/)[0];
     expect(hero.match(/<img[^>]*src="([^"]+)"/)[1]).toBe('../../promo/wishlist-current/ios-01.jpg');
