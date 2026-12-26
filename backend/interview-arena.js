@@ -1590,7 +1590,7 @@ function applySpeedBonus(baseResult, actionsLog) {
     else if (elapsed < 20) mult = 0.85;
     else if (elapsed < 30) mult = 0.75;
     const boosted = Math.round(baseResult.score * mult);
-    return { ...baseResult, score: Math.min(boosted, baseResult.maxScore), elapsedSec: Math.round(elapsed), speedMult: mult };
+    return { ...baseResult, baseScore: baseResult.score, score: Math.min(boosted, baseResult.maxScore), elapsedSec: Math.round(elapsed), speedMult: mult };
 }
 
 const SCORING_ENGINES = {
@@ -3098,6 +3098,7 @@ module.exports.buildMappedArenaResultForIdentity = buildMappedArenaResultForIden
 module.exports.ARENA_PASS_THRESHOLD = ARENA_PASS_THRESHOLD;
 module.exports.ARENA_TO_CAPABILITY_MAP = ARENA_TO_CAPABILITY_MAP;
 module.exports.SCORING_ENGINES = SCORING_ENGINES;
+module.exports.applySpeedBonus = applySpeedBonus;
 module.exports.CHALLENGE_GENERATORS = CHALLENGE_GENERATORS;
 module.exports.stripSecretsForBot = stripSecretsForBot;
 // Pool management (used by arena-pool-updater.js and daily cron)

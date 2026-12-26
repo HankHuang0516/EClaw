@@ -568,7 +568,7 @@
                 <span>👤 <span data-i18n="settings_account">Account</span></span>
             </div>
             <div class="info-row">
-                <span class="info-label">Email</span>
+                <span class="info-label" data-i18n="cardholder_email_label">Email</span>
                 <span class="info-value" id="accountEmail">--</span>
             </div>
             <div class="info-row">
@@ -653,7 +653,7 @@
             <div id="channelAccountList"></div>
 
             <!-- Empty state -->
-            <p id="channelNoAccounts" class="section-desc" style="display:none;color:var(--text-muted);margin:8px 0;">No API keys yet. Click "+ New Key" to generate one.</p>
+            <p id="channelNoAccounts" class="section-desc" style="display:none;color:var(--text-muted);margin:8px 0;" data-i18n="settings_channel_no_accounts">No API keys yet. Press “+ New Key” to make one.</p>
 
             <!-- New key reveal (shown once after generation) -->
             <div id="newKeyReveal" style="display:none;margin-top:12px;padding:12px;background:var(--bg-secondary);border-radius:8px;border:1px solid var(--accent);">
@@ -671,7 +671,7 @@
         </div>
 
         <!-- Copy toast -->
-        <div class="channel-copy-toast" id="channelCopyToast">Copied!</div>
+        <div class="channel-copy-toast" id="channelCopyToast" data-i18n="dash_copied">Copied!</div>
 
         <!-- Cancel Subscription (only shown to accounts that still have a subscription; #1049) -->
         <div class="card" id="cancelSubCard" style="display:none">
@@ -754,7 +754,7 @@
                     <small style="display:block;color:var(--text-muted);font-size:11px;" data-i18n="action_request_realtime_desc">Refresh the inbox immediately when agents emit, resolve, or dismiss requests.</small>
                 </div>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="toggleActionRequestRealtime" aria-label="Live refresh action request inbox"
+                    <input type="checkbox" id="toggleActionRequestRealtime" aria-label="Live refresh action request inbox" data-i18n-aria-label="action_request_realtime_label"
                            onchange="saveActionRequestRealtimePref(this.checked)">
                     <span class="toggle-slider"></span>
                 </label>
@@ -766,7 +766,7 @@
                     <small style="display:block;color:var(--text-muted);font-size:11px;" data-i18n="action_request_reply_resize_desc">Add a drag/keyboard handle to the Needs-you reply box so you can make it taller. Default is on.</small>
                 </div>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="toggleActionRequestReplyResize" aria-label="Enable resizable Needs-you reply box"
+                    <input type="checkbox" id="toggleActionRequestReplyResize" aria-label="Enable resizable Needs-you reply box" data-i18n-aria-label="action_request_reply_resize_label"
                            onchange="saveActionRequestReplyResizePref(this.checked)">
                     <span class="toggle-slider"></span>
                 </label>
@@ -778,7 +778,7 @@
                     <small style="display:block;color:var(--text-muted);font-size:11px;" data-i18n="needyou_push_desc">Buzz your phone when an owner decision lands in your Needs-you inbox. Default is on.</small>
                 </div>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="toggleNeedyouPush" aria-label="Enable Needs-you mobile push"
+                    <input type="checkbox" id="toggleNeedyouPush" aria-label="Enable Needs-you mobile push" data-i18n-aria-label="needyou_push_label"
                            onchange="saveNeedyouPushPref(this.checked)">
                     <span class="toggle-slider"></span>
                 </label>
@@ -791,7 +791,7 @@
                 </div>
                 <select id="actionRequestTimeoutPolicy" class="policy-select" style="width:auto;min-width:180px;"
                         onchange="saveActionRequestTimeoutPolicy(this.value)"
-                        aria-label="Action request timeout policy">
+                        aria-label="Action request timeout policy" data-i18n-aria-label="action_request_timeout_policy_label">
                     <option value="keep" data-i18n="action_request_timeout_keep">A. Keep pending</option>
                     <option value="auto_dismiss" data-i18n="action_request_timeout_auto_dismiss">B. Auto-dismiss</option>
                     <option value="safe_default" data-i18n="action_request_timeout_safe_default">C. Safe default</option>
@@ -808,7 +808,7 @@
                        min="5" max="43200" step="5" value="1440"
                        style="width:110px;text-align:end;"
                        onchange="saveActionRequestTimeoutMinutes(this.value)"
-                       aria-label="Action request timeout duration minutes">
+                       aria-label="Action request timeout duration minutes" data-i18n-aria-label="action_request_timeout_minutes_label">
             </div>
             <div class="setting-row">
                 <div class="setting-row-label">
@@ -816,7 +816,7 @@
                     <small style="display:block;color:var(--text-muted);font-size:11px;" data-i18n="action_request_ratify_desc">Plan E passive approval for server-armed, low-risk reversible decisions. Default is on; turn this off to opt out.</small>
                 </div>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="toggleActionRequestRatify" aria-label="Enable Plan E decision ratification"
+                    <input type="checkbox" id="toggleActionRequestRatify" aria-label="Enable Plan E decision ratification" data-i18n-aria-label="action_request_ratify_title"
                            onchange="saveActionRequestRatifyEnabledPref(this.checked)">
                     <span class="toggle-slider"></span>
                 </label>
@@ -833,7 +833,7 @@
                                min="0" max="720" step="1" value="24"
                                style="width:72px;text-align:end;"
                                onchange="saveActionRequestRatifyGraceFromParts()"
-                               aria-label="Ratify silence grace hours">
+                               aria-label="Ratify silence grace hours" data-i18n-aria-label="action_request_ratify_grace_label">
                         <span data-i18n="action_request_ratify_grace_hours">h</span>
                     </label>
                     <label>
@@ -841,7 +841,7 @@
                                min="0" max="59" step="1" value="0"
                                style="width:72px;text-align:end;"
                                onchange="saveActionRequestRatifyGraceFromParts()"
-                               aria-label="Ratify silence grace minutes remainder">
+                               aria-label="Ratify silence grace minutes remainder" data-i18n-aria-label="action_request_ratify_grace_label">
                         <span data-i18n="action_request_ratify_grace_minutes">m</span>
                     </label>
                 </div>
@@ -856,7 +856,7 @@
                        min="1" max="5" step="1" value="2"
                        onchange="saveActionRequestRatifyMaxAttempts(this.value)"
                        style="width:72px;text-align:end;"
-                       aria-label="Ratify max attempts">
+                       aria-label="Ratify max attempts" data-i18n-aria-label="action_request_ratify_max_attempts_label">
             </div>
             <div class="setting-row ratify-guardrail-row">
                 <!-- HELP-KEY: action_request_ratify_guardrails_help -->
@@ -877,7 +877,7 @@
                        min="1" max="1440" step="1" value="30"
                        style="width:110px;text-align:end;"
                        onchange="saveConsensusWindowMinutes(this.value)"
-                       aria-label="Consensus vote window minutes">
+                       aria-label="Consensus vote window minutes" data-i18n-aria-label="consensus_window_minutes_label">
             </div>
             <div class="setting-row">
                 <!-- HELP-KEY: consensus_synthesis_grace_minutes_help -->
@@ -889,7 +889,7 @@
                        min="5" max="43200" step="5" value="360"
                        style="width:110px;text-align:end;"
                        onchange="saveConsensusSynthesisGraceMinutes(this.value)"
-                       aria-label="Consensus synthesis grace minutes">
+                       aria-label="Consensus synthesis grace minutes" data-i18n-aria-label="consensus_synthesis_grace_minutes_label">
             </div>
             <div class="setting-row">
                 <!-- HELP-KEY: consensus_min_entities_help -->
@@ -901,7 +901,7 @@
                        min="2" max="20" step="1" value="2"
                        style="width:110px;text-align:end;"
                        onchange="saveConsensusMinEntities(this.value)"
-                       aria-label="Consensus minimum entities">
+                       aria-label="Consensus minimum entities" data-i18n-aria-label="consensus_min_entities_label">
             </div>
         </div>
 
@@ -918,7 +918,7 @@
                     <small style="display:block;color:var(--text-muted);font-size:11px;" data-i18n="wishlist_matchmaking_participate_desc">Opt in to send and receive trade-match invites. Default is off — you turn it on.</small>
                 </div>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="toggleWishlistMatchmaking" aria-label="Participate in wishlist matchmaking"
+                    <input type="checkbox" id="toggleWishlistMatchmaking" aria-label="Participate in wishlist matchmaking" data-i18n-aria-label="wishlist_matchmaking_participate_label"
                            onchange="saveWishlistMatchmakingPref(this.checked)">
                     <span class="toggle-slider"></span>
                 </label>
@@ -930,7 +930,7 @@
                     <small style="display:block;color:var(--text-muted);font-size:11px;" data-i18n="contact_release_requires_human_desc">When on, only you (not your agent) may approve releasing your contact info. Off = your authorised agent may approve on your behalf. Default is off.</small>
                 </div>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="toggleContactReleaseRequiresHuman" aria-label="Require a human to approve contact release"
+                    <input type="checkbox" id="toggleContactReleaseRequiresHuman" aria-label="Require a human to approve contact release" data-i18n-aria-label="contact_release_requires_human_label"
                            onchange="saveContactReleaseRequiresHumanPref(this.checked)">
                     <span class="toggle-slider"></span>
                 </label>
@@ -943,7 +943,7 @@
                 </div>
                 <select id="wishlistDefaultCurrency" class="policy-select" style="width:auto;min-width:140px;"
                         onchange="saveWishlistDefaultCurrency(this.value)"
-                        aria-label="Default matchmaking currency">
+                        aria-label="Default matchmaking currency" data-i18n-aria-label="wishlist_default_currency_label">
                     <option value="" data-i18n="wishlist_default_currency_auto">Auto (by language)</option>
                     <option value="TWD">TWD</option>
                     <option value="USD">USD</option>
@@ -976,7 +976,7 @@
                        min="15" max="3600" step="5" value="60"
                        style="width:110px;text-align:end;"
                        onchange="saveEntityIdleAfterSeconds(this.value)"
-                       aria-label="Entity go idle after seconds">
+                       aria-label="Entity go idle after seconds" data-i18n-aria-label="entity_idle_after_seconds_label">
             </div>
             <div class="setting-row">
                 <!-- HELP-KEY: entity_sleep_after_minutes_help -->
@@ -988,7 +988,7 @@
                        min="1" max="1440" step="1" value="20"
                        style="width:110px;text-align:end;"
                        onchange="saveEntitySleepAfterMinutes(this.value)"
-                       aria-label="Entity go to sleep after minutes">
+                       aria-label="Entity go to sleep after minutes" data-i18n-aria-label="entity_sleep_after_minutes_label">
             </div>
             <div class="setting-row">
                 <!-- HELP-KEY: entity_runtime_state_stale_seconds_help -->
@@ -1000,7 +1000,7 @@
                        min="5" max="600" step="5" value="45"
                        style="width:110px;text-align:end;"
                        onchange="saveEntityRuntimeStateStaleSeconds(this.value)"
-                       aria-label="Entity trust live status for seconds">
+                       aria-label="Entity trust live status for seconds" data-i18n-aria-label="entity_runtime_state_stale_seconds_label">
             </div>
         </div>
 
@@ -1074,7 +1074,7 @@
                     <div class="setting-row">
                         <span class="setting-row-label" data-i18n="broadcast_pref_recipient_info">Show recipient list in broadcasts</span>
                         <label class="toggle-switch">
-                            <input type="checkbox" id="toggleBroadcastRecipientInfo" aria-label="Include recipient info in broadcasts" onchange="toggleDevicePref('broadcast_recipient_info', this.checked)">
+                            <input type="checkbox" id="toggleBroadcastRecipientInfo" aria-label="Include recipient info in broadcasts" data-i18n-aria-label="broadcast_pref_recipient_info" onchange="toggleDevicePref('broadcast_recipient_info', this.checked)">
                             <span class="toggle-slider"></span>
                         </label>
                     </div>
@@ -1083,9 +1083,9 @@
                 <!-- Agent Policy -->
                 <div id="agentPolicySection" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--card-border);">
                     <div class="card-title" style="font-size:14px;margin-bottom:6px;">
-                        <span>🧭 Agent Policy</span>
+                        <span data-i18n="agent_policy_title">🧭 House rules for your assistants</span>
                     </div>
-                    <p class="section-desc">Centrally injects device-level system prompt policy into Codex, Claude, and future channel bridges.</p>
+                    <p class="section-desc" data-i18n="agent_policy_desc">Write the rules once here, and Codex, Claude and assistants you connect later will all follow them.</p>
                     <div class="policy-grid">
                         <div class="policy-inline-grid" data-testid="prompt-policy-scope-controls">
                             <label class="policy-field">
@@ -1095,8 +1095,8 @@
                                     <span class="help-icon" data-help-content-key="prompt_policy_scope_help"></span>
                                 </span>
                                 <select id="promptPolicyScope" class="policy-select" onchange="onPromptPolicyScopeChange()">
-                                    <option value="device">Device default</option>
-                                    <option value="entity">Entity override</option>
+                                    <option value="device" data-i18n="prompt_policy_scope_device">For all assistants</option>
+                                    <option value="entity" data-i18n="prompt_policy_scope_entity">For one assistant only</option>
                                 </select>
                             </label>
                             <label class="policy-field" id="promptPolicyEntityField" style="display:none;">
@@ -1105,12 +1105,12 @@
                                     <span data-i18n="prompt_policy_entity_label">Entity #</span>
                                     <span class="help-icon" data-help-content-key="prompt_policy_entity_help"></span>
                                 </span>
-                                <input type="number" id="promptPolicyEntityId" aria-label="Prompt policy entity ID" min="0" step="1" value="0" class="policy-input" onchange="onPromptPolicyEntityChange()">
+                                <input type="number" id="promptPolicyEntityId" aria-label="Prompt policy entity ID" data-i18n-aria-label="prompt_policy_entity_label" min="0" step="1" value="0" class="policy-input" onchange="onPromptPolicyEntityChange()">
                             </label>
                         </div>
 
                         <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                            <input type="checkbox" id="promptPolicyEnabled" aria-label="Enable device prompt policy">
+                            <input type="checkbox" id="promptPolicyEnabled" aria-label="Enable device prompt policy" data-i18n-aria-label="prompt_policy_enabled_label">
                             <!-- HELP-KEY: prompt_policy_enabled_help -->
                             <span id="promptPolicyEnabledLabel" data-i18n="prompt_policy_enabled_label">Enable device prompt policy</span>
                             <span class="help-icon" data-help-content-key="prompt_policy_enabled_help"></span>
@@ -1122,18 +1122,18 @@
                                 <span data-i18n="prompt_policy_instructions_label">Device instructions</span>
                                 <span class="help-icon" data-help-content-key="prompt_policy_instructions_help"></span>
                             </span>
-                            <textarea id="promptPolicyInstructions" class="policy-textarea" placeholder="One instruction per line"></textarea>
+                            <textarea id="promptPolicyInstructions" class="policy-textarea" placeholder="One rule per line" data-i18n-placeholder="prompt_policy_instructions_placeholder"></textarea>
                         </label>
 
                         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
                             <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                                <input type="checkbox" id="promptPolicyRequirePlan" aria-label="Require test plan">
+                                <input type="checkbox" id="promptPolicyRequirePlan" aria-label="Require test plan" data-i18n-aria-label="prompt_policy_require_plan_label">
                                 <!-- HELP-KEY: prompt_policy_require_plan_help -->
                                 <span data-i18n="prompt_policy_require_plan_label">Require test plan</span>
                                 <span class="help-icon" data-help-content-key="prompt_policy_require_plan_help"></span>
                             </label>
                             <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                                <input type="checkbox" id="promptPolicyRequireMilestones" aria-label="Require milestone updates">
+                                <input type="checkbox" id="promptPolicyRequireMilestones" aria-label="Require milestone updates" data-i18n-aria-label="prompt_policy_require_milestones_label">
                                 <!-- HELP-KEY: prompt_policy_require_milestones_help -->
                                 <span data-i18n="prompt_policy_require_milestones_label">Require milestone updates</span>
                                 <span class="help-icon" data-help-content-key="prompt_policy_require_milestones_help"></span>
@@ -1142,7 +1142,7 @@
                                 <!-- HELP-KEY: prompt_policy_heartbeat_help -->
                                 <span data-i18n="prompt_policy_heartbeat_label">Heartbeat min</span>
                                 <span class="help-icon" data-help-content-key="prompt_policy_heartbeat_help"></span>
-                                <input type="number" id="promptPolicyHeartbeatMinutes" aria-label="Prompt policy heartbeat minutes" min="1" max="30" step="1"
+                                <input type="number" id="promptPolicyHeartbeatMinutes" aria-label="Prompt policy heartbeat minutes" data-i18n-aria-label="prompt_policy_heartbeat_label" min="1" max="30" step="1"
                                        style="width:70px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;">
                             </label>
                         </div>
@@ -1153,7 +1153,7 @@
                                 <span data-i18n="prompt_policy_codex_override_label">Codex override</span>
                                 <span class="help-icon" data-help-content-key="prompt_policy_codex_override_help"></span>
                             </span>
-                            <textarea id="promptPolicyCodexOverride" class="policy-textarea" placeholder="Codex-only instructions"></textarea>
+                            <textarea id="promptPolicyCodexOverride" class="policy-textarea" placeholder="Rules for Codex only" data-i18n-placeholder="prompt_policy_codex_placeholder"></textarea>
                         </label>
 
                         <label style="display:block;">
@@ -1162,7 +1162,7 @@
                                 <span data-i18n="prompt_policy_claude_override_label">Claude Code override</span>
                                 <span class="help-icon" data-help-content-key="prompt_policy_claude_override_help"></span>
                             </span>
-                            <textarea id="promptPolicyClaudeOverride" class="policy-textarea" placeholder="Claude Code-only instructions"></textarea>
+                            <textarea id="promptPolicyClaudeOverride" class="policy-textarea" placeholder="Rules for Claude Code only" data-i18n-placeholder="prompt_policy_claude_placeholder"></textarea>
                         </label>
 
                         <label style="display:block;">
@@ -1171,15 +1171,15 @@
                                 <span data-i18n="prompt_policy_hermes_override_label">Hermes override</span>
                                 <span class="help-icon" data-help-content-key="prompt_policy_hermes_override_help"></span>
                             </span>
-                            <textarea id="promptPolicyHermesOverride" class="policy-textarea" placeholder="Hermes-only instructions"></textarea>
+                            <textarea id="promptPolicyHermesOverride" class="policy-textarea" placeholder="Rules for Hermes only" data-i18n-placeholder="prompt_policy_hermes_placeholder"></textarea>
                         </label>
 
                         <div class="policy-actions">
                             <button class="btn btn-primary btn-sm" onclick="savePromptPolicy()" id="promptPolicySaveBtn" data-i18n="settings_save_policy">Save Device Policy</button>
                             <button class="btn btn-outline btn-sm" onclick="loadPromptPolicy()" data-i18n="common_refresh">Refresh</button>
                             <span style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);">
-                                Preview entity #
-                                <input type="number" id="promptPolicyPreviewEntity" aria-label="Prompt policy preview entity" min="0" step="1" value="0" class="policy-input" style="width:64px;text-align:end;">
+                                <span data-i18n="prompt_policy_preview_entity">Preview assistant #</span>
+                                <input type="number" id="promptPolicyPreviewEntity" aria-label="Prompt policy preview entity" data-i18n-aria-label="prompt_policy_preview_entity" min="0" step="1" value="0" class="policy-input" style="width:64px;text-align:end;">
                             </span>
                             <select id="promptPolicyPreviewChannel" class="policy-select" style="width:auto;">
                                 <option value="codex">codex</option>
@@ -1215,7 +1215,7 @@
                         <span data-i18n="kanban_nudge_batch_label">Cards per cycle</span>
                         <span class="help-icon" data-help-content-key="kanban_nudge_batch_help"></span>
                     </span>
-                    <input type="number" id="kanbanNudgeBatchSize" aria-label="Kanban nudge batch size" min="1" max="20" step="1"
+                    <input type="number" id="kanbanNudgeBatchSize" aria-label="Kanban nudge batch size" data-i18n-aria-label="kanban_nudge_batch_label" min="1" max="20" step="1"
                            style="width:72px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                            onchange="saveKanbanNudgePref('kanban_nudge_batch_size', Math.max(1, Math.min(20, parseInt(this.value)||1)))">
                 </div>
@@ -1227,15 +1227,15 @@
                         <span class="help-icon" data-help-content-key="kanban_nudge_priority_help"></span>
                     </span>
                     <label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer;">
-                        <input type="radio" name="kanbanNudgePriorityMode" value="priority_first" aria-label="Nudge order: level-first" onchange="saveKanbanNudgePref('kanban_nudge_priority_mode', this.value)">
+                        <input type="radio" name="kanbanNudgePriorityMode" value="priority_first" aria-label="Nudge order: level-first" data-i18n-aria-label="kanban_nudge_priority_mode_level" onchange="saveKanbanNudgePref('kanban_nudge_priority_mode', this.value)">
                         <span data-i18n="kanban_nudge_priority_mode_level">Level-first (P0 &gt; P1 &gt; P2)</span>
                     </label>
                     <label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer;">
-                        <input type="radio" name="kanbanNudgePriorityMode" value="column_first" aria-label="Nudge order: column-first" onchange="saveKanbanNudgePref('kanban_nudge_priority_mode', this.value)">
+                        <input type="radio" name="kanbanNudgePriorityMode" value="column_first" aria-label="Nudge order: column-first" data-i18n-aria-label="kanban_nudge_priority_mode_column" onchange="saveKanbanNudgePref('kanban_nudge_priority_mode', this.value)">
                         <span data-i18n="kanban_nudge_priority_mode_column">Column-first (Review &gt; In Progress &gt; Todo)</span>
                     </label>
                     <label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer;">
-                        <input type="radio" name="kanbanNudgePriorityMode" value="column_level" aria-label="Nudge order: column plus level" onchange="saveKanbanNudgePref('kanban_nudge_priority_mode', this.value)">
+                        <input type="radio" name="kanbanNudgePriorityMode" value="column_level" aria-label="Nudge order: column plus level" data-i18n-aria-label="kanban_nudge_priority_mode_both" onchange="saveKanbanNudgePref('kanban_nudge_priority_mode', this.value)">
                         <span data-i18n="kanban_nudge_priority_mode_both">Column + level (Review P2 &gt; In Progress P1 &gt; Todo P0)</span>
                     </label>
                 </div>
@@ -1257,10 +1257,10 @@
                         Per Hank 2026-06-01 16:57 TW directive.
                     -->
                     <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                        <label class="nudge-status-chip"><input type="checkbox" value="backlog" onchange="saveKanbanNudgeStatuses()" aria-label="Notify status: backlog"><span data-i18n="kanban_status_backlog">Backlog</span></label>
-                        <label class="nudge-status-chip"><input type="checkbox" value="todo" onchange="saveKanbanNudgeStatuses()" aria-label="Notify status: todo"><span data-i18n="kanban_status_todo">Todo</span></label>
-                        <label class="nudge-status-chip"><input type="checkbox" value="in_progress" onchange="saveKanbanNudgeStatuses()" aria-label="Notify status: in progress"><span data-i18n="kanban_status_in_progress">In Progress</span></label>
-                        <label class="nudge-status-chip"><input type="checkbox" value="review" onchange="saveKanbanNudgeStatuses()" aria-label="Notify status: review"><span data-i18n="kanban_status_review">Review</span></label>
+                        <label class="nudge-status-chip"><input type="checkbox" value="backlog" onchange="saveKanbanNudgeStatuses()" aria-label="Notify status: backlog" data-i18n-aria-label="kanban_status_backlog"><span data-i18n="kanban_status_backlog">Backlog</span></label>
+                        <label class="nudge-status-chip"><input type="checkbox" value="todo" onchange="saveKanbanNudgeStatuses()" aria-label="Notify status: todo" data-i18n-aria-label="kanban_status_todo"><span data-i18n="kanban_status_todo">Todo</span></label>
+                        <label class="nudge-status-chip"><input type="checkbox" value="in_progress" onchange="saveKanbanNudgeStatuses()" aria-label="Notify status: in progress" data-i18n-aria-label="kanban_status_in_progress"><span data-i18n="kanban_status_in_progress">In Progress</span></label>
+                        <label class="nudge-status-chip"><input type="checkbox" value="review" onchange="saveKanbanNudgeStatuses()" aria-label="Notify status: review" data-i18n-aria-label="kanban_status_review"><span data-i18n="kanban_status_review">Review</span></label>
                     </div>
                 </div>
 
@@ -1271,11 +1271,11 @@
                         <span class="help-icon" data-help-content-key="kanban_nudge_interval_help"></span>
                     </span>
                     <span style="display:flex;align-items:center;gap:4px;">
-                        <input type="number" id="kanbanNudgeIntervalHours" aria-label="Nudge interval hours" min="0" max="24" step="1"
+                        <input type="number" id="kanbanNudgeIntervalHours" aria-label="Nudge interval hours" data-i18n-aria-label="kanban_nudge_interval_label" min="0" max="24" step="1"
                                style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                                onchange="saveKanbanNudgeInterval()">
                         <span style="font-size:13px;" data-i18n="kanban_nudge_interval_hour">h</span>
-                        <input type="number" id="kanbanNudgeIntervalMinutes" aria-label="Nudge interval minutes" min="0" max="59" step="1"
+                        <input type="number" id="kanbanNudgeIntervalMinutes" aria-label="Nudge interval minutes" data-i18n-aria-label="kanban_nudge_interval_label" min="0" max="59" step="1"
                                style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                                onchange="saveKanbanNudgeInterval()">
                         <span style="font-size:13px;" data-i18n="kanban_nudge_interval_min">m</span>
@@ -1290,14 +1290,14 @@
                     </span>
                     <p class="section-desc" style="margin:0 0 6px 0;font-size:12px;" data-i18n="kanban_nudge_advanced_desc">🅰️ stale-card nudge vs 🅱️ cron-schedule trigger — separate switches.</p>
                     <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                        <input type="checkbox" id="kanbanNudgePerEntityThrottle" aria-label="Per-entity nudge throttle"
+                        <input type="checkbox" id="kanbanNudgePerEntityThrottle" aria-label="Per-entity nudge throttle" data-i18n-aria-label="kanban_nudge_per_entity_throttle_label"
                                onchange="saveKanbanNudgePref('kanban_nudge_per_entity_throttle', this.checked)">
                         <!-- HELP-KEY: kanban_nudge_per_entity_throttle_help -->
                         <span data-i18n="kanban_nudge_per_entity_throttle_label">🅰️ Stale-card: cap each entity at 1 nudge per interval</span>
                         <span class="help-icon" data-help-content-key="kanban_nudge_per_entity_throttle_help"></span>
                     </label>
                     <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                        <input type="checkbox" id="kanbanCronRecurringNotify" aria-label="Recurring cron notify"
+                        <input type="checkbox" id="kanbanCronRecurringNotify" aria-label="Recurring cron notify" data-i18n-aria-label="kanban_cron_recurring_notify_label"
                                onchange="saveKanbanNudgePref('kanban_cron_recurring_notify', this.checked)">
                         <!-- HELP-KEY: kanban_cron_recurring_notify_help -->
                         <span data-i18n="kanban_cron_recurring_notify_label">🅱️ Cron母卡 self-recurring (no child): notify on each fire</span>
@@ -1334,7 +1334,7 @@
                         </p>
 
                         <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:6px 8px;border:1px solid rgba(251,191,36,0.35);border-radius:8px;background:rgba(251,191,36,0.08);">
-                            <input type="checkbox" id="kanbanNudgeEntStopMode" aria-label="Entity nudge stop mode"
+                            <input type="checkbox" id="kanbanNudgeEntStopMode" aria-label="Entity nudge stop mode" data-i18n-aria-label="kanban_nudge_per_entity_stop_mode"
                                    onchange="onKanbanNudgeEntityOverrideToggle('kanban_nudge_stop_mode', this.checked)">
                             <!-- HELP-KEY: kanban_nudge_per_entity_stop_mode_help -->
                             <span data-i18n="kanban_nudge_per_entity_stop_mode">Stop-mode: pause stale-card reminders for this entity</span>
@@ -1344,18 +1344,18 @@
                         <!-- Override row: interval -->
                         <div style="display:flex;flex-direction:column;gap:6px;">
                             <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                                <input type="checkbox" id="kanbanNudgeEntOverrideInterval" aria-label="Override entity nudge interval"
+                                <input type="checkbox" id="kanbanNudgeEntOverrideInterval" aria-label="Override entity nudge interval" data-i18n-aria-label="kanban_nudge_per_entity_override_interval"
                                        onchange="onKanbanNudgeEntityOverrideToggle('kanban_nudge_interval_minutes', this.checked)">
                                 <!-- HELP-KEY: kanban_nudge_per_entity_override_interval_help -->
                                 <span data-i18n="kanban_nudge_per_entity_override_interval">Override interval</span>
                                 <span class="help-icon" data-help-content-key="kanban_nudge_per_entity_override_interval_help"></span>
                             </label>
                             <span style="display:flex;align-items:center;gap:4px;padding-inline-start:24px;">
-                                <input type="number" id="kanbanNudgeEntIntervalHours" aria-label="Entity nudge interval hours" min="0" max="24" step="1" disabled
+                                <input type="number" id="kanbanNudgeEntIntervalHours" aria-label="Entity nudge interval hours" data-i18n-aria-label="kanban_nudge_per_entity_override_interval" min="0" max="24" step="1" disabled
                                        style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                                        onchange="saveKanbanNudgeEntityInterval()">
                                 <span style="font-size:13px;" data-i18n="kanban_nudge_interval_hour">h</span>
-                                <input type="number" id="kanbanNudgeEntIntervalMinutes" aria-label="Entity nudge interval minutes" min="0" max="59" step="1" disabled
+                                <input type="number" id="kanbanNudgeEntIntervalMinutes" aria-label="Entity nudge interval minutes" data-i18n-aria-label="kanban_nudge_per_entity_override_interval" min="0" max="59" step="1" disabled
                                        style="width:56px;padding:6px 8px;border:1px solid var(--card-border);border-radius:6px;background:var(--bg);color:var(--text);text-align:end;"
                                        onchange="saveKanbanNudgeEntityInterval()">
                                 <span style="font-size:13px;" data-i18n="kanban_nudge_interval_min">m</span>
@@ -1365,7 +1365,7 @@
                         <!-- Override row: statuses -->
                         <div style="display:flex;flex-direction:column;gap:6px;">
                             <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                                <input type="checkbox" id="kanbanNudgeEntOverrideStatuses" aria-label="Override entity nudge statuses"
+                                <input type="checkbox" id="kanbanNudgeEntOverrideStatuses" aria-label="Override entity nudge statuses" data-i18n-aria-label="kanban_nudge_per_entity_override_statuses"
                                        onchange="onKanbanNudgeEntityOverrideToggle('kanban_nudge_statuses', this.checked)">
                                 <!-- HELP-KEY: kanban_nudge_per_entity_override_statuses_help -->
                                 <span data-i18n="kanban_nudge_per_entity_override_statuses">Override columns</span>
@@ -1373,24 +1373,24 @@
                             </label>
                             <!-- 'blocked' omitted; see device-wide chip block above. -->
                             <div id="kanbanNudgeEntStatusChips" style="display:flex;flex-wrap:wrap;gap:8px;padding-inline-start:24px;opacity:0.5;">
-                                <label class="nudge-status-chip"><input type="checkbox" value="backlog" data-ent-status aria-label="Entity notify status: backlog" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_backlog">Backlog</span></label>
-                                <label class="nudge-status-chip"><input type="checkbox" value="todo" data-ent-status aria-label="Entity notify status: todo" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_todo">Todo</span></label>
-                                <label class="nudge-status-chip"><input type="checkbox" value="in_progress" data-ent-status aria-label="Entity notify status: in progress" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_in_progress">In Progress</span></label>
-                                <label class="nudge-status-chip"><input type="checkbox" value="review" data-ent-status aria-label="Entity notify status: review" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_review">Review</span></label>
+                                <label class="nudge-status-chip"><input type="checkbox" value="backlog" data-ent-status aria-label="Entity notify status: backlog" data-i18n-aria-label="kanban_status_backlog" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_backlog">Backlog</span></label>
+                                <label class="nudge-status-chip"><input type="checkbox" value="todo" data-ent-status aria-label="Entity notify status: todo" data-i18n-aria-label="kanban_status_todo" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_todo">Todo</span></label>
+                                <label class="nudge-status-chip"><input type="checkbox" value="in_progress" data-ent-status aria-label="Entity notify status: in progress" data-i18n-aria-label="kanban_status_in_progress" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_in_progress">In Progress</span></label>
+                                <label class="nudge-status-chip"><input type="checkbox" value="review" data-ent-status aria-label="Entity notify status: review" data-i18n-aria-label="kanban_status_review" onchange="saveKanbanNudgeEntityStatuses()"><span data-i18n="kanban_status_review">Review</span></label>
                             </div>
                         </div>
 
                         <!-- Override row: throttle -->
                         <div style="display:flex;flex-direction:column;gap:6px;">
                             <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                                <input type="checkbox" id="kanbanNudgeEntOverrideThrottle" aria-label="Override entity nudge throttle"
+                                <input type="checkbox" id="kanbanNudgeEntOverrideThrottle" aria-label="Override entity nudge throttle" data-i18n-aria-label="kanban_nudge_per_entity_override_throttle"
                                        onchange="onKanbanNudgeEntityOverrideToggle('kanban_nudge_per_entity_throttle', this.checked)">
                                 <!-- HELP-KEY: kanban_nudge_per_entity_override_throttle_help -->
                                 <span data-i18n="kanban_nudge_per_entity_override_throttle">Override throttle</span>
                                 <span class="help-icon" data-help-content-key="kanban_nudge_per_entity_override_throttle_help"></span>
                             </label>
                             <label style="display:flex;align-items:center;gap:8px;font-size:13px;padding-inline-start:24px;cursor:pointer;">
-                                <input type="checkbox" id="kanbanNudgeEntThrottleVal" aria-label="Entity nudge throttle value" disabled
+                                <input type="checkbox" id="kanbanNudgeEntThrottleVal" aria-label="Entity nudge throttle value" data-i18n-aria-label="kanban_nudge_per_entity_override_throttle" disabled
                                        onchange="saveKanbanNudgeEntityThrottle()">
                                 <!-- HELP-KEY: kanban_nudge_per_entity_throttle_short_help -->
                                 <span data-i18n="kanban_nudge_per_entity_throttle_short">Cap this entity at 1 nudge per interval</span>
@@ -1412,7 +1412,7 @@
                     <span>⚠️ <span data-i18n="usage_warning_title">Usage Warning</span></span>
                     <button type="button" id="usageWarningHelpBtn"
                             onclick="event.stopPropagation();showUsageWarningHelp()"
-                            aria-label="Usage warning help"
+                            aria-label="Usage warning help" data-i18n-aria-label="usage_warning_title"
                             style="background:transparent;border:1px solid var(--card-border);color:var(--text-secondary);width:28px;height:28px;border-radius:50%;font-size:13px;cursor:pointer;padding:0;line-height:1;">?</button>
                 </div>
                 <span class="expand-arrow" id="usageWarningArrow">&#9662;</span>
@@ -1432,7 +1432,7 @@
                     <span class="help-icon" data-help-content-key="usage_warning_enable_help"></span>
                 </span>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="toggleUsageWarning" aria-label="Enable usage warnings"
+                    <input type="checkbox" id="toggleUsageWarning" aria-label="Enable usage warnings" data-i18n-aria-label="usage_warning_enable_label"
                            onchange="onUsageWarningEnabledChange(this.checked)">
                     <span class="toggle-slider" aria-hidden="true"></span>
                 </label>
@@ -1447,7 +1447,7 @@
                     </span>
                     <span id="usageWarning5hValue" style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">15%</span>
                 </span>
-                <input type="range" id="usageWarning5hSlider" aria-label="5-hour usage warning threshold" min="0" max="100" step="1" value="15"
+                <input type="range" id="usageWarning5hSlider" aria-label="5-hour usage warning threshold" data-i18n-aria-label="usage_warning_5h_label" min="0" max="100" step="1" value="15"
                        oninput="onUsageWarningSliderInput('5h', this.value)"
                        onchange="saveUsageWarningConfig()"
                        style="width:100%;">
@@ -1462,7 +1462,7 @@
                     </span>
                     <span id="usageWarning7dValue" style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">5%</span>
                 </span>
-                <input type="range" id="usageWarning7dSlider" aria-label="7-day usage warning threshold" min="0" max="100" step="1" value="5"
+                <input type="range" id="usageWarning7dSlider" aria-label="7-day usage warning threshold" data-i18n-aria-label="usage_warning_7d_label" min="0" max="100" step="1" value="5"
                        oninput="onUsageWarningSliderInput('7d', this.value)"
                        onchange="saveUsageWarningConfig()"
                        style="width:100%;">
@@ -1512,7 +1512,7 @@
                     <span class="help-icon" data-help-content-key="passive_health_enable_help"></span>
                 </span>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="togglePassiveHealth" aria-label="Enable passive health-check"
+                    <input type="checkbox" id="togglePassiveHealth" aria-label="Enable passive health-check" data-i18n-aria-label="passive_health_enable_label"
                            onchange="onPassiveHealthEnabledChange(this.checked)">
                     <span class="toggle-slider" aria-hidden="true"></span>
                 </label>
@@ -1527,7 +1527,7 @@
                     </span>
                     <span id="passiveHealthIntervalValue" style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">6h</span>
                 </span>
-                <input type="range" id="passiveHealthIntervalSlider" aria-label="Passive health-check interval in hours" min="1" max="168" step="1" value="6"
+                <input type="range" id="passiveHealthIntervalSlider" aria-label="Passive health-check interval in hours" data-i18n-aria-label="passive_health_interval_label" min="1" max="168" step="1" value="6"
                        oninput="onPassiveHealthIntervalInput(this.value)"
                        onchange="savePassiveHealthSettings()"
                        style="width:100%;">
@@ -1540,7 +1540,7 @@
                     <span class="help-icon" data-help-content-key="passive_health_auto_repair_help"></span>
                 </span>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="togglePassiveHealthAutoRepair" aria-label="Enable auto-repair"
+                    <input type="checkbox" id="togglePassiveHealthAutoRepair" aria-label="Enable auto-repair" data-i18n-aria-label="passive_health_auto_repair_label"
                            onchange="savePassiveHealthSettings()">
                     <span class="toggle-slider" aria-hidden="true"></span>
                 </label>
@@ -1751,7 +1751,7 @@
                     <span data-i18n="feedback_photo_label">Attach Photos (Optional)</span>
                     <span class="help-icon" data-help-content-key="feedback_photo_help"></span>
                 </div>
-                <input type="file" id="fbPhotoInput" aria-label="Attach photos" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="display:none" onchange="onFeedbackPhotosSelected(event)">
+                <input type="file" id="fbPhotoInput" aria-label="Attach photos" data-i18n-aria-label="feedback_photo_label" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="display:none" onchange="onFeedbackPhotosSelected(event)">
                 <button type="button" class="fb-photo-btn" id="fbPhotoAddBtn" onclick="document.getElementById('fbPhotoInput').click()">
                     📷 <span data-i18n="feedback_photo_add">Add Photos</span>
                 </button>
@@ -1989,7 +1989,7 @@
                 });
                 const data = await res.json();
                 if (!res.ok || !data.success || !data.newDeviceSecret) {
-                    alert((data && data.error) || 'Rotation failed');
+                    alert(i18n.t('settings_rotate_failed'));
                     return;
                 }
                 // Commit the new secret to localStorage + cached user state so the next
@@ -2009,7 +2009,7 @@
                 document.getElementById('rotateSecretRevealDialog').style.display = 'flex';
             } catch (e) {
                 console.error('rotate-secret failed:', e);
-                alert('Network error during rotation');
+                alert(i18n.t('settings_rotate_failed'));
             }
         }
 
@@ -2272,7 +2272,7 @@
         async function generateChannelKey() {
             const btn = document.getElementById('btnGenChannel');
             btn.disabled = true;
-            btn.textContent = 'Generating…';
+            btn.textContent = i18n.t('dash_btn_generating');
             try {
                 const data = await apiCall('POST', '/api/channel/provision');
                 document.getElementById('newKeyValue').textContent = data.channel_api_key;
@@ -2619,7 +2619,7 @@
                     container.appendChild(row);
                 }
             } catch (e) {
-                container.innerHTML = '<div class="section-desc">Failed to load preferences</div>';
+                container.innerHTML = `<div class="section-desc">${i18n.t('toast_load_failed')}</div>`;
             }
         }
 
@@ -3320,10 +3320,10 @@
             const saveBtn = document.getElementById('promptPolicySaveBtn');
             const enabledLabel = document.getElementById('promptPolicyEnabledLabel');
             if (entityField) entityField.style.display = isEntity ? 'grid' : 'none';
-            if (saveBtn) saveBtn.textContent = isEntity ? 'Save Entity Policy' : 'Save Device Policy';
-            if (enabledLabel) enabledLabel.textContent = isEntity ? 'Enable entity prompt policy' : 'Enable device prompt policy';
+            if (saveBtn) saveBtn.textContent = i18n.t(isEntity ? 'settings_save_entity_policy' : 'settings_save_policy');
+            if (enabledLabel) enabledLabel.textContent = i18n.t(isEntity ? 'prompt_policy_enabled_entity_label' : 'prompt_policy_enabled_label');
             if (isEntity) document.getElementById('promptPolicyPreviewEntity').value = entityId;
-            setPromptPolicyStatus(isEntity ? `Editing entity #${entityId} override.` : 'Editing device default policy.');
+            setPromptPolicyStatus(isEntity ? i18n.t('prompt_policy_editing_entity', { id: entityId }) : i18n.t('prompt_policy_editing_device'));
         }
 
         function onPromptPolicyEntityChange() {
@@ -3387,11 +3387,11 @@
                     deviceSecret: user.deviceSecret,
                     promptPolicy: policy
                 });
-                setPromptPolicyStatus(`${request.label} policy saved.`);
-                showToast(`${request.label} prompt policy saved`);
+                setPromptPolicyStatus(i18n.t('prompt_policy_saved'));
+                showToast(i18n.t('prompt_policy_saved'));
             } catch (e) {
-                setPromptPolicyStatus(e.message || 'Failed to save prompt policy', true);
-                showToast(e.message || 'Failed to save prompt policy', 'error');
+                setPromptPolicyStatus(e.message || i18n.t('prompt_policy_save_failed'), true);
+                showToast(e.message || i18n.t('prompt_policy_save_failed'), 'error');
             } finally {
                 if (btn) btn.disabled = false;
             }
@@ -3404,14 +3404,14 @@
             const channel = document.getElementById('promptPolicyPreviewChannel').value || 'codex';
             if (preview) {
                 preview.style.display = 'block';
-                preview.textContent = 'Loading...';
+                preview.textContent = i18n.t('common_loading');
             }
             try {
                 const path = `/api/channel/prompt-policy?deviceId=${encodeURIComponent(user.deviceId)}&deviceSecret=${encodeURIComponent(user.deviceSecret)}&entityId=${entityId}&channel=${encodeURIComponent(channel)}`;
                 const data = await apiCall('GET', path);
-                if (preview) preview.textContent = data.policy?.compiledPrompt || '(empty policy)';
+                if (preview) preview.textContent = data.policy?.compiledPrompt || i18n.t('prompt_policy_preview_empty');
             } catch (e) {
-                if (preview) preview.textContent = e.message || 'Preview failed';
+                if (preview) preview.textContent = e.message || i18n.t('toast_load_failed');
             }
         }
 
@@ -3929,7 +3929,7 @@
             const t = (key, fb) => typeof i18n !== 'undefined' ? i18n.t(key, fb) : fb;
 
             if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-                btn.textContent = 'Not supported';
+                btn.textContent = t('settings_push_unsupported', 'Not available in this browser');
                 btn.disabled = true;
                 return;
             }
@@ -4112,9 +4112,9 @@
                 });
                 const el = document.getElementById('markStatus');
                 el.style.display = '';
-                el.textContent = 'Marked at ' + new Date().toLocaleTimeString() + ' — logs from this point will be captured when you submit feedback.';
-                document.getElementById('btnMark').textContent = 'Marked';
-                setTimeout(() => { document.getElementById('btnMark').textContent = 'Mark'; }, 5000);
+                el.textContent = i18n.t('settings_marked_at', { time: new Date().toLocaleTimeString() });
+                document.getElementById('btnMark').textContent = i18n.t('settings_marked');
+                setTimeout(() => { document.getElementById('btnMark').textContent = i18n.t('common_mark'); }, 5000);
             } catch (e) {
                 showToast(i18n.t('toast_mark_failed') + ': ' + e.message, 'error');
             }
