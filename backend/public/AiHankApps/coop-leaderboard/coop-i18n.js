@@ -215,8 +215,13 @@
       '.coop-lang-switch{display:inline-flex;align-items:center;gap:4px;flex:none;' +
       'background:rgba(255,255,255,.94);border:1px solid #d8cfc4;border-radius:999px;padding:2px 8px;font-size:13px;line-height:1}' +
       '.coop-lang-switch select{border:0;background:transparent;font:inherit;color:#3a2e22;max-width:92px;min-height:44px;cursor:pointer;padding:0}' +
+      /* #1080: language is a low-frequency setting that already follows the
+         device, so it lives inside the top-right menu instead of taking a
+         whole topbar row of its own on phones. */
+      '.menu-list .coop-lang-switch{display:flex;width:100%;box-sizing:border-box;margin-top:6px;' +
+      'padding:2px 14px;border:0;border-top:1px solid #e6dccd;border-radius:0;background:transparent;font-size:16px}' +
+      '.menu-list .coop-lang-switch select{flex:1;max-width:none;min-width:0;font-weight:600}' +
       '.coop-lang-row{display:flex;margin:10px 0 2px}' +
-      '@media (max-width:768px){.topbar-in{flex-wrap:wrap}.coop-lang-switch{order:10;margin-inline-start:auto}}' +
       'html.coop-i18n-pending body{visibility:hidden}' +
       '.coop-i18n-note{margin:12px auto;max-width:760px;padding:10px 14px;border:1px solid #e3d5bd;border-radius:10px;' +
       'background:#fff8ec;color:#5c4a2f;font-size:14px;line-height:1.6}';
@@ -243,9 +248,12 @@
     select.addEventListener('change', function () { setLang(select.value, true); });
     wrap.appendChild(globe);
     wrap.appendChild(select);
+    var menuList = document.querySelector('.menu-list');
     var topbar = document.querySelector('.topbar-in');
     var heroTitle = document.querySelector('.hero h1');
-    if (topbar) {
+    if (menuList) {
+      menuList.appendChild(wrap);
+    } else if (topbar) {
       topbar.appendChild(wrap);
     } else if (heroTitle && heroTitle.parentNode) {
       var row = document.createElement('div');
