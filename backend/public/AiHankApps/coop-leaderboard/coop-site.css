@@ -21,8 +21,11 @@ a { color: var(--teal); }
 .topbar { position: sticky; top: 0; z-index: 10; background: rgba(253, 246, 236, .96); border-bottom: 1px solid var(--line); }
 .topbar-in { max-width: 1120px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 14px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--teal-d); text-decoration: none; font-weight: 800; font-size: 20px; white-space: nowrap; margin-right: auto; }
-.brand img { border-radius: 10px; }
-.brand b { color: var(--coral); font-weight: 800; }
+.brand img { flex: none; border-radius: 10px; }
+.brand span { line-height: 1.25; }
+.brand b { color: var(--coral); font-weight: 800; white-space: nowrap; }
+/* 手機把字放大時，按鈕的字也不拆行 */
+.topbar .btn { flex: none; white-space: nowrap; }
 .nav { display: flex; gap: 4px; }
 .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 16px; border-radius: 10px; }
 .nav a:hover { background: var(--cream-d); }
@@ -71,6 +74,7 @@ a { color: var(--teal); }
   body { font-size: 16px; }
   .wrap, .topbar-in { padding-left: 18px; padding-right: 18px; }
   .topbar-in { gap: 8px; }
+  .topbar .btn { padding: 0 16px; }
   .band { padding: 48px 0; }
   .sec-title { font-size: 26px; margin-bottom: 22px; }
   .panel { padding: 20px 16px; border-radius: 20px; }

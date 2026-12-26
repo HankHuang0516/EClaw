@@ -224,7 +224,7 @@
     if (document.getElementById('coop-lang-switch')) return;
     var style = document.createElement('style');
     style.textContent =
-      '.brand{white-space:normal;min-width:0}.brand span{overflow-wrap:anywhere}' +
+      '.brand{white-space:normal;min-width:min-content}' +
       'html[dir=rtl] .skip{left:auto;right:-9999px}html[dir=rtl] .skip:focus{right:12px}' +
       'html[dir=rtl] .menu-list{right:auto;left:0}' +
       'h1,h2,h3,p,li,a,button{overflow-wrap:break-word}' +

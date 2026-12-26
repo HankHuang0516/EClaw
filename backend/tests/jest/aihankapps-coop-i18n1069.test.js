@@ -537,6 +537,15 @@ describe('#1080 language switcher lives in the top-right menu', () => {
 });
 
 describe('#1080 cache-busting versions and desktop divider', () => {
+  test('手機把字放大時，頂欄的「加入」和品牌名不拆成一字一行', () => {
+    const css = read(path.join(COOP, 'coop-site.css'));
+    expect(css).toMatch(/\.topbar \.btn \{[^}]*flex: none; white-space: nowrap;/);
+    expect(css).toMatch(/\.brand b \{[^}]*white-space: nowrap;/);
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    expect(engine).toContain('.brand{white-space:normal;min-width:min-content}');
+    expect(engine).not.toContain('.brand span{overflow-wrap:anywhere}');
+  });
+
   test('coop-site.css / coop-i18n.js ?v= bumped and consistent across pages', () => {
     const entry = read(path.join(COOP, 'index.html'));
     const rules = read(path.join(COOP, 'rules', 'index.html'));
