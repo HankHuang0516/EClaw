@@ -281,7 +281,7 @@ test('marking: the terms once, the form, a photo file and a photo address, the e
         await page.keyboard.press('Escape');
         await gone(page, 'mark-detail');
         await page.locator('#region-map button.mark[aria-label="狗 · 最近出沒"]').waitFor({ timeout: 20000 });
-        assert.match(await textOf(page.locator('#marks-legend-text')), /1 隻/);
+        await until(async () => /1 隻/.test(await textOf(page.locator('#marks-legend-text'))), 'the line counts it once the answer for this view has come');
         // Back after the record closed does not bring the form or the terms back.
         await page.evaluate(() => history.back());
         await page.waitForTimeout(800);
@@ -461,7 +461,7 @@ test('a record: I saw it too and the ten-minute wait, reporting someone else\'s 
         await moveTo(page, SPOT);
         const theirMark = page.locator('#region-map button.mark[aria-label="貓 · 最近出沒"]');
         await theirMark.waitFor({ timeout: 20000 });
-        assert.match(await textOf(page.locator('#marks-legend-text')), /2 隻/);
+        await until(async () => /2 隻/.test(await textOf(page.locator('#marks-legend-text'))), 'the line counts it once the answer for this view has come');
         assert.match(await theirMark.locator('img').getAttribute('src'), /_q\.jpg$/, 'the marker shows the approved photo');
         await theirMark.click();
         await shown(page, 'mark-detail');

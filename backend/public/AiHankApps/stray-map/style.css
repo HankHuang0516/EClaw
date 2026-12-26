@@ -63,6 +63,7 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 
 .map-frame { position: relative; }
 .region-map { height: clamp(420px, 68vh, 680px); height: clamp(420px, 68svh, 680px); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; isolation: isolate; background: #e6ede2; }
+.region-map.between-steps .leaflet-tile { width: 256.5px !important; height: 256.5px !important; mix-blend-mode: normal; }
 .map-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .leaflet-container { font: inherit; }
 .leaflet-container .leaflet-control-attribution { font-size: 11px; line-height: 1.5; }
@@ -277,6 +278,7 @@ main:has(> #list-view:not([hidden])) > footer { padding-bottom: calc(96px + env(
 .mark-facts dt { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .mark-facts dd { margin: 2px 0 0; font-size: 15px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
 .mark-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.mark-address-text { overflow-wrap: anywhere; user-select: all; }
 .mark-saw { flex: 1 1 220px; padding: 6px 18px; line-height: 1.35; }
 .mark-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .mark-comments-section { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }

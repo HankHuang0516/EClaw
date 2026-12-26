@@ -160,7 +160,7 @@ describe('old and new apart, words and pages', () => {
     const DAY = 86400000, ago = (clock, days) => new Date(clock - days * DAY).toISOString().slice(0, 10);
     function start() {
         const source = sourceOf(everyAnimal());
-        // Every second one in Taipei is a notice from 2016, every fifth one of those in London has no date.
+        // Every second one in Taipei is a notice from 2016, every fifth one of those in London names a day in March without a year.
         source.animals.forEach((animal, index) => {
             if (index < 150 && index % 2) Object.assign(animal, { condition: 'possibly_lost_pet', description: `2016年6月25日在臺北市中正路${index}號走失`, city: '台北市' });
             else if (index >= 210 && index < 300 && index % 5 === 0) Object.assign(animal, { condition: 'possibly_lost_pet', description: 'Lost tabby cat, 3 March' });
@@ -168,7 +168,7 @@ describe('old and new apart, words and pages', () => {
         source.animals[0].description = `Lost ${ago(source.clock, 3)} 橘貓`; source.animals[0].condition = 'possibly_lost_pet';
         return { source, index: createIndex({ ...FAST, read: source.read, now: () => source.clock }) };
     }
-    test('what is older than 90 days or has no date is counted apart, here and in the world', async () => {
+    test('what is older than 90 days is counted apart, here and in the world', async () => {
         const { source, index } = start();
         const early = await until(() => index.view(TAIWAN));   // Taiwan is read first; what the rest of the world holds is not known then
         expect([early.world, early.kinds]).toEqual([null, ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER']]);

@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 
 const RULES = path.join(__dirname, '../../backend/aihankapps-stray-map-text.js');
 const YEARS_NAME = 'aihankapps-stray-map-years.json', YEARS = path.join(__dirname, '../../backend', YEARS_NAME);
-const RULES_SHA256 = '3c9f5eb37158b4907a726b4f969a264fcd7e84972846b433331fbd08b6c52cfd';
+const RULES_SHA256 = '176142410ea337c1cf821d8ff95ffcecf8e722fffac7896ba665526be281107e';
 // The live release of 2026-12-25 13:23 (d02d6162, Railway b2f1399f), and the same files with this change.
 const ENTRY_SHA256 = '2f9f54925f54dcceefa8bdd281d90b6c464bb99b3c8c99e513bc964cbc10e89e', NEW_ENTRY_SHA256 = 'da36075fcba8d989d79fcb9d2ef765b86e0dda03915f337a7b1b88fd340b089d';
 const SHARE_SHA256 = '39ad867b8c536efba6bc5dedcef18e9301c14c5161edaf90cf1877c3e26a93b6', NEW_SHARE_SHA256 = '3677a90348612b4ac47a79bf95218a177d71ed90a6438e5112c3111f58476772';
