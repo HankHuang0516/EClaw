@@ -141,3 +141,47 @@ describe('首頁的瀏覽次數先佔好位置，讀到、讀不到、很慢都�
     expect(show({ day: '2027-01-03', site: { today: 7, total: 9 } }, true)).toEqual([note.replace('{date}', '2027-01-03'), undefined, 7]);
   });
 });
+
+describe('晚到的東西不把內容往下推', () => {
+  const guides = fs.readdirSync(path.join(root, 'guides')).map(name => `guides/${name}/index.html`)
+    .filter(name => fs.existsSync(path.join(root, name)) && read(name).includes('intro-toolbar-v2.js'));
+
+  test('介紹頁：工具列在內文最前面就放好，不等整頁讀完', () => {
+    expect(guides.length).toBeGreaterThanOrEqual(14);
+    for (const name of guides) {
+      const html = read(name);
+      const tags = html.match(/<script\b[^>]*intro-toolbar-v2\.js[^>]*>/g);
+      expect([name, tags.length, /\b(defer|async)\b/.test(tags[0].replace(/"[^"]*"/g, ''))]).toEqual([name, 1, false]);
+      expect([name, /^<body\b[^>]*>\s*(<!--[^>]*-->\s*)?<script src="\.\.\/\.\.\/intro-toolbar-v2\.js/.test(html.slice(html.indexOf('<body')))]).toEqual([name, true]);
+      // 工具列要讀 APP 清單，也要看得到有沒有外語版，這兩個標籤都得在它前面
+      expect([name, html.indexOf('app-catalog.js') < html.indexOf('intro-toolbar-v2.js')]).toEqual([name, true]);
+      if (html.includes('data-dict=')) expect([name, html.indexOf('data-dict=') < html.indexOf('<body')]).toEqual([name, true]);
+    }
+  });
+  test('語言選單還沒來時先留位置，來了就收掉；沒有外語版的頁不留', () => {
+    const js = read('intro-toolbar-v2.js');
+    expect(js).toMatch(/if \(document\.querySelector\('script\[data-dict\]'\)\) \{\s*const room[\s\S]*?'coop-lang-switch coop-lang-room'[\s\S]*?toolbar\.appendChild\(room\);/);
+    const css = read('intro-toolbar-v2.css');
+    expect(css).toMatch(/\.coop-lang-room \{ visibility: hidden; width: \d+px; height: 46px; \}/);
+    expect(css).toContain('.portfolio-intro-toolbar:has(#coop-lang-switch) .coop-lang-room { display: none; }');
+  });
+  test('雙城烽火開頭兩張宣傳圖寫了尺寸，載到時不會撐開', () => {
+    expect(read('guides/typeforge/index.html').match(/<div class="poster"><img src="[^"]+" width="221" height="480"/g)).toHaveLength(2);
+  });
+  test('首頁卡片：按鈕和禮包公告都加好才一起出現；程式沒來也最多等 2.5 秒', () => {
+    const html = read('index.html');
+    expect(html).toContain('.cards-pending .portfolio-layout { visibility: hidden; }');
+    const render = html.indexOf('      renderChips();\n      renderGrid();\n');
+    expect(html.lastIndexOf("classList.add('cards-pending')", render)).toBeGreaterThan(0);
+    expect(html.lastIndexOf('setTimeout(showCards, 2500)', render)).toBeGreaterThan(0);
+    // 加按鈕的兩支都在 DOMContentLoaded 做事，照先後登記：喜歡與介紹 → 點擊統計 → 顯示
+    const order = ['src="gift-sidebar.js', 'src="community-v6.js', 'src="portfolio-analytics.js', "addEventListener('DOMContentLoaded', showCards)"].map(text => html.indexOf(text));
+    expect(order.every((at, index) => at > (order[index - 1] ?? 0))).toBe(true);
+    expect(html).toMatch(/portfolio-analytics\.js\?v=[\w-]+" data-portfolio-traffic-loader><\/script>/); // community-v6.js 看到這個標籤就不會再載一次
+    const version = text => /portfolio-analytics\.js\?v=([\w-]+)/.exec(text)[1];
+    expect(version(html)).toBe(version(read('community-v6.js')));
+  });
+  test('外語首頁：瀏覽次數那塊行高固定，換字型不變高', () => {
+    expect(read('index.html')).toMatch(/html:not\(\[lang\^="zh"\]\) \.portfolio-traffic-summary \{ font-family: system-ui[^}]*line-height: 1\.45; \}/);
+  });
+});
