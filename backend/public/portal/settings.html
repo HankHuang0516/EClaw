@@ -2583,7 +2583,7 @@
             const container = document.getElementById('notifPrefsContainer');
             if (!container) return;
 
-            container.innerHTML = '<div class="section-desc" style="display:flex;align-items:center;gap:8px;"><span class="spinner" style="width:14px;height:14px;border-width:2px;"></span> Loading...</div>';
+            container.innerHTML = '<div class="section-desc" style="display:flex;align-items:center;gap:8px;"><span class="spinner" style="width:14px;height:14px;border-width:2px;"></span> ' + i18n.t('common_loading') + '</div>';
 
             try {
                 const data = await apiCall('GET', '/api/notification-preferences');

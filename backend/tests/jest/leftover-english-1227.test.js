@@ -44,7 +44,7 @@ test('the clip in the guide is not written in Chinese for everyone', () => {
 
 describe('the settings page and the wishlist part of the guide', () => {
     const settings = read('portal/settings.html');
-    const keysIn = src => new Set([...src.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"|\bi18n\.t\('([a-z_0-9]+)'/g)].map(m => m[1] || m[2]));
+    const keysIn = src => new Set([...src.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"|\b(?:i18n\.t|rosterT)\('([a-z_0-9]+)'|\bi18n: '([a-z_0-9]+)'/g)].map(m => m[1] || m[2] || m[3]));
     const NAMES = ['settings_device_id', 'settings_device_secret']; // "Device ID" is what the guides call it, too
 
     test('every text of the settings page exists in every language', () => {
@@ -52,6 +52,12 @@ describe('the settings page and the wishlist part of the guide', () => {
         expect(keys.length).toBeGreaterThan(200);
         const all = Object.keys(TRANSLATIONS).filter(lang => lang !== 'zh-TW');
         expect(all.flatMap(lang => keys.filter(key => !TRANSLATIONS[lang][key]).map(key => `${lang}.${key}`))).toEqual([]);
+    });
+
+    test('the Portuguese page is not half English', () => {
+        const SAME = ['kanban_nudge_interval_hour', 'action_request_ratify_grace_hours', 'settings_feedback_title', 'settings_roster_col_bot'];
+        const pt = TRANSLATIONS.pt;
+        expect([...keysIn(settings)].filter(key => !SAME.includes(key) && pt[key] === TRANSLATIONS.en[key])).toEqual([]);
     });
 
     test('so does the wishlist part of the guide', () => {
