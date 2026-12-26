@@ -1,0 +1,10 @@
+{
+  "name": "湊十實驗室",
+  "short_name": "湊十實驗室",
+  "lang": "zh-Hant",
+  "start_url": "/AiHankApps/ten-lab/",
+  "scope": "/AiHankApps/ten-lab/",
+  "icons": [
+    { "src": "../icons/store-ten-lab-ba202085723d.png", "sizes": "360x360", "type": "image/png" }
+  ]
+}
