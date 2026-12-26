@@ -54,13 +54,12 @@ describe('arena-pool-validator — validateCandidatePools (bad inputs)', () => {
         expect(result.issues.some(i => i.includes('testCases'))).toBe(true);
     });
 
-    test('rejects a pool whose vision entries have no keywords', () => {
-        const broken = {
-            arena_vision: [{ file: null, description: 'Just a scene', keywords: [] }],
-        };
-        const result = validator.validateCandidatePools(broken, { log: () => {} });
-        // Vision shape check flags missing expectedKeywords-equivalent or scorer returns 0
-        expect(result.ok).toBe(false);
+    test('a picture question without a picture file is reported', () => {
+        const { PICTURES } = require('../../arena-pictures');
+        const real = PICTURES.splice(0, PICTURES.length, { file: 'pic-99.png', answers: ['cat'] });
+        const result = validator.validateStatic({ repeats: 1, only: ['arena_vision'] });
+        PICTURES.splice(0, 1, ...real);
+        expect(result.issues.join()).toContain('no picture file');
     });
 
     test('rejects a pool whose response-time questions have no expectedKeywords', () => {
@@ -83,7 +82,6 @@ describe('arena-pool-validator — validateCandidatePools (bad inputs)', () => {
 
     test('accepts a minimal but well-formed pool', () => {
         const good = {
-            arena_vision:        [{ file: null, description: 'A red square on white', keywords: ['red', 'square'] }],
             arena_coding:        [{ title: 'Sum', description: 'Write solve(a,b) returning a+b', testCases: [{ input: '1,2', expected: '3' }] }],
             arena_response_time: [{ question: 'What is 2+2?', expectedKeywords: ['4'] }],
             arena_tts:           [{ text: 'Hello world', keywords: ['hello', 'world'] }],

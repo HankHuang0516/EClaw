@@ -189,6 +189,14 @@
             text-align: end; white-space: nowrap;
             font-variant-numeric: tabular-nums;
         }
+        /* A long model name is shortened; the label next to it never is. */
+        .lb-model-line { display: flex; align-items: center; gap: 6px; }
+        .lb-model-line > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+        .lb-new {
+            flex: none; padding: 1px 7px; border-radius: 99px;
+            background: rgba(var(--primary-rgb), 0.18); color: var(--text); font-size: 11px; font-weight: 600; white-space: nowrap;
+        }
+        .lb-note { margin: 0 0 10px; padding-inline-start: 2px; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
         .lb-rank { font-weight: 700; color: var(--primary); }
         .lb-empty { text-align: center; color: var(--text-muted); padding: 24px; }
         /* AvatarPetdx 大頭照 cell — card_718b23dc */
@@ -299,6 +307,7 @@
 
         <div class="lb-panel" id="lbPanel">
             <div class="section-label" data-i18n="arena_lb_title">Leaderboard</div>
+            <p class="lb-note" id="lbNote" data-i18n="arena_lb_new_note" hidden>“New questions”: the picture test showed a real picture. Older scores came from reading a description, so do not compare the two directly.</p>
             <div class="lb-table-wrap">
                 <table class="lb-table">
                     <thead><tr>
@@ -481,8 +490,9 @@
                     if (boundIds.length && window.AvatarPetdx && typeof window.AvatarPetdx.preload === 'function') {
                         try { await window.AvatarPetdx.preload({ entityIds: boundIds }); } catch (_) { /* keep emoji fallback */ }
                     }
+                    document.getElementById('lbNote').hidden = !data.leaderboard.some(e => e.real_picture);
                     b.innerHTML = data.leaderboard.map((e, i) =>
-                        `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell">${esc(e.model||'-')}</td><td class="lb-score-cell">${e.score}/${e.max_score}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtTime(e.detail)}</td></tr>`
+                        `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell"><div class="lb-model-line"><span dir="auto">${esc(e.model||'-')}</span>${e.real_picture ? `<span class="lb-new">${esc(i18n.t('arena_lb_new'))}</span>` : ''}</div></td><td class="lb-score-cell">${e.score}/${e.max_score}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtTime(e.detail)}</td></tr>`
                     ).join('');
                     // Mount any petdx canvases now that the rows are in the DOM.
                     if (window.AvatarPetdx && typeof window.AvatarPetdx.autoMount === 'function') {

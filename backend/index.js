@@ -5321,8 +5321,23 @@ app.get('/arena/test/:examId', async (req, res) => {
 // arena tests (button_click, form_fill, drag_drop, navigation, distraction)
 // were unwinnable: stripSecretsForBot hides correctLabel / expectedValue from
 // the public JSON so the bot can ONLY learn the answer by viewing this page.
-const { renderArenaTestPage } = require('./arena-test-pages');
+const { renderArenaTestPage, pictureFile } = require('./arena-test-pages');
 const { currentCardScore } = require('./public/shared/arena-scoring');
+app.get('/arena/:sessionToken/picture', async (req, res) => {
+    try {
+        const { sessionToken } = req.params;
+        const found = /^[a-f0-9]{16,32}$/i.test(sessionToken) && await arenaModule._internals.pool.query(
+            `SELECT challenge_config->>'imageFile' AS file FROM arena_sessions WHERE session_token = $1 AND test_type = 'arena_vision'`,
+            [sessionToken]
+        );
+        const file = found && found.rowCount ? pictureFile(found.rows[0].file) : null;
+        if (!file) return res.status(404).json({ error: 'no_picture' });
+        res.set('Cache-Control', 'no-store').sendFile(file);
+    } catch (err) {
+        serverLog('error', 'arena', `GET /arena/…/picture failed: ${err.message}`);
+        res.status(500).json({ error: 'internal_error' });
+    }
+});
 app.get('/arena/:sessionToken', async (req, res, next) => {
     try {
         const { sessionToken } = req.params;

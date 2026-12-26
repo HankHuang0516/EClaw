@@ -10,6 +10,7 @@ const path = require('path');
 const arena = require('../../interview-arena');
 const { renderArenaTestPage } = require('../../arena-test-pages');
 const { HOW_TO, PAGE_TESTS, instructions } = require('../../public/shared/arena-exam-guide');
+const { PICTURES } = require('../../arena-pictures');
 const { MAX_TOTAL, UNGRADED_INDEX } = require('../../public/shared/arena-scoring');
 
 const { TEST_TYPES, CHALLENGE_GENERATORS, SCORING_ENGINES, applySpeedBonus, testsForBot, getCurrentPools } = arena;
@@ -22,8 +23,7 @@ const find = (html, re) => unescapeHtml((html.match(re) || [])[1] || '');
 const BOT = {
     arena_vision(test, html, seen) {
         seen.pictureCode = find(html, /Picture code: <code[^>]*>([^<]+)</);
-        const drawing = /<figure[^>]*>\s*<svg/.test(html);
-        const text = drawing ? 'An orange cat' : find(html, /<p class="scene">([^<]*)</);
+        const text = seen.looksLike; // what a bot that can see says about the picture
         return [['page_loaded', {}], ['description_submitted', { text }]];
     },
     arena_button_click: (test, html) => [['button_clicked', { buttonLabel: find(html, />(Order #\d+)<\/button>/) }]],
@@ -94,8 +94,9 @@ describe('a bot that follows the instructions exactly', () => {
 
     test('arena_vision and arena_memory: full marks on every picture', () => {
         const missed = [];
-        for (const [, name, config] of fromPool('arena_vision', q => q.description || q.file)) {
-            const seen = {};
+        for (const { file: name, answers } of PICTURES) {
+            const config = { ...CHALLENGE_GENERATORS.arena_vision(null), imageFile: name, expectedKeywords: answers };
+            const seen = { looksLike: answers.map(a => [].concat(a)[0]).join(', ') };
             const vision = play('arena_vision', config, seen);
             const memory = play('arena_memory', CHALLENGE_GENERATORS.arena_memory([config]), seen);
             if (vision.score !== vision.maxScore || memory.score !== memory.maxScore) missed.push([name, vision.score, memory.score]);

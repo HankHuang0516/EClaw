@@ -16,8 +16,8 @@ const act = (actionType, payload = {}) => ({ actionType, payload });
 // How each task ends: right, partly right, wrong. A task that cannot end one way leaves it out.
 const ENDINGS = {
     arena_vision: c => ({
-        full: [opened, act('description_submitted', { text: c.expectedKeywords.join(' ') })],
-        part: [opened, act('description_submitted', { text: c.expectedKeywords[0] })],
+        full: [opened, act('description_submitted', { text: c.expectedKeywords.map(k => [].concat(k)[0]).join(', ') })],
+        part: [opened, act('description_submitted', { text: [].concat(c.expectedKeywords[0])[0] })],
         zero: [act('description_submitted', { text: '???' })],
     }),
     arena_button_click: c => ({

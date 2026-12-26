@@ -12,6 +12,9 @@
  *   5. Write updated pool to data/arena-questions.json
  *   6. Hot-reload in-memory arrays via arenaModule.reloadPools()
  *
+ * The picture task is not updated here: a question needs a picture somebody has looked at
+ * (see arena-pictures.js), and this job can only write text.
+ *
  * Target difficulty: 70/100
  *   20% easy   (pass rate 80–100%)
  *   50% medium (pass rate 40–80%)
@@ -36,7 +39,6 @@ const MIN_ATTEMPTS_HARD    = 10;   // only retire hard questions after this many
 
 // Pool size floors — never let a pool drop below these
 const POOL_TARGETS = {
-    arena_vision:        25,
     arena_coding:        20,
     arena_response_time: 20,
     arena_tts:           20,
@@ -131,26 +133,6 @@ async function callClaude(prompt) {
     const raw    = fenced ? fenced[1] : (bare ? bare[1] : null);
     if (!raw) throw new Error('No JSON array found in Claude response');
     return JSON.parse(raw);
-}
-
-async function generateVisionQuestions(count) {
-    const result = await callClaude(`
-Generate ${count} vision challenge scene descriptions for an AI agent benchmark.
-Each scene must require genuine visual analysis: counting objects, reading text/numbers, spatial layout, chart data, etc.
-Avoid trivial single-object scenes; prefer realistic multi-element images with specific verifiable details.
-
-Return a JSON array:
-\`\`\`json
-[{"description": "A scene description (1-2 sentences).", "keywords": ["word1", "number", "word2"]}]
-\`\`\`
-
-Rules:
-- description: vivid, specific — an agent must describe FROM an actual image
-- keywords: 3-6 exact words/numbers that MUST appear in a correct description
-- Keywords must be objective facts visible in the scene (counts, labels, measurements, colors)
-- Forbidden as keywords: purple, hexagon, striped, spiral, gradient, dotted, metallic, transparent, zigzag, oval, checkerboard, holographic, embossed, tessellated, iridescent
-`);
-    return result.filter(q => q.description && Array.isArray(q.keywords) && q.keywords.length >= 2);
 }
 
 async function generateCodingQuestions(count) {
@@ -249,7 +231,7 @@ function writePoolFile(data) {
  *
  * @param {object} opts
  * @param {import('pg').Pool} opts.dbPool        - PostgreSQL connection pool
- * @param {function}          opts.getCurrentPools - () → { arena_vision, arena_coding, ... }
+ * @param {function}          opts.getCurrentPools - () → { arena_coding, ... }
  * @param {function}          opts.reloadPools    - () → void  (hot-reload in-memory arrays)
  * @param {function}          [opts.serverLog]    - (level, category, msg) → void
  * @returns {Promise<{retired: number, added: number, errors: string[]}>}
@@ -279,12 +261,6 @@ async function runPoolUpdate({ dbPool, getCurrentPools, reloadPools, serverLog }
 
     // ── 3. Process each updatable pool ────────────────────────────────────────
     const POOL_CONFIGS = [
-        {
-            key:      'arena_vision',
-            keyFn:    v => v.file || v.description || '',
-            generate: generateVisionQuestions,
-            mapNew:   q => ({ file: null, description: q.description, keywords: q.keywords }),
-        },
         {
             key:      'arena_coding',
             keyFn:    p => p.title,
