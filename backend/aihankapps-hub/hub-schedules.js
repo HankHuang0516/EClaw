@@ -48,7 +48,7 @@
       const ran = all.filter(i => i.lastAt).sort((a, z) => z.lastAt - a.lastAt);
       const next = all.map(i => i.nextAt).filter(Boolean).sort((a, z) => a - z);
       return { title: first.what || first.name, platforms: first.platforms, card: first.card, on: first.on, rule: first.rule, how: g.how,
-        clocks: g.how === 'daily' ? [...new Set(all.map(i => clockOf(i.rule)))].sort() : [], dates: g.how === 'once' ? next : [],
+        clocks: g.how === 'daily' ? [...new Set(all.map(i => clockOf(i.rule)))].sort() : [], dates: g.how === 'once' ? next : [], nexts: next,
         nextAt: next[0] || null, lastAt: ran[0] ? ran[0].lastAt : null,
         last: ran[0] ? ran[0].last : all.some(i => i.last === null) ? null : '尚未執行',
         bad: ran.slice(1).filter(i => failed(i.last)).map(i => ({ at: i.lastAt, last: i.last })) };
@@ -73,9 +73,9 @@
     if (!g.on) return { text: '不會跑', tone: 'dim' };
     if (!g.nextAt) return { text: '讀不到', tone: 'warn' };
     if (g.nextAt > now - 2 * MIN) return { text: dayHm(g.nextAt, now), tone: '' };
-    const later = g.dates.find(t => t > now);
+    const later = g.nexts.find(t => t > now); // 一天好幾個時間：這一個過了就看下一個
     if (later) return { text: dayHm(later, now), tone: '' };
-    const step = g.how === 'daily' && g.clocks.length > 1 ? 0 : everyMs(g.rule);
+    const step = everyMs(g.rule);
     if (!step) return { text: dayHm(g.nextAt, now), note: '時間已過，等下次讀取', tone: '' };
     return { text: '約 ' + dayHm(g.nextAt + Math.ceil((now - g.nextAt) / step) * step, now), tone: '' };
   }
