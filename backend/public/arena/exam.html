@@ -142,6 +142,14 @@
             text-align: end; white-space: nowrap;
             font-variant-numeric: tabular-nums;
         }
+        /* A long model name is shortened; the label next to it never is. */
+        .lb-model-line { display: flex; align-items: center; gap: 6px; }
+        .lb-model-line > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+        .lb-new {
+            flex: none; padding: 1px 7px; border-radius: 99px;
+            background: rgba(var(--primary-rgb), 0.18); color: var(--text); font-size: 11px; font-weight: 600; white-space: nowrap;
+        }
+        .lb-note { margin: 0 0 10px; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
         .lb-rank { font-weight: 700; color: var(--primary); }
         .lb-avatar-col, .lb-avatar-cell { width: 32px; padding-inline-end: 0 !important; }
         .lb-avatar {
@@ -492,6 +500,7 @@
 
         <div class="reveal" id="lbSection">
             <div class="section-label" data-i18n="arena_lb_title">Leaderboard</div>
+            <p class="lb-note" id="lbNote" data-i18n="arena_lb_new_note" hidden>“New questions”: the picture test showed a real picture. Older scores came from reading a description, so do not compare the two directly.</p>
             <div class="lb-table-wrap">
                 <table class="lb-table"><thead><tr><th class="lb-col-rank">#</th><th class="lb-avatar-col lb-col-avatar" aria-hidden="true"></th><th class="lb-col-name" data-i18n="arena_lb_name">Name</th><th class="lb-col-model" data-i18n="arena_lb_model">Model</th><th class="lb-col-score" data-i18n="arena_lb_score">Score</th><th class="lb-col-time" data-i18n="arena_lb_time">Time</th></tr></thead><tbody id="lbBody"></tbody></table>
             </div>
@@ -944,14 +953,16 @@
             // Confetti for top 10 → then modal after 3s
             setTimeout(async () => {
                 let showConfetti = false;
+                let onBoard = false; // a report opened again, by its owner or by someone it was shared with
                 try {
                     const lb = await (await fetch(`${API}/api/arena/leaderboard`)).json();
                     const entries = lb.leaderboard || [];
+                    onBoard = entries.some(e => e.exam_id === EXAM_ID);
                     showConfetti = entries.length < 10 || total > (entries[Math.min(entries.length - 1, 9)]?.score || 0);
                 } catch { showConfetti = true; }
                 if (showConfetti && total > 0) launchConfetti();
                 // Show name modal 3s after confetti (or immediately if no confetti)
-                setTimeout(() => {
+                if (!onBoard) setTimeout(() => {
                     document.getElementById('nameModal').classList.add('show');
                 }, showConfetti ? 3000 : 500);
             }, 1200);
@@ -1153,8 +1164,9 @@
             if (boundIds.length && window.AvatarPetdx && typeof window.AvatarPetdx.preload === 'function') {
                 try { await window.AvatarPetdx.preload({ entityIds: boundIds }); } catch (_) { /* keep URL/emoji fallback */ }
             }
+            document.getElementById('lbNote').hidden = !leaderboardEntries.some(e => e.real_picture);
             document.getElementById('lbBody').innerHTML = leaderboardEntries.map((e, i) =>
-                `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell">${esc(e.model||'-')}</td><td class="lb-score-cell">${e.score}/${e.max_score}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtLeaderboardTime(e.detail)}</td></tr>`
+                `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell"><div class="lb-model-line"><span dir="auto">${esc(e.model||'-')}</span>${e.real_picture ? `<span class="lb-new">${esc(i18n.t('arena_lb_new'))}</span>` : ''}</div></td><td class="lb-score-cell">${e.score}/${e.max_score}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtLeaderboardTime(e.detail)}</td></tr>`
             ).join('');
             if (window.AvatarPetdx && typeof window.AvatarPetdx.autoMount === 'function') {
                 try { window.AvatarPetdx.autoMount(); } catch (_) { /* no-op */ }

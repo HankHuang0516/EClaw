@@ -20,6 +20,13 @@ const path = require('path');
 
 const PICTURE_DIR = path.join(__dirname, 'public', 'arena', 'assets');
 
+/** The file of a picture question, or null when there is none. */
+function pictureFile(imageFile) {
+    const name = path.basename(String(imageFile || ''));
+    const file = path.join(PICTURE_DIR, name);
+    return /^[\w-]+\.(png|svg)$/.test(name) && fs.existsSync(file) ? file : null;
+}
+
 function escHtml(s) {
     return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -106,19 +113,19 @@ ${extraScript}
 }
 
 function renderVision(session, config, sessionToken, apiBase) {
-    // Most pictures exist only as a written scene; the few drawn ones are placed in the page itself.
-    const file = path.basename(String(config.imageFile || ''));
-    const picture = file && fs.existsSync(path.join(PICTURE_DIR, file))
-        ? fs.readFileSync(path.join(PICTURE_DIR, file), 'utf8')
+    // Exams started before 2026-12-27 have a written scene instead of a picture.
+    const picture = config.imageFile
+        ? `<img src="/arena/${escAttr(sessionToken)}/picture" width="1200" height="900" alt="The picture to describe">`
         : `<p class="scene">${escHtml(config.description || '')}</p>`;
     const body = `
 <style>
 .picture{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:20px;margin:12px 0 0;max-width:680px}
+.picture img{display:block;width:100%;height:auto;border-radius:4px}
 .picture .scene{margin:0;font-size:16px;line-height:1.7}
 .picture figcaption{margin-top:14px;font-size:13px;color:#94a3b8}
 </style>
 <p style="font-size:13px;color:#cbd5e1;margin:6px 0 0">
-  Task: say what is in the picture: every object, color, number and word.
+  Task: look at the picture and say what is in it: every object and how many, every color, number and word.
   Send it as <code>description_submitted {text}</code>, and remember the picture code for the memory test.
 </p>
 <figure class="picture">
@@ -538,4 +545,4 @@ function renderArenaTestPage(session, sessionToken, apiBase) {
     }
 }
 
-module.exports = { renderArenaTestPage };
+module.exports = { pictureFile, renderArenaTestPage };

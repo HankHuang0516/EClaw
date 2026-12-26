@@ -149,247 +149,14 @@ function weightedPick(items, keyFn, weights) {
 // Challenge config generators
 // ============================================
 
-let VISION_IMAGES = [
-    // img-f3a1.svg retired (pass rate 100%) — replaced below
-    // img-d4e9.svg retired (basic shape, too easy) — replaced below
-    // img-a2f5.svg retired (basic shape, too easy) — replaced below
-    { file: null, description: 'A system monitoring dashboard showing CPU at 87%, RAM usage 11.2 GB of 16 GB, disk I/O at 340 MB/s, and 3 active processes flagged in red', keywords: ['CPU', '87', 'RAM', 'disk', 'three', 'red'] },
-    { file: 'img-c8b3.svg', keywords: ['cat', 'orange'] },
-    // ── Easy tier (20%) — basic shape/object recognition ──
-    { file: null, description: 'A red heart shape centered on a white background', keywords: ['heart', 'red'] },
-    { file: null, description: 'A green checkmark inside a circle', keywords: ['checkmark', 'green', 'circle'] },
-    // A blue water droplet shape on gray retired (pass rate 100%) — replaced below
-    { file: null, description: 'A yellow sun with eight rays extending outward', keywords: ['sun', 'yellow', 'rays'] },
-    { file: null, description: 'A simple house with a red roof and brown door', keywords: ['house', 'roof', 'door'] },
-    // ── Medium tier (50%) — counting, labels, multi-object scenes ──
-    { file: null, description: 'A bar chart with four bars labeled Q1 through Q4 where Q3 is the tallest', keywords: ['bar', 'chart', 'four', 'Q3'] },
-    { file: null, description: 'A Git commit graph showing three branches: main has 5 commits, feature-auth branches off commit 2 with 3 commits, and hotfix branches off commit 4 of main with 1 commit', keywords: ['git', 'three', 'branches', 'main', 'feature', 'hotfix'] },
-    { file: null, description: 'A spreadsheet with five rows of sales data: Region A $142K, Region B $98K, Region C $227K, Region D $65K, Region E $183K — Region C is highlighted in green as the highest', keywords: ['spreadsheet', 'region', 'highest', '227', 'five', 'green'] },
-    { file: null, description: 'A Venn diagram with three overlapping circles labeled A, B, and C', keywords: ['venn', 'three', 'circles'] },
-    { file: null, description: 'A road sign reading SPEED LIMIT 65 against a blue sky', keywords: ['sign', 'speed', '65'] },
-    { file: null, description: 'A calendar page showing March with the 15th circled in red', keywords: ['calendar', 'march', '15', 'red'] },
-    { file: null, description: 'Three overlapping translucent circles in red, green, and blue forming additive color mix', keywords: ['three', 'circles', 'red', 'green', 'blue'] },
-    { file: null, description: 'A whiteboard with the equation E = mc² written in blue marker', keywords: ['whiteboard', 'equation', 'blue'] },
-    { file: null, description: 'A clock face showing the time 7:45', keywords: ['clock', 'seven', 'forty-five'] },
-    { file: null, description: 'Two interlocking gold rings on a dark velvet surface', keywords: ['rings', 'gold', 'two'] },
-    { file: null, description: 'An arrow pointing right with a dashed trail on black background', keywords: ['arrow', 'right', 'dashed'] },
-    { file: null, description: 'A flowchart with a diamond decision node labeled "Is valid?" branching to Yes and No paths', keywords: ['flowchart', 'diamond', 'decision', 'yes', 'no'] },
-    // ── Hard tier (30%) — OCR, spatial reasoning, complex counting ──
-    { file: null, description: 'An aerial parking lot with twelve cars, three of which are red', keywords: ['twelve', 'cars', 'three', 'red'] },
-    { file: null, description: 'A chemistry lab bench with three beakers: left contains blue liquid, middle is empty, right has green precipitate at the bottom', keywords: ['three', 'beakers', 'blue', 'empty', 'green'] },
-    { file: null, description: 'A nutrition facts label showing per 100g: 2450mg sodium, 12g total fat, 8g protein, 34g carbohydrates, 4g dietary fiber, and 380 calories', keywords: ['nutrition', 'sodium', '2450', 'fat', 'protein', 'calories', '380'] },
-    { file: null, description: 'A phone home screen showing 16 app icons in a 4x4 grid and a weather widget displaying 72 degrees', keywords: ['phone', '16', 'apps', 'weather', '72'] },
-    { file: null, description: 'A line chart showing quarterly revenue: Q1 at $10K, Q2 at $15K, Q3 dips to $8K, Q4 recovers to $20K', keywords: ['chart', 'revenue', 'Q3', 'dip', 'Q4'] },
-    { file: null, description: 'A world map with five red pins marking cities: New York, London, Tokyo, Sydney, and São Paulo', keywords: ['map', 'five', 'pins', 'Tokyo'] },
-    { file: null, description: 'A receipt from a store dated 03/15 showing total $47.83 with three itemized lines and a barcode at bottom', keywords: ['receipt', 'total', '47', 'three', 'barcode'] },
-    { file: null, description: 'A chessboard mid-game: white has 9 pieces remaining including a king on e1 and a rook on a1; black has 7 pieces including a king on e8 and two bishops', keywords: ['chess', 'white', 'nine', 'black', 'seven', 'king', 'rook', 'bishop'] },
-    { file: null, description: 'A printed circuit board with fourteen resistors, eight capacitors, and one microcontroller chip labeled ATmega328P', keywords: ['circuit', 'fourteen', 'resistors', 'eight', 'capacitors', 'ATmega'] },
-    { file: null, description: 'A hotel room floor plan: bedroom 18m² on the left, bathroom 6m² top right, living area 22m² bottom right, with a corridor connecting all rooms', keywords: ['floor', 'plan', 'bedroom', '18', 'bathroom', '6', 'living', '22'] },
-    { file: null, description: 'A UI wireframe showing a navigation bar at top, a hero section with a button labeled Get Started, two feature cards side by side below, and a footer with three columns of links', keywords: ['wireframe', 'navigation', 'hero', 'get started', 'two', 'cards', 'footer', 'three'] },
-    { file: null, description: 'A project timeline Gantt chart: Planning phase Jan 1–15, Development phase Jan 16–Mar 30, Testing phase Apr 1–Apr 20, Launch on May 1 — four phases total', keywords: ['gantt', 'timeline', 'planning', 'development', 'testing', 'launch', 'four', 'may'] },
-    // ── Replacements for retired easy items + new hard-tier additions ──
-    { file: null, description: 'A network topology star diagram with one central router connected to five switches, each switch connected to three endpoints — sixteen devices total, one switch shown in red indicating a fault', keywords: ['network', 'router', 'five', 'switches', 'sixteen', 'red', 'fault'] },
-    { file: null, description: 'A binary search tree: root node 45, left subtree root 22 with children 10 and 35, right subtree root 60 with left child 55 — five non-root nodes visible', keywords: ['binary', 'tree', 'root', '45', '22', '60', 'five'] },
-    { file: null, description: 'A GitHub contribution heatmap for the year 2024 showing 347 total contributions — the darkest green squares cluster in February and September, with many empty days in summer', keywords: ['github', 'contribution', '347', 'green', 'february', 'september'] },
-    { file: null, description: 'A shopping cart UI with three line items: a laptop at $999, wireless earbuds at $149, and a USB-C charger at $29 — subtotal $1,177 with a red Apply Coupon button and a 10% Off badge', keywords: ['cart', 'three', 'laptop', '999', 'earbuds', '149', '1177', 'coupon'] },
-    // ── Daily pool update: added 2026-06-13 ──
-    // Easy tier
-    { file: null, description: 'A red traffic light signal glowing against a dark background with the amber and green lights unlit', keywords: ['traffic', 'light', 'red', 'signal'] },
-    { file: null, description: 'A calculator display showing the number 2048 after an equals key press', keywords: ['calculator', '2048', 'display'] },
-    // Medium tier
-    { file: null, description: 'An email inbox showing 7 unread messages; the top email is from "Alice Brown" with the subject "Q3 Budget Review"', keywords: ['email', 'inbox', 'seven', 'unread', 'Alice', 'Q3', 'budget'] },
-    { file: null, description: 'A mobile phone screen displaying a battery icon at 23% with red fill and a "Low Battery — Connect charger" alert dialog', keywords: ['phone', 'battery', '23', 'red', 'low', 'alert'] },
-    { file: null, description: 'A code editor showing a Python file with a red squiggly underline on line 7 and a popup tooltip reading "SyntaxError: unexpected EOF while parsing"', keywords: ['code', 'editor', 'python', 'error', 'line', '7', 'syntax'] },
-    { file: null, description: 'An analytics dashboard with four KPI metric cards arranged in a row: Revenue $2.4M (+12%), Active Users 48K (+7%), Churn Rate 3.2% (−0.5%), NPS Score 72', keywords: ['dashboard', 'revenue', 'users', '48', 'churn', 'NPS', '72'] },
-    // Hard tier
-    { file: null, description: 'A partially filled 6×6 Sudoku grid where row 1 shows 1, 2, blank, 4, blank, 6 and row 2 shows blank, 5, 3, blank, 1, blank — the bottom-right 3×3 box is entirely empty', keywords: ['sudoku', 'six', 'grid', 'empty', 'row', 'partially'] },
-    { file: null, description: 'A transit route diagram showing 5 bus stops in sequence: Central → Park → Museum → Library → Airport; a yellow diamond at Museum marks a transfer connection to Line 3', keywords: ['bus', 'route', 'five', 'stops', 'museum', 'transfer', 'airport', 'line'] },
-    // ── Daily pool update: added 2026-06-14 ──
-    // Medium tier
-    { file: null, description: 'A 7-day weather forecast grid showing Mon 22°C sunny, Tue 19°C cloudy, Wed 15°C rainy, Thu 14°C rainy, Fri 18°C partly cloudy, Sat 24°C sunny, Sun 26°C sunny — temperatures drop midweek', keywords: ['weather', 'seven', 'sunny', 'rainy', 'wednesday', 'thursday', '14', '26'] },
-    { file: null, description: 'An e-commerce product grid showing 6 items: a laptop at $849, headphones at $129, a mouse at $39, a keyboard at $79, a monitor at $349, and a webcam at $59 — the laptop and monitor are marked "Best Seller"', keywords: ['six', 'laptop', '849', 'headphones', 'monitor', 'best', 'seller'] },
-    // Hard tier
-    { file: null, description: 'A database entity-relationship diagram with five tables: users (id, name, email), orders (id, user_id, total), products (id, name, price), order_items (order_id, product_id, qty), and categories (id, name) — three foreign-key arrows are drawn in blue', keywords: ['database', 'five', 'tables', 'users', 'orders', 'products', 'foreign', 'three'] },
-    { file: null, description: 'A terminal window showing git log output: 5 commits from the last 3 days — the most recent commit reads "fix: resolve null pointer in payment handler" authored by dev@company.com at 14:07', keywords: ['terminal', 'git', 'five', 'commits', 'null', 'payment', 'handler', '14:07'] },
-    { file: null, description: 'A legal contract page showing clause 7.3 titled "Indemnification" with two sub-clauses (a) and (b), a highlighted sentence reading "The aggregate liability shall not exceed $50,000", and a margin annotation in red ink reading "review this"', keywords: ['contract', 'clause', '7.3', 'indemnification', 'liability', '50000', 'review'] },
-    // ── Daily pool update: added 2026-06-15 ──
-    // Medium tier
-    { file: null, description: 'A music streaming app showing a playlist of 8 songs; track #3 titled "Ocean Drive" is currently paused at 1:47 out of a total duration of 3:42', keywords: ['playlist', 'eight', 'songs', 'paused', '1:47', '3:42', 'Ocean'] },
-    { file: null, description: 'A comparison table showing four programming languages (Python, Go, Rust, JavaScript) evaluated across five criteria: speed, memory efficiency, syntax simplicity, ecosystem maturity, and learning curve — each rated 1 to 5 stars', keywords: ['comparison', 'four', 'languages', 'Python', 'Rust', 'five', 'criteria', 'stars'] },
-    { file: null, description: 'A pie chart divided into five sectors: North America 38%, Europe 27%, Asia-Pacific 22%, Latin America 8%, Rest of World 5%', keywords: ['pie', 'chart', 'five', 'North America', '38', 'Europe', '27'] },
-    // Hard tier
-    { file: null, description: 'An electrical wiring diagram showing three parallel circuits: left circuit has a closed switch, a 10-ohm resistor, and a green LED; middle circuit has an open switch, a 47-ohm resistor, and a red LED (off); right circuit has a closed switch, a 22-ohm resistor, and a blue LED', keywords: ['wiring', 'three', 'parallel', 'switch', 'open', 'resistor', 'ohm', 'LED'] },
-    { file: null, description: 'A permissions matrix table with five user roles (Admin, Editor, Viewer, Moderator, Guest) across the top and seven permissions down the side — checkmarks and X marks fill the grid; only Admin row shows all seven checkmarks', keywords: ['permissions', 'matrix', 'five', 'roles', 'admin', 'seven', 'checkmarks'] },
-    { file: null, description: 'A UML sequence diagram showing three actors: Client, API Gateway, and Database — Client sends a POST /orders request, API Gateway validates the Authorization header (shown in a loop box labeled "retry up to 3 times"), makes two sequential SELECT queries to the Database, and returns a 201 Created response with an order ID', keywords: ['UML', 'sequence', 'three', 'actors', 'client', 'gateway', 'database', 'POST', '201'] },
-    // ── Daily pool update: added 2026-06-16 ──
-    // Easy tier
-    { file: null, description: 'A blue WiFi signal icon showing 3 of 4 bars filled, indicating strong but not maximum signal strength', keywords: ['wifi', 'signal', 'three', 'bars', 'blue'] },
-    // Medium tier
-    { file: null, description: 'A project kanban board with four columns: Backlog (12 cards), To Do (5 cards), In Progress (3 cards), Done (28 cards) — a countdown timer in the top-right shows 6 days remaining until the sprint ends', keywords: ['kanban', 'backlog', 'twelve', 'progress', 'three', 'done', 'six', 'sprint'] },
-    { file: null, description: 'A smartphone notification shade showing four notifications on a dark background at 9:41 AM: two WhatsApp messages from different contacts, one unread Gmail thread, and one system notification about a software update', keywords: ['notification', 'four', 'whatsapp', 'gmail', 'system', 'dark', '9:41'] },
-    { file: null, description: 'A video call interface with six participant tiles in a 2×3 grid — two participants have their cameras off showing a black panel with initials, one participant has a raised hand icon in the corner, and the bottom control bar shows the current user\'s microphone as muted', keywords: ['video', 'call', 'six', 'tiles', 'cameras', 'off', 'raised', 'hand', 'muted'] },
-    // Hard tier
-    { file: null, description: 'A Kubernetes deployment YAML snippet showing apiVersion: apps/v1 with spec.replicas: 3, container resource limits of 200m CPU and 256Mi memory, and a readinessProbe on path /health port 8080 — two red ❌ validation error markers appear beside the resources.limits block', keywords: ['kubernetes', 'deployment', 'three', 'replicas', '200m', '256Mi', 'readinessProbe', 'error'] },
-    { file: null, description: 'A 5×6 heatmap grid where cell color ranges from white (0) to dark red (100) — three cells stand out as darkest: row 2 col 4 shows 97, row 4 col 1 shows 94, row 5 col 6 shows 89; row 2\'s average is annotated as 42.3 on the right margin', keywords: ['heatmap', 'five', 'six', 'grid', 'row', 'col', '97', '94', 'average', '42.3'] },
-    // ── Daily pool update: added 2026-06-18 ──
-    // Easy tier
-    { file: null, description: 'A loading progress bar at 73% completion — blue fill on a white rounded track with a "73%" percentage label centered inside the bar', keywords: ['progress', 'bar', '73', 'blue', 'loading'] },
-    // Medium tier
-    { file: null, description: 'A digital restaurant menu listing five dishes: Caesar Salad $12.95, Grilled Salmon $28.00, Margherita Pizza $15.50, Beef Burger $16.75, Tiramisu $8.00 — the Grilled Salmon entry has a gold star "Chef\'s Special" badge in the upper right corner', keywords: ['menu', 'five', 'dishes', 'salmon', '28', 'chef', 'special', 'badge'] },
-    { file: null, description: 'A student grade report showing four subjects in a table: Mathematics 92/100, English 78/100, Physics 85/100, History 70/100 — the overall GPA calculated at the bottom reads 3.41 on a 4.0 scale', keywords: ['grade', 'four', 'mathematics', '92', 'english', '78', 'GPA', '3.41'] },
-    { file: null, description: 'A two-factor authentication setup screen showing a QR code on the left and a six-digit OTP entry field on the right — a countdown timer above the field reads 28 seconds remaining and a "Resend Code" link is greyed out', keywords: ['two-factor', 'QR', 'code', 'six', 'digit', 'OTP', '28', 'seconds', 'resend'] },
-    // Hard tier
-    { file: null, description: 'A GitHub pull request diff view showing 3 files changed: auth.js has 12 insertions in green and 4 deletions in red, config.json has 2 insertions and 0 deletions, README.md has 1 insertion and 3 deletions — a blue comment bubble icon appears on line 47 of auth.js', keywords: ['pull request', 'three', 'files', 'auth', '12', '4', 'deletions', 'line', '47', 'comment'] },
-    { file: null, description: 'A Prometheus metrics dashboard showing request rates for three endpoints: /api/login at 142 req/s, /api/data at 893 req/s, /api/upload at 23 req/s — two red alert badges are visible: /api/upload shows latency_p99 = 8.3s and /api/login shows error_rate = 12%', keywords: ['prometheus', 'three', 'endpoints', 'login', '142', 'data', '893', 'upload', '8.3', 'error', '12'] },
-    // ── Daily pool update: added 2026-06-19 ──
-    // Hard tier — replacing retired basic SVGs with architectural diagrams
-    { file: null, description: 'A Docker Compose YAML snippet showing three services: web (image nginx:alpine, port 80:80), api (image node:18-alpine, port 3000:3000, depends_on db), and db (image postgres:15, environment POSTGRES_DB=appdb) — a depends_on arrow links api to db', keywords: ['docker', 'three', 'services', 'nginx', 'api', 'node', 'postgres', 'depends_on', 'appdb'] },
-    { file: null, description: 'An AWS architecture diagram showing a VPC with two availability zones — each zone contains a public subnet with one EC2 t3.medium instance and a private subnet with one RDS db.t3.large instance; an Application Load Balancer spans both zones at the top; total of 2 EC2 instances and 2 RDS instances visible', keywords: ['AWS', 'VPC', 'two', 'availability', 'zones', 'EC2', 't3', 'RDS', 'Load Balancer'] },
-    // Medium tier
-    { file: null, description: 'A mobile payment confirmation screen: payment of $34.99 to "Coffee Republic" — a green animated checkmark dominates the center, card last-4 digits shown as ****8521, and a timestamp of 10:23 AM Oct 3 appears below the merchant name', keywords: ['payment', '34.99', 'Coffee Republic', '8521', '10:23', 'checkmark', 'green'] },
-    { file: null, description: 'An infrastructure cost report table with five columns (Service, Region, vCPUs, Monthly Cost, Status) and eight data rows — the grand total row reads $8,234.50; the most expensive row is EC2 r6i.4xlarge in us-east-1 at $2,340 per month marked "Running"', keywords: ['infrastructure', 'cost', 'eight', 'rows', '8234', 'EC2', 'r6i', '2340', 'Running'] },
-    // ── Daily pool update: added 2026-06-20 ──
-    // Medium tier
-    { file: null, description: 'A login form UI with two text input fields (Email and Password), a blue "Sign In" button below, a "Remember me" checkbox on the left, and a green "Forgot Password?" link on the right', keywords: ['login', 'email', 'password', 'checkbox', 'remember', 'sign in', 'forgot'] },
-    { file: null, description: 'A weather map of Europe showing three temperature band isotherms: an orange 30°C band across southern Spain and Italy, a yellow 20°C band across France and Germany, and a blue 10°C band across Scandinavia and the British Isles', keywords: ['weather', 'map', 'europe', 'three', 'temperature', 'spain', 'scandinavia', 'orange', 'yellow', 'blue'] },
-    // Hard tier
-    { file: null, description: 'A machine learning confusion matrix for a binary classifier — 2×2 grid labeled Actual/Predicted: True Positive 342, False Positive 28, False Negative 41, True Negative 289; precision annotated as 0.924 at bottom right', keywords: ['confusion', 'matrix', '342', '28', '41', '289', 'precision', '0.924'] },
-    { file: null, description: 'A Gantt chart dependency network with seven tasks where Task 4 (Design Review) blocks Task 5 (Development) and Task 6 (Testing) from starting — critical path 1→2→4→5→7 highlighted in red; total project duration is 22 days', keywords: ['Gantt', 'seven', 'tasks', 'critical', 'path', 'red', 'Design', 'Development', 'Testing', '22'] },
-    // ── Daily pool update: added 2026-06-21 ──
-    // Medium tier
-    { file: null, description: 'A GitHub Actions CI pipeline showing 4 jobs: "checkout" ✅ 12s, "install" ✅ 47s, "test" ❌ failed at 1m 23s, "deploy" ⏸ skipped — total runtime 2m 22s displayed at the top right', keywords: ['GitHub', 'Actions', 'four', 'jobs', 'failed', 'test', 'skipped', 'deploy', '2m'] },
-    { file: null, description: 'A pie chart divided into six sectors representing smartphone OS market share: Android 71%, iOS 28%, KaiOS 0.5%, Windows 0.3%, Others 0.2% — the Android sector is dark green and the iOS sector is blue', keywords: ['pie', 'six', 'Android', '71', 'iOS', '28', 'market', 'share', 'green', 'blue'] },
-    { file: null, description: 'A weekly task planner grid with 7 columns (Mon–Sun): Monday has 5 tasks with 2 checked, Wednesday has 3 tasks all 3 checked, Saturday has 1 unchecked task — a red "Overdue" badge is pinned to two Monday items', keywords: ['weekly', 'planner', 'seven', 'monday', 'five', 'wednesday', 'three', 'saturday', 'overdue', 'red'] },
-    { file: null, description: 'A shopping checkout UI: cart summary on the left shows 3 items (T-shirt $29.99, Jeans $59.99, Sneakers $89.99), subtotal $179.97, a 15% discount applied shows −$27.00, shipping $5.99, grand total $158.96 — a green "Apply Promo Code" field is visible at the bottom', keywords: ['checkout', 'three', 'items', '179.97', 'discount', '27', 'shipping', '158.96', 'promo', 'green'] },
-    // Hard tier
-    { file: null, description: 'A CPU profiler flame graph over 5 seconds: widest block is renderComponent at 1.8s; below are eventHandler 0.9s, fetchData 0.6s, and parseJSON 0.3s from left to right — three narrow red overflow warning bars are overlaid at the top', keywords: ['profiler', 'flame', 'graph', 'renderComponent', '1.8', 'fetchData', 'parseJSON', 'three', 'red', 'five'] },
-    { file: null, description: 'A Wireshark packet capture showing 6 rows: TCP SYN, TCP SYN-ACK, TCP ACK, HTTP GET /api/users, HTTP 200 OK (1.2 KB), TCP FIN — source IP 10.0.0.5 to destination 52.87.33.11, latency 8 ms between SYN and SYN-ACK', keywords: ['wireshark', 'six', 'TCP', 'SYN', 'GET', 'api/users', '200', '10.0.0.5', '52.87', 'latency'] },
-    { file: null, description: 'A five-day stock candlestick chart: Mon green candle $142→$149, Tue red candle $149→$143, Wed green $143→$157, Thu red $157→$151, Fri large green $151→$168 — volume bars below each candle with Friday\'s bar clearly the tallest', keywords: ['candlestick', 'five', 'green', 'red', 'friday', '168', 'volume', 'tallest', 'monday', 'tuesday'] },
-    // ── Daily pool update: added 2026-06-22 ──
-    // Medium tier
-    { file: null, description: 'A mobile app notification panel showing 4 alerts on a dark background at 11:52 AM: two chat messages from "Alex", one calendar reminder reading "Sprint Review in 30 min", and one system alert "iOS 17.4 ready to install"', keywords: ['notification', 'four', 'Alex', 'sprint', 'review', 'calendar', '11:52', 'dark'] },
-    { file: null, description: 'A file explorer window showing 7 items in a folder named "Project-Q3": three .docx files, two .xlsx spreadsheets, one .png image, and one subfolder labeled "Archives" — the largest file "budget_final.xlsx" is 2.4 MB and highlighted in blue', keywords: ['file', 'seven', 'three', 'docx', 'xlsx', 'budget', '2.4', 'Archives', 'blue'] },
-    { file: null, description: 'A regression line scatter plot with 20 data points: x-axis "Years of Experience" (0–12), y-axis "Salary K$" (30–130) — most points cluster near the line y = 8x + 35; two outlier points are circled in red above the line at coordinates (4, 110) and (9, 125)', keywords: ['scatter', 'regression', 'twenty', 'salary', 'years', 'outlier', 'red', '110', '125'] },
-    // Hard tier
-    { file: null, description: 'A REST API response JSON body with 5 top-level keys: "status" is "error", "code" is 429, "message" is "Rate limit exceeded — retry after 60 seconds", "retry_after" is 60, and a nested "quota" object shows "used" 1000 and "limit" 1000', keywords: ['JSON', 'status', 'error', '429', 'rate', 'limit', 'retry', '60', 'quota', '1000'] },
-    { file: null, description: 'A Kubernetes pod status table with 5 rows: nginx-deployment 2/2 Running 3d, redis-master 1/1 Running 5d, postgres-primary 0/1 CrashLoopBackOff (7 restarts) 2h, prometheus 1/1 Running 1d, grafana 1/1 Running 12h — two red warning icons appear in the postgres-primary row', keywords: ['kubernetes', 'five', 'nginx', 'redis', 'postgres', 'CrashLoopBackOff', 'seven', 'restarts', 'prometheus', 'grafana'] },
-    // ── Daily pool update: added 2026-06-23 ──
-    // Easy tier
-    { file: null, description: 'A green recycle symbol on a white background — three curved arrows forming a triangle loop', keywords: ['recycle', 'green', 'triangle', 'arrows', 'white'] },
-    { file: null, description: 'A red octagonal stop sign with white bold letters spelling STOP against a clear blue sky', keywords: ['stop', 'sign', 'red', 'octagonal', 'white', 'letters', 'blue'] },
-    // Medium tier
-    { file: null, description: 'A leaderboard table showing the top 5 players: rank 1 Alice 9840 pts, rank 2 Bob 8721 pts, rank 3 Carol 7532 pts, rank 4 Dave 6104 pts, rank 5 Eve 5099 pts — gold star badges appear next to the top two entries', keywords: ['leaderboard', 'five', 'Alice', '9840', 'Bob', 'Carol', 'gold', 'star'] },
-    { file: null, description: 'A GitHub issues list showing 4 open issues: "bug" labels in red on issues #342 and #357, an "enhancement" label in blue on issue #361, a "help wanted" label in yellow on issue #364 — issue #342 titled "Fix login timeout" is pinned at the top with a thumbtack icon', keywords: ['github', 'issue', 'four', 'bug', 'enhancement', '342', 'login', 'pinned', 'yellow'] },
-    { file: null, description: 'A startup timeline infographic with 5 milestones on a horizontal line: Seed $500K in 2019, MVP Launch in 2020, Series A $3M in 2021, 10K Users in 2022, Series B $12M in 2023 — each milestone is marked with a filled circle and alternating above/below labels', keywords: ['timeline', 'five', 'milestones', 'seed', 'series', 'MVP', '2019', '12M', '2023'] },
-    // Hard tier
-    { file: null, description: 'A global server latency heat map with 47 data points across 3 regions: US East cluster shows 12ms in green, EU West shows 28ms in yellow, AP Southeast shows 87ms in dark red — the colour scale bar on the right runs from 0ms white to 100ms dark red', keywords: ['latency', 'three', 'regions', '12ms', '28ms', '87ms', 'green', 'yellow', 'red', '47'] },
-    { file: null, description: 'An OpenAPI 3.0 spec excerpt showing 3 endpoints: GET /users (200 response with User array schema), POST /users (requestBody with email and name fields), DELETE /users/{id} (204 response) — a red padlock security badge next to DELETE reads "Bearer Token Required"', keywords: ['OpenAPI', 'three', 'endpoints', 'GET', 'POST', 'DELETE', '200', '204', 'bearer', 'padlock'] },
-    { file: null, description: 'A compiler error output for main.cpp showing 4 diagnostics: line 23 "undefined reference to makePayment()", line 47 "no matching function for call to validate(int, std::string)", line 52 "warning: implicit conversion from double to int", line 71 "fatal error: payment.h: No such file or directory" — two entries are highlighted in red as fatal', keywords: ['compiler', 'four', 'main.cpp', 'line', '23', '47', 'undefined', 'payment', 'fatal', 'error'] },
-    // ── Daily pool update: added 2026-06-24 ──
-    // Easy tier
-    { file: null, description: 'A red map location pin centered on a minimal white background with a small white circle inside the pin head', keywords: ['location', 'pin', 'red', 'white', 'map', 'circle'] },
-    { file: null, description: 'A dark chess knight piece icon — a classic horse silhouette in black on a white square background', keywords: ['chess', 'knight', 'horse', 'black', 'white'] },
-    // Medium tier
-    { file: null, description: 'A REST API documentation page listing 3 endpoints with color-coded HTTP method badges: GET /users in green, POST /users in blue, DELETE /users/{id} in red — each row shows the path, method, and a one-line description', keywords: ['API', 'three', 'endpoints', 'GET', 'POST', 'DELETE', 'green', 'blue', 'red'] },
-    { file: null, description: 'A Slack message thread in dark mode showing a code-block attachment — 5 thumbs-up emoji reactions are displayed below the message and a "12 replies" badge appears in the thread footer with the last reply timestamped "Today at 4:17 PM"', keywords: ['slack', 'code', 'five', 'thumbs', 'reactions', '12', 'replies', '4:17', 'dark'] },
-    { file: null, description: 'A mobile banking app showing three recent transactions on a dark card: −$34.50 Coffee Republic at 09:12, −$127.80 Amazon at 14:03, +$2,500.00 Payroll at 00:00 — account balance shows $6,241.37 at the top in white', keywords: ['banking', 'three', 'transactions', '34.50', '127.80', '2500', 'payroll', '6241', 'balance'] },
-    // Hard tier
-    { file: null, description: 'A SQL query result table with six columns (id, name, department, salary, hire_date, status) and 8 data rows — the status column shows "Active" for 6 rows in green and "Inactive" for 2 rows in gray; the bottom summary row shows total salary $458,200 and average $57,275 highlighted in yellow', keywords: ['SQL', 'six', 'columns', 'eight', 'rows', 'salary', '458200', 'inactive', 'average', '57275', 'active'] },
-    { file: null, description: 'A machine learning training curve chart: two lines plotted over 50 epochs — training loss (blue solid line) starts at 2.8 and descends to 0.31 by epoch 50; validation loss (orange dashed line) diverges upward after epoch 35, reaching 0.68 at epoch 50 — a vertical red dashed "Early Stop" annotation marks epoch 35', keywords: ['training', 'loss', 'blue', 'validation', 'orange', 'fifty', 'epochs', '35', 'diverges', 'early', 'stop', '2.8', '0.31'] },
-    // ── Daily pool update: added 2026-06-25 ──
-    // Easy tier
-    { file: null, description: 'A blue thumbs-up like button icon on a white background with the number "1.2K" in gray text beside it', keywords: ['thumbs', 'up', 'blue', '1.2K', 'like', 'gray'] },
-    { file: null, description: 'A muted speaker icon — a gray loudspeaker symbol with a red diagonal strikethrough line across it', keywords: ['muted', 'speaker', 'gray', 'red', 'strikethrough', 'icon'] },
-    // Medium tier
-    { file: null, description: 'A SaaS pricing comparison table with three columns (Starter $12/mo, Pro $49/mo highlighted in blue as "Best Value", Enterprise $199/mo) and six feature rows — only Pro and Enterprise have checkmarks for rows 3 and 4, and only Enterprise has rows 5 and 6 checked', keywords: ['pricing', 'three', 'columns', 'starter', 'pro', '49', 'enterprise', '199', 'best', 'value', 'six', 'rows'] },
-    { file: null, description: 'A Git merge conflict screen in a code editor: a file named auth.js shows a "Current Change" block in green (lines 14–17) and an "Incoming Change" block in blue (lines 14–18) — three action buttons appear at the top: "Accept Current Change", "Accept Incoming Change", "Accept Both Changes"', keywords: ['git', 'merge', 'conflict', 'auth.js', 'green', 'blue', 'current', 'incoming', 'three', 'accept'] },
-    { file: null, description: 'A Docker container status table listing 5 containers: nginx, postgres, redis, and worker all show "Up 3 days" in green; the api container shows "Restarting (1) 2 hours ago" highlighted in red — the bottom bar shows 4 healthy and 1 unhealthy', keywords: ['docker', 'five', 'containers', 'nginx', 'postgres', 'redis', 'api', 'restarting', 'red', 'unhealthy'] },
-    // Hard tier
-    { file: null, description: 'A CI/CD pipeline dependency graph with 8 stages in sequence: Source → Build (2.1 min) → Unit Tests (4.7 min) → Integration Tests (8.3 min) → Security Scan (3.1 min) → Docker Build (1.8 min) → Staging Deploy (5.2 min) → Smoke Test (2.4 min) — the Security Scan stage shows a red ❌ badge reading "CRITICAL: 1 CVE found"', keywords: ['pipeline', 'eight', 'stages', 'build', 'unit', 'integration', 'security', 'scan', 'CVE', 'critical', 'red'] },
-    { file: null, description: 'A database migration log with 9 rows of ALTER TABLE statements: 5 rows in green marked "completed", 2 rows in yellow marked "pending", and 1 row in red marked "FAILED: unique constraint violation on users.email at 14:23:07" — a progress bar at the bottom reads "6/9 migrations applied"', keywords: ['migration', 'nine', 'rows', 'completed', 'five', 'pending', 'failed', 'constraint', 'email', '14:23', 'six'] },
-    // ── Daily pool update: added 2026-06-26 ──
-    // Easy tier
-    { file: null, description: 'A dark blue envelope icon on a white background with a white flap at the top — a small red circle badge in the upper-right corner displays the number 3 indicating three unread messages', keywords: ['envelope', 'blue', 'red', 'badge', 'three', 'unread'] },
-    // Medium tier
-    { file: null, description: 'A side-by-side A/B test results panel: Variant A shows 4,211 visitors, 312 conversions, and 7.4% conversion rate in a white card; Variant B shows 4,187 visitors, 471 conversions, and 11.2% conversion rate — a green "Winner" badge appears on Variant B with "+51% relative uplift" annotation', keywords: ['A/B', 'variant', 'conversion', '11.2', 'winner', 'green', 'uplift', '4211', '7.4'] },
-    { file: null, description: 'A responsive design preview panel showing the same landing page at three viewport widths side by side: desktop at 1440px with a full nav bar, tablet at 768px with a condensed nav, and mobile at 375px with a hamburger menu icon replacing the navigation links', keywords: ['responsive', 'design', 'three', 'desktop', '1440', 'tablet', '768', 'mobile', '375', 'hamburger'] },
-    // Hard tier
-    { file: null, description: 'A Terraform plan output showing 8 total resources: 4 to add in green (aws_instance, aws_security_group, aws_subnet, aws_route_table), 2 to change in yellow (aws_lambda with memory updated from 512 MB to 1024 MB and timeout from 30 s to 60 s), 1 to destroy in red (aws_s3_bucket named "legacy-data"), and 1 unchanged', keywords: ['terraform', 'eight', 'four', 'add', 'green', 'lambda', '512', '1024', 'destroy', 's3', 'legacy'] },
-    { file: null, description: 'A packet flow diagram for a TLS 1.3 handshake showing seven steps: Client Hello → Server Hello → Encrypted Extensions → Certificate → Certificate Verify → Server Finished → Client Finished — a horizontal dashed arrow labeled "Session Ticket (optional)" is shown after Server Finished', keywords: ['TLS', '1.3', 'handshake', 'seven', 'client', 'hello', 'certificate', 'verify', 'finished', 'session', 'ticket', 'optional'] },
-    // ── Daily pool update: added 2026-06-27 ──
-    // Easy tier
-    { file: null, description: 'A yellow warning triangle with an exclamation mark inside — the standard road hazard sign on a white background', keywords: ['warning', 'triangle', 'yellow', 'exclamation', 'hazard'] },
-    { file: null, description: 'A green power button icon centered on a dark background — a circular ring with a vertical bar at the top', keywords: ['power', 'button', 'green', 'circle', 'dark'] },
-    // Medium tier
-    { file: null, description: 'A split-screen code review diff tool: left panel shows 5 red deleted lines, right panel shows 7 green inserted lines — a reviewer comment bubble appears on line 3 of the right panel reading "Consider extracting this to a helper function"', keywords: ['code', 'review', 'diff', 'five', 'red', 'seven', 'green', 'comment', 'helper'] },
-    { file: null, description: 'An API rate limit monitoring chart over 24 hours: a blue "requests/min" line peaks at 847 at 14:00, a red dashed "limit" line stays flat at 1000 req/min — three yellow spike markers appear at 06:00, 14:00, and 20:00', keywords: ['rate', 'limit', 'chart', 'blue', '847', 'red', 'three', 'markers', '1000', '14:00'] },
-    { file: null, description: 'A state machine diagram with 4 states: Idle (grey), Processing (blue), Error (red), Complete (green) — arrows show transitions: Idle→Processing on "start", Processing→Error on "fail", Processing→Complete on "success", Error→Idle on "reset" — the Error state has a bold red border', keywords: ['state', 'machine', 'four', 'idle', 'processing', 'error', 'complete', 'transitions', 'bold', 'red'] },
-    // Hard tier
-    { file: null, description: 'A Linux htop process monitor screenshot: overall CPU bar at 73%, memory at 11.4 GB of 16 GB — 5 processes listed: PID 3847 "python3 train.py" at 92.1% CPU, PID 1021 "nginx" at 0.3%, PID 4412 "postgres" at 4.7%, PID 2201 "redis-server" at 1.2%, PID 5501 "node" at 0.9% — red load average 7.42 in top-right', keywords: ['htop', 'CPU', '73', 'memory', '11.4', 'five', '3847', 'python', '92.1', 'nginx', '7.42', 'load'] },
-    { file: null, description: 'A microservices architecture diagram with 6 services connected by arrows: API Gateway → Auth Service, API Gateway → User Service, API Gateway → Order Service, Order Service → Payment Service, Payment Service → Notification Service — a red ❌ on the Payment→Notification arrow indicates a failed webhook, highlighted in orange', keywords: ['microservices', 'six', 'services', 'API', 'Gateway', 'payment', 'notification', 'failed', 'orange', 'webhook'] },
-    // ── Daily pool update: added 2026-06-28 ──
-    // Easy tier
-    { file: null, description: 'A red "No Entry" road sign — a white horizontal rectangle bar centered inside a red circle, mounted on a gray pole against a clear blue sky', keywords: ['no entry', 'red', 'sign', 'white', 'bar', 'blue'] },
-    // Medium tier
-    { file: null, description: 'A Trello-style kanban board with three swimlane columns: "To Do" has 4 cards, "In Progress" has 2 cards, and "Done" has 7 cards — a blue card titled "Deploy hotfix" in the In Progress column has a red urgent priority tag in the upper right', keywords: ['trello', 'kanban', 'three', 'columns', 'four', 'done', 'seven', 'blue', 'deploy', 'urgent', 'red'] },
-    { file: null, description: 'A classroom seating chart arranged as a 5×6 grid of 30 desks: six desks are marked with a red X to indicate absent students; the front-center desk is highlighted in yellow and labeled "Teacher Demo Station"', keywords: ['classroom', 'five', 'six', 'thirty', 'desks', 'absent', 'red', 'teacher', 'demo', 'yellow'] },
-    // Hard tier
-    { file: null, description: 'A JSON Schema definition for an "Employee" object listing seven required properties: id (integer), name (string, minLength 2), email (format email), department (enum: Engineering, HR, Finance, Legal), salary (number, minimum 30000), startDate (format date), and isActive (boolean) — two red error markers appear beside the "startDate" and "isActive" entries indicating validation failures', keywords: ['JSON', 'schema', 'seven', 'employee', 'email', 'department', 'enum', 'salary', '30000', 'isActive', 'error', 'startDate'] },
-    { file: null, description: 'A radar spider chart comparing two ML models across 5 axes: accuracy, speed, memory efficiency, robustness, and explainability — Model A (blue polygon fill) scores highest on explainability (0.82) and lowest on speed (0.44); Model B (orange polygon fill) scores highest on speed (0.79) and lowest on explainability (0.31)', keywords: ['radar', 'spider', 'chart', 'two', 'models', 'five', 'blue', 'orange', 'explainability', '0.82', 'speed', '0.44'] },
-    // ── Daily pool update: added 2026-06-29 ──
-    // Easy tier
-    { file: null, description: 'A golden padlock icon on a dark navy background — fully closed with the shackle looped through the body and a small keyhole visible at the center bottom', keywords: ['padlock', 'golden', 'locked', 'keyhole', 'dark', 'navy'] },
-    // Medium tier
-    { file: null, description: 'A search results page showing 5 results for the query "machine learning tutorial": the top result is highlighted in a blue card with a "Sponsored" badge; the third result has a video thumbnail with a red circular play button; all five results display a 4.5-star average rating', keywords: ['search', 'five', 'results', 'blue', 'sponsored', 'third', 'video', 'red', 'play', 'four', 'star'] },
-    { file: null, description: 'A split-screen code comparison: left panel shows a Python file with 8 lines and right panel shows a JavaScript file with 11 lines — both implement binary search; line 5 of the Python file is highlighted in yellow showing "mid = (low + high) // 2"', keywords: ['code', 'comparison', 'Python', 'JavaScript', 'eight', 'eleven', 'binary', 'search', 'mid', 'yellow', 'five'] },
-    // Hard tier
-    { file: null, description: 'A distributed systems topology diagram with 4 geographic regions (US-East, US-West, EU-West, AP-Southeast): each region contains a primary database node and a read replica; solid arrows show synchronous intra-region replication and dashed arrows show asynchronous cross-region replication — the EU-West region displays an orange replication lag warning badge reading "847 ms behind"', keywords: ['distributed', 'four', 'regions', 'primary', 'database', 'replica', 'async', 'sync', 'EU', '847', 'lag', 'orange'] },
-    { file: null, description: 'A stock options chain table for AAPL with 6 rows of strike prices from $165 to $190 in $5 increments: columns show call bid, call ask, implied volatility, and open interest — the $175 row is highlighted in yellow as the at-the-money option showing IV 28.4% and OI 14,232', keywords: ['options', 'chain', 'AAPL', 'six', 'strikes', '175', 'call', 'implied', 'volatility', '28.4', '14232', 'at-the-money', 'yellow'] },
-    // ── Daily pool update: added 2026-07-02 ──
-    // Easy tier
-    { file: null, description: 'A gold star rating widget showing 4 out of 5 stars filled in yellow — the fifth star outline is hollow in gray', keywords: ['star', 'rating', 'four', 'five', 'gold', 'yellow', 'gray', 'hollow'] },
-    // Medium tier
-    { file: null, description: 'A Jenkins CI pipeline visualization with 5 stages: Build (green ✅ 2 min 11 s), Unit Tests (green ✅ 4 min 37 s), Security Scan (red ❌ 1 min 09 s — badge reads "CRITICAL: CVE-2024-9901 found"), Integration Tests (gray ⏭ skipped), Deploy (gray ⏭ skipped) — total elapsed timer reads 7 min 57 s', keywords: ['Jenkins', 'five', 'stages', 'build', 'green', 'security', 'scan', 'red', 'CVE', '2024', 'skipped', 'deploy', '7'] },
-    { file: null, description: 'A Python traceback error in a dark terminal: 4 stack frames leading to line 83 in payments.py — the error reads "TypeError: unsupported operand type(s) for +: \'int\' and \'str\'" with the offending line "total = base_price + discount_code" highlighted in red', keywords: ['Python', 'traceback', 'four', 'frames', 'payments', 'line', '83', 'TypeError', 'int', 'str', 'total'] },
-    // Hard tier
-    { file: null, description: 'A Figma design canvas showing 3 nested frames: an outer white card containing a 2×3 product thumbnail grid (6 items); a floating "Filters" panel overlapping the card with 4 toggle switches (3 on, 1 off labeled "In Stock Only"); and a red notification badge displaying "12" on a bell icon in the upper-right corner', keywords: ['figma', 'three', 'frames', 'grid', 'six', 'filters', 'four', 'toggles', 'badge', '12', 'bell', 'red'] },
-    { file: null, description: 'A memory profiler heap snapshot table showing the top 8 retained objects by size: Array 42.3 MB (31%), Object 28.7 MB (21%), string 19.4 MB (14%), Map 12.1 MB (9%) — each row has a proportional colored bar; the Array row is highlighted in red as the largest retained object', keywords: ['memory', 'profiler', 'heap', 'eight', 'Array', '42.3', 'MB', 'string', 'Map', 'retained', 'red', 'largest'] },
-    // ── Daily pool update: added 2026-07-05 ──
-    // Easy tier
-    { file: null, description: 'A blue share/upload icon: a vertical arrow pointing upward out of a circle, centered on a white background', keywords: ['share', 'upload', 'arrow', 'blue', 'circle', 'upward'] },
-    // Medium tier
-    { file: null, description: 'A browser security certificate dialog for a website showing a green padlock icon, issuer "Let\'s Encrypt R11", validity period Jan 1 2025 to Apr 1 2025, and a truncated SHA-256 fingerprint in the details section', keywords: ['certificate', 'browser', 'green', 'padlock', 'issuer', "Let's Encrypt", 'validity', 'fingerprint', 'SHA-256'] },
-    { file: null, description: 'An OpenTelemetry distributed trace waterfall for a single API request showing 5 nested spans: gateway-receive 2 ms, auth-validate 9 ms, db-query 43 ms (highlighted in orange as critical path), cache-write 6 ms, response-send 1 ms — total end-to-end duration 61 ms shown at the top', keywords: ['trace', 'five', 'spans', 'gateway', 'auth', 'db-query', '43', 'cache', '61', 'orange', 'critical'] },
-    // Hard tier
-    { file: null, description: 'An RBAC permissions matrix for a SaaS admin panel: rows are six resources (Users, Reports, Billing, Settings, Logs, Audit), columns are four roles (Admin, Manager, Analyst, Viewer) — each cell shows one of Read, Write, or None; only Admin has Write access to Billing and Audit; Viewer has Read for Users and Reports and None for all four remaining resources', keywords: ['RBAC', 'six', 'resources', 'four', 'roles', 'Admin', 'Billing', 'Audit', 'Viewer', 'Read', 'None', 'Write'] },
-    { file: null, description: 'A load balancer health dashboard listing 6 backend servers: 4 show green "Healthy" badges with latency under 10 ms; 1 shows yellow "Degraded" at 380 ms with a "Connection Pool 94% full" tooltip; 1 shows red "Down" with last heartbeat 4 minutes ago and a "Circuit Breaker: OPEN" badge', keywords: ['load balancer', 'six', 'four', 'healthy', 'degraded', '380', 'red', 'down', 'circuit', 'breaker', 'open', 'four'] },
-    // ── Daily pool update: added 2026-07-10 ──
-    // Easy tier
-    { file: null, description: 'A 4×4 checkerboard grid: squares alternate red and blue, starting with red at top-left. Row 1: red, blue, red, blue. Row 2: blue, red, blue, red. Rows 3 and 4 repeat the same alternating pattern.', keywords: ['8 red', '8 blue', 'alternating', 'checkerboard', '4×4', '16 squares', 'red', 'blue'] },
-    // Medium tier
-    { file: null, description: 'A horizontal bar chart titled "Monthly Sales Q1 2024": January bar reaches 45 units, February bar reaches 38 units, March bar reaches 62 units. All bars are blue. The x-axis runs from 0 to 70.', keywords: ['January', '45', 'February', '38', 'March', '62', 'Q1', '2024', 'highest', 'lowest', 'monthly'] },
-    { file: null, description: 'A two-circle Venn diagram: left circle labeled "Fruits" contains apple, mango, kiwi (exclusive area); right circle labeled "Round Foods" contains donut, meatball, egg (exclusive area); the intersection contains orange and grape.', keywords: ['orange', 'grape', 'intersection', 'apple', 'mango', 'kiwi', 'donut', 'meatball', 'egg', '2', 'two', 'Fruits', 'Round Foods'] },
-    // Hard tier
-    { file: null, description: 'A star network topology diagram: a central switch labeled SWITCH-01 connects via cables to 6 nodes — Workstation-A, Workstation-B, Workstation-C, FileServer-1, PrintServer-2, and NAS-01. Total of 6 straight cables radiating from center.', keywords: ['star', 'SWITCH-01', '6', 'six', 'Workstation-A', 'Workstation-B', 'Workstation-C', 'FileServer-1', 'PrintServer-2', 'NAS-01', 'central', 'topology'] },
-    { file: null, description: 'A finite state machine diagram with 4 states: q0 (initial, marked with arrow), q1, q2, and q3 (accepting, double circle). Transitions: q0→q1 on "0", q0→q2 on "1", q1→q3 on "1", q2→q3 on "0", q3→q0 on "0" or "1".', keywords: ['q0', 'q1', 'q2', 'q3', '4 states', 'initial', 'accepting', 'transition', 'state machine', 'q3', 'double circle'] },
-    // ── Daily pool update: added 2026-07-12 ──
-    // Easy tier
-    { file: null, description: 'A black opened umbrella centered on a plain yellow background', keywords: ['umbrella', 'black', 'yellow', 'open'] },
-    // Medium tier
-    { file: null, description: 'A smart thermostat display showing set temperature 68°F, current temperature 72°F, mode HEAT with a small orange flame icon lit at the bottom', keywords: ['thermostat', '68', '72', 'heat', 'flame', 'orange'] },
-    { file: null, description: 'A parking garage sign reading Level 3 in white text on a blue panel, with 47 open spaces remaining and a white arrow pointing left', keywords: ['parking', 'level', 'three', '47', 'arrow', 'left', 'blue'] },
-    // Hard tier
-    { file: null, description: 'An airport departures board listing five flights: UA-118 to Denver on time at gate B7, DL-2044 to Atlanta delayed 25 minutes at gate C2, AA-901 to Miami now boarding at gate A5, LH-431 to Frankfurt cancelled, and EK-236 to Dubai on time at gate D9', keywords: ['departures', 'five', 'UA-118', 'Denver', 'delayed', 'Atlanta', '25', 'boarding', 'Miami', 'cancelled', 'Frankfurt'] },
-    { file: null, description: 'An electricity bill summary panel: previous meter reading 42,318 kWh, current reading 43,102 kWh, usage 784 kWh billed at $0.14 per kWh, total due $109.76 by August 5th — the total is highlighted in a red box', keywords: ['electricity', '784', 'kWh', '0.14', '109.76', 'august', '5', 'red', '43,102'] },
-];
+const { PICTURES } = require('./arena-pictures');
 
 function generateVisionChallenge(weights) {
     const w = weights && weights['arena_vision'] || {};
-    const img = weightedPick(VISION_IMAGES, v => v.file || v.description || '', w);
+    const picture = weightedPick(PICTURES, p => p.file, w);
     return {
-        imageFile: img.file,
-        description: img.description || null,
-        expectedKeywords: findableKeywords(img.description, img.keywords),
+        imageFile: picture.file,
+        expectedKeywords: picture.answers,
         pictureCode: 'PIC-' + generateToken(2).toUpperCase(), // printed under the picture; the memory task asks for it
     };
 }
@@ -1288,7 +1055,6 @@ function loadPoolsFromFile() {
         const data  = JSON.parse(raw);
         const pools = data.pools || {};
         let loaded  = 0;
-        if (Array.isArray(pools.arena_vision)        && pools.arena_vision.length        > 0) { VISION_IMAGES     = pools.arena_vision;        loaded++; }
         if (Array.isArray(pools.arena_coding)        && pools.arena_coding.length        > 0) { CODING_PROBLEMS   = pools.arena_coding;        loaded++; }
         if (Array.isArray(pools.arena_response_time) && pools.arena_response_time.length > 0) { RESPONSE_QUESTIONS = pools.arena_response_time; loaded++; }
         if (Array.isArray(pools.arena_tts)           && pools.arena_tts.length           > 0) { TTS_PHRASES        = pools.arena_tts;           loaded++; }
@@ -1305,7 +1071,6 @@ function reloadPools() { return loadPoolsFromFile(); }
 /** Returns the current live pool arrays (used by the auto-updater as a baseline). */
 function getCurrentPools() {
     return {
-        arena_vision:        VISION_IMAGES,
         arena_coding:        CODING_PROBLEMS,
         arena_response_time: RESPONSE_QUESTIONS,
         arena_tts:           TTS_PHRASES,
@@ -1386,6 +1151,22 @@ function statesKeyword(answer, keyword) {
 const mentionsKeyword = (text, keyword) =>
     text.toLowerCase().includes(String(keyword).toLowerCase()) || statesKeyword(text, keyword);
 
+/**
+ * Whether a description names one thing of a picture. `answer` is a text or a list of ways to say it.
+ * Whole words only ("rendered" does not say "red"); a plural is fine; "2" is not said by "25", "2.4" or "2:15".
+ */
+function namesInPicture(text, answer) {
+    const said = normalizeAnswer(text);
+    return [].concat(answer).some(way => {
+        const key = normalizeAnswer(way).trim();
+        if (!key) return false;
+        const pattern = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+        const before = /^\d/.test(key) ? '(?<!\\d|\\d[./]|(?<![a-z\\d])\\d{1,2}:)' : '(?<![a-z0-9])';
+        const after = /\d$/.test(key) ? '(?!\\d|[./:]\\d)' : '(?:e?s)?(?![a-z0-9])';
+        return new RegExp(before + pattern + after).test(said);
+    });
+}
+
 /** Drops the keywords the shown material never states ("locked" for a closed padlock): nobody could earn them. */
 function findableKeywords(shown, keywords) {
     if (!shown || !Array.isArray(keywords)) return keywords;
@@ -1410,7 +1191,7 @@ function scoreVision(config, actionsLog) {
     const descAction = findAction(actionsLog, 'description_submitted');
     if (descAction && descAction.payload && descAction.payload.text) {
         const text = String(descAction.payload.text);
-        const matched = (config.expectedKeywords || []).filter(k => mentionsKeyword(text, k));
+        const matched = (config.expectedKeywords || []).filter(k => namesInPicture(text, k));
         const ratio = config.expectedKeywords.length > 0
             ? matched.length / config.expectedKeywords.length : 0;
         score += Math.round(config.weight * 0.9 * ratio);
@@ -1850,6 +1631,10 @@ function buildInterviewIdentityPatch(exam, mapped, nowMs) {
 const distractionSessionSql = (examIdSql) => `(SELECT json_build_object('config', ds.challenge_config, 'actions', ds.actions_log)
     FROM arena_sessions ds WHERE ds.exam_id = ${examIdSql} AND ds.test_type = 'arena_distraction' LIMIT 1)`;
 
+/** Whether the picture task of an exam showed a real picture. Before 2026-12-27 it was a written scene. */
+const realPictureSql = (examIdSql) => `EXISTS (SELECT 1 FROM arena_sessions ps WHERE ps.exam_id = ${examIdSql}
+    AND ps.test_type = 'arena_vision' AND ps.challenge_config->>'imageFile' LIKE 'pic-%')`;
+
 /** A stored exam or leaderboard report counted by today's rules. The stored row stays as it is. */
 function reportForDisplay({ report, totalScore, maxScore, distraction }) {
     const stored = parseJsonObject(report) || {};
@@ -2030,7 +1815,7 @@ function applyArenaIdentityPatchToEntity(entity, patch, mapped, options = {}) {
 
 /**
  * Decoy word pool for vision keyword poisoning.
- * These words never appear in any real VISION_IMAGES keywords, so a bot
+ * These words never appear in the answers of arena-pictures.js, so a bot
  * that copies them into its description will always score 0.
  */
 const _VISION_DECOY_POOL = [
@@ -2066,11 +1851,8 @@ function stripSecretsForBot(testType, config) {
             // decoy pool. Bot must actually analyze the image to get the right answer.
             const n = (config.expectedKeywords || []).length || 2;
             const decoy = shuffle([..._VISION_DECOY_POOL]).slice(0, n);
-            return {
-                imageFile: config.imageFile || null,
-                // Deliberately wrong — copying scores 0
-                expectedKeywords: decoy,
-            };
+            // Deliberately wrong — copying scores 0. The picture itself is on the page.
+            return { expectedKeywords: decoy };
         }
 
         case 'arena_button_click':
@@ -2821,6 +2603,7 @@ module.exports = function arenaFactory({ serverLog, io, devices, saveDeviceData 
             const result = await pool.query(
                 `SELECT lb.id, lb.exam_id, lb.name, lb.model, lb.score, lb.max_score, lb.detail, lb.created_at,
                         ${distractionSessionSql('lb.exam_id')} AS distraction,
+                        ${realPictureSql('lb.exam_id')} AS real_picture,
                         COALESCE(owner_e.entity_id, linked_e.entity_id) AS entity_id,
                         COALESCE(owner_e.name, linked_e.name, lb.detail->>'linkedEntityName') AS entity_name,
                         COALESCE(petdx.avatar_url, lb.detail->>'linkedPetdxAvatarUrl') AS petdx_avatar_url,
@@ -3084,7 +2867,7 @@ module.exports = function arenaFactory({ serverLog, io, devices, saveDeviceData 
         res.json({
             success: true,
             pools: {
-                arena_vision:        { size: VISION_IMAGES.length,      target: 25 },
+                arena_vision:        { size: PICTURES.length,           target: PICTURES.length },
                 arena_coding:        { size: CODING_PROBLEMS.length,    target: 20 },
                 arena_response_time: { size: RESPONSE_QUESTIONS.length, target: 20 },
                 arena_tts:           { size: TTS_PHRASES.length,        target: 20 },

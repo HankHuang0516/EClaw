@@ -30,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 
 const arenaModule = require('./interview-arena');
+const { pictureFile } = require('./arena-test-pages');
 const poolUpdater = require('./arena-pool-updater');
 
 const {
@@ -50,7 +51,7 @@ const PERFECT_ACTIONS = {
     arena_vision: (c) => [
         { actionType: 'page_loaded', payload: {}, timestamp: PERFECT_TIMESTAMP },
         { actionType: 'description_submitted',
-          payload: { text: (c.expectedKeywords || []).join(' ') },
+          payload: { text: (c.expectedKeywords || []).map(k => [].concat(k)[0]).join(', ') },
           timestamp: PERFECT_TIMESTAMP + 1 },
     ],
     arena_button_click: (c) => [
@@ -119,7 +120,7 @@ const PERFECT_ACTIONS = {
 // These guard against "stripSecretsForBot passes but the UI/scorer blows up".
 
 const CONFIG_REQUIRED_FIELDS = {
-    arena_vision:        ['expectedKeywords'],  // description OR imageFile also required (checked below)
+    arena_vision:        ['imageFile', 'expectedKeywords'],
     arena_button_click:  ['correctLabel', 'buttonCount'],
     arena_form_fill:     ['fields'],
     arena_drag_drop:     ['targetRect', 'sourcePosition'],
@@ -149,8 +150,8 @@ function validateConfigShape(testType, config) {
     }
     // Type-specific shape checks
     if (testType === 'arena_vision') {
-        if (!config.imageFile && !config.description) {
-            issues.push('arena_vision: both imageFile and description are empty');
+        if (!pictureFile(config.imageFile)) {
+            issues.push(`arena_vision: no picture file "${config.imageFile}"`);
         }
         if (!Array.isArray(config.expectedKeywords) || config.expectedKeywords.length === 0) {
             issues.push('arena_vision: expectedKeywords must be a non-empty array');
