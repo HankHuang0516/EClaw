@@ -177,7 +177,7 @@ describe('i18n has EN + ZH label/desc/help for the pref', () => {
     beforeAll(() => { code = read(I18N_JS); });
     test('EN + ZH label present', () => {
         expect(code).toMatch(/"action_request_reply_resize_label":\s*"Resizable reply box"/);
-        expect(code).toMatch(/"action_request_reply_resize_label":\s*"需要你回覆框可拉桿調整大小"/);
+        expect(code).toMatch(/"action_request_reply_resize_label":\s*"回覆框可以拉高"/);
         expect(code).toMatch(/"action_request_reply_resize_help":/);
     });
 });
