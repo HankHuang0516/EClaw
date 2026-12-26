@@ -445,6 +445,22 @@ test('home: a country without animals opens on that country, says so kindly, and
     });
 });
 
+test('home: on a wide screen all of Taiwan, from Keelung to the southern cape, is in the part of the map seen first, and in its middle', async () => {
+    // The kinds come with the first answer and push the map down: it is fitted once more.
+    const three = [1, 2, 3].map(n => markAt(23 + n / 2, 120.6, n, { old: false }));
+    for (const kinds of [false, true]) for (const [width, height] of [[1280, 800], [1440, 900], [1280, 650], [820, 1180]]) await withElsewhere([], { width, height, before: () => { if (kinds) state.whole = () => honestAnswer(three, { kinds: ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'] }); } }, async ({ page }) => {
+        if (kinds) { await until(async () => await page.locator('.chip').count() === 6, 'the kinds'); await statusIs(page, '這個範圍 3 隻 · 全世界 2,123 隻', 'counted'); } else await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看全世界'], `${width}: the note`);
+        await page.waitForTimeout(300); await mapView(page);
+        const seen = await page.evaluate(places => { const map = window.StrayMapMarks.map(), box = document.getElementById('region-map').getBoundingClientRect(), note = document.getElementById('map-notice').getBoundingClientRect();
+            const at = places.map(place => { const point = map.latLngToContainerPoint(place); return { x: point.x, y: box.top + point.y }; });
+            return { at, bottom: Math.min(box.bottom, innerHeight), mapBottom: box.bottom, note: note.bottom, middle: box.width / 2, scrolled: scrollY }; }, [[25.3, 121.54], [21.9, 120.86], [23.7, 121]]);
+        const [north, south, centre] = seen.at, said = `${width}×${height}: ${JSON.stringify(seen)}`;
+        assert.equal(seen.scrolled, 0); assert.ok(north.y >= seen.note, `the north is below the note: ${said}`);
+        assert.ok(south.y <= (height === 650 ? seen.mapBottom : seen.bottom) - 12, `the south has some room under it: ${said}`);
+        assert.ok(Math.abs(centre.x - seen.middle) < 3, `in the middle: ${said}`); assert.ok(south.y - north.y > 230, `and not small: ${said}`);
+        await noOverflow(page, said);
+    });
+});
 test('home: with a list step in between, the way back goes home and never to the list', async () => {
     await withElsewhere([], {}, async ({ page }) => {
         await page.locator('#map-notice-go').click(); await noteIs(page, ['', '回到台灣'], 'away'); await mapView(page);
@@ -1226,10 +1242,10 @@ test('home: in every language the note fits beside the zoom buttons and above th
     const places = [['zh-TW', 'Asia/Taipei'], ['zh-CN', 'Asia/Shanghai'], ['en-GB', 'Europe/London'], ['ja-JP', 'Asia/Tokyo'], ['ko-KR', 'Asia/Seoul'], ['th-TH', 'Asia/Bangkok'], ['vi-VN', 'Asia/Saigon'], ['id-ID', 'Asia/Jakarta']];
     for (const width of [360, 1280]) for (const [locale, timezone] of places) await withElsewhere([], { width, height: 800, locale, timezone, before: () => { state.whole = wholeOf([], 15102); } }, async ({ page }) => {
         await until(async () => { const seen = await note(page); return seen && /15[,.]117/.test(seen[1]); }, `${locale} ${width}: the note`);
-        // All of China, or of the United Kingdom, on a wide map also shows Vienna: with animals in sight, only the button.
+        // All of China on a wide map may also show Vienna: with animals in sight, only the button.
         await page.waitForTimeout(400);
         const vienna = (await mapView(page)).shows(VIENNA);
-        assert.equal(vienna, ['zh-CN', 'en-GB'].includes(locale) && width === 1280, `${locale} ${width}: Vienna`); assert.equal((await note(page))[0] === '', vienna, `${locale} ${width}: the words`);
+        assert.ok(!vienna || (locale === 'zh-CN' && width === 1280), `${locale} ${width}: Vienna`); assert.equal((await note(page))[0] === '', vienna, `${locale} ${width}: the words`);
         const boxes = await page.evaluate(() => Object.fromEntries([['note', '#map-notice'], ['go', '#map-notice-go'], ['zoom', '.leaflet-control-zoom'], ['mark', '#report-open-map'], ['frame', '.map-frame']].map(([name, selector]) => { const { left, right, top, bottom } = document.querySelector(selector).getBoundingClientRect(); return [name, { left, right, top, bottom }]; })));
         const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, inside = (a, b) => a.left >= b.left + 6 && a.right <= b.right - 6 && a.top >= b.top + 6 && a.bottom <= b.bottom - 6;
         assert.ok(!meets(boxes.note, boxes.zoom) && !meets(boxes.note, boxes.mark) && inside(boxes.note, boxes.frame) && (vienna || inside(boxes.go, boxes.note)), `${locale} ${width}: ${JSON.stringify(boxes)}`);

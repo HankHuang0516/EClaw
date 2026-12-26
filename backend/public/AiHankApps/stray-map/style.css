@@ -63,6 +63,7 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 
 .map-frame { position: relative; }
 .region-map { height: clamp(420px, 68vh, 680px); height: clamp(420px, 68svh, 680px); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; isolation: isolate; background: #e6ede2; }
+.region-map.between-steps .leaflet-tile { width: 256.5px !important; height: 256.5px !important; mix-blend-mode: normal; }
 .map-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .leaflet-container { font: inherit; }
 .leaflet-container .leaflet-control-attribution { font-size: 11px; line-height: 1.5; }

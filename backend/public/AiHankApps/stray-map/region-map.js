@@ -116,6 +116,26 @@
             go([24, L.latLngBounds(Regions.bounds('001')).getCenter().lng], worldZoom, seenMoving(moving) ? { duration: 0.9 } : { animate: false });
             return true;
         }
+        // On a wide screen the page opens with the lower part of the map below the window, so a country in the middle of the
+        // map has its south cut off. There it goes into the part a visitor sees first, as large as that allows (not in
+        // whole zoom steps) and by its own middle, not that of its outlying islands. Null on a phone: nothing changes there.
+        const WIDE = 700, EDGE = 24, LEAST = 240;
+        const belowWindow = () => Math.max(0, root.getBoundingClientRect().bottom + window.scrollY - window.innerHeight);
+        let fittedBelow = null;   // how much of the map was below the window when the page last chose the view
+        function openPart(room) {
+            fittedBelow = null;
+            if (root.clientWidth < WIDE) return null;
+            const box = root.getBoundingClientRect(), below = fittedBelow = belowWindow(), top = room + 6;
+            return { top, bottom: box.height - top - below - EDGE >= LEAST ? below + EDGE : EDGE };
+        }
+        function goInto(country, area, { top, bottom }, move) {
+            const snap = map.options.zoomSnap, bounds = L.latLngBounds(area);
+            map.options.zoomSnap = 0; const zoom = Math.min(REGION_MAX_ZOOM, map.getBoundsZoom(bounds, false, L.point(EDGE * 2, top + bottom))); map.options.zoomSnap = snap;
+            const middle = map.project(bounds.getCenter(), zoom), own = Regions.centre(`${country}/`);
+            const north = map.project(bounds.getNorthWest(), zoom), south = map.project(bounds.getSouthEast(), zoom), spare = (root.clientWidth - (south.x - north.x)) / 2 - EDGE;
+            const x = own ? Math.max(middle.x - spare, Math.min(middle.x + spare, map.project(own, zoom).x)) : middle.x;
+            go(map.unproject(L.point(x, (north.y + south.y) / 2 + (bottom - top) / 2), zoom), zoom, move);
+        }
         // Shows a country: its animals, or the whole of it when it has none yet. False when the page knows neither.
         function look(country, moving) {
             if (country === '001') return lookAtWorld(moving);
@@ -126,7 +146,8 @@
             const area = Regions.bounds(country);
             if (!area) return false;
             // The page's note lies over the top of the map: the country goes below it, unless that leaves next to nothing.
-            const room = topRoom();
+            const room = topRoom(), part = Regions.isArea(country) ? null : openPart(room);   // a continent keeps its whole steps
+            if (part) { goInto(country, area, part, move); return true; }
             map.flyToBounds(area, { maxZoom: REGION_MAX_ZOOM, paddingTopLeft: [0, root.clientHeight > room * 2 ? room : 0], ...move });
             return true;
         }
@@ -151,6 +172,9 @@
         measure();
         if (initialView) go([initialView.lat, initialView.lng], initialView.zoom, { animate: false }); else home();
         labelZoom();
+        // Between whole steps the tiles are scaled, and thin white lines would show where they meet: there they overlap a little.
+        const scaled = () => root.classList.toggle('between-steps', map.getZoom() % 1 !== 0);
+        scaled(); map.on('zoomend', scaled);
         // Whatever is drawn over the map from its positions hides while a zoom is in flight and follows every move.
         map.on('zoomstart', () => onMove(true));
         map.on('move', () => onMove(false));
@@ -166,6 +190,8 @@
                 if (auto) home();
                 draw();
             }).observe(root);
+            // The kinds to choose from arrive with the first answer and push the map down, without changing its size.
+            new ResizeObserver(() => { if (auto && fittedBelow !== null && root.clientWidth && Math.abs(belowWindow() - fittedBelow) > 8) home(); }).observe(document.body);
         }
         map.on('click', onBlankClick);
 
