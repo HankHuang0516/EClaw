@@ -384,7 +384,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
 
     // POST
     if (path === '/internal-review') {
-      if (!identity || !['muse-1', 'muse-11', 'hank'].includes(identity.id))
+      if (!identity || ![ROLES.REVIEWER, ROLES.SUPERVISOR, ROLES.HANK].includes(identity.role))
         return deny(identity, 'write_internal_review', 'forbidden');
       const cat = REVIEW_CATEGORIES.find(c => c.key === (body && body.category));
       if (!cat) return { status: 400, headers: HEADERS, body: { success: false,

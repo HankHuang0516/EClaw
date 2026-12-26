@@ -196,6 +196,14 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
       expect((await staff({ auditor: 'muse-9' })).body.staff).toMatchObject({ deputy: null, auditor: 'muse-9' });
       expect((await summary()).staff).toMatchObject({ reviewer: 'muse-1', deputy: null, auditor: 'muse-9' });
     });
+    test('內部檢討的進度：執行、代班、現在的值班和 Hank 能寫；Mac 和核對人只能看', async () => {
+      const newSup = identityOfActor('muse-20', { holder: 'muse-20' }); // 換過班的值班
+      for (const [id, status] of [[M1, 200], [DEPUTY, 200], [SUP, 200], [newSup, 200], [H, 200], [MAC, 403], [AUDITOR, 403]]) {
+        expect([id.id, (await call(id, 'POST', '/internal-review', { category: 'join', text: `${id.id} 寫的進度` })).status]).toEqual([id.id, status]);
+      }
+      const first = (await call(AUDITOR, 'GET', '/internal-review')).body.internalReview[0];
+      expect(first).toMatchObject({ text: 'hank 寫的進度', updatedBy: 'hank' });
+    });
     test('核對人什麼都看得到，什麼都改不了', async () => {
       await post(); await feedback();
       for (const p of ['/summary', '/roster', '/ledger', '/submissions', '/pending', '/accounts', '/feedback-checks', '/members/a', '/staff']) {
