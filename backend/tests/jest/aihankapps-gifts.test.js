@@ -208,7 +208,7 @@ describe('drafting a campaign from the calendar', () => {
 
 describe('every language of the portfolio', () => {
   // Han characters are only expected in Chinese, Japanese and Korean copy and in this one game name.
-  const readable = text => !/undefined|\{n\}|\p{Script=Han}/u.test(text.replaceAll('REBOUND：元素戰機', ''));
+  const readable = text => !/undefined|\{n\}|\p{Script=Han}/u.test(text.replaceAll('REBOUND: Elemental Fighter', ''));
   const alphabets = ['en', 'th', 'vi', 'id', 'ms', 'es', 'fr', 'de', 'pt', 'hi', 'ar'];
 
   test('the gift tool has the same 15 languages as the language switch', () => {
@@ -411,7 +411,7 @@ describe('published portfolio data', () => {
     // Before any receipt the page says the count is pending instead of inventing one.
     expect(data.copy['zh-TW'].active[5]).toBe('寄送數量核對後會更新在這裡。');
     expect(data.copy['zh-TW'].ended).toBe('2026/12/25 – 2027/01/25');
-    expect(data.copy.en.upcoming[1]).toBe('REBOUND：元素戰機: 3,000 Sparks, fighter revive ×1, 1-hour double loot card ×1. Approximate listed item value: NT$150. No cash value.');
+    expect(data.copy.en.upcoming[1]).toBe('REBOUND: Elemental Fighter: 3,000 Sparks, fighter revive ×1, 1-hour double loot card ×1. Approximate listed item value: NT$150. No cash value.');
     expect(JSON.stringify(data)).not.toMatch(/deliveryKey|gift-christmas|projectId|railway|approval|frozenSha256/);
   });
   test('post-eligibility copy preserves frozen promises and removes onboarding', () => {
@@ -441,7 +441,7 @@ describe('published portfolio data', () => {
       '《活字戰紀：雙城烽火》已寄出 1,234 封（2026/12/25 10:08 核對）；這是寄送數，不代表領取數。'
     ]);
     expect(data.copy['zh-TW'].ended).toBe('2026/12/25 – 2027/01/25｜共寄出 1,384 封');
-    expect(data.copy.en.active[5]).toBe('REBOUND：元素戰機: 150 mails delivered (verified 2026/12/25 10:07). This is a delivery count, not a claim count.');
+    expect(data.copy.en.active[5]).toBe('REBOUND: Elemental Fighter: 150 mails delivered (verified 2026/12/25 10:07). This is a delivery count, not a claim count.');
   });
   test('a later receipt for the same game replaces the earlier one', () => {
     const campaign = withReceipts(approvedChristmas());

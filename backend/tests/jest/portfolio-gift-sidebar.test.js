@@ -308,6 +308,12 @@ describe('the collapsed bar says which gift it is and when', () => {
     expect(headline(page({ data: publishedData(), now: '2026-12-24T13:00:00Z' }))).toEqual(['聖誕節禮包 12/25 10:00 開始']);
     expect(headline(page({ data: publishedData(), now: '2026-12-25T02:00:00Z' }))).toEqual(['聖誕節禮包 1/25 10:00 前可領取']);
   });
+  test('the button beside each game uses its English name outside Chinese', () => {
+    const source = require('fs').readFileSync(require('path').join(__dirname, '../../public/AiHankApps/gift-sidebar.js'), 'utf8');
+    const links = source.slice(source.indexOf('const APP_LINKS'), source.indexOf('};', source.indexOf('const APP_LINKS')));
+    expect(links.match(/\bname: '/g).length).toBe(links.match(/\bnameEn: '[^\u4e00-\u9fff]+'/g).length);
+  });
+
   test('every language names the gift, and fills in the time for all three states', () => {
     for (const lang of ['zh-TW', 'zh-CN', 'en', 'ja', 'ko']) {
       expect(Object.keys(sidebar.UI[lang].when).sort()).toEqual(['active', 'eligibilityEnded', 'upcoming']);

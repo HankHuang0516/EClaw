@@ -37,7 +37,7 @@
   // Playable-game links already used by the portfolio cards for these apps.
   // Store links are the portfolio cards' existing ones; web keeps the itch.io page.
   const APP_LINKS = {
-    rebound: { name: 'REBOUND：元素戰機',
+    rebound: { name: 'REBOUND：元素戰機', nameEn: 'REBOUND: Elemental Fighter',
       ios: 'https://apps.apple.com/tw/app/id6808690018',
       android: 'https://play.google.com/store/apps/details?id=com.hankhuang.reboundprototype',
       web: 'https://lolwarden0516.itch.io/rebound' },

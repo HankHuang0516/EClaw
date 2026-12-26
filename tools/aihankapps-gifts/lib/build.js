@@ -10,12 +10,25 @@ const fs = require('fs');
 const path = require('path');
 const { LOCALES, TEXT, receiptLine, pendingLine, endedLine } = require('./copy');
 const { withAllLocales } = require('./campaign');
-const { PUBLIC_DIR, PROMO_DIR, sha256 } = require('./store');
+const { PUBLIC_DIR, PROMO_DIR, loadGames, sha256 } = require('./store');
 const { formatTaipei, toMs } = require('./time');
 
 const PORTFOLIO_URL = 'https://eclawbot.com/AiHankApps/';
 const DATA_FILE = 'gift-campaigns.js';
 const DATA_TOKEN = /gift-campaigns\.js\?v=[A-Za-z0-9._-]+/g;
+
+// Approved copy is frozen with the names it was approved with. Shown to visitors, a game goes by
+// its current name in their language (games.json); rewards, dates and the files stay as approved.
+function withShownNames(campaign, games = loadGames()) {
+  const swaps = campaign.games.map(entry => games.games.find(game => game.id === entry.gameId).names);
+  const show = (value, locale) => {
+    if (typeof value === 'string') return swaps.reduce((text, names) => text.replaceAll(names['zh-TW'], names[locale]), value);
+    if (Array.isArray(value)) return value.map(item => show(item, locale));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, show(item, locale)]));
+    return value;
+  };
+  return { ...campaign, copy: Object.fromEntries(Object.entries(campaign.copy).map(([locale, copy]) => [locale, show(copy, locale)])) };
+}
 
 // The newest verified receipt for each game.
 function latestReceipts(campaign) {
@@ -93,7 +106,7 @@ function publicLegacy(campaign) {
 // Newest first. Drafts and cancelled campaigns are never published.
 function buildPublicData(campaigns, games) {
   return campaigns.filter(campaign => campaign.status === 'approved')
-    .map(campaign => (campaign.kind === 'legacy' ? publicLegacy(campaign) : publicHoliday(withAllLocales(campaign, { games }))))
+    .map(campaign => (campaign.kind === 'legacy' ? publicLegacy(campaign) : publicHoliday(withShownNames(withAllLocales(campaign, { games }), games))))
     .sort((a, b) => toMs(b.startsAt || b.claimEndsAt) - toMs(a.startsAt || a.claimEndsAt));
 }
 
@@ -160,7 +173,7 @@ function devlog(campaign, entry, game) {
 
 // One Markdown file per campaign with every outward-facing text, ready to paste.
 function promoMarkdown(approved, games) {
-  const campaign = withAllLocales(approved, { games });
+  const campaign = withShownNames(withAllLocales(approved, { games }), games);
   const gameOf = entry => games.games.find(game => game.id === entry.gameId);
   const localeNames = { 'zh-TW': '繁體中文', 'zh-CN': '简体中文', en: 'English', ja: '日本語', ko: '한국어',
     th: 'ไทย', vi: 'Tiếng Việt', id: 'Bahasa Indonesia', ms: 'Bahasa Melayu', es: 'Español', fr: 'Français', de: 'Deutsch',
