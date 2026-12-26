@@ -7,6 +7,8 @@ h2 { margin: 26px 0 8px; font-size: 24px; line-height: 1.4; color: var(--teal-d)
 .card > h2:first-child { margin-top: 0; }
 h3 { margin: 18px 0 6px; font-size: 18px; }
 .version { margin: 0; color: var(--coral); font-weight: 700; }
+/* 日期不斷行；阿拉伯文由右到左，日期要隔開，不然 2026-12-26 會倒成 26-12-2026 */
+.version [data-rule] { white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
 .unofficial { color: var(--sub); }
 ul, ol { margin: 8px 0; padding-left: 24px; }
 li { margin: 8px 0; }

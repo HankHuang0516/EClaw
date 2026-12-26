@@ -1,6 +1,7 @@
 // 看板 #963 Muse 共好圈規章正本公開頁回歸測試。
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const pub = path.join(__dirname, '..', '..', 'public', 'AiHankApps');
 const rulesDir = path.join(pub, 'coop-leaderboard', 'rules');
@@ -11,6 +12,19 @@ const portfolio = fs.readFileSync(path.join(pub, 'index.html'), 'utf8');
 const catalog = fs.readFileSync(path.join(pub, 'app-catalog.json'), 'utf8');
 const rulesJs = fs.readFileSync(path.join(rulesDir, 'rules.js'), 'utf8');
 
+// 規章每次改內容都要升版本。最後一列是現在這一版：版本、更新日期、內容指紋。
+// 指紋對不上時：升 rules-config.js 的 version 和 updatedAt、同步 rules/index.html 和 14 份字典的版本那一行，再在這裡加一列；不要改舊的那一列。
+const EDITIONS = [
+  ['v19', '2026-12-26', 'f8ce76cecc0822b9']
+];
+// 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
+function fingerprint(page, cfg) {
+  const { version, updatedAt, ...numbers } = cfg;
+  const words = page.slice(page.indexOf('<main'), page.indexOf('</main>')).replace(/<p class="version">.*?<\/p>/s, '')
+    .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return crypto.createHash('sha256').update(words + JSON.stringify(numbers)).digest('hex').slice(0, 16);
+}
+
 function loadConfig(src) {
   const sandbox = {};
   // eslint-disable-next-line no-new-func
@@ -19,6 +33,28 @@ function loadConfig(src) {
 }
 
 describe('coop rules 963', () => {
+  test('規章內容改了就要升版本；每種語言寫的版本和日期都跟設定一樣', () => {
+    const cfg = loadConfig(configSrc);
+    expect([cfg.version, cfg.updatedAt, fingerprint(html, cfg)]).toEqual(EDITIONS[EDITIONS.length - 1]);
+    expect(new Set(EDITIONS.map(([version]) => version)).size).toBe(EDITIONS.length);
+    // 量法本身：改一個字、改一個數字會變；只改版本那一行、只換排版不會變
+    expect(fingerprint(html.replace('不上排行榜', '會上排行榜'), cfg)).not.toBe(fingerprint(html, cfg));
+    expect(fingerprint(html, { ...cfg, postCost: 11 })).not.toBe(fingerprint(html, cfg));
+    expect(fingerprint(html.replace(`>${cfg.version}<`, '>v99<').replace(/\n +/g, '\n'), { ...cfg, version: 'v99' })).toBe(fingerprint(html, cfg));
+
+    const line = html.match(/<p class="version">(.*?)<\/p>/)[1];
+    const dir = path.join(pub, 'coop-leaderboard', 'i18n'), files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+    expect(files).toHaveLength(14);
+    for (const file of files) {
+      const sandbox = {};
+      // eslint-disable-next-line no-new-func
+      new Function('window', fs.readFileSync(path.join(dir, file), 'utf8'))(sandbox);
+      const [dict] = Object.values(sandbox.COOP_I18N_DICT), text = dict[line];
+      expect([file, typeof text]).toEqual([file, 'string']);
+      expect([file, text.includes(`>${cfg.version}<`), text.includes(`>${cfg.updatedAt}<`)]).toEqual([file, true, true]);
+    }
+  });
+
   test('five numbers and points are config values', () => {
     const cfg = loadConfig(configSrc);
     expect(cfg).toMatchObject({
@@ -174,7 +210,6 @@ describe('coop rules 963', () => {
       expect(text).toContain('我們不會要你的密碼、驗證碼或付款');
       expect(text).not.toMatch(/管理的人會(先)?私訊|只會由[^。]*傳給粉專。|先在作品底下留言，再私訊/);
     }
-    expect(loadConfig(configSrc).version).toBe('v18');
   });
 
   // v18（12/25）需求方：「我們的目的是互相幫自己的文章留言衝人氣」「清楚明確定義 muse遇到這種文章分享文的核准條件是甚麼」
