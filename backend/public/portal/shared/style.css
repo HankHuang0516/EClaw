@@ -1900,8 +1900,8 @@ a:hover { text-decoration: underline; }
     scale: -1 1; /* not transform: on phones some of these are turned to point down */
 }
 
-/* Code, links between IDs, timelines and the org chart read from left to right in every language. */
-[dir="rtl"] :is(pre, code, kbd, samp, .rc-route, .entity-xp-text, #autoTimeline, .org-tree) {
+/* Code, email addresses, links between IDs, timelines and the org chart read from left to right in every language. */
+[dir="rtl"] :is(pre, code, kbd, samp, .rc-route, .entity-xp-text, #autoTimeline, .org-tree, .nav-user .email) {
     direction: ltr;
     unicode-bidi: isolate;
 }
