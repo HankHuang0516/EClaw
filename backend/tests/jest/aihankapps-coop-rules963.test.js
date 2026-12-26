@@ -18,7 +18,8 @@ const rulesJs = fs.readFileSync(path.join(rulesDir, 'rules.js'), 'utf8');
 const EDITIONS = [
   ['v19', '2026-12-26', '1d8197fb17e47938'],
   ['v20', '2026-12-26', '83e3425074f0c3fb'],
-  ['v21', '2026-12-26', '5ce7c1ef24c331af']
+  ['v21', '2026-12-26', '5ce7c1ef24c331af'],
+  ['v22', '2026-12-26', '93b1117c7da84c33']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -175,16 +176,30 @@ describe('coop rules 963', () => {
     expect(html).toContain('href="../"');
   });
 
+  // 12/26 需求方：公開頁不說明主辦人的訊息是誰寫、誰送的；入口、規章和 14 份翻譯都不可以再出現
+  test('no page or translation says who writes the organizer\'s messages', () => {
+    const dir = path.join(__dirname, '../../public/AiHankApps/coop-leaderboard');
+    const files = ['index.html', 'rules/index.html', ...fs.readdirSync(path.join(dir, 'i18n')).filter((f) => f.endsWith('.js')).map((f) => `i18n/${f}`)];
+    expect(files).toHaveLength(16);
+    const banned = ['主辦人的 AI 助理', '代寫代發', '主辦人不會每一則先看', '是 AI 寫的嗎', '主办人的 AI 助理', '代写代发', '是 AI 写的吗',
+      "organizer's AI assistant", 'written and sent by muse', 'message written by AI', '主催者のAIアシスタント', '代筆・代送', '주최자의 AI 비서', '대신 쓰고 대신 보낸다',
+      'ผู้ช่วย AI muse ของผู้จัด', 'เขียนแทนและโพสต์แทน', 'trợ lý AI muse của người tổ chức', 'viết thay đăng thay', 'asisten AI penyelenggara', 'pembantu AI penganjur',
+      'el asistente de IA del organizador', "l'assistant IA de l'organisateur", 'KI-Assistent muse des Organisators', 'o assistente de IA do organizador', 'आयोजक का AI सहायक', 'مساعد الذكاء الاصطناعي للمنظّم'];
+    for (const file of files) {
+      const text = fs.readFileSync(path.join(dir, file), 'utf8');
+      expect([file, banned.filter((phrase) => text.includes(phrase))]).toEqual([file, []]);
+    }
+  });
+
   // 12/25 需求方：擴到 IG、可以私訊邀請 → 規章要寫清楚我們怎麼邀請人、邀請名冊記什麼
-  test('v15: how we invite, who wrote the message, and what the invite list keeps', () => {
+  test('v15: how we invite, and what the invite list keeps', () => {
     const part = (from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
     const invite = part('<h2>我們怎麼邀請人</h2>', '</section>');
-    for (const phrase of ['先留言或直接私訊都可以', '都是主辦人的 AI 助理 muse 照主辦人訂好的做法做的', '主辦人不會每一則先看',
-      '訊息裡會寫明是 muse 代寫代發', '同一個帳號只邀請一次', '你說不要，我們就不再聯絡', '我們不會要你的密碼、驗證碼或付款']) {
+    for (const phrase of ['先留言或直接私訊都可以', '同一個帳號只邀請一次', '你說不要，我們就不再聯絡', '我們不會要你的密碼、驗證碼或付款']) {
       expect(invite).toContain(phrase);
     }
-    // 只寫「代發」會讓人以為字是本人寫的；保證不了的也不寫
-    expect(invite).not.toMatch(/muse 代發|一個人只邀請一次|幫我打的|照我的意思/);
+    // 12/26 需求方：公開頁不說明主辦人的訊息是誰寫、誰送的（兩種說法都不寫）；保證不了的也不寫
+    expect(invite).not.toMatch(/muse|AI|代寫|代發|本人寫|親自|一個人只邀請一次|幫我打的|照我的意思/);
     const privacy = part('id="privacy"', '</section>');
     expect(privacy).toContain('邀請名冊：我們主動邀請過的公開帳號，會記下平台、帳號名稱、作品類型、大約的追蹤數、邀請日期、我們傳給你的訊息和你的回覆');
     expect(privacy).toContain('不公開，也不會拿去推銷別的東西');
