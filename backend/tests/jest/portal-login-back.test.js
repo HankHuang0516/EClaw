@@ -44,3 +44,12 @@ test('the guide\'s part about finding and selling things uses Chinese punctuatio
     for (const lang of ['zh', 'zh-CN']) for (const [k, v] of Object.entries(TRANSLATIONS[lang])) if (k.startsWith('info_wishlist_promo_')) texts.push(v);
     expect(texts.filter(t => /[,:;?!]/.test(t))).toEqual([]);
 });
+
+test('Back to a taller guide panel restores the place the visitor left (#1192)', () => {
+    // Panels swap the page height, so the browser's own restoration can
+    // clamp to the shorter panel's maximum (1280 wide: 1315 came back 423).
+    const info = fs.readFileSync(path.join(PUB, 'portal/shared/info.js'), 'utf8');
+    expect(info).toMatch(/infoScrollPlaces\.set\(location\.hash, window\.scrollY\)/);
+    expect(info).toMatch(/addEventListener\('popstate'/);
+    expect(info).toMatch(/restoreInfoPlace\(\)/);
+});

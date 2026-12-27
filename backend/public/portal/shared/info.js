@@ -171,6 +171,20 @@ window.addEventListener('DOMContentLoaded', async () => {
     // On opening the page the browser decides the place: the top, or on Back where the visitor was.
     handleHash(true);
     window.addEventListener('hashchange', () => handleHash());
+    // Switching panels changes the page height, so on Back the browser can
+    // clamp its own scroll restoration to the shorter panel's maximum
+    // before the taller panel is shown again (1280 wide: the features list
+    // came back at 423 instead of 1315, the clicked card off screen).
+    // Remember each hash's place and put it back after the panel switch.
+    window.addEventListener('scroll', () => {
+        if (!infoRestoringPlace) infoScrollPlaces.set(location.hash, window.scrollY);
+    }, { passive: true });
+    document.addEventListener('click', (event) => {
+        if (event.target.closest('a[href^="#"]')) {
+            infoScrollPlaces.set(location.hash, window.scrollY);
+        }
+    }, true);
+    window.addEventListener('popstate', () => { infoRestoringPlace = true; });
 });
 
 function buildInfoTabPicker(forceRebuild = false) {
@@ -351,6 +365,9 @@ function isInfoTabHidden(target) {
     return !!(tab && tab.hidden && !tab.classList.contains('info-tab-flagged'));
 }
 
+const infoScrollPlaces = new Map();
+let infoRestoringPlace = false;
+
 function handleHash(keepPlace = false) {
     const hash = location.hash.replace('#', '');
     if (!hash) return;
@@ -365,13 +382,24 @@ function handleHash(keepPlace = false) {
         document.querySelectorAll('.info-panel').forEach(p => p.classList.toggle('active', p === panel));
         updateInfoTabState(tabName);
         if (window._navigateToGuide) window._navigateToGuide(topic[2]);
+        restoreInfoPlace();
         return;
     }
     const validTabs = ['quickstart', 'guide', 'advanced', 'channel-plugins', 'faq', 'release-notes', 'boundaries', 'channel-repair', 'point-edit-demo'];
     // A hidden tab has no way back in, so old links to it open the default tab.
     if (validTabs.includes(hash) && !isInfoTabHidden(hash)) {
-        switchInfoTab(hash, keepPlace);
+        switchInfoTab(hash, keepPlace || infoRestoringPlace);
+        restoreInfoPlace();
     }
+}
+
+// Back/Forward only: a fresh link click keeps the browser's own behaviour.
+function restoreInfoPlace() {
+    if (!infoRestoringPlace) return;
+    infoRestoringPlace = false;
+    const place = infoScrollPlaces.get(location.hash);
+    if (typeof place !== 'number') return;
+    requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, place)));
 }
 
 function toggleFaq(el) {
