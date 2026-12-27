@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('fs');
+const path = require('path');
 const { TEXT, POLICY_URL, notice, choiceIn, detectLang, langOf } = require('../../dream-buddy-muse-notice');
 
 test('繁體中文的說明就是定案的四句', () => {
@@ -43,4 +45,12 @@ test('最新一則看不出來就看前幾則，都看不出來用繁體中文',
     expect(langOf(['🙂', 'I dreamed of the sea', '我夢到海'])).toBe('en');
     expect(langOf(['🙂', '...'])).toBe('zh-Hant');
     expect(langOf([])).toBe('zh-Hant');
+});
+
+test('隱私權政策 8 種語言寫的三個詞，就是伺服器認得的那三個', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../../public/privacy-policy.html'), 'utf8');
+    const sections = [...html.matchAll(/<h2>7\.[^<]*Dream Buddy[^<]*<\/h2>\s*<p>([^]*?)<\/p>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
+    ['zh-Hant', 'zh-CN', 'en', 'ja', 'ko', 'vi', 'th', 'id'].forEach((lang, i) => {
+        for (const key of ['no', 'muse', 'minimax']) expect(sections[i]).toMatch(new RegExp('["「“]' + TEXT[lang][key] + '["」”]'));
+    });
 });
