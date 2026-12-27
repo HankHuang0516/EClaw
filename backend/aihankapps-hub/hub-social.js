@@ -215,11 +215,62 @@
     }
     return list.sort((a, z) => (a.since || 0) - (z.since || 0));
   }
-  function waitRow(w, now) {
+  // ---- 有人在等：點一列在原畫面跳視窗（#1231），不再連到整張密密麻麻的卡 ----
+  let waitDialog = null, waitPushed = false, waitScroll = 0, waitOpener = null;
+  function nextReplyText(f, w, now) {
+    if (w.needsHank) return '等你點頭';
+    const r = relayNow(f.relay, now);
+    if (r.next) return hm(r.next.at) + '，' + r.next.who;
+    return '明天 ' + f.relay.from + '，' + f.relay.crew[0];
+  }
+  function closeWait(fromPop) {
+    if (!waitDialog || !waitDialog.open) return;
+    waitDialog.close();
+    if (waitPushed && !fromPop) { waitPushed = false; history.back(); }
+    waitPushed = false;
+    window.scrollTo(0, waitScroll);
+    if (waitOpener && waitOpener.focus) waitOpener.focus({ preventScroll: true });
+  }
+  function openWait(f, w, now, opener) {
+    if (!waitDialog) {
+      waitDialog = h('dialog', 'so-wait-dialog');
+      waitDialog.setAttribute('aria-label', '有人在等');
+      waitDialog.addEventListener('click', e => { if (e.target === waitDialog) closeWait(false); });
+      waitDialog.addEventListener('cancel', e => { e.preventDefault(); closeWait(false); });
+      window.addEventListener('popstate', () => { if (waitDialog.open) closeWait(true); });
+      document.body.append(waitDialog);
+    }
+    const [icon, label] = KIND[w.kind];
+    const close = h('button', 'so-wait-close', '關閉'); close.type = 'button';
+    close.addEventListener('click', () => closeWait(false));
+    const talk = (w.talk || []).length
+      ? h('div', 'so-talk', w.talk.map(t => h('div', 'so-bubble is-' + t.side, h('p', '', t.text), h('small', '', (t.side === 'us' ? '我們' : '對方') + '・' + when(t.at, now)))))
+      : h('p', 'so-dim', '這則沒有記下對話');
+    const nextKids = [h('b', '', nextReplyText(f, w, now))];
+    if (w.needsHank) { const a = link('#alerts', '去警示頁決定'); a.className = 'so-wait-alert'; a.addEventListener('click', () => closeWait(true)); nextKids.push(a); }
+    const raw = link('#tasks-' + w.card, '看原始紀錄'); raw.className = 'so-wait-raw';
+    // 要去別頁：只關視窗，不退回上一步（退回會跟換頁搶，把人帶回原地）
+    raw.addEventListener('click', () => closeWait(true));
+    waitDialog.replaceChildren(
+      h('div', 'so-wait-head', badge(w.platform), h('span', 'so-w-t', h('b', '', w.who), h('small', '', svg(icon), label + (w.since ? '・等了 ' + span(now - w.since) : ''))), close),
+      h('section', 'so-wait-sec', h('h4', '', '對話'), talk),
+      h('section', 'so-wait-sec', h('h4', '', '為什麼這樣處理'), h('p', '', w.why || '對方在等我們回覆，下一棒接手回。'),
+        w.overdue ? h('p', 'so-overdue is-' + w.overdue, w.overdue >= 2 ? '已等超過 2 小時：值班要發警示通知 Mac 協助。' : '已等超過 1 小時：值班要介入調查、協助回覆或判定結案。') : null),
+      h('section', 'so-wait-sec', h('h4', '', '下次什麼時候回'), h('p', 'so-wait-next', nextKids)),
+      h('p', 'so-wait-foot', raw));
+    waitOpener = opener; waitScroll = window.scrollY;
+    if (!waitDialog.open) waitDialog.showModal();
+    history.pushState({ ...(history.state || {}), soWait: true }, '');
+    waitPushed = true;
+    close.focus({ preventScroll: true });
+  }
+  function waitRow(f, w, now) {
     const [icon, label] = KIND[w.kind], late = w.since && now - w.since > 30 * MIN;
-    const row = link('#tasks-' + w.card, badge(w.platform), h('span', 'so-w-t', h('b', '', w.who), h('small', '', svg(icon), label + (w.working ? '・處理中' : '') + (w.next ? '・下一步 ' + w.next : ''))),
+    const row = h('button', 'so-w' + (w.overdue ? ' is-overdue-' + w.overdue : ''), badge(w.platform), h('span', 'so-w-t', h('b', '', w.who), h('small', '', svg(icon), label + (w.working ? '・處理中' : '') + (w.next ? '・下一步 ' + w.next : '') + (w.overdue >= 2 ? '・逾 2 小時' : w.overdue ? '・逾 1 小時' : ''))),
       h('strong', late ? 'is-bad' : 'is-warn', w.since ? span(now - w.since) : '時間沒有紀錄'));
-    row.className = 'so-w'; return row;
+    row.type = 'button';
+    row.addEventListener('click', () => openWait(f, w, Date.now(), row));
+    return row;
   }
   function tile(icon, name, big, small, foot, href, tone, to) {
     const node = h(href ? 'a' : 'button', 'so-tile' + (tone ? ' is-' + tone : ''), h('span', 'so-tile-h', svg(icon), h('b', '', name)), h('span', 'so-big', big), small ? h('small', '', small) : null, foot ? h('small', 'so-foot', foot) : null);
@@ -239,7 +290,7 @@
     const hero = h('section', 'so-card so-hero ' + (wait.length ? 'is-bad' : 'is-ok'), h('h3', '', svg(wait.length ? 'wait' : 'ok'), wait.length ? h('span', '', h('strong', '', String(wait.length)), ' 位在等我們') : h('span', '', '現在沒有人在等')),
       wait.length ? h('p', 'so-sub', oldest ? '等最久 ' + span(now - oldest.since) : '') : h('p', 'so-sub', look ? look.by + ' ' + hm(look.at) + ' 看過申請和待審' : '接力還沒寫到申請和待審，照看板留言是 0'));
     if (!wait.length) hero.append(h('div', 'so-zero', ['join', 'post', 'reply', 'feedback'].map(k => h('span', '', svg(KIND[k][0]), h('b', '', k === 'feedback' && !coop ? '－' : '0'), h('small', '', { join: '申請', post: '待審', reply: '回我們', feedback: '回饋' }[k])))));
-    for (const w of wait.slice(0, 6)) hero.append(waitRow(w, now));
+    for (const w of wait.slice(0, 6)) hero.append(waitRow(f, w, now));
     if (wait.length > 6) hero.append(h('p', 'so-sub', '還有 ' + (wait.length - 6) + ' 位'));
     const relayBox = h('section', 'so-card', h('h3', '', svg('relay'), h('span', '', '15 分鐘接力'), (() => { const a = link('#agents', '看每一棒'); a.className = 'so-more'; a.addEventListener('click', () => { window.HubSocial.goTo = 'relay'; }); return a; })()), relayNode(f.relay, now, true));
     top.append(hero, relayBox);

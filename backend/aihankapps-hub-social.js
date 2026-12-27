@@ -57,7 +57,26 @@ function relayLine(line, event) {
 
 // ---- 有人在等 --------------------------------------------------------------------------------------------
 const DONE = { join: /已放行|已拒絕|誤報|已撤回|沒有待審核的成員/, post: /已核可|已退回|[｜|]\s*(退回|核可)|已刊出|誤報/ };
+// #1231：收尾類的話都算不用等；對話原句只取「」裡的，不把帳號名放進 talk
+const NO_WAIT = /收尾|勿重回|不用回|誤報/;
+const quotesOf = s => [...String(s || '').matchAll(/「([^」]{1,500})」/g)].map(m => m[1].trim()).filter(Boolean);
+function talkOf(body, event, since, doneAt) {
+    const talk = [];
+    for (const text of quotesOf(body)) {
+        // 「已回 16:22「…」」是我們回的；其餘是對方說的
+        const ours = doneAt && new RegExp('已回\\s*\\d{1,2}:\\d{2}\\s*「' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '」').test(body);
+        talk.push({ side: ours ? 'us' : 'them', at: ours ? doneAt : since || event.at, text });
+    }
+    return talk;
+}
 function waitingLine(line, event) {
+    // 【可以回】平台｜人：Hank 點頭了，【被問】那件結掉（#1231）
+    const ok = /^【可以回】\s*(.*)$/.exec(line);
+    if (ok) {
+        const fields = ok[1].split(/[｜|]/).map(x => x.trim());
+        const platform = platformOf(fields[0]), who = clean(fields[1], 60);
+        return platform && who ? { kind: 'asked', key: 'asked:' + platform + ':' + who, who, platform, since: event.at, done: true, doneAt: event.at, working: false, next: null, talk: [] } : null;
+    }
     const m = /^【(入社申請|待審貼文|有人回|被問)】\s*(.*)$/.exec(line);
     if (!m) return null;
     const body = m[2], fields = body.split(/[｜|]/).map(x => x.trim());
@@ -69,15 +88,25 @@ function waitingLine(line, event) {
         // 說明規則的句子沒有代號也沒有時間，不是有人在等
         if (!code && !(since && /有.{0,6}(申請|貼文)|送審|進來/.test(body))) return null;
         return { kind, key: kind + ':' + (code ? code[1] : 'hm' + since), who: code ? (kind === 'join' ? '申請者 ' : '貼文 ') + code[1] : (kind === 'join' ? '新申請' : '新貼文'),
-            platform: '臉書', since: since || event.at, done: DONE[kind].test(body), working: /處理中|現在去看|開始審/.test(body), next: (/下一步\s*(\d{1,2}:\d{2})/.exec(body) || [])[1] || null };
+            platform: '臉書', since: since || event.at, done: DONE[kind].test(body), working: /處理中|現在去看|開始審/.test(body), next: (/下一步\s*(\d{1,2}:\d{2})/.exec(body) || [])[1] || null,
+            talk: [], why: kind === 'join' ? '新申請等審核，放行後才能加入。' : '新貼文等審核，核可後才會刊出。' };
     }
     if (fields.length < 3) return null;
     const platform = platformOf(fields[0]), who = clean(fields[1], 60);
     if (!platform || !who || /^(對方)?帳號$/.test(who) || !/^muse-\d+$/.test(event.actor)) return null; // Mac、值班寫的是格式說明
-    if (m[1] === '被問') return { kind: 'asked', key: 'asked:' + platform + ':' + who, who, platform, since: event.at, done: /已處理|已回|已批准/.test(fields.slice(2).join('｜')), working: false, next: null };
-    const rest = fields.slice(3).join('｜');
-    return { kind: 'reply', key: 'reply:' + platform + ':' + who + ':' + (clockOf(fields[2], event.at) || ''), who, platform, since: clockOf(fields[2], event.at) || event.at,
-        done: /已回\s*\d{1,2}:\d{2}|不用回|誤報/.test(rest), doneAt: /已回/.test(rest) ? clockOf(rest, event.at) : null, working: false, next: (/下一步\s*(\d{1,2}:\d{2})/.exec(rest) || [])[1] || null };
+    const restAll = fields.slice(2).join('｜');
+    if (m[1] === '被問') {
+        const since = clockOf(fields[2], event.at) || event.at;
+        return { kind: 'asked', key: 'asked:' + platform + ':' + who, who, platform, since,
+            done: /已處理|已回|已批准|可以回/.test(restAll) || NO_WAIT.test(restAll), doneAt: /已回/.test(restAll) ? clockOf(restAll, event.at) : null,
+            working: false, next: null, needsHank: true, why: '他問是不是本人，照規定先停，等你決定。', talk: talkOf(body, event, since, null) };
+    }
+    const rest = fields.slice(3).join('｜'), since = clockOf(fields[2], event.at) || event.at;
+    const doneAt = /已回\s*\d{1,2}:\d{2}/.test(rest) ? clockOf(rest.slice(rest.search(/已回/)), event.at) : null;
+    // #1231：同一件用「平台＋人」認，不用幾點——15:59 寫有人回、16:01 寫已回是同一件
+    return { kind: 'reply', key: 'reply:' + platform + ':' + who, who, platform, since,
+        done: NO_WAIT.test(rest) || (doneAt !== null && doneAt >= since), doneAt, working: false,
+        next: (/下一步\s*(\d{1,2}:\d{2})/.exec(rest) || [])[1] || null, talk: talkOf(body, event, since, doneAt) };
 }
 
 // ---- 今天做了多少／上限多少 -------------------------------------------------------------------------------
@@ -114,8 +143,28 @@ function read(events, now) {
             }
             const w = waitingLine(line, event);
             if (w) {
-                if (w.none) cleared[w.kind] = event.at;
-                else people.set(w.key, { ...people.get(w.key), ...w, since: Math.min(w.since, (people.get(w.key) || w).since), seenAt: event.at, card: event.card, by: event.actor });
+                if (w.none) { cleared[w.kind] = event.at; continue; }
+                // #1231：換了代號但原句相同（同平台）算同一人，併到先出現的那件
+                let key = w.key;
+                const quote = (w.talk || []).find(t => t.side === 'them');
+                if (quote && !people.has(key)) {
+                    const same = [...people.values()].find(p => p.platform === w.platform && (p.talk || []).some(t => t.side === 'them' && t.text === quote.text));
+                    if (same) key = same.key;
+                }
+                const old = people.get(key);
+                const talk = [...((old || {}).talk || []), ...(w.talk || [])]
+                    .filter((t, i, all) => all.findIndex(x => x.side === t.side && x.at === t.at && x.text === t.text) === i)
+                    .sort((a, z) => a.at - z.at);
+                // 之後已回（時間不早於提問）就全部結掉；新的提問比已回晚，又重新在等
+                const doneAt = Math.max((old || {}).doneAt || 0, w.doneAt || 0) || null;
+                const since = w.done ? Math.min(w.since, (old || w).since) : w.since;
+                const done = NO_WAIT.test(line) || (doneAt !== null && doneAt >= since && w.done) || (w.done && !doneAt);
+                people.set(key, { ...old, ...w, key, who: (old || w).who, since: done ? Math.min(since, (old || w).since) : since, done, doneAt, talk, seenAt: event.at, card: event.card, by: event.actor });
+                // 【被問】那個人之後寫了已回，那件也結掉
+                if (w.kind === 'reply' && done) {
+                    const asked = people.get('asked:' + w.platform + ':' + w.who);
+                    if (asked && (!doneAt || doneAt >= asked.since)) people.set(asked.key, { ...asked, done: true, doneAt });
+                }
                 continue;
             }
             if (event.card === CARDS.outreach) counts(line, event, event.at >= today ? done : caps);
@@ -139,10 +188,41 @@ function read(events, now) {
         const same = [...people.values()].filter(x => x.kind === 'reply' && x.platform === p.platform && x.done && x.doneAt >= today).length;
         if (!replied[p.platform] || replied[p.platform].n < same) replied[p.platform] = { n: same, at: p.seenAt, card: p.card };
     }
+    const hmOf = t => { const d = new Date(t + TZ); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
+    const whyOf = p => {
+        if (p.why) return p.why;
+        const last = (p.talk || [])[(p.talk || []).length - 1];
+        if (last && last.side === 'us') return hmOf(last.at) + ' 已經回了，等他下一句。';
+        return p.working ? '正在處理中，處理完會回覆。' : '對方在等我們回覆，下一棒接手回。';
+    };
     const waiting = [...people.values()].filter(p => !p.done && !(cleared[p.kind] > p.seenAt)).sort((a, z) => a.since - z.since)
-        .map(({ kind, who, platform, since, working, next, card, by, seenAt }) => ({ kind, who, platform, since, working, next, card, by, seenAt }));
+        .map(p => ({ kind: p.kind, who: p.who, platform: p.platform, since: p.since, working: p.working, next: p.next, card: p.card, by: p.by, seenAt: p.seenAt,
+            talk: p.talk || [], why: whyOf(p), overdue: overdueOf({ ...p, talk: p.talk || [] }, now), ...(p.needsHank ? { needsHank: true } : {}) }));
     const work = kind => Object.fromEntries(PLATFORMS.filter(p => done[kind + ':' + p] || caps[kind + ':' + p]).map(p => [p, done[kind + ':' + p] || { n: null, cap: caps[kind + ':' + p].cap }]));
-    return { day: today, lastId, relay: { ...RELAY, batons }, waiting, today: { patrol: work('patrol'), dm: work('dm'), posts, replied }, welfare: heart };
+    return { day: today, lastId, relay: { ...RELAY, batons }, waiting, overdueNotices: overdueNotices(waiting, now), today: { patrol: work('patrol'), dm: work('dm'), posts, replied }, welfare: heart };
+}
+
+// Hank #576（#1231）：等我們回覆超過 1 小時通知值班介入、超過 2 小時值班發警示通知 Mac。
+// 這裡只做判定與去重清單（overdueNotices）；實際通知由值班巡檢讀這份清單處置，本模組沒有排程器可自行發送。
+function overdueOf(p, now) {
+    if (!p || !p.since) return 0;
+    const talk = p.talk || [], last = talk[talk.length - 1];
+    if (last && last.side === 'us') return 0; // 等他回，不觸發
+    const waited = now - p.since;
+    return waited > 2 * HOUR ? 2 : waited > HOUR ? 1 : 0;
+}
+function overdueNotices(waiting, now) {
+    const seen = new Set(), out = [];
+    for (const p of waiting || []) {
+        const level = overdueOf(p, now);
+        if (!level) continue;
+        const key = level + ':' + p.platform + ':' + p.who + ':' + p.since; // 同一人同一門檻只通知一次；結案後新的一件 since 不同會重置
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ key, level, who: p.who, platform: p.platform, since: p.since, waitedMinutes: Math.floor((now - p.since) / MIN),
+            why: p.why || '對方在等我們回覆。', did: p.working ? '處理中' : '已記錄在總表，等下一棒回覆', card: p.card });
+    }
+    return out;
 }
 
 const cache = new WeakMap();
@@ -163,4 +243,4 @@ async function load(pool, now, listing = async () => null) {
     return { body, tag: '"' + crypto.createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"' };
 }
 
-module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, waitingLine, clockOf };
+module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, waitingLine, clockOf, overdueOf, overdueNotices };
