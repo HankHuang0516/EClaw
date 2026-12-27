@@ -201,12 +201,20 @@ function prUrlRepo(url) {
     const match = /^https:\/\/github\.com\/([a-z\d_.-]+\/[a-z\d_.-]+)\/pull\/[1-9]\d*$/i.exec(url || '');
     return match ? match[1] : null;
 }
+// 12/27 escalate-5961: a card created with a bare repo name (「repo：wishlist-app」) kept it as is, so every PR was refused 400
+// pr_repo_mismatch and nobody could edit the field. A bare name means the portfolio owner's repo: stored in full on
+// creation, and read the same way for cards that already have it.
+const PORTFOLIO_OWNER = 'HankHuang0516';
+function fullRepo(repo) {
+    const value = String(repo || '').trim();
+    return /^[a-z\d_.-]+$/i.test(value) ? PORTFOLIO_OWNER + '/' + value : value || null;
+}
 // 12/18 escalate-1158: a kids-app card (repo chinesewords-web) also needs its EClaw PR (sitemap, deploy folder);
 // attaching it was refused 400 pr_repo_mismatch, so the console's title autolink kept failing and the patrol kept
 // listing it. A PR from another repo of the same owner is part of the same work; another owner is still a mistake.
 function prRepoAllowed(prUrl, taskRepo) {
-    if (!taskRepo) return true;
-    const pr = String(prUrlRepo(prUrl) || '').toLowerCase(), want = String(taskRepo).trim().toLowerCase();
+    if (!fullRepo(taskRepo)) return true;
+    const pr = String(prUrlRepo(prUrl) || '').toLowerCase(), want = fullRepo(taskRepo).toLowerCase();
     return pr === want || (pr.split('/')[0] !== '' && pr.split('/')[0] === want.split('/')[0]);
 }
 // #62 roles: explicit coder/reviewer fields win; otherwise the requirements first line may say
@@ -288,7 +296,7 @@ function newTask(actor, body, holder = null) {
         requirements,
         acceptance: safeText(body.acceptance, { required: true }),
         kind: body.kind, priority,
-        repo: safeText(body.repo, { max: 300 }),
+        repo: fullRepo(safeText(body.repo, { max: 300 })),
         coder: coder || null, reviewer: reviewer || null,
         assignAnyway: assignReason(body.assignAnyway),
     };
