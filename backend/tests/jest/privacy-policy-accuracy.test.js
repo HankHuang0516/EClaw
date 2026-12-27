@@ -53,3 +53,17 @@ test.each(folders)('Android, %s', folder => {
     for (const line of lines.slice(0, -1)) expect(line).toMatch(/\\n$/);
     expect(text).not.toContain('&lt;');
 });
+
+test('the full text in the web settings, all 15 languages', () => {
+    const texts = [...read('backend/public/shared/i18n.js').matchAll(/"settings_privacy_content": "((?:[^"\\]|\\.)*)"/g)].map(m => m[1]);
+    expect(texts).toHaveLength(15);
+    const words = { ...WORDS, pt: ['endereço de e-mail e senha criptografada', 'nome de exibição e a foto do perfil', 'Fotos na conversa'] };
+    for (const [lang, [account, signIn, photos]] of Object.entries(words)) {
+        const text = texts.filter(item => item.includes(account));
+        expect(`${lang} ${text.length}`).toBe(`${lang} 1`);
+        const lines = text[0].split('<br>').filter(line => line.startsWith('- '));
+        expect(lines).toHaveLength(10);
+        expect(lines[1]).toContain(signIn);
+        expect(lines[9]).toContain(photos);
+    }
+});
