@@ -1,11 +1,11 @@
 /* 看板 #949 共好圈管理總表：黑體、手機每筆一張卡不橫捲、按鈕 >=56px */
-.coop-admin { font-family: "Noto Sans TC", sans-serif; max-width: 1100px; margin: 0 auto; padding: 16px; }
+.coop-admin { --surface: var(--panel, #fff); font-family: "Noto Sans TC", sans-serif; max-width: 1100px; margin: 0 auto; padding: 16px; }
 .coop-summary { display: flex; flex-wrap: wrap; gap: 12px 20px; padding: 14px 16px; border: 1px solid var(--line, #ddd); border-radius: 12px; margin: 12px 0; }
 .coop-ok { font-weight: 700; }
 .coop-row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; width: 100%; min-height: 56px; text-align: left; padding: 10px 14px; margin: 0; border: 1px solid var(--line, #ddd); border-radius: 10px; background: var(--surface, #fff); color: inherit; cursor: pointer; font: inherit; }
 .coop-attn { border-left: 5px solid #d97706; }
 .coop-name { font-weight: 700; }
-.coop-reason { color: #b45309; font-weight: 700; }
+.coop-reason { color: var(--warn-ink, #b45309); font-weight: 700; }
 .coop-toggle { display: block; min-height: 56px; width: 100%; margin: 0 0 12px; border: 1px dashed var(--line, #ccc); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
 .coop-admin h3 { margin: 24px 0 12px; }
 /* 卡片之間 12px，標題上方 24px */
@@ -18,9 +18,9 @@
   .coop-row, .coop-card { flex-direction: column; align-items: flex-start; }
 }
 .coop-role { opacity: .75; margin: 2px 0 8px; }
-.coop-summary { display: block; background: #fffbeb; border-color: #f0d48a; }
-.coop-summary-title { color: #b45309; font-weight: 700; font-size: 1.1em; margin-bottom: 4px; }
-.coop-alert { color: #b91c1c; font-weight: 700; }
+.coop-summary { display: block; background: color-mix(in srgb, var(--warn, #fab219) 9%, var(--panel, #fff)); border-color: color-mix(in srgb, var(--warn, #fab219) 45%, transparent); }
+.coop-summary-title { color: var(--warn-ink, #b45309); font-weight: 700; font-size: 1.1em; margin-bottom: 4px; }
+.coop-alert { color: var(--crit-ink, #b91c1c); font-weight: 700; }
 .coop-row { flex-direction: column; align-items: flex-start; gap: 4px; }
 .coop-attn { border-color: #e5a3a3; border-left: 1px solid #e5a3a3; }
 /* 改名稱：疊在那一列右邊，原本的列和按鈕位置、大小不變 */
@@ -31,14 +31,24 @@
 .coop-rename-form { display: grid; gap: 10px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
 .coop-rename-form label { display: grid; gap: 4px; }
 .coop-rename-form input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line, #ccc); border-radius: 8px; background: var(--surface, #fff); color: inherit; font: inherit; font-size: 16px; }
-.coop-rename-msg { margin: 0; color: #b91c1c; font-weight: 700; }
+.coop-rename-msg { margin: 0; color: var(--crit-ink, #b91c1c); font-weight: 700; }
 .coop-rename-btns { display: flex; gap: 10px; }
 
 .coop-review-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; line-height: 1.6; }
 /* 停核：卡在哪一筆、怎麼解除 */
 .coop-halt { margin: 12px 0; padding: 14px 16px; border: 1px solid #e5a3a3; border-radius: 12px; }
-.coop-admin .coop-halt h3 { margin: 0 0 6px; color: #b91c1c; }
+.coop-admin .coop-halt h3 { margin: 0 0 6px; color: var(--crit-ink, #b91c1c); }
 .coop-halt p { margin: 0 0 10px; }
 .coop-unhalt { display: block; min-height: 56px; margin-top: 10px; padding: 0 16px; border: 1px solid var(--line, #ccc); border-radius: 10px; background: var(--surface, #fff); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .coop-halt .coop-rename-msg { margin: 10px 0 0; }
 .coop-toggle { padding: 0 14px; }
+/* 看板 #1205：內部檢討一類一行，全文點開 */
+.coop-review { padding: 0; }
+.coop-review summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 48px; padding: 8px 14px; cursor: pointer; }
+.coop-review summary .coop-meta { margin: 0; }
+.coop-review .is-old { color: var(--warn-ink, #b45309); opacity: 1; }
+.coop-review > div { padding: 0 14px; }
+.coop-review > div:last-child { padding-bottom: 10px; }
+.coop-reviews { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; align-items: start; }
+.coop-reviews .coop-card { margin: 0; }
+.coop-reviews [open] { grid-column: 1 / -1; }

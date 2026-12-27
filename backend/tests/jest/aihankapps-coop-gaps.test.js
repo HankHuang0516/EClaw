@@ -71,6 +71,39 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
       expect((await host()).body.duplicate).toBe(true);
       refused(await host({ reason: '別的理由' }), 409, 'source_conflict');
     });
+    describe('社團那篇重發：只更正社團連結（看板 #1205）', () => {
+      const link = n => 'https://www.facebook.com/groups/1147946308037610/posts/' + n;
+      const fix = (body, id = M1, work = 'h1') => call(id, 'POST', `/submissions/${work}/source`, body);
+      const row = async () => (await call(H, 'GET', '/submissions')).body.submissions.find(s => s.workId === 'h1');
+      beforeEach(async () => {
+        expect((await host({ sourceUrl: link(100), workUrl: 'https://example.com/works/1' })).status).toBe(200);
+        expect((await post({ sourceUrl: link(200) })).status).toBe(200);
+      });
+      test('留下改前的；作品、刊出時間、點數不動；重送不多一筆', async () => {
+        const { sourceUrl: old, ...before } = await row(), had = await points('a');
+        const r = await fix({ sourceUrl: link(101), reason: '社團那篇重發' });
+        expect([r.status, r.body]).toEqual([200, { success: true, workId: 'h1', sourceUrl: link(101), before: old }]);
+        expect((await fix({ sourceUrl: link(101) + '/?mibextid=x', reason: '再送一次' })).body.duplicate).toBe(true);
+        const { sourceUrl, sourceHistory, ...rest } = await row();
+        expect([old, sourceUrl]).toEqual([link(100), link(101)]);
+        expect(rest).toEqual(before);
+        expect(sourceHistory).toEqual([{ sourceUrl: link(100), replacedAt: new Date(NOW()).toISOString(), by: 'muse-1', reason: '社團那篇重發' }]);
+        expect(await points('a')).toEqual(had);
+        expect(await actions()).toContain('correct_host_source');
+        expect((await feedback({ workId: 'h1' })).status).toBe(200); // 更正後照樣能回饋給點
+      });
+      test('社員的投稿、別篇用過的連結、社團以外的網址、沒寫理由、別的身分，都不改', async () => {
+        const good = { sourceUrl: link(101), reason: '重發' };
+        refused(await fix(good, M1, 'w1'), 409, 'not_host_submission');
+        refused(await fix(good, M1, 'none'), 404, 'unknown_work');
+        refused(await fix({ ...good, sourceUrl: link(200) }), 409, 'source_url_used');
+        for (const sourceUrl of ['https://example.com/posts/1', 'https://www.facebook.com/groups/1147946308037610', '', undefined]) refused(await fix({ ...good, sourceUrl }), 400, 'source_url_not_group_post');
+        refused(await fix({ sourceUrl: link(101) }), 400, 'reason_required');
+        for (const who of [SUP, AUDITOR, MAC, H]) expect((await fix(good, who)).status).toBe(403);
+        expect((await row()).sourceUrl).toBe(link(100));
+        expect(await row()).not.toHaveProperty('sourceHistory');
+      });
+    });
     test('不能蓋掉社員的投稿；社員編號不能用保留字；要寫理由；只有執行的人能登記', async () => {
       await post();
       refused(await host({ workId: 'w1' }), 409, 'source_conflict');

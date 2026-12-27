@@ -11,7 +11,7 @@
   var APPEAL = { appeal_pending: '等處理' };
   var APPEAL_KIND = { self: '回饋自己的作品', mutual: '兩個人固定互相回饋' };
   var plain = function (map, v) { return map[v] || '其他狀態'; };
-  var state = { data: null, showNormal: false, showLeft: false, detail: null, rename: null, unhalt: null, generation: 0 };
+  var state = { data: null, showNormal: false, showLeft: false, detail: null, rename: null, unhalt: null, reviewOpen: {}, generation: 0 };
 
   function api(path, opts) {
     return fetch('/api/aihankapps/hub/coop-admin' + path, Object.assign({ credentials: 'same-origin' }, opts || {}))
@@ -119,7 +119,7 @@
     var normal = d.members.filter(function (m) { return !m.needsAttention && !m.left; });
     var left = d.members.filter(function (m) { return !m.needsAttention && m.left; });
     var ROLE = { hank: '身分：Hank（管理者）', supervisor: '身分：值班監督（唯讀）', mac_readonly: '身分：Mac（查核）', reviewer: '身分：執行', auditor: '身分：核對（只能看）' };
-    var html = '<h2>Muse 共好圈（非官方）管理總表</h2>'
+    var html = '<h2>Muse 共好圈（非官方）</h2>'
       + (ROLE[d.role] ? '<p class="coop-role">' + ROLE[d.role] + '</p>' : '') + staffHtml(d.summary.staff) + summaryHtml(d.summary, mine.length) + mine.map(memberRow).join('') + haltHtml(d);
     if (!d.members.length) html += '<p class="coop-empty">還沒有會員。</p>';
     if (attn.length) html += '<h3>等 muse-1 處理（點卡看明細）</h3>' + attn.map(memberRow).join('');
@@ -142,16 +142,18 @@
         + (x.approvedAt ? '<div class="coop-meta">' + esc(x.approvedBy || 'muse-1') + ' 看過 ' + esc(timeText(x.approvedAt)) + '・理由：' + esc(x.approveReason || '') + '</div>' : '')
         + (x.rejectReason ? '<div class="coop-meta">退回理由：' + esc(x.rejectReason) + '</div>' : '')
         + (x.sourceUrl ? '<div class="coop-meta">原始來源 ' + esc(x.sourceUrl) + (x.occurredAt ? '・原始時間 ' + esc(timeText(x.occurredAt)) : '') + '</div>' : '')
+        + (x.sourceHistory || []).map(function (o) { return '<div class="coop-meta">' + esc(timeText(o.replacedAt)) + ' ' + esc(o.by) + ' 更正社團連結（' + esc(o.reason) + '），原本是 ' + esc(o.sourceUrl) + '</div>'; }).join('')
         + '</div>'; }).join('') || '<p class="coop-empty">尚無投稿。</p>');
     html += '<h3>申訴</h3>' + ((d.appeals || []).map(function (a) {
       return '<div class="coop-card">申訴 ' + esc(a.id) + '・' + esc(a.memberId) + '・' + esc(plain(APPEAL_KIND, a.kind)) + '・' + esc(plain(APPEAL, a.status)) + '</div>';
     }).join('') || '<p class="coop-empty">目前沒有申訴。</p>');
-    html += '<h3>內部檢討：muse-1 各項進度（只有內部看得到）</h3>' + ((d.internalReview || []).map(function (x) {
-      return '<div class="coop-card"><div><b>' + esc(x.label) + '</b></div>'
+    html += '<h3>內部檢討：muse-1 各項進度（只有內部看得到）</h3><div class="coop-reviews">' + ((d.internalReview || []).map(function (x) {
+      // 一類一行：名稱、來源、多久以前更新；全文點開看（Hank 12/27「把文字細節用極簡成圖像資訊」）
+      return '<details class="coop-card coop-review"' + (state.reviewOpen[x.key] ? ' open' : '') + ' data-review="' + esc(x.key) + '"><summary><b>' + esc(x.label) + '</b>'
+        + '<span class="coop-meta' + (x.updatedAt && Date.now() - Date.parse(x.updatedAt) > 12 * 3600 * 1000 ? ' is-old' : '') + '">' + (x.updatedAt ? esc(updatedText(x.updatedAt)) : '還沒有進度') + '</span></summary>'
         + '<div class="coop-review-text">' + esc(x.text || '還沒有進度') + '</div>'
-        + '<div class="coop-meta">' + (x.updatedAt ? esc(updatedText(x.updatedAt)) : '還沒有進度')
-        + '・來源 #' + esc(x.sourceCard) + (x.text ? '・' + [...x.text].length + '/500 字' : '') + '</div></div>';
-    }).join('') || '<p class="coop-empty">尚無內部檢討。</p>');
+        + '<div class="coop-meta">來源 #' + esc(x.sourceCard) + (x.text ? '・' + [...x.text].length + '/500 字' : '') + '</div></details>';
+    }).join('') || '<p class="coop-empty">尚無內部檢討。</p>') + '</div>';
     html += '<h3>流水帳（每筆一張卡，不橫向捲動）</h3><div class="coop-ledger">' + d.ledger.map(ledgerCard).join('') + '</div>';
     el.innerHTML = html;
     el.querySelectorAll('[data-member]').forEach(function (b) {
@@ -162,6 +164,9 @@
           state.detail = r.status === 200 ? (r.body.member || null) : null; render(el);
         });
       });
+    });
+    el.querySelectorAll('[data-review]').forEach(function (n) {
+      n.addEventListener('toggle', function () { state.reviewOpen[n.getAttribute('data-review')] = n.open; });
     });
     el.querySelectorAll('[data-rename]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -231,15 +236,23 @@
       // 全部來源成功才顯示內容；任一失敗明示不可用，不把未知當零（Dot 必修1）
       if (rs.some(function (r) { return r.status !== 200; })) {
         var denied = rs.some(function (r) { return r.status === 401 || r.status === 403; });
+        if (state.social) state.social.setCoop(null, denied);
         state.data = { error: denied ? '這個身分看不到管理總表（後端已擋下）。'
           : '資料暫時不可用（部分來源讀取失敗），請稍後重新整理。' };
         render(el); return;
       }
       state.data = { role: rs[0].body.role, summary: rs[0].body.summary,
         members: rs[1].body.members || [], ledger: rs[2].body.ledger || [], internalReview: rs[5].body.internalReview || [],
-        submissions: rs[3].body.submissions || [], appeals: rs[4].body.appeals || [] };
+        submissions: rs[3].body.submissions || [], appeals: rs[4].body.appeals || [], pending: rs[4].body.pending || [] };
       dropOldUnhaltMessage(state.data.summary);
       render(el);
+      // 共好圈在等的（回饋、投稿、申訴）跟其他平台排在同一張「有人在等」
+      if (state.social) {
+        var s = state.data.summary, nameOf = {};
+        state.data.members.forEach(function (m) { nameOf[m.memberId] = m.displayName; });
+        state.social.setCoop({ members: s.members, busy: !!(s.needsAttention || s.halted || !s.reconcileOk), submissions: state.data.submissions, appeals: state.data.appeals,
+          pending: state.data.pending.map(function (p) { return { at: p.at, displayName: nameOf[p.memberId] }; }) });
+      }
     }).catch(function () {
       if (gen !== state.generation) return;
       state.data = { error: '資料暫時不可用，請稍後重新整理。' }; render(el);
@@ -250,8 +263,12 @@
   function mountView(viewEl) {
     const el = document.createElement('section');
     el.id = 'coop-admin-view'; el.className = 'coop-admin';
-    viewEl.innerHTML = ''; viewEl.appendChild(el);
+    viewEl.innerHTML = '';
+    // 看板 #1205：上面是所有社群平台的總表，下面是共好圈原本的管理總表（欄位、按鈕、API 都沒有變）
+    state.social = window.HubSocial ? window.HubSocial.mount(viewEl) : null;
+    if (state.social) { const box = document.createElement('div'); box.id = 'so-coop'; box.appendChild(el); viewEl.appendChild(box); } else viewEl.appendChild(el);
     state.generation += 1; state.data = null; state.detail = null; state.rename = null; state.unhalt = null; state.showNormal = false; state.showLeft = false; render(el); load(el);
+    return function () { if (state.social) state.social.dispose(); state.social = null; };
   }
   window.HubCoopAdmin = { mountView, _render: render, _state: state, _deltaText: deltaText };
 })();
