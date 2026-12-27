@@ -84,6 +84,22 @@ node backend/scripts/i18n-guide-shots.js pt advanced/mission-todo,advanced/missi
 - 印出 `not translated` 要看內容。`[no data-i18n]` 是寫死在網頁裡的字，這一批不用處理，列在 PR 裡。
 - 圖片和影片顯示不出來是正常的，截圖工具不連外部網站。
 
+## 推不上 i18n.js 時：交修改檔（.patch）
+
+`i18n.js` 超過 8 MB，有些工具寫不進去（回 413）。改交一個修改檔，後面會自動做完：
+
+1. 用最新的 main 做修改檔，只能改 `backend/public/shared/i18n.js` 和 `backend/scripts/i18n-english-baseline.json`：
+   ```
+   git diff origin/main -- backend/public/shared/i18n.js backend/scripts/i18n-english-baseline.json > de-guide-4.patch
+   ```
+2. 從 main 開分支 `i18n/<語言>-guide-<第幾批>`，例如 `i18n/de-guide-4`，在 repo 最上層只放這個 `.patch`，推上去。
+3. 大約 5 分鐘內會自動套上最新的 main、重算待翻清單、跑語言檢查、開 PR，並在看板的卡上留言。沒套上也會留言說原因，改好推到同一條分支就會再試。
+4. 核對的人第一行寫「核對 EClaw#編號｜未解釋 0」，CI 全綠就自動合併。
+
+- 修正版、補一句，都是推新的 `.patch`：可以推到同一條分支，PR 已經合併就開下一批的分支。
+- Dot 的修正版推到 `dot/<卡號>-<語言>-guide-<第幾批>-revision`，會自動搬回原本的分支再套。
+- **不用轉卡片狀態，也不要轉「卡住、等 Mac」。** 卡在寫程式中、審查中或驗證中都照樣收。
+
 ## PR 要寫什麼
 
 - 哪一種語言、哪幾頁、幾句。
