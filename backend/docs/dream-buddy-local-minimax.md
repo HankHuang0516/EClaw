@@ -163,39 +163,30 @@ worker keeps running as fallback.
   be stopped or removed. Neither guest dreams nor replies are logged or
   transmitted to board/PR/ordinary agent conversations.
 
-### Opening Muse to every guest, and going back
+### Opening Muse to guests who agreed, and going back
 
 | Variable | Value | Effect |
 | --- | --- | --- |
-| `DREAM_BUDDY_MUSE_AUDIENCE` | unset or anything else | Only the listed test devices, without a notice (default) |
-| | `test-notice` | Only the listed test devices, with the guest notice |
-| | `all` | Every guest, each told once first |
+| `DREAM_BUDDY_MUSE_AUDIENCE` | unset or anything else | Only the listed test devices (default) |
+| | `all` | Every guest whose app sends the current agreement |
 | `DREAM_BUDDY_MUSE_ENABLED` | `0` or unset | MiniMax only, for everybody. A dream already with Muse is handed back to MiniMax |
 
 Over: `DREAM_BUDDY_MUSE_AUDIENCE=all` (with `DREAM_BUDDY_MUSE_ENABLED=1`).
 Back: `DREAM_BUDDY_MUSE_ENABLED=0`. No code release is needed; the host restarts
-the service to apply a changed variable. Records stay, so switching over again
-does not repeat the notice.
+the service to apply a changed variable.
 
-The notice (`dream-buddy-muse-notice.js`, 15 languages, the language the guest
-writes in, Traditional Chinese when unclear):
-
-- The message before the hand-over is still answered by MiniMax, and the notice
-  is part of that same chat message. The oldest client source that can be read
-  (1.1) shows only the newest bot row while it waits for an answer, so a
-  separate row would hide either the answer or the notice; the source of store
-  version 1.2.0 is lost, so the safe assumption is the same. No quota is used.
-- `dream_buddy_muse_notices` keeps version, language, `sent_at`, `shown_at`,
-  `choice` and `choice_at` per device. `shown_at` is set when the app fetches the
-  history containing the notice. Without it MiniMax keeps answering and the
-  notice is sent again. No record means MiniMax.
-- Writing on agrees. `不用` as the whole message directly after the notice keeps
-  MiniMax for good, and so do other ways to say it (`不用了`, `不要`, `no thanks`,
-  see `NO_ALSO`; the notice shows one word per language); `用 Muse` and `用 MiniMax` switch at
-  any later time. These three are answered by the server without either AI
-  service and without using quota.
-- Raise `NOTICE_VERSION` when the meaning changes: guests who agreed are told
-  again, guests who declined are not.
+- The app shows a first-use window with an unticked box. Once ticked, it sends
+  `consentVersion` with every `POST /api/app-bot/chat`. Only the exact value of
+  `CONSENT_VERSION` counts, per message. No app released before that window
+  sends the field, so those guests always get MiniMax; there is no server
+  setting that moves them over.
+- `GET /connection` returns the current `consentVersion`. The app shows the window
+  again when it differs from the one agreed to. Raise `CONSENT_VERSION` only when
+  the terms change in substance; until a guest agrees again MiniMax answers.
+- Taking the agreement back means the app stops sending the field.
+- `dream_buddy_ai_consents` keeps device, version and the first time it arrived.
+- The chat never names a service: both prompts carry `SELF_RULE`, which also
+  tells the model to say it is an AI when asked whether it is a person.
 
 ### Time limits
 
@@ -230,8 +221,8 @@ took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
   `muse_resumed`), without dream or device.
 - With the MiniMax worker away a paused Muse is still asked, instead of refusing
   the guest.
-- Who answered: `chat_messages.source` is `dream-buddy-muse`,
-  `dream-buddy-minimax`, or `dream-buddy-notice` for the three switch replies.
+- Who answered: `chat_messages.source` is `dream-buddy-muse` or
+  `dream-buddy-minimax`.
   `/api/chat/history` returns it with every message.
 
 ### Wake feasibility and rollout gate

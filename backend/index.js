@@ -25437,8 +25437,6 @@ app.get('/api/chat/history', async (req, res) => {
         params.push(parseInt(limit) || 500);
 
         const result = await chatPool.query(query, params);
-        // Dream Buddy hands a guest to Muse only after its notice reached the app.
-        if (deviceSecret && botEntityId === null) await dreamBuddyInference.markNoticeShown(deviceId, result.rows);
 
         // Reverse to chronological order (query uses DESC to get latest N)
         res.json({
