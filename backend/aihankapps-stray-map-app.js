@@ -225,7 +225,7 @@ function animalBody(input) {
 function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, download = downloadPhoto, sharp = null,
     now = () => Date.now(), visitorPerMinute = 120, freshMs = FRESH_MS, listFreshMs = LIST_FRESH_MS, sourcePerMinute = SOURCE_PER_MINUTE,
     sourceBurst = SOURCE_BURST, viewerDevice = randomUUID(), maxUploads = MAX_UPLOADS, origins = ORIGINS,
-    indexOptions = {}, jsonWaitMs = JSON_WAIT_MS, uploadWaitMs = UPLOAD_WAIT_MS, receiveWaitMs = RECEIVE_WAIT_MS } = {}) {
+    indexOptions = {}, snapshotStore = null, jsonWaitMs = JSON_WAIT_MS, uploadWaitMs = UPLOAD_WAIT_MS, receiveWaitMs = RECEIVE_WAIT_MS } = {}) {
     const router = express.Router();
     const forEveryone = allowance(sourcePerMinute, sourceBurst, now);
     const lists = new Map();     // area key -> { at, animals, full, promise }
@@ -446,7 +446,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     // The same for the map of a whole country or the world, with the real numbers: aihankapps-stray-map-index.js keeps
     // every animal and answers with counts where there are too many to send. While it is still reading, or cannot, this
     // answers what /animals does, and says how soon to ask again.
-    const index = createIndex({ now, ...indexOptions, read: async (box, extra) => (await area(box.west, box.south, box.east, box.north, extra)).animals });
+    const index = createIndex({ now, store: snapshotStore, ...indexOptions, read: async (box, extra) => (await area(box.west, box.south, box.east, box.north, extra)).animals });
     const KIND = ['', 'CAT', 'DOG', 'BIRD', 'RABBIT', 'OTHER'];
     // The words of a search come in the body of a request, never in its address, which is what logs keep; nothing here
     // writes them down. Each comes with the types of animal it is a name for.
