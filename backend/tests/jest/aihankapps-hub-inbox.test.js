@@ -291,3 +291,15 @@ describe('parent feedback alert severity (#765)', () => {
         expect(() => inbox.validateMute({ type: 'feedback-parent-web', label: 'x' })).toThrow(/^MUTE_/);
     });
 });
+
+// 2026-12-27: ten reports closed on 12/20 came back as new ones, one every two minutes, once 500 newer notes existed.
+describe('closed notes: the ones that hide a report are never crowded out', () => {
+    test('open notes, notes on reports and alerts, and answered countermeasures are read before closed standalone ones', async () => {
+        const pool = recordingPool({ to_regclass: [{ t: null }],
+            'FROM aihankapps_hub_acks': [{ ref: 'human-a', title: 't', plan: '照做', acked_at: new Date(NOW), plan_at: new Date(NOW) }, { ref: 'human-b', title: 't', plan: null, acked_at: new Date(NOW), plan_at: null }] });
+        await inbox.readInbox((sql, values) => pool.query(sql, values), { now: NOW, appIds: APPS });
+        const { sql, values } = pool.direct.find(q => /FROM aihankapps_hub_notes/.test(q.sql));
+        expect(sql).toMatch(/ORDER BY \(state = 'done' AND standalone IS TRUE AND NOT \(ref = ANY\(\$2::text\[\]\)\)\),\s+updated_at DESC LIMIT 500/);
+        expect(values[1]).toEqual(['human-a']);
+    });
+});

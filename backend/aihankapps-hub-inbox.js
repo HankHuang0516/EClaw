@@ -155,16 +155,21 @@ async function readInbox(query, { now = Date.now(), appIds = null } = {}) {
         text: clean(r.message, TEXT_MAX), version: r.version || null, channel: r.channel || null, reporter: r.reporter || null, rating: null, hasImage: r.has_image === true, at: ms(r.created_at) });
 
     feedback.sort((a, b) => (b.at || 0) - (a.at || 0));
+    // What the operator confirmed on the page, and the countermeasure he wrote with it.
+    const acks = (await query('SELECT ref, title, plan, acked_at, plan_at FROM aihankapps_hub_acks WHERE acked_at >= $1 ORDER BY acked_at DESC LIMIT 500', [new Date(now - ACK_DAYS * DAY_MS)])).rows
+        .map(r => ({ ref: r.ref, title: r.title || null, plan: r.plan || null, at: ms(r.acked_at), planAt: ms(r.plan_at) }));
     // Open notes, and closed ones recent enough to still matter (a closed report is hidden only while it is shown).
+    // 2026-12-27: 450 of the 500 newest notes were closed human-* ones (escalations), so the closed note of a 7-day-old
+    // report fell off the list, the report came back as 急件・新意見回饋, and marking it pushed the next one off. The rows the
+    // page needs come first (open, on a report or a computed alert, or answering what Hank wrote); the rest fill the limit.
     const notes = (await query(`SELECT ref, app_id, state, title, note, ask, standalone, by_who, created_at, updated_at FROM aihankapps_hub_notes
-        WHERE state <> 'done' OR updated_at >= $1 ORDER BY updated_at DESC LIMIT 500`, [new Date(since)])).rows
+        WHERE state <> 'done' OR updated_at >= $1
+        ORDER BY (state = 'done' AND standalone IS TRUE AND NOT (ref = ANY($2::text[]))),
+            updated_at DESC LIMIT 500`, [new Date(since), acks.filter(k => k.plan).map(k => k.ref)])).rows
         .map(r => ({ ref: r.ref, app: r.app_id || null, state: r.state, title: r.title || null, note: r.note, ask: r.ask || null, standalone: r.standalone === true,
             by: r.by_who, createdAt: ms(r.created_at), updatedAt: ms(r.updated_at) }));
     const mutes = (await query('SELECT type, label, sample_ref, created_at FROM aihankapps_hub_mutes ORDER BY created_at LIMIT 200')).rows
         .map(r => ({ type: r.type, label: r.label, sampleRef: r.sample_ref || null, at: ms(r.created_at) }));
-    // What the operator confirmed on the page, and the countermeasure he wrote with it.
-    const acks = (await query('SELECT ref, title, plan, acked_at, plan_at FROM aihankapps_hub_acks WHERE acked_at >= $1 ORDER BY acked_at DESC LIMIT 500', [new Date(now - ACK_DAYS * DAY_MS)])).rows
-        .map(r => ({ ref: r.ref, title: r.title || null, plan: r.plan || null, at: ms(r.acked_at), planAt: ms(r.plan_at) }));
     // 警示直接掛圖 (12/21 Hank #350): which alerts carry images (metadata only; the bytes stay behind their own URL).
     let alertImages = {};
     try { alertImages = await require('./aihankapps-hub-alert-images').imagesByRef(query, notes.map(n => n.ref)); }
