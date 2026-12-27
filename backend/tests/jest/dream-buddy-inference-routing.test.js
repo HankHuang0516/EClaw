@@ -2,6 +2,7 @@ require('./helpers/mock-setup');
 jest.mock('../../dream-buddy-inference', () => jest.fn(() => ({
     router: require('express').Router(), diagnostics: require('express').Router(),
     submit: jest.fn((_req, res) => res.json({ success: true, jobId: 'test-job', quotaRemaining: 7 })),
+    markNoticeShown: jest.fn(async () => {}),
 })));
 const request = require('supertest');
 const app = require('../../index');
@@ -146,6 +147,8 @@ test('store 1.2.0 register -> tos -> bind-free -> speak -> history reaches the q
         .query({ deviceId: body.deviceId, deviceSecret: body.deviceSecret, entityId: 0 });
     expect(history.status).toBe(200);
     expect(history.body.success).toBe(true);
+    // Fetching the chat is what tells the server that the notice reached the app.
+    expect(inference.markNoticeShown).toHaveBeenCalledWith(body.deviceId, expect.any(Array));
 });
 test('EClaw app at 1.2.0 (okhttp 4.12) is not mistaken for Dream Buddy', async () => {
     app.devices[body.deviceId].entities[0] = { isBound: false };

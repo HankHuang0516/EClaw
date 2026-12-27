@@ -100,12 +100,13 @@ Primary CLI behavior: [MiniMax Code](https://github.com/MiniMax-AI/minimax-code)
 documents lightweight mode without tools, workspace instructions, Skills or memory;
 the official `mcode-tools-host` package documents host-owned OAuth leases.
 
-## Muse narrow entry (#988 step 2, default off, test devices only)
+## Muse narrow entry (#988 step 2, default off)
 
 The entry is intentionally inert until the separate privacy and execution
 gates have passed. `DREAM_BUDDY_MUSE_ENABLED=1`, one identity, and a nonempty
-exact `DREAM_BUDDY_MUSE_TEST_DEVICES` allowlist are required. No wildcard, no
-all-device enable path. Do not put credentials or real device IDs into source,
+exact `DREAM_BUDDY_MUSE_TEST_DEVICES` allowlist are required, unless
+`DREAM_BUDDY_MUSE_AUDIENCE` opens it (see below). The allowlist itself takes no
+wildcard. Do not put credentials or real device IDs into source,
 prompts, board, PR or logs.
 
 The identity is `DREAM_BUDDY_MUSE_AGENT=muse-N`: that one agent claims and
@@ -160,6 +161,43 @@ worker keeps running as fallback.
   authenticated maintenance operation. The existing Mac worker must not
   be stopped or removed. Neither guest dreams nor replies are logged or
   transmitted to board/PR/ordinary agent conversations.
+
+### Opening Muse to every guest, and going back
+
+| Variable | Value | Effect |
+| --- | --- | --- |
+| `DREAM_BUDDY_MUSE_AUDIENCE` | unset or anything else | Only the listed test devices, without a notice (default) |
+| | `test-notice` | Only the listed test devices, with the guest notice |
+| | `all` | Every guest, each told once first |
+| `DREAM_BUDDY_MUSE_ENABLED` | `0` or unset | MiniMax only, for everybody. A dream already with Muse is handed back to MiniMax |
+
+Over: `DREAM_BUDDY_MUSE_AUDIENCE=all` (with `DREAM_BUDDY_MUSE_ENABLED=1`).
+Back: `DREAM_BUDDY_MUSE_ENABLED=0`. No code release is needed; the host restarts
+the service to apply a changed variable. Records stay, so switching over again
+does not repeat the notice.
+
+The notice (`dream-buddy-muse-notice.js`, 15 languages, the language the guest
+writes in, Traditional Chinese when unclear):
+
+- The message before the hand-over is still answered by MiniMax, and the notice
+  is part of that same chat message. The oldest client source that can be read
+  (1.1) shows only the newest bot row while it waits for an answer, so a
+  separate row would hide either the answer or the notice; the source of store
+  version 1.2.0 is lost, so the safe assumption is the same. No quota is used.
+- `dream_buddy_muse_notices` keeps version, language, `sent_at`, `shown_at`,
+  `choice` and `choice_at` per device. `shown_at` is set when the app fetches the
+  history containing the notice. Without it MiniMax keeps answering and the
+  notice is sent again. No record means MiniMax.
+- Writing on agrees. `不用` (one word per language) as the whole message directly
+  after the notice keeps MiniMax for good; `用 Muse` and `用 MiniMax` switch at
+  any later time. These three are answered by the server without either AI
+  service and without using quota.
+- Raise `NOTICE_VERSION` when the meaning changes: guests who agreed are told
+  again, guests who declined are not.
+
+Only one dream at a time can be with Muse. With every guest eligible, a second
+dream waits up to 35s for Muse and then goes to MiniMax, while the 1.1 client
+stops waiting after 45s. Measure this before opening to everybody.
 
 ### Wake feasibility and rollout gate
 

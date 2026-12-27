@@ -111,7 +111,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     beforeEach(async () => {
         await closeTestServers();
         await pool.query(`TRUNCATE dream_buddy_inference_jobs,dream_buddy_inference_worker,chat_messages,
-            app_bot_quota,devices CASCADE`);
+            app_bot_quota,dream_buddy_muse_notices,devices CASCADE`);
         for (const [id, device] of Object.entries(devices)) {
             await pool.query('INSERT INTO devices(device_id,device_secret) VALUES($1,$2)', [id, device.deviceSecret]);
         }
@@ -955,5 +955,227 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect(pending.body.enabled).toBe(false);
         const malformed = await museApp({ museToken: () => ' '.repeat(40) });
         expect((await request(malformed).get(PREFIX + '/muse/pending-count')).body.enabled).toBe(false);
+    });
+
+    // ---- Muse for everybody, after telling each guest once ----
+    describe('Muse for all guests', () => {
+        const notice = require('../../dream-buddy-muse-notice');
+        const zh = notice.TEXT['zh-Hant'];
+        let mode, enabled;
+        beforeEach(() => { mode = 'all'; enabled = true; });
+        const openApp = (overrides = {}) => museApp({ museTestDevices: () => [], museAudience: () => mode,
+            museEnabled: () => enabled, now: () => clock, ...overrides });
+        // What the app does while it waits: read the history, then show it.
+        const history = async (id = 'owner', shown = true, server) => {
+            const rows = (await pool.query('SELECT * FROM chat_messages WHERE device_id=$1 ORDER BY created_at', [id])).rows;
+            if (shown) await request(server).post('/shown').send({ deviceId: id });
+            return rows;
+        };
+        const withHistory = async (overrides = {}) => {
+            const server = express();
+            server.use(express.json());
+            const inference = createInference({ getPool: async () => pool, getDevices: () => devices, getPersona,
+                isReady: () => ready, now: () => clock, provider: () => selectedProvider, workerToken: () => credential,
+                museToken: () => MUSE_TOKEN, museEnabled: () => enabled, museTestDevices: () => [],
+                museAudience: () => mode, ...overrides });
+            server.use(PREFIX, inference.router);
+            server.post('/submit', (req, res) => inference.submit(req, res, getPersona(req.body.appId, req.body.personaId)));
+            server.post('/shown', async (req, res) => {
+                const rows = (await pool.query('SELECT * FROM chat_messages WHERE device_id=$1', [req.body.deviceId])).rows;
+                await inference.markNoticeShown(req.body.deviceId, rows);
+                res.json({ success: true });
+            });
+            const listener = await new Promise(resolve => { const http = server.listen(0, '127.0.0.1', () => resolve(http)); });
+            listening.add(listener);
+            return listener;
+        };
+        const viaMiniMax = async (server, message, id = 'owner', reply = '白鹿在看什麼？') => {
+            const job = await enqueue({ message }, id, server);
+            expect((await muse('get', '/muse/next', server)).status).not.toBe(200);
+            const claimed = await next(server);
+            expect(claimed.body.jobId).toBe(job.jobId);
+            expect((await result(claimed.body, { reply }, server)).status).toBe(200);
+            return job;
+        };
+        const viaMuse = async (server, message, id = 'owner') => {
+            const job = await enqueue({ message }, id, server);
+            expect((await next(server)).status).toBe(204);
+            const claim = (await muse('get', '/muse/next', server)).body;
+            expect(claim.jobId).toBe(job.jobId);
+            expect((await muse('post', `/muse/jobs/${job.jobId}/result`, server)
+                .send({ leaseToken: claim.leaseToken, status: 'completed', reply: '風是什麼味道？' })).body.status).toBe('completed');
+            return job;
+        };
+        const last = async (id = 'owner') => (await pool.query(
+            'SELECT text,source FROM chat_messages WHERE device_id=$1 ORDER BY created_at DESC LIMIT 1', [id])).rows[0];
+        const record = async (id = 'owner') => (await pool.query(
+            'SELECT * FROM dream_buddy_muse_notices WHERE device_id=$1', [id])).rows[0];
+
+        test('off by default: without the audience variable only the listed test devices reach Muse, without a notice', async () => {
+            mode = undefined;
+            const server = await openApp({ museTestDevices: () => ['other'] });
+            await viaMiniMax(server, '我夢到白鹿');
+            expect((await last()).text).toBe('白鹿在看什麼？');
+            await viaMuse(server, '我夢到海', 'other');
+            expect(await count('dream_buddy_muse_notices')).toBe(0);
+        });
+
+        test('first message: MiniMax answers and the notice follows in the same message, uncharged; the next one goes to Muse', async () => {
+            const server = await withHistory();
+            await viaMiniMax(server, '有一隻很小的白鹿，一直看著我。');
+            const rows = await history('owner', true, server);
+            expect(rows).toHaveLength(2); // the answer and the notice are one row, so an old app cannot lose either
+            expect(rows[1].text).toBe(`白鹿在看什麼？\n\n${zh.lines.join('\n')}${notice.POLICY_URL}`);
+            expect(await usage()).toBe(1);
+            expect(await record()).toMatchObject({ notice_version: notice.NOTICE_VERSION, lang: 'zh-Hant',
+                message_id: rows[1].id, sent_at: new Date(clock), shown_at: new Date(clock), choice: null });
+            clock += 60_000;
+            await heartbeat(server);
+            await viaMuse(server, '像小時候外婆家的晚上');
+            expect(await last()).toEqual({ text: '風是什麼味道？', source: 'dream-buddy-muse' });
+            expect(await record()).toMatchObject({ choice: 'muse', choice_at: new Date(clock) });
+            // Only once: also not on a later MiniMax fallback.
+            await enqueue({ message: '第三則' }, 'owner', server);
+            clock += 35_000;
+            await heartbeat(server);
+            const fallback = (await next(server)).body;
+            expect((await result(fallback, { reply: '嗯。' }, server)).status).toBe(200);
+            expect((await last()).text).toBe('嗯。');
+            expect(await usage()).toBe(3);
+        });
+
+        test('a notice the app never fetched does not count: MiniMax answers again and it is attached again', async () => {
+            const server = await withHistory();
+            await viaMiniMax(server, '第一個夢');
+            await viaMiniMax(server, '第二個夢');
+            expect((await last()).text).toContain(zh.lines[0]);
+            await history('owner', true, server);
+            await viaMuse(server, '第三個夢');
+        });
+
+        test('不用: free, answered here, and never asked again; 用 Muse and 用 MiniMax switch later on', async () => {
+            const server = await withHistory();
+            await viaMiniMax(server, '白鹿');
+            await history('owner', true, server);
+            const operationId = crypto.randomUUID();
+            const no = await enqueue({ message: ' 不用。', operationId }, 'owner', server);
+            expect(no.quotaRemaining).toBe(7);
+            expect(await last()).toEqual({ text: '好，維持原來的方式。', source: 'dream-buddy-notice' });
+            const lookup = await operation(operationId, 'owner', server);
+            expect(lookup.body).toMatchObject({ status: 'completed', quotaRemaining: 7 });
+            expect(lookup.body.replyMessageId).toMatch(/^[a-f0-9-]{36}$/);
+            expect((await enqueue({ message: ' 不用。', operationId }, 'owner', server)).jobId).toBe(no.jobId); // a resend changes nothing
+            expect(await count('chat_messages')).toBe(4);
+            for (const text of ['第二個夢', '第三個夢']) {
+                await viaMiniMax(server, text);
+                expect((await last()).text).toBe('白鹿在看什麼？');
+            }
+            await enqueue({ message: '用muse' }, 'owner', server);
+            expect((await last()).text).toBe(zh.toMuse);
+            await viaMuse(server, '第四個夢');
+            await enqueue({ message: '用 MiniMax！' }, 'owner', server);
+            expect((await last()).text).toBe(zh.toMiniMax);
+            await viaMiniMax(server, '第五個夢');
+            expect(await usage()).toBe(5); // five dreams; none of the three choices was charged
+        });
+
+        test('不用 is a choice only right after the notice, and never inside a dream', async () => {
+            const server = await withHistory();
+            await viaMiniMax(server, '不用'); // before any notice it is an ordinary message
+            await history('owner', true, server);
+            await viaMuse(server, '我夢到不用上班');
+            await viaMuse(server, '不用'); // an answer to a question Muse asked
+            expect(await record()).toMatchObject({ choice: 'muse' });
+        });
+
+        test('不用 is honoured even when the switch was turned off in between, and works without the MiniMax worker', async () => {
+            const server = await withHistory();
+            await viaMiniMax(server, '白鹿');
+            await history('owner', true, server);
+            enabled = false;
+            clock += 31_000; // the worker heartbeat is stale
+            await enqueue({ message: '不用' }, 'owner', server);
+            expect(await record()).toMatchObject({ choice: 'minimax' });
+            enabled = true;
+            await heartbeat(server);
+            await viaMiniMax(server, '海');
+        });
+
+        test('不用 later in the chat is an ordinary message, even if the notice is still unanswered', async () => {
+            const server = await withHistory();
+            await viaMiniMax(server, '白鹿');
+            await history('owner', true, server);
+            enabled = false;
+            await viaMiniMax(server, '海', 'owner', '要不要說說海的顏色？');
+            await viaMiniMax(server, '不用');
+            expect((await record()).choice).toBeNull();
+            expect(await usage()).toBe(3);
+        });
+
+        test('switching over and back: one variable returns everybody to MiniMax at once, and nobody is told twice', async () => {
+            const server = await withHistory();
+            enabled = false;
+            await viaMiniMax(server, '切換前的夢');
+            expect((await last()).text).toBe('白鹿在看什麼？');
+            enabled = true; // over
+            await viaMiniMax(server, '切換後的夢');
+            await history('owner', true, server);
+            const claimed = await enqueue({ message: '交給 Muse 的夢' }, 'owner', server);
+            const claim = (await muse('get', '/muse/next', server)).body;
+            expect(claim.jobId).toBe(claimed.jobId);
+            const queued = await enqueue({ message: '排隊中的夢' }, 'other', server); // not told yet: MiniMax
+            enabled = false; // back, with one dream already in the hands of Muse
+            expect((await muse('post', `/muse/jobs/${claimed.jobId}/result`, server)
+                .send({ leaseToken: claim.leaseToken, status: 'completed', reply: '晚到' })).status).toBe(403);
+            const taken = [(await next(server)).body, (await next(server)).body];
+            expect(taken.map(job => job.jobId).sort()).toEqual([claimed.jobId, queued.jobId].sort());
+            for (const job of taken) expect((await result(job, { reply: '好。' }, server)).status).toBe(200);
+            for (const id of ['owner', 'other']) expect((await last(id)).text).toBe('好。');
+            expect((await ownerGet(PREFIX + '/connection', 'owner', server)).body.museEnabled).toBe(false);
+            enabled = true; // over again
+            expect((await ownerGet(PREFIX + '/connection', 'owner', server)).body.museEnabled).toBe(true);
+            expect((await ownerGet(PREFIX + '/connection', 'other', server)).body.museEnabled).toBe(false);
+            await viaMuse(server, '再交給 Muse');
+            mode = ''; // the audience variable alone also closes it
+            await viaMiniMax(server, '名單外');
+            expect((await last()).text).toBe('白鹿在看什麼？');
+        });
+
+        test('a changed notice is told again to those who accepted, not to those who declined', async () => {
+            const server = await withHistory();
+            for (const id of ['owner', 'other']) {
+                await viaMiniMax(server, '白鹿', id);
+                await history(id, true, server);
+            }
+            await viaMuse(server, '海', 'owner');
+            await enqueue({ message: '不用' }, 'other', server);
+            await pool.query("UPDATE dream_buddy_muse_notices SET notice_version='older'");
+            await viaMiniMax(server, '山', 'owner');
+            expect((await last('owner')).text).toContain(zh.lines[0]);
+            expect((await record('owner')).choice).toBeNull();
+            await viaMiniMax(server, '山', 'other');
+            expect((await last('other')).text).toBe('白鹿在看什麼？');
+            await viaMiniMax(server, '用 Muse', 'other'); // the old answer is gone, so the new notice comes first
+            expect((await last('other')).text).toContain(zh.lines[0]);
+        });
+
+        test('test-notice lets the listed devices walk through the same notice, and nobody else', async () => {
+            mode = 'test-notice';
+            const server = await withHistory({ museTestDevices: () => ['owner'] });
+            await viaMiniMax(server, 'I dreamed of a white deer');
+            expect((await last()).text).toContain(notice.TEXT.en.lines[0]);
+            await history('owner', true, server);
+            await viaMuse(server, 'It was at my old house');
+            await viaMiniMax(server, '名單外', 'other');
+            expect((await last('other')).text).toBe('白鹿在看什麼？');
+        });
+
+        test('deleting a device deletes its notice record', async () => {
+            const server = await withHistory();
+            await viaMiniMax(server, '白鹿');
+            expect(await count('dream_buddy_muse_notices')).toBe(1);
+            await pool.query("DELETE FROM devices WHERE device_id='owner'");
+            expect(await count('dream_buddy_muse_notices')).toBe(0);
+        });
     });
 });
