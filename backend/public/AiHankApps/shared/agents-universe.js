@@ -561,8 +561,9 @@
       ctx.font = `700 ${sfs}px ${FONT}`;
       const st = (mobile ? M.sunShort : M.sunName) + (bright && boss ? (mobile ? ' ' : ' · 用量 ') + boss.left + '%' : ''), sw = ctx.measureText(st).width + 20, sh = sfs + 10;
       const discs = bs.map(b => ({ x: b.q.sx, y: b.q.sy, r: b.r * 1.15 + 3, zv: b.q.zv, b }));
+      const keepIn = (x, y, w, h) => [Math.max(4, Math.min(x, W - 4 - w)), Math.max(4, Math.min(y, H - 4 - h))];   // 超出畫面就推回來
       // 名牌放太陽正下方；那裡有星球就改正上方、右邊、左邊
-      const sunCand = [[cx - sw / 2, cy + R + 8], [cx - sw / 2, cy - R - 8 - sh], [cx + R + 10, cy - sh / 2], [cx - R - 10 - sw, cy - sh / 2]];
+      const sunCand = [[cx - sw / 2, cy + R + 8], [cx - sw / 2, cy - R - 8 - sh], [cx + R + 10, cy - sh / 2], [cx - R - 10 - sw, cy - sh / 2]].map(([x, y]) => keepIn(x, y, sw, sh));
       const sp0 = sunCand.find(([x, y]) => !discs.some(d => onDisc(x, y, sw, sh, d))) || sunCand[0];
       const sun = { x: sp0[0], y: sp0[1], w: sw, h: sh };
       placed.push(sun);
@@ -593,7 +594,7 @@
           [q.sx + dg, q.sy + dg], [q.sx - dg - w, q.sy + dg], [q.sx + dg, q.sy - dg - h], [q.sx - dg - w, q.sy - dg - h], [x0, below + h]];
         let pick = cand.find(([cx0, cy0]) => !bad(cx0, cy0)), faded = false;
         if (!pick) pick = cand.find(([cx0, cy0]) => !out(cx0, cy0) && !hit(cx0, cy0, w, h));   // 至少不跟別的名字疊
-        if (!pick) { pick = cand.find(([cx0, cy0]) => !out(cx0, cy0)) || cand[0]; faded = true; }
+        if (!pick) { pick = cand.find(([cx0, cy0]) => !out(cx0, cy0)) || keepIn(...cand[0], w, h); faded = true; }
         const [x, y] = pick;
         placed.push({ x, y, w, h });
         draws.push({ a, x, y, w, h, fs, text, tail, alpha: faded ? 0.3 : Math.min(1, 0.55 + q.p * 0.35) });
