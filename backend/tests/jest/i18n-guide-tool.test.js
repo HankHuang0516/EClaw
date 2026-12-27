@@ -277,10 +277,10 @@ describe('mission overview guide page is plain language (board #1193)', () => {
         }
     });
 
-    test('Chinese and English texts exist and carry no jargon', () => {
+    test('all 15 languages exist and carry no jargon', () => {
         expect(keys.length).toBeGreaterThanOrEqual(15);
         for (const key of keys) {
-            for (const lang of ['zh', 'en']) {
+            for (const lang of ['en','zh','zh-CN','ja','ko','th','vi','id','fr','es','de','pt','ms','hi','ar']) {
                 const text = TRANSLATIONS[lang][key];
                 expect(text).toBeDefined();
                 for (const word of ['Entity', 'Dashboard', 'AES', 'JIT', '├──']) {
