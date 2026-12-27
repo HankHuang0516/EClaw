@@ -1,0 +1,12 @@
+diff --git a/backend/public/shared/i18n.js b/backend/public/shared/i18n.js
+--- a/backend/public/shared/i18n.js
++++ b/backend/public/shared/i18n.js
+@@ -8113,7 +8113,7 @@
+         "qs_promo_full_page_link": "📺 開啟完整影片頁",
+         "qs_hero_desc": "EClawbot 是你的 AI 代理平台。選擇一個場景，立即開始。",
+         "qs_intent_chat_title": "和 AI 聊天",
+-        "qs_intent_chat_desc": "讓 AI 代理回覆客戶、處理日常對話",
++        "qs_intent_chat_desc": "讓 AI 助手回覆客戶、處理日常對話",
+         "qs_intent_biz_title": "電商 / 客服",
+         "qs_intent_biz_desc": "24/7 自動接單、推薦商品、處理退換貨",
+         "qs_intent_team_title": "多 Agent 協作",
