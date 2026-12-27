@@ -35,6 +35,15 @@ describe('#1205 看板留言讀成數字', () => {
         expect(b.seen.patrol.n).toBe(2);
         expect(b.seen.yt).toBeUndefined();
     });
+    test('先寫警告的不算則數：後面的數字是時間，不是看到幾則', () => {
+        for (const text of ['警告', '警告未查完', '警告，15:00 再看', '警告 3 小時後再看']) {
+            const facts = social.read([relay('14:23', '14:15', 'muse-1', '臉書 0｜YT ' + text + '｜海巡 0')], NOW);
+            expect(facts.relay.batons[0].seen.yt).toEqual({ n: null, note: text });
+            expect(facts.today.replied.YouTube).toBeUndefined();
+        }
+        const [b] = social.read([relay('14:03', '14:00', 'muse-7', 'Threads 2（已回 2）｜YT 0（警告已解除）')], NOW).relay.batons;
+        expect([b.seen.threads.n, b.seen.yt.n]).toEqual([2, 0]);
+    });
     test('有人在等：照等多久排；處理完、或之後看過是 0，就不再列', () => {
         const events = [note(954, '14:20', '【入社申請】申請者 B｜14:10 送出｜處理中'), note(950, '14:40', '【有人回】IG｜假帳號一｜13:50｜問怎麼加入')];
         expect(social.read(events, NOW).waiting.map(w => [w.kind, w.who, w.since])).toEqual([['reply', '假帳號一', at('13:50')], ['join', '申請者 B', at('14:10')]]);
@@ -186,6 +195,34 @@ describe('#1205 畫面', () => {
         expect(el.querySelectorAll('.so-w').map(n => n.textContent)).toEqual(['假社員回饋等給點40 分', '申請者 B入社申請10 分']);
         expect(el.querySelector('.so-hero').textContent).toContain('等最久 40 分');
         api.dispose();
+    });
+
+    test('幾分鐘沒看才變黃：YouTube 一天三次、TikTok 一小時一次，其他照每 15 分鐘', async () => {
+        const row = async (key, name, ago, rest = '0') => {
+            const label = { fb: '臉書', yt: 'YT', tt: 'TikTok' }[key];
+            facts.relay.batons = social.read([relay('08:03', '08:00', 'muse-7', label + ' ' + rest)], NOW).relay.batons;
+            facts.relay.batons[0].at = NOW - ago * MIN;
+            let api; const { el } = await view(e => { api = H.mount(e); return api; });
+            const small = el.querySelectorAll('tr').find(r => r.textContent.includes(name)).querySelector('small'); api.dispose();
+            return small.className;
+        };
+        expect([await row('fb', '臉書', 44), await row('fb', '臉書', 46)]).toEqual(['is-ok', 'is-warn']);
+        expect([await row('yt', 'YouTube', 46), await row('yt', 'YouTube', 310), await row('yt', 'YouTube', 331)]).toEqual(['is-ok', 'is-ok', 'is-warn']);
+        expect([await row('tt', 'TikTok', 70), await row('tt', 'TikTok', 81)]).toEqual(['is-ok', 'is-warn']);
+        expect([await row('yt', 'YouTube', 10, '警告，15:00 再看'), await row('yt', 'YouTube', 10, '0（警告已解除）'), await row('yt', 'YouTube', 10, '0（沒有警告）')]).toEqual(['is-bad', 'is-ok', 'is-ok']);
+    });
+    test('YT 警告：算有問題；之後沒看的棒不會把它蓋掉，真的看過才消', async () => {
+        const trouble = async lines => {
+            facts.relay = { ...social.read(lines, NOW).relay, since: at('15:00') };
+            let api; const { el } = await view(e => { api = H.mount(e); return api; });
+            const box = el.querySelector('.so-trouble'); api.dispose(); return box ? box.textContent : '';
+        };
+        const warn = relay('14:23', '14:15', 'muse-1', '臉書 0｜YT 警告'), skip = relay('14:34', '14:30', 'muse-7', '臉書 0｜YT －');
+        expect(await trouble([warn, skip])).toContain('YouTube警告');
+        expect(await trouble([warn, skip, relay('15:03', '15:00', 'muse-7', '臉書 0｜YT 0')])).not.toContain('YouTube');
+        const [b] = social.read([warn], NOW).relay.batons, node = H.relayNode({ ...facts.relay, batons: [b] }, NOW);
+        const cell = node.querySelectorAll('.so-seen').find(n => /YouTube/.test(n.getAttribute('aria-label')));
+        expect([cell.textContent, cell.className, cell.getAttribute('aria-label')]).toEqual(['!', 'so-seen is-bad', 'YouTube 有問題 警告']);
     });
 
     test('名字當文字放，不組 HTML；頁面有載入、在排程之前；網址和原本的一樣', () => {

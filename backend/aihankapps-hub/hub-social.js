@@ -8,6 +8,12 @@
   const URL_ = '/api/aihankapps/hub/ops/social';
   const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR, TZ = 8 * HOUR;
   const MISS_MS = 20 * MIN, SEEN_OLD = 45 * MIN;
+  // 不是每一棒都看的平台：YouTube 一天三次（10:00、14:00、19:00，最長隔 5 小時），TikTok 一小時一次；多留半小時、20 分鐘給寫紀錄的時間
+  const SEEN_OLD_OF = { yt: 330 * MIN, tt: 80 * MIN };
+  const TROUBLE = '(?:讀不到|打不開|登出|掉了|警告|限制|驗證|失敗)';
+  // 「警告已解除」「沒有警告」不是問題
+  const FINE = new RegExp('(?:沒有?|無|未見)[^，、；。]{0,4}' + TROUBLE + '|' + TROUBLE + '[^，、；。]{0,4}(?:解除|消失|沒了|恢復)', 'g');
+  const isTrouble = note => !!note && new RegExp(TROUBLE).test(note.replace(FINE, ''));
   const PLATFORMS = [['Threads', 'th', 'threads'], ['IG', 'ig', 'ig'], ['臉書', 'fb', 'fb'], ['YouTube', 'yt', 'yt'], ['TikTok', 'tt', 'tt']];
   const NS = 'http://www.w3.org/2000/svg';
   // 自己畫的簡單線條，不用平台的商標圖檔
@@ -61,9 +67,9 @@
   function seenKids(baton) {
     const cells = [['threads', 'th', 'Threads'], ['ig', 'ig', 'IG'], ['fb', 'fb', '臉書'], ['yt', 'yt', 'YouTube'], ['tt', 'tt', 'TikTok'], ['join', 'join', '申請'], ['pending', 'pending', '待審'], ['patrol', 'patrol', '海巡']];
     return cells.map(([key, icon, name]) => {
-      const s = baton.seen[key], n = s ? s.n : null;
-      const c = h('span', 'so-seen' + (n === null ? ' is-none' : n > 0 ? ' is-some' : ''), svg(icon), h('b', '', n === null ? '－' : String(n)));
-      c.setAttribute('aria-label', name + ' ' + (n === null ? '沒看' : n) + (s && s.note ? ' ' + s.note : '')); c.title = c.getAttribute('aria-label');
+      const s = baton.seen[key], n = s ? s.n : null, bad = !!s && isTrouble(s.note);
+      const c = h('span', 'so-seen' + (bad ? ' is-bad' : n === null ? ' is-none' : n > 0 ? ' is-some' : ''), svg(icon), h('b', '', n !== null ? String(n) : bad ? '!' : '－'));
+      c.setAttribute('aria-label', name + ' ' + (n !== null ? n : bad ? '有問題' : '沒看') + (s && s.note ? ' ' + s.note : '')); c.title = c.getAttribute('aria-label');
       return c;
     });
   }
@@ -171,7 +177,7 @@
   const KIND = { join: ['join', '入社申請'], post: ['pending', '待審貼文'], reply: ['reply', '有人回我們'], asked: ['warn', '問是不是本人'], feedback: ['ok', '回饋等給點'], queued: ['pending', '投稿等看過'], appeal: ['warn', '申訴'] };
   // 平台最後一次有人看是幾點（接力行裡寫了數字才算看過）
   function lastSeen(f, key) { const b = f.relay.batons.filter(x => x.seen[key] && x.seen[key].n !== null); return b.length ? b[b.length - 1] : null; }
-  function troubleOf(f, key) { const b = [...f.relay.batons].reverse().find(x => x.seen[key] && (x.seen[key].n !== null || x.seen[key].note)); const note = b && b.seen[key].note; return note && /讀不到|打不開|登出|掉了|警告|限制|驗證|失敗/.test(note) ? { at: b.at, note } : null; }
+  function troubleOf(f, key) { const b = [...f.relay.batons].reverse().find(x => x.seen[key] && (x.seen[key].n !== null || x.seen[key].note)); const note = b && b.seen[key].note; return isTrouble(note) ? { at: b.at, note } : null; }
   function cell(value, now, opts) {
     const o = opts || {}, n = value ? value.n : null, cap = value ? value.cap : null;
     const text = h('span', 'so-num' + (n === null || n === undefined ? ' is-none' : ''), n === null || n === undefined ? '－' : String(n), cap ? h('small', '', '/' + cap) : null);
@@ -186,7 +192,7 @@
     const open = kind => f.waiting.filter(w => w.kind === kind).length;
     const rows = PLATFORMS.map(([name, , key]) => {
       const seen = lastSeen(f, key), bad = troubleOf(f, key), t = f.today;
-      const th = h('th', '', badge(name), h('span', 'so-pn', h('b', '', name), h('small', bad ? 'is-bad' : !seen ? '' : now - seen.at > SEEN_OLD ? 'is-warn' : 'is-ok', bad ? '有問題' : seen ? span(now - seen.at) + '前看' : '還沒看')));
+      const th = h('th', '', badge(name), h('span', 'so-pn', h('b', '', name), h('small', bad ? 'is-bad' : !seen ? '' : now - seen.at > (SEEN_OLD_OF[key] || SEEN_OLD) ? 'is-warn' : 'is-ok', bad ? '有問題' : seen ? span(now - seen.at) + '前看' : '還沒看')));
       th.scope = 'row'; if (bad) th.title = bad.note;
       const only = (key2, kind) => { const s = lastSeen(f, key2); return s ? { n: Math.max(s.seen[key2].n, open(kind)), at: s.at } : open(kind) ? { n: open(kind) } : null; };
       return h('tr', bad ? 'is-bad' : '', th, COLS.map(([col, , label]) => {

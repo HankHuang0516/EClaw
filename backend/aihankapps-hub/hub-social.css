@@ -61,7 +61,7 @@
 .so-step,.ags .so-step{width:44px;min-height:44px;padding:0;border:1px solid var(--so-line);border-radius:10px;background:transparent;color:var(--so-ink);font-size:20px;cursor:pointer}.so-step:disabled{opacity:.35}.so-pick-h .so-step:last-child{margin-left:auto}
 .so-seens{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin-top:10px}
 .so-seen{display:grid;justify-items:center;gap:2px;padding:8px 2px;border-radius:10px;background:var(--so-bg2);color:var(--so-ink2)}.so-seen b{font-size:16px;color:var(--so-ink);font-variant-numeric:tabular-nums}
-.so-seen.is-none{opacity:.55}.so-seen.is-some{background:var(--so-soft);color:var(--so-acc)}
+.so-seen.is-none{opacity:.55}.so-seen.is-bad,.so-seen.is-bad b{color:var(--so-bad)}.so-seen.is-bad{box-shadow:inset 0 0 0 1px currentColor}.so-seen.is-some{background:var(--so-soft);color:var(--so-acc)}
 .so-hand{margin:10px 0 0;font-size:14px}
 /* 有問題的 */
 .so-trouble h3{color:var(--so-bad)}.so-trouble h3 strong{font-size:20px}
