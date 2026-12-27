@@ -35,6 +35,8 @@ function clockOf(text, at) {
 // ---- 接力 ----------------------------------------------------------------------------------------------
 const RELAY_KEYS = [['fb', /^臉書/], ['join', /^申請/], ['pending', /^待審/], ['threads', /^Threads/i], ['ig', /^IG/i],
     ['yt', /^(YT|YouTube)/i], ['tt', /^TikTok/i], ['patrol', /^海巡/]];
+// 先寫警告、後面才有數字的（「警告，15:00 再看」「警告 3 小時後再看」），數字是時間，不是看到幾則
+const WARN_FIRST = /^[^\d－—–-]*(警告|讀不到|打不開|登出|掉了|限制|驗證|失敗)/;
 function relayLine(line, event) {
     const m = /^【接力\s*(\d{1,2}):(\d{2})\s*(muse-\d+)?】(.*)$/.exec(line);
     if (!m || +m[1] > 23 || +m[2] > 59) return null;
@@ -46,7 +48,7 @@ function relayLine(line, event) {
         const key = RELAY_KEYS.find(([, re]) => re.test(part));
         if (!key) continue;
         const rest = part.replace(key[1], '').trim();
-        const n = /^\D{0,3}?(\d+)/.exec(rest);
+        const n = WARN_FIRST.test(rest) ? null : /^\D{0,3}?(\d+)/.exec(rest);
         // 「－」＝沒看；「讀不到」也不是 0
         out.seen[key[0]] = /^[－—–-]/.test(rest) || !rest ? { n: null } : n ? { n: +n[1], ...(clean(rest.replace(n[0], '')) ? { note: clean(rest.replace(n[0], '')) } : {}) } : { n: null, note: clean(rest) };
     }
