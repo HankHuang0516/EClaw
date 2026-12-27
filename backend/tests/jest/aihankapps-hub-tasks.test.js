@@ -2709,6 +2709,20 @@ describe('急件 5077：指定的人現在接不了，開卡和改派當場擋',
     });
 });
 
+// 12/27 急件 5938：建卡時寫「值班指定」、後來才改成「寫：muse-4」的程式卡，coder 欄位是空的，轉寫程式中會填成 dot
+describe('急件 5938：開工時照卡面寫的人，不預設成 dot', () => {
+    const row = (requirements, over = {}) => ({ id: 1179, kind: 'code', status: 'claimed', claimed_by: OWN, coder: null, reviewer: null, pr_urls: [], requirements, ...over });
+    const coderAfter = task => tasks.decideTransition(task, 'commander', { to: 'coding', note: '開工' }, 'muse-11').next.coder;
+    test('「寫：」就是接卡的人、另有驗的人：記成他', () => {
+        expect(coderAfter(row(`寫：${OWN}｜驗：${OTHER}`))).toBe(OWN);
+        expect(coderAfter(row(`寫：${OWN}`, { reviewer: OTHER }))).toBe(OWN);
+    });
+    test('沒寫、寫別人、沒有驗的人、驗的人就是自己、欄位已經有人：照舊', () => {
+        for (const text of ['寫、驗：值班指定', `寫：muse-9｜驗：${OTHER}`, `寫：${OWN}`, `寫：${OWN}｜驗：${OWN}`, `寫：dot｜驗：${OTHER}`]) expect([text, coderAfter(row(text))]).toEqual([text, 'dot']);
+        expect(coderAfter(row(`寫：${OWN}｜驗：${OTHER}`, { coder: 'dot' }))).toBe('dot');
+    });
+});
+
 // 12/25 急件 5076（值班）：#809 在等 Mac 錄音，「等」欄固定是接卡的人，巡檢就算 muse-21 閒置。
 describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
     const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
@@ -2783,6 +2797,33 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         await move(client, 3, OTHER, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
         expect((await move(client, 3, 'muse-11', 'awaiting_acceptance', { evidence: '已上線' }).expect(409)).body.detail.reason).toBe('screenshots_not_attached');
         await move(client, 3, 'muse-11', 'awaiting_acceptance', { evidence: '已上線，附件 14467' }).expect(200);
+    });
+
+    // 12/27 急件 5938：#1177、#1179 是 dot 按「等 Mac」，Mac 做完後寫的人、驗的人轉狀態都回 409，只能等值班
+    describe('急件 5938：等 Mac 的卡，卡上的人都能回到卡住前的狀態', () => {
+        const blockedOn = async waitingOn => {
+            const ctx = await setup({ holder: 'muse-11' });
+            await create(ctx.client, 'commander', { ...BODY, coder: 'dot', reviewer: OTHER }).expect(201);
+            await claim(ctx.client, 1).expect(200);
+            await move(ctx.client, 1, OWN, 'coding').expect(200);
+            await move(ctx.client, 1, 'dot', 'blocked', { note: '等 Mac 套回原 PR', ...(waitingOn ? { waitingOn } : {}) }).expect(200);
+            return ctx;
+        };
+        test('接卡的人、驗的人解得開；不相干的人照舊 409；別的狀態不能跳', async () => {
+            for (const actor of [OWN, OTHER]) {
+                const { client } = await blockedOn('mac');
+                await move(client, 1, 'muse-9', 'coding').expect(409);
+                await move(client, 1, actor, 'reviewing', { prUrl: 'https://github.com/HankHuang0516/EClaw/pull/1' }).expect(409);
+                expect((await move(client, 1, actor, 'coding').expect(200)).body.task).toMatchObject({ status: 'coding', waitingOn: null, blockedBy: null });
+            }
+        });
+        test('等 Hank、或沒寫在等誰的：照舊只有按卡住的人和值班解得開', async () => {
+            for (const waitingOn of ['hank', null]) {
+                const { client } = await blockedOn(waitingOn);
+                for (const actor of [OWN, OTHER]) await move(client, 1, actor, 'coding').expect(409);
+                await move(client, 1, 'dot', 'coding').expect(200);
+            }
+        });
     });
 
     test('不是卡住的卡、不相干的人、沒寫原因、別的值都不收', async () => {

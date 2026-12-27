@@ -255,10 +255,16 @@ function syncRoleLines(requirements, { coder, reviewer, executor }) {
 }
 // Cards created before the line-2 fix kept reviewer null although the requirements name one: read it from there
 // (never the writer), and the next transition stores it, so the card heals itself.
+// 12/27 escalate-5938: the same goes for the writer. A code card whose 「寫：muse-N」 was added after creation kept coder null,
+// so claimed→coding stored 'dot': the work was mailed to Dot, and sending the card back hit CODER_BUSY on Dot's single slot.
+// Only when that Muse holds the card and somebody else reviews it (a Muse writer always needs another reviewer).
 function withNamedRoles(task) {
-    if (!task || task.reviewer) return task;
-    const named = parseRoles(task.requirements).reviewer;
-    return named && named !== task.coder ? { ...task, reviewer: named } : task;
+    if (!task || (task.reviewer && task.coder)) return task;
+    const named = parseRoles(task.requirements);
+    if (!task.reviewer && named.reviewer && named.reviewer !== task.coder) task = { ...task, reviewer: named.reviewer };
+    if (!task.coder && task.kind === 'code' && isMuse(named.coder) && named.coder === task.claimed_by &&
+        task.reviewer && task.reviewer !== named.coder) task = { ...task, coder: named.coder };
+    return task;
 }
 function newTask(actor, body, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
@@ -363,7 +369,11 @@ function decideTransition(task, actor, input, holder = null) {
 
     if (to === 'cancelled' && maySupervise) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
-    } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
+    } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by ||
+        (worker && task.waiting_on === 'mac'))) {
+        // 12/27 escalate-5938: #1177 and #1179 were blocked by Dot waiting on the Mac; the Mac finished, but the writer and the
+        // checker both got a 409 and the cards sat until the seat noticed. Whoever is on the card can put it back once the Mac
+        // is done. Waiting on Hank stays with the person who blocked it and the supervisors: his answer may not be in yet.
         // No new evidence here: restoring a blocked state is not a new workflow step.
     } else if (from === 'blocked' && to === 'awaiting_acceptance' && task.claimed_by &&
         (actor === 'commander' || actor === 'console' || (holder !== null && actor === holder))) {
