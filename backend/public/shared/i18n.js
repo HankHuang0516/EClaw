@@ -39456,7 +39456,7 @@ const TRANSLATIONS = {
         "guide_mp_tech_rest": "การซิงก์การตั้งค่า — ทุกแพลตฟอร์มใช้แบ็กเอนด์เดียวกัน",
         "guide_mp_h2_tips": "เคล็ดลับ",
         "guide_mp_tip_li1": "✅ <strong>Device ID เดียวใช้ได้หลายอุปกรณ์</strong>: ไม่ต้องมีบัญชีแยก",
-        "guide_mp_tip_li2": "✅ <strong>Socket.IO auto-reconnects</strong>: Unstable network won't cause missed messages",
+        "guide_mp_tip_li2": "✅ <strong>Socket.IO เชื่อมต่อใหม่อัตโนมัติเมื่อหลุด</strong>: เครือข่ายไม่เสถียรก็ไม่ต้องกลัวพลาดข้อความ",
         "guide_mp_tip_li3": "✅ <strong>การตั้งค่าการแจ้งเตือนแยกตามแพลตฟอร์ม</strong>: กำหนดว่าแต่ละแพลตฟอร์มรับการแจ้งเตือนประเภทใด",
         "guide_mp_tip_li4": "⚠️ <strong>Web Portal ต้องเปิดเบราว์เซอร์ไว้</strong>: ปิดแท็บแล้วการแจ้งเตือนแบบเรียลไทม์จะหยุด",
         "guide_mp_cta_title": "เริ่มประสบการณ์หลายแพลตฟอร์มของคุณ",
