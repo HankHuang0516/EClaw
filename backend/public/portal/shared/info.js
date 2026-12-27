@@ -180,11 +180,30 @@ window.addEventListener('DOMContentLoaded', async () => {
         if (!infoRestoringPlace) infoScrollPlaces.set(location.hash, window.scrollY);
     }, { passive: true });
     document.addEventListener('click', (event) => {
-        if (event.target.closest('a[href^="#"]')) {
+        const link = event.target.closest('a[href]');
+        if (!link) return;
+        let target;
+        try { target = new URL(link.href, location.href); } catch { return; }
+        // A fresh click is not Back, even though Chrome fires popstate for
+        // it too. Mark it, so the popstate below does not restore the old
+        // place (the footer's "常見問題" link stayed at the bottom instead
+        // of returning to the top). The footer spells the link out in
+        // full (/portal/info.html#faq), so count any same-page link with
+        // a hash, not only href="#...".
+        if (target.origin === location.origin && target.pathname === location.pathname && target.hash) {
             infoScrollPlaces.set(location.hash, window.scrollY);
+            infoLinkClick = { hash: target.hash, at: Date.now() };
+            infoRestoringPlace = false;
         }
     }, true);
-    window.addEventListener('popstate', () => { infoRestoringPlace = true; });
+    window.addEventListener('popstate', () => {
+        if (infoLinkClick && infoLinkClick.hash === location.hash && Date.now() - infoLinkClick.at < 1000) {
+            infoLinkClick = null;
+            return;
+        }
+        infoLinkClick = null;
+        infoRestoringPlace = true;
+    });
 });
 
 function buildInfoTabPicker(forceRebuild = false) {
@@ -367,6 +386,7 @@ function isInfoTabHidden(target) {
 
 const infoScrollPlaces = new Map();
 let infoRestoringPlace = false;
+let infoLinkClick = null;
 
 function handleHash(keepPlace = false) {
     const hash = location.hash.replace('#', '');

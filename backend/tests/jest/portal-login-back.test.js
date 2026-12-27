@@ -53,3 +53,18 @@ test('Back to a taller guide panel restores the place the visitor left (#1192)',
     expect(info).toMatch(/addEventListener\('popstate'/);
     expect(info).toMatch(/restoreInfoPlace\(\)/);
 });
+
+test('clicking the footer link returns to the top, it is not Back (#1192)', () => {
+    // Chrome fires popstate for a fresh hash-link click too, so the click
+    // is marked first and that popstate must not restore the old place.
+    // The footer spells the link out in full (/portal/info.html#faq), so
+    // any same-page link with a hash counts, not only href="#...".
+    // With no restore, handleHash switches tabs with keepPlace false and
+    // switchInfoTab scrolls to the top.
+    const info = fs.readFileSync(path.join(PUB, 'portal/shared/info.js'), 'utf8');
+    expect(info).toMatch(/infoLinkClick = \{ hash: target\.hash, at: Date\.now\(\) \}/);
+    expect(info).toMatch(/target\.origin === location\.origin && target\.pathname === location\.pathname && target\.hash/);
+    expect(info).toMatch(/if \(infoLinkClick && infoLinkClick\.hash === location\.hash/);
+    expect(info).toMatch(/switchInfoTab\(hash, keepPlace \|\| infoRestoringPlace\)/);
+    expect(info).toMatch(/if \(!keepPlace\) window\.scrollTo\(\{ top: 0/);
+});
