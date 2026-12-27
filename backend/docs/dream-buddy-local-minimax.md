@@ -137,7 +137,8 @@ worker keeps running as fallback.
   external relay decision, not an installed cloud wake service. No agent
   should execute on an empty count.
 - `GET /api/app-bot/inference/muse/next` — dedicated identity only, one
-  active Muse lease globally across replicas, 60s from actual claim, raw
+  active Muse lease globally across replicas, one deadline from when the guest
+  sent the dream (see "Time limits" below), raw
   timestamps for measurement. Only jobs created while eligible are routed
   to Muse. The prompt starts with the fixed prefix annotation above; the
   guest text is JSON-encoded inside distinct data delimiters, so literal
@@ -150,7 +151,7 @@ worker keeps running as fallback.
   contact details, no key-like string, no code; a reply that fails is never
   written and the job falls back to MiniMax (`status:"requeued"`,
   `reason:"invalid_reply"`). Same
-  lease completed replay is idempotent. If a claim is not obtained in 60s,
+  lease completed replay is idempotent. If a claim is not obtained in time,
   a Muse lease times out, Muse reports failure, the device is removed or
   the switch is disabled, the job becomes MiniMax-only, never Muse again.
   No extra charge or refund at fallback; if the fallback ultimately
@@ -188,16 +189,50 @@ writes in, Traditional Chinese when unclear):
   `choice` and `choice_at` per device. `shown_at` is set when the app fetches the
   history containing the notice. Without it MiniMax keeps answering and the
   notice is sent again. No record means MiniMax.
-- Writing on agrees. `不用` (one word per language) as the whole message directly
-  after the notice keeps MiniMax for good; `用 Muse` and `用 MiniMax` switch at
+- Writing on agrees. `不用` as the whole message directly after the notice keeps
+  MiniMax for good, and so do other ways to say it (`不用了`, `不要`, `no thanks`,
+  see `NO_ALSO`; the notice shows one word per language); `用 Muse` and `用 MiniMax` switch at
   any later time. These three are answered by the server without either AI
   service and without using quota.
 - Raise `NOTICE_VERSION` when the meaning changes: guests who agreed are told
   again, guests who declined are not.
 
-Only one dream at a time can be with Muse. With every guest eligible, a second
-dream waits up to 35s for Muse and then goes to MiniMax, while the 1.1 client
-stops waiting after 45s. Measure this before opening to everybody.
+### Time limits
+
+The 1.1 client stops waiting 45s after sending, so the limits are counted back
+from there. They are the same for test devices and guests, and both count from
+the moment the dream was sent.
+
+| Variable (milliseconds) | Default | Meaning |
+| --- | --- | --- |
+| `DREAM_BUDDY_MUSE_CLAIM_MS` | `15000` | Muse has to have picked the dream up |
+| `DREAM_BUDDY_MUSE_DEADLINE_MS` | `25000` | Muse has to have answered: 45s - 18s for MiniMax - 2s margin |
+
+Accepted are 1000 to 45000; anything else means the default. Passing either limit
+hands the dream to MiniMax once and for good; a later Muse answer gets 409 and is
+never written, so the guest never sees two.
+
+Where the 18s come from (2026-12-27): 64 answers to made-up dreams through the
+worker's own runner plus the 3 production answers since 12-26 took 7s in the
+median, 12.2s at the 95th percentile and 18.9s at most. The worker asks for work
+every 3s, which adds up to 3s, and the rest is rounded up. It is not a guarantee:
+on the evenings of 12-24 and 12-25, with that Mac overloaded, production answers
+took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
+(17000 covers the 95th percentile with those evenings included).
+
+- One dream at a time can be with Muse. While it has one, claimed or not, the
+  next guest goes straight to MiniMax.
+- Three dreams in a row not picked up pause Muse for 10 minutes; everything goes
+  straight to MiniMax. The first dream after that is the one trial; missing it
+  starts the next pause. The count is in `dream_buddy_muse_state`, so it holds
+  across restarts and replicas. Each pause and the return are written to
+  `server_logs` (category `dream_buddy_muse`, action `muse_paused` or
+  `muse_resumed`), without dream or device.
+- With the MiniMax worker away a paused Muse is still asked, instead of refusing
+  the guest.
+- Who answered: `chat_messages.source` is `dream-buddy-muse`,
+  `dream-buddy-minimax`, or `dream-buddy-notice` for the three switch replies.
+  `/api/chat/history` returns it with every message.
 
 ### Wake feasibility and rollout gate
 

@@ -111,7 +111,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     beforeEach(async () => {
         await closeTestServers();
         await pool.query(`TRUNCATE dream_buddy_inference_jobs,dream_buddy_inference_worker,chat_messages,
-            app_bot_quota,dream_buddy_muse_notices,devices CASCADE`);
+            app_bot_quota,dream_buddy_muse_notices,dream_buddy_muse_state,devices CASCADE`);
         for (const [id, device] of Object.entries(devices)) {
             await pool.query('INSERT INTO devices(device_id,device_secret) VALUES($1,$2)', [id, device.deviceSecret]);
         }
@@ -632,6 +632,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     const MUSE_TOKEN = 'synthetic-muse-token-0123456789abcdef';
     const museApp = (overrides = {}) => makeApp({
         museToken: () => MUSE_TOKEN, museEnabled: () => true, museTestDevices: () => ['owner', 'other'], ...overrides });
+    const { MUSE_DEADLINE_MS } = createInference;
     const muse = (method, path, server, token = MUSE_TOKEN) => request(server)[method](PREFIX + path)
         .set('Authorization', 'Bearer ' + token);
 
@@ -648,7 +649,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect((await muse('get', '/muse/next', off)).status).toBe(403);
     });
 
-    test('#988 muse claim is one job, 60s deadline, raw timestamps; wrong/worker token rejected', async () => {
+    test('#988 muse claim is one job, one deadline, raw timestamps; wrong/worker token rejected', async () => {
         const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         expect((await muse('get', '/muse/next', server, WORKER_TOKEN)).status).toBe(403);
@@ -656,7 +657,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         const claim = await muse('get', '/muse/next', server);
         expect(claim.status).toBe(200);
         expect(claim.body.jobId).toBe(job.jobId);
-        expect(claim.body.deadlineAt - claim.body.claimedAt).toBe(60_000);
+        expect(claim.body.deadlineAt - claim.body.claimedAt).toBe(MUSE_DEADLINE_MS);
         expect(claim.body.enqueuedAt).toBe(START);
         expect(claim.body.prompt).toContain('<<<USER_DREAM_DATA>>>');
         // One at a time: second claim finds nothing queued.
@@ -781,11 +782,11 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect(createInference.museCredential({ DREAM_BUDDY_MUSE_TOKEN: MUSE_TOKEN })).toBe(MUSE_TOKEN);
     });
 
-    test('#988 after 60s muse deadline job falls back to MiniMax, late muse reply refused, one reply, no refund', async () => {
+    test('#988 after the muse deadline the job falls back to MiniMax, late muse reply refused, one reply, no refund', async () => {
         const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
-        clock += 60_001;
+        clock += MUSE_DEADLINE_MS + 1;
         // Public signal excludes expired leases; only MiniMax can reclaim this job.
         const pending = await request(server).get(PREFIX + '/muse/pending-count');
         expect(pending.body.count).toBe(0);
@@ -838,7 +839,9 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     test('#988 concurrent claims across different test members expose at most one dream', async () => {
         const server = await museApp();
         await enqueue({}, 'owner', server);
+        // Both routed while Muse was free, as two server versions could do during a release.
         await enqueue({}, 'other', server);
+        await pool.query("UPDATE dream_buddy_inference_jobs SET muse_route=TRUE,muse_prompt='synthetic'");
         const claims = await Promise.all([muse('get', '/muse/next', server), muse('get', '/muse/next', server)]);
         expect(claims.map(r => r.status).sort()).toEqual([200, 204]);
         expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(0);
@@ -848,18 +851,16 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect((await muse('get', '/muse/next', server)).status).toBe(200);
     });
 
-    // #1079: unclaimed for 35s hands over to MiniMax (was 60s, so the
-    // fallback reply always landed after 60s); after handover Muse can
+    // #1079: unclaimed for 15s hands over to MiniMax; after handover Muse can
     // neither claim nor submit, so the guest gets exactly one reply.
-    // Removing the 35s window (back to 60s) fails this case.
-    test('#1079 Muse has priority on test devices, unclaimed after 35s goes only to MiniMax', async () => {
+    test('#1079 Muse has priority on test devices, unclaimed after 15s goes only to MiniMax', async () => {
         const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         expect((await next(server)).status).toBe(204);
-        clock += 34_999;
+        clock += 14_999;
         expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(1);
-        expect((await next(server)).status).toBe(204); // still Muse's before 35s
-        clock += 1; // 35s unclaimed: hand over
+        expect((await next(server)).status).toBe(204); // still Muse's before 15s
+        clock += 1; // 15s unclaimed: hand over
         expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(0);
         expect((await muse('get', '/muse/next', server)).status).toBe(204);
         const claimed = await next(server);
@@ -878,16 +879,17 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect(await usage()).toBe(1);
     });
 
-    // #1079: a job claimed inside the 35s window keeps the full 60s from
-    // claim time, even when that runs past 35s/60s from enqueue.
-    test('#1079 claimed inside 35s still gets the full 60s from claim', async () => {
+    // The deadline counts from when the guest sent the dream, not from the claim:
+    // however late Muse claims it, MiniMax still has time to answer within 45s.
+    test('a late claim does not move the deadline; the answer counts up to it and not after', async () => {
         const server = await museApp();
         const job = await enqueue({}, 'owner', server);
-        clock += 30_000;
+        clock += 14_999;
         const claim = await muse('get', '/muse/next', server);
         expect(claim.status).toBe(200);
-        expect(claim.body.deadlineAt - claim.body.claimedAt).toBe(60_000);
-        clock += 59_999; // 89.999s after enqueue, 59.999s after claim
+        expect(claim.body.deadlineAt).toBe(START + MUSE_DEADLINE_MS);
+        expect(claim.body.deadlineMs).toBe(MUSE_DEADLINE_MS - 14_999);
+        clock = START + MUSE_DEADLINE_MS - 1;
         expect((await next(server)).status).toBe(204); // MiniMax must not take it
         const done = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
             .send({ leaseToken: claim.body.leaseToken, status: 'completed', reply: '月亮上的貓很溫柔。' });
@@ -922,7 +924,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         const job = await enqueue({ message: raw }, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
         expect(claim.prompt).toContain('<<<USER_DREAM_DATA>>>');
-        clock += 60_000;
+        clock += MUSE_DEADLINE_MS;
         const fallback = (await next(server)).body;
         expect(fallback.jobId).toBe(job.jobId);
         expect(fallback.prompt.length).toBeLessThanOrEqual(12000);
@@ -955,6 +957,128 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect(pending.body.enabled).toBe(false);
         const malformed = await museApp({ museToken: () => ' '.repeat(40) });
         expect((await request(malformed).get(PREFIX + '/muse/pending-count')).body.enabled).toBe(false);
+    });
+
+    test('one dream at a time: with one already at Muse, waiting or claimed, the next guest goes straight to MiniMax', async () => {
+        const server = await museApp();
+        const first = await enqueue({}, 'owner', server);
+        const second = await enqueue({}, 'other', server); // the first is not even claimed yet
+        expect((await next(server)).body.jobId).toBe(second.jobId); // at once, no waiting
+        const claim = (await muse('get', '/muse/next', server)).body;
+        expect(claim.jobId).toBe(first.jobId);
+        await pool.query("DELETE FROM dream_buddy_inference_jobs WHERE job_id=$1", [second.jobId]);
+        const third = await enqueue({}, 'other', server); // the first is being answered
+        expect((await next(server)).body.jobId).toBe(third.jobId);
+        expect((await muse('post', `/muse/jobs/${first.jobId}/result`, server)
+            .send({ leaseToken: claim.leaseToken, status: 'completed', reply: '好。' })).body.status).toBe('completed');
+        const fourth = await enqueue({}, 'owner', server); // Muse is free again
+        expect((await muse('get', '/muse/next', server)).body.jobId).toBe(fourth.jobId);
+    });
+
+    test('three dreams in a row not picked up pause Muse for ten minutes, then exactly one is tried', async () => {
+        const entries = [];
+        const server = await museApp({ log: (...entry) => entries.push(entry) });
+        const miss = async (id = 'owner') => {
+            const job = await enqueue({}, id, server);
+            expect((await next(server)).status).toBe(204); // waiting for Muse
+            clock += 15_000;
+            await heartbeat(server);
+            const fallback = (await next(server)).body;
+            expect(fallback.jobId).toBe(job.jobId);
+            await result(fallback, {}, server);
+        };
+        const direct = async (id = 'owner', waiting = 0) => {
+            const job = await enqueue({}, id, server);
+            expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(waiting);
+            const taken = (await next(server)).body; // no waiting at all
+            expect(taken.jobId).toBe(job.jobId);
+            await result(taken, {}, server);
+        };
+        const answered = async () => {
+            const job = await enqueue({}, 'other', server);
+            const claim = (await muse('get', '/muse/next', server)).body;
+            expect(claim.jobId).toBe(job.jobId);
+            await muse('post', `/muse/jobs/${job.jobId}/result`, server).send({ leaseToken: claim.leaseToken, status: 'completed', reply: '好。' });
+        };
+        await miss(); await miss();
+        await answered(); // picked up in between: start counting again
+        await miss(); await miss();
+        expect(entries).toEqual([]);
+        await miss();
+        expect(entries).toHaveLength(1);
+        expect(entries[0].slice(0, 2)).toEqual(['warn', 'dream_buddy_muse']);
+        expect(entries[0][3]).toEqual({ action: 'muse_paused', result: 'paused',
+            metadata: { misses: 3, pausedUntil: new Date(clock + 600_000).toISOString() } });
+        expect(JSON.stringify(entries)).not.toMatch(/synthetic|owner/); // no dream, no device
+        clock += 599_999;
+        await heartbeat(server);
+        await direct();
+        clock += 1;
+        const trial = await enqueue({}, 'owner', server);
+        await direct('other', 1); // one trial only; the others do not wait for it
+        clock += 15_000;
+        await heartbeat(server);
+        expect((await next(server)).body.jobId).toBe(trial.jobId);
+        expect(entries.map(entry => entry[3].action)).toEqual(['muse_paused', 'muse_paused']);
+        await direct('other');
+        clock += 600_000;
+        await heartbeat(server);
+        await answered();
+        await answered();
+        expect(entries.map(entry => entry[3].action)).toEqual(['muse_paused', 'muse_paused', 'muse_resumed']);
+    });
+
+    test('while Muse is paused and the MiniMax worker is away, Muse is asked rather than nobody', async () => {
+        const server = await museApp();
+        await enqueue({}, 'owner', server);
+        await pool.query('INSERT INTO dream_buddy_muse_state(misses,paused_until) VALUES(3,$1)', [new Date(clock + 600_000)]);
+        expect((await muse('get', '/muse/next', server)).status).toBe(200); // the pause only stops new ones
+        await pool.query('DELETE FROM dream_buddy_inference_jobs');
+        await pool.query('INSERT INTO dream_buddy_muse_state(misses,paused_until) VALUES(3,$1)', [new Date(clock + 600_000)]);
+        await pool.query('DELETE FROM dream_buddy_inference_worker');
+        const job = await enqueue({}, 'owner', server);
+        expect((await muse('get', '/muse/next', server)).body.jobId).toBe(job.jobId);
+        expect((await submit({}, 'other', server)).body.error).toBe('local_worker_offline'); // Muse is busy: not accepted, not charged
+        expect(await usage('other')).toBe(0);
+    });
+
+    test('switching Muse off is not counted as Muse missing a dream, and the record may fail', async () => {
+        let enabled = true;
+        const server = await museApp({ museEnabled: () => enabled, log: () => { throw new Error('synthetic'); } });
+        await enqueue({}, 'owner', server);
+        enabled = false;
+        clock += 15_000;
+        expect((await next(server)).status).toBe(200);
+        expect(await count('dream_buddy_muse_state')).toBe(0);
+        enabled = true;
+        await pool.query('INSERT INTO dream_buddy_muse_state(misses) VALUES(2)');
+        const job = await enqueue({}, 'other', server);
+        clock += 15_000;
+        expect((await next(server)).body.jobId).toBe(job.jobId);
+        expect((await pool.query('SELECT misses FROM dream_buddy_muse_state')).rows).toEqual([{ misses: 3 }]);
+    });
+
+    test('both limits follow their variables without a new release', async () => {
+        const saved = [process.env.DREAM_BUDDY_MUSE_CLAIM_MS, process.env.DREAM_BUDDY_MUSE_DEADLINE_MS];
+        try {
+            const server = await museApp();
+            process.env.DREAM_BUDDY_MUSE_CLAIM_MS = '8000';
+            process.env.DREAM_BUDDY_MUSE_DEADLINE_MS = '20000';
+            const job = await enqueue({}, 'owner', server);
+            clock += 7_999;
+            expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(1);
+            const claim = (await muse('get', '/muse/next', server)).body;
+            expect(claim.deadlineAt).toBe(START + 20_000);
+            clock = START + 20_000;
+            expect((await next(server)).body.jobId).toBe(job.jobId);
+            await enqueue({}, 'other', server);
+            clock += 8_000;
+            expect((await muse('get', '/muse/next', server)).status).toBe(204);
+        } finally {
+            ['DREAM_BUDDY_MUSE_CLAIM_MS', 'DREAM_BUDDY_MUSE_DEADLINE_MS'].forEach((name, i) => {
+                if (saved[i] === undefined) delete process.env[name]; else process.env[name] = saved[i];
+            });
+        }
     });
 
     // ---- Muse for everybody, after telling each guest once ----
@@ -1036,7 +1160,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             expect(await record()).toMatchObject({ choice: 'muse', choice_at: new Date(clock) });
             // Only once: also not on a later MiniMax fallback.
             await enqueue({ message: '第三則' }, 'owner', server);
-            clock += 35_000;
+            clock += 15_000;
             await heartbeat(server);
             const fallback = (await next(server)).body;
             expect((await result(fallback, { reply: '嗯。' }, server)).status).toBe(200);
@@ -1099,6 +1223,29 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             enabled = true;
             await heartbeat(server);
             await viaMiniMax(server, '海');
+        });
+
+        test.each(['不用了', '不要', '不要了。', 'no thanks', 'いいえ', 'Non merci !'])('%s right after the notice declines as well', async text => {
+            const server = await withHistory();
+            await viaMiniMax(server, '白鹿');
+            await history('owner', true, server);
+            await enqueue({ message: text }, 'owner', server);
+            expect(await last()).toEqual({ text: '好，維持原來的方式。', source: 'dream-buddy-notice' });
+            expect(await record()).toMatchObject({ choice: 'minimax' });
+            await viaMiniMax(server, text); // anywhere else it is an ordinary message
+            expect((await last()).text).toBe('白鹿在看什麼？');
+        });
+
+        test('writing on after the notice counts as the answer even when Muse is busy and MiniMax takes that dream', async () => {
+            const server = await withHistory();
+            for (const id of ['owner', 'other']) {
+                await viaMiniMax(server, '白鹿', id);
+                await history(id, true, server);
+            }
+            await enqueue({ message: '海' }, 'owner', server);
+            const job = await enqueue({ message: '山' }, 'other', server);
+            expect((await next(server)).body.jobId).toBe(job.jobId);
+            expect(await record('other')).toMatchObject({ choice: 'muse' });
         });
 
         test('不用 later in the chat is an ordinary message, even if the notice is still unanswered', async () => {

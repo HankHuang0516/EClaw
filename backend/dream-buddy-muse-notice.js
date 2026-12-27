@@ -14,7 +14,7 @@ const POLICY_URL = 'https://hankhuang0516.github.io/dreambuddy-legal/';
 const DEFAULT_LANG = 'zh-Hant';
 
 // lines: the notice. no: keep MiniMax. muse / minimax: switch later on.
-// Each language has exactly one word for each choice, and the notice shows `no`.
+// The notice shows `no`; the other ways a guest may put it are in NO_ALSO.
 const TEXT = {
     'zh-Hant': {
         lines: ['跟你說一聲：你傳下一則之後，會由 Meta 的 Muse 回答，它來不及時由 MiniMax 回答。',
@@ -112,9 +112,25 @@ const textFor = lang => TEXT[lang] || TEXT[DEFAULT_LANG];
 const notice = lang => textFor(lang).lines.join('\n') + POLICY_URL;
 
 // The whole message has to be the word: spaces, punctuation, case and full-width
-// forms do not count, anything else makes it an ordinary message.
-const bare = text => String(text).normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\p{C}]/gu, '');
-const WORDS = new Map();
+// forms (and Arabic vowel marks) do not count, anything else makes it an ordinary message.
+const bare = text => String(text).normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\p{Z}\p{C}\u064b-\u0652]/gu, '');
+const NO_ALSO = [
+    '不用了', '不用謝謝', '不用了謝謝', '不要', '不要了', '不要謝謝', '不必', '不必了', '不了', '先不用', '先不要', '不換', '不想換',
+    '不用谢谢', '不用了谢谢', '不要谢谢', '不换', '不想换',
+    'no thanks', 'no thank you', 'nope', 'nah', "don't", "don't change", 'not now',
+    'いいえ', 'いや', 'いらない', 'いりません', '結構です', 'けっこうです', 'やめて', 'このまま', 'このままで', 'そのままで', 'そのままでいい', '変えないで',
+    '아니', '아뇨', '아니오', '싫어', '싫어요', '괜찮아요', '괜찮습니다', '필요 없어요', '그대로', '그대로 해주세요',
+    'ไม่ต้อง', 'ไม่เอา', 'ไม่เป็นไร', 'ไม่ครับ', 'ไม่ค่ะ', 'ไม่คะ', 'ไม่ต้องครับ', 'ไม่ต้องค่ะ', 'ไม่เอาครับ', 'ไม่เอาค่ะ', 'ไม่ ขอบคุณ', 'ไม่เปลี่ยน',
+    'không cần', 'không muốn', 'không đổi', 'không cảm ơn', 'không, cám ơn', 'không cần đâu', 'thôi', 'khong',
+    'tidak usah', 'tidak perlu', 'tidak mau', 'tidak, terima kasih', 'nggak', 'enggak', 'gak', 'ga', 'gak usah', 'nggak usah', 'jangan',
+    'tak', 'tak nak', 'tak mahu', 'tak perlu', 'tak payah', 'tidak mahu', 'tak, terima kasih',
+    'no gracias', 'no quiero', 'mejor no', 'non merci', 'pas la peine', 'pas besoin',
+    'nein danke', 'nee', 'ne', 'nicht nötig', 'lieber nicht',
+    'não obrigado', 'não obrigada', 'não quero', 'nao', 'nao obrigado', 'nao obrigada', 'melhor não',
+    'नहीं धन्यवाद', 'नहीं चाहिए', 'मत बदलो', 'मत बदलिए', 'रहने दो', 'रहने दीजिए', 'nahi', 'nahin',
+    'لا شكرا', 'لا أريد', 'لا اريد', 'لا داعي', 'كلا',
+];
+const WORDS = new Map(NO_ALSO.map(text => [bare(text), 'no']));
 for (const row of Object.values(TEXT)) {
     for (const choice of ['no', 'muse', 'minimax']) WORDS.set(bare(row[choice]), choice);
 }
@@ -163,4 +179,4 @@ function langOf(texts) {
     return DEFAULT_LANG;
 }
 
-module.exports = { NOTICE_VERSION, POLICY_URL, DEFAULT_LANG, TEXT, textFor, notice, choiceIn, detectLang, langOf };
+module.exports = { NOTICE_VERSION, POLICY_URL, DEFAULT_LANG, TEXT, NO_ALSO, textFor, notice, choiceIn, detectLang, langOf };

@@ -11,14 +11,25 @@ const HEARTBEAT_MS = 30_000;
 const LEASE_MS = 120_000;
 const EXPIRY_MS = 180_000;
 const CAPACITY = 10;
-const MUSE_DEADLINE_MS = 60_000;
-// #1079: a queued job nobody claimed hands over to MiniMax after 35s, so
-// the fallback reply is not guaranteed to land after 60s. A claimed job
-// keeps the full MUSE_DEADLINE_MS from claim time. After handover the
-// muse_route flag is cleared, so a late Muse claim finds nothing (204)
-// and a late submit is refused (409) without writing a second reply.
-const MUSE_CLAIM_WINDOW_MS = 35_000;
-const MUSE_POLL_MS = 15_000;
+// The store app stops waiting for an answer after 45s, so everything is counted
+// back from there: MiniMax needs MINIMAX_SLOW_MS from the hand-over to a written
+// answer (95th percentile, measured 2026-12-27, see docs), the margin covers the
+// app's own polling, and Muse may use what is left, counted from when the guest
+// sent the dream. #1079: after a hand-over muse_route is cleared, so a late Muse
+// claim finds nothing (204) and a late answer is refused (409) and never written.
+const GUEST_WAIT_MS = 45_000;
+const MINIMAX_SLOW_MS = 18_000;
+const MARGIN_MS = 2_000;
+const MUSE_DEADLINE_MS = GUEST_WAIT_MS - MINIMAX_SLOW_MS - MARGIN_MS;
+const MUSE_CLAIM_WINDOW_MS = 15_000;
+// Muse not picking up this many dreams in a row pauses it; the first dream after
+// the pause is the one trial, and missing that one pauses it again.
+const MUSE_MISSES = 3;
+const MUSE_PAUSE_MS = 600_000;
+const MUSE_POLL_MS = 5_000;
+/** Whole milliseconds from an environment variable; anything unusable means the default. */
+const duration = (value, fallback) => /^\d{4,5}$/.test(String(value ?? '').trim()) &&
+    Number(value) <= GUEST_WAIT_MS ? Number(value) : fallback;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const digest = value => crypto.createHash('sha256').update(value).digest();
 const equal = (a, b) => typeof a === 'string' && typeof b === 'string' &&
@@ -73,7 +84,7 @@ function museCredential(env = process.env) {
     if (!mailbox.MUSE_IDS.includes(agent) || mailbox.disabledOf(env).has(agent)) return null;
     return mailbox.passcode(env.JWT_SECRET, agent, mailbox.versionOf(env));
 }
-// Hook wake decision: poll the public count every 15s; wake only on a
+// Hook wake decision: poll the public count every 5s; wake only on a
 // 0->positive transition, a count increase, or if still pending 90s after
 // the last wake (the previous agent may have died). Never wake on 0.
 function shouldWake({ count, lastCount = 0, lastWakeAt = 0, now = Date.now() }) {
@@ -91,6 +102,11 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
     // Who Muse may answer once enabled: 'all', 'test-notice' (the listed test
     // devices, with the same notice guests get), anything else = test devices.
     museAudience = () => process.env.DREAM_BUDDY_MUSE_AUDIENCE,
+    // Both from the moment the guest sent the dream: until when Muse may claim
+    // it, and until when its answer counts.
+    museClaimMs = () => duration(process.env.DREAM_BUDDY_MUSE_CLAIM_MS, MUSE_CLAIM_WINDOW_MS),
+    museDeadlineMs = () => duration(process.env.DREAM_BUDDY_MUSE_DEADLINE_MS, MUSE_DEADLINE_MS),
+    log = () => {},
     now = () => Date.now() }) {
     const router = express.Router();
     const diagnostics = express.Router();
@@ -126,9 +142,14 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
     const museAnswers = (deviceId, row) => museEligible(deviceId) &&
         (!noticeRequired(deviceId) || (told(row) && row.choice !== 'minimax'));
 
+    const claimMs = () => Math.min(museClaimMs(), museDeadlineMs());
+
+    // Notes for the operations record, written only once their change is committed.
+    const notes = new WeakMap();
     async function transaction(pool, work) {
         const client = await pool.connect();
         try {
+            notes.set(client, []);
             await client.query('BEGIN');
             // At most ten active jobs: one shared transaction lock makes the
             // capacity check, claims and expiry atomic across server replicas.
@@ -136,6 +157,9 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
             await client.query('SELECT pg_advisory_xact_lock(2147483000, 21021)');
             const result = await work(client);
             await client.query('COMMIT');
+            for (const note of notes.get(client)) {
+                try { log(...note); } catch { /* the record must never cost a guest an answer */ }
+            }
             return result;
         } catch (error) {
             try { await client.query('ROLLBACK'); } catch { /* connection failed */ }
@@ -188,6 +212,11 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                         shown_at TIMESTAMPTZ,
                         choice TEXT CHECK (choice IN ('muse','minimax')),
                         choice_at TIMESTAMPTZ
+                    );
+                    CREATE TABLE IF NOT EXISTS dream_buddy_muse_state (
+                        singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+                        misses INTEGER NOT NULL,
+                        paused_until TIMESTAMPTZ
                     );
                     CREATE TABLE IF NOT EXISTS dream_buddy_inference_worker (
                         singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
@@ -259,6 +288,37 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
              completed_at=$3,prompt=NULL,muse_prompt=NULL WHERE job_id=$1`, [job.job_id, reason, new Date(now())]);
     }
 
+    async function countMisses(client, count) {
+        const { misses } = (await client.query(`INSERT INTO dream_buddy_muse_state(singleton,misses) VALUES(TRUE,$1)
+            ON CONFLICT(singleton) DO UPDATE SET misses=dream_buddy_muse_state.misses+EXCLUDED.misses
+            RETURNING misses`, [count])).rows[0];
+        if (misses < MUSE_MISSES) return;
+        const until = new Date(now() + MUSE_PAUSE_MS);
+        await client.query('UPDATE dream_buddy_muse_state SET paused_until=$1', [until]);
+        notes.get(client).push(['warn', 'dream_buddy_muse',
+            `Muse did not pick up ${misses} dreams in a row; MiniMax answers until ${until.toISOString()}, then Muse is tried again`,
+            { action: 'muse_paused', result: 'paused', metadata: { misses, pausedUntil: until.toISOString() } }]);
+    }
+
+    async function musePicked(client) {
+        const state = (await client.query('SELECT paused_until FROM dream_buddy_muse_state')).rows[0];
+        if (!state) return;
+        await client.query('DELETE FROM dream_buddy_muse_state');
+        if (state.paused_until) notes.get(client).push(['info', 'dream_buddy_muse', 'Muse picked up a dream again after the pause',
+            { action: 'muse_resumed', result: 'ok' }]);
+    }
+
+    // One dream at a time: while Muse has one, or is paused, the next guest goes
+    // straight to MiniMax instead of using up the wait. Without the MiniMax worker
+    // a paused Muse is still the better chance.
+    async function museFree(client, helper) {
+        const taken = await client.query(`SELECT 1 FROM dream_buddy_inference_jobs WHERE (status='queued' AND muse_route=TRUE)
+            OR (status='leased' AND lease_owner='muse') LIMIT 1`);
+        if (taken.rows.length) return false;
+        const state = (await client.query('SELECT paused_until FROM dream_buddy_muse_state')).rows[0];
+        return !helper || !state || !state.paused_until || new Date(state.paused_until).getTime() <= now();
+    }
+
     async function maintain(client) {
         // Route to Muse only once. A timeout, explicit failure, disabled
         // switch or removed test device gives the job exclusively to MiniMax.
@@ -274,13 +334,18 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
              WHERE status='leased' AND lease_owner='muse'
              AND (muse_deadline_at <= $1 OR NOT ($3::boolean OR device_id=ANY($2::text[])))`,
             [at, allowed, all]);
-        // No agent claims in time: permit MiniMax after the 35s claim
-        // window (#1079). The original 180s queued expiry still applies.
+        // Switched off or taken off the list: not a miss by Muse.
         await client.query(
             `UPDATE dream_buddy_inference_jobs SET muse_route=FALSE,muse_prompt=NULL
-             WHERE status='queued' AND muse_route=TRUE
-             AND (created_at <= $1 OR NOT ($3::boolean OR device_id=ANY($2::text[])))`,
-            [new Date(now() - MUSE_CLAIM_WINDOW_MS), allowed, all]);
+             WHERE status='queued' AND muse_route=TRUE AND NOT ($2::boolean OR device_id=ANY($1::text[]))`,
+            [allowed, all]);
+        // No agent claims in time: permit MiniMax after the claim window
+        // (#1079). The original 180s queued expiry still applies.
+        const missed = await client.query(
+            `UPDATE dream_buddy_inference_jobs SET muse_route=FALSE,muse_prompt=NULL
+             WHERE status='queued' AND muse_route=TRUE AND created_at <= $1`,
+            [new Date(now() - claimMs())]);
+        if (missed.rowCount) await countMisses(client, missed.rowCount);
         const expired = await client.query(
             `SELECT * FROM dream_buddy_inference_jobs WHERE status IN ('queued','leased')
              AND (expires_at <= $1 OR (status='leased' AND lease_expires_at <= $1))
@@ -494,14 +559,14 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                 AND NOT EXISTS (SELECT 1 FROM dream_buddy_inference_jobs
                     WHERE status='leased' AND lease_owner='muse' AND muse_deadline_at > $3
                     AND ($4::boolean OR device_id=ANY($1::text[])))`,
-            [museDevices(), new Date(at.getTime() - MUSE_CLAIM_WINDOW_MS), at, museForAll()]);
+            [museDevices(), new Date(at.getTime() - claimMs()), at, museForAll()]);
             res.json({ success: true, enabled: true, pending: found.rows[0].n > 0, count: found.rows[0].n });
         } catch { unavailable(res); }
     });
 
-    // Narrow claim: exactly one queued dream inside the 35s claim window,
-    // 60s deadline from claim, raw timestamps so a verifier can recompute
-    // every interval.
+    // Narrow claim: exactly one queued dream inside the claim window, with the
+    // deadline counted from when the guest sent it, raw timestamps so a verifier
+    // can recompute every interval.
     router.get('/muse/next', muse, async (req, res) => {
         res.set('Cache-Control', 'no-store');
         try {
@@ -519,18 +584,20 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                 if (!found.rows.length) return null;
                 const job = found.rows[0];
                 const claimedAt = now();
-                if (claimedAt - new Date(job.created_at).getTime() >= MUSE_CLAIM_WINDOW_MS) {
+                const deadlineAt = new Date(job.created_at).getTime() + museDeadlineMs();
+                if (claimedAt - new Date(job.created_at).getTime() >= claimMs()) {
                     await maintain(client);
                     return null;
                 }
+                await musePicked(client);
                 const leaseToken = crypto.randomBytes(32).toString('base64url');
-                const deadline = new Date(claimedAt + MUSE_DEADLINE_MS);
+                const deadline = new Date(deadlineAt);
                 await client.query(`UPDATE dream_buddy_inference_jobs SET status='leased',lease_token=$2,
                     lease_owner='muse',lease_expires_at=$3,muse_deadline_at=$3,
                     expires_at=GREATEST(expires_at,$3) WHERE job_id=$1`, [job.job_id, leaseToken, deadline]);
                 return { success: true, jobId: job.job_id, leaseToken, prompt: job.muse_prompt,
                     enqueuedAt: new Date(job.created_at).getTime(), claimedAt,
-                    deadlineAt: claimedAt + MUSE_DEADLINE_MS, deadlineMs: MUSE_DEADLINE_MS };
+                    deadlineAt, deadlineMs: deadlineAt - claimedAt };
             });
             if (!result) return res.status(204).end();
             res.json(result);
@@ -627,12 +694,14 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                 }
                 const active = await client.query(`SELECT job_id FROM dream_buddy_inference_jobs
                     WHERE device_id=$1 AND status IN ('queued','leased')`, [deviceId]);
-                const row = await noticeOf(client, deviceId);
-                const choice = active.rows.length ? null : await choiceOf(client, deviceId, row, message);
-                if (choice) return settleChoice(client, { deviceId, message, operationId, requestHash, row, choice });
-                const routeToMuse = museAnswers(deviceId, row);
-                if (!routeToMuse && !await online(client)) return { code: 503, error: 'local_worker_offline', accepted: false };
                 if (active.rows.length) return { code: 409, error: 'inference_in_progress' };
+                const row = await noticeOf(client, deviceId);
+                const choice = await choiceOf(client, deviceId, row, message);
+                if (choice) return settleChoice(client, { deviceId, message, operationId, requestHash, row, choice });
+                const museMay = museAnswers(deviceId, row);
+                const helper = await online(client);
+                const routeToMuse = museMay && await museFree(client, helper);
+                if (!routeToMuse && !helper) return { code: 503, error: 'local_worker_offline', accepted: false };
                 const count = await client.query(`SELECT COUNT(*)::int AS n FROM dream_buddy_inference_jobs
                     WHERE status IN ('queued','leased')`);
                 if (count.rows[0].n >= CAPACITY) return { code: 503, error: 'queue_full' };
@@ -654,7 +723,7 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                 await client.query(`INSERT INTO chat_messages(device_id,entity_id,text,source,is_from_user,is_from_bot)
                     VALUES($1,0,$2,'dream-buddy-user',TRUE,FALSE)`, [deviceId, message]);
                 // Writing on after the notice is the agreement; keep when it was given.
-                if (routeToMuse && noticeRequired(deviceId)) {
+                if (museMay && noticeRequired(deviceId)) {
                     await client.query(`UPDATE dream_buddy_muse_notices SET choice='muse',choice_at=$2
                         WHERE device_id=$1 AND choice IS NULL`, [deviceId, new Date(now())]);
                 }
@@ -700,3 +769,5 @@ module.exports.shouldWake = shouldWake;
 module.exports.MUSE_DEADLINE_MS = MUSE_DEADLINE_MS;
 module.exports.MUSE_CLAIM_WINDOW_MS = MUSE_CLAIM_WINDOW_MS;
 module.exports.MUSE_POLL_MS = MUSE_POLL_MS;
+module.exports.duration = duration;
+module.exports.LIMITS = { GUEST_WAIT_MS, MINIMAX_SLOW_MS, MARGIN_MS, MUSE_MISSES, MUSE_PAUSE_MS };

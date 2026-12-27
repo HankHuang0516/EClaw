@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { TEXT, POLICY_URL, notice, choiceIn, detectLang, langOf } = require('../../dream-buddy-muse-notice');
+const { TEXT, NO_ALSO, POLICY_URL, notice, choiceIn, detectLang, langOf } = require('../../dream-buddy-muse-notice');
 
 test('繁體中文的說明就是定案的四句', () => {
     expect(notice('zh-Hant')).toBe('跟你說一聲：你傳下一則之後，會由 Meta 的 Muse 回答，它來不及時由 MiniMax 回答。\n'
@@ -29,6 +29,16 @@ test('整則就是那個詞才算；空白、標點、全形和大小寫不計',
     for (const text of ['我夢到不用上班', '他說「不用」就走了', '不用 不用', 'no one was there', 'I use Muse at work', '', '。', '🙂']) {
         expect(choiceIn(text)).toBeNull();
     }
+});
+
+test('同樣意思的說法也算拒絕，但不能是同意、換服務或一般的夢', () => {
+    for (const text of ['不用了', '不要', '不要了', '不要了！', 'no', 'No thanks', 'no, thank you.', 'いいえ', '아뇨', 'ไม่ต้อง', 'Không cần',
+        'Tidak usah', 'Tak nak', 'No, gracias', 'Non, merci', 'Nein danke', 'Não, obrigada', 'नहीं चाहिए', 'لا شكرًا', 'لا أريد', 'Don’t']) {
+        expect([text, choiceIn(text)]).toEqual([text, 'no']);
+    }
+    for (const text of NO_ALSO) expect([text, choiceIn(text)]).toEqual([text, 'no']);
+    for (const text of ['好', '可以', '要', 'ok', 'yes', '不要跑', '我不要了那隻貓', 'no thanks to him I fell']) expect(choiceIn(text)).toBeNull();
+    for (const row of Object.values(TEXT)) expect([choiceIn(row.muse), choiceIn(row.minimax)]).toEqual(['muse', 'minimax']);
 });
 
 test.each([
