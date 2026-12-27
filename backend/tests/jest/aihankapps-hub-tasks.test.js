@@ -2099,6 +2099,18 @@ describe('#143 attach prUrl while verifying / awaiting acceptance (multi-PR card
         expect((await detail(client, 1).expect(200)).body.events.length).toBe(before);
     });
 
+    test('a card created with a bare repo name takes that owner\'s PRs (12/27 escalate-5961)', async () => {
+        const { client, pool } = await setup({ holder: HOLDER });
+        const made = await create(client, 'commander', { ...BODY, repo: 'wishlist-app', coder: CODER, reviewer: REVIEWER }).expect(201);
+        expect(made.body.task.repo).toBe('HankHuang0516/wishlist-app');
+        // A card stored before this fix still has the bare name.
+        pool.data.tasks[0].repo = 'wishlist-app';
+        await claim(client, 1, CODER).expect(200);
+        await move(client, 1, CODER, 'coding').expect(200);
+        const pr = 'https://github.com/HankHuang0516/wishlist-app/pull/609';
+        expect((await move(client, 1, CODER, 'reviewing', { prUrl: 'https://github.com/other/wishlist-app/pull/7' }).expect(400)).body.detail.reason).toBe('pr_repo_mismatch');
+        expect((await move(client, 1, CODER, 'reviewing', { prUrl: pr }).expect(200)).body.task.prUrls).toEqual([pr]);
+    });
     test('a PR from another repo of the same owner attaches (12/18 escalate-1158: kids card + its EClaw PR)', async () => {
         const { client } = await setup({ holder: HOLDER });
         await verifyingCard(client);
