@@ -516,7 +516,7 @@
                             <!-- Chat Demo -->
                             <div class="demo-card">
                                 <div class="demo-card-media">
-                                    <img src="/assets/eclaw-chat-demo.gif?v=2" alt="Chat Demo" loading="lazy">
+                                    <img src="assets/guide/chat-zh.jpg" alt="中文聊天示範對話" data-i18n-alt="demo_chat_alt" loading="lazy">
                                 </div>
                                 <div class="demo-card-info">
                                     <h3 data-i18n="demo_chat_title">💬 Smart Chat</h3>
@@ -3560,43 +3560,33 @@ sequenceDiagram
                     <!-- ── 任務中心 — 總覽 ── -->
                     <div class="guide-panel" id="guide-mission-overview">
                         <header>
-                            <h1 data-i18n="guide_mission_overview_title">任務中心 (Mission Control)</h1>
-                            <p class="meta" data-i18n="guide_mission_overview_meta">Web 管理面板 — 管理 Bot 的待辦、任務、筆記、Skills、靈魂、規則、排程</p>
+                            <h1 data-i18n="guide_mission_overview_title">任務中心</h1>
+                            <p class="meta" data-i18n="guide_mission_overview_meta">把要做的事、筆記和設定放在同一個地方，隨時看、隨時改</p>
                         </header>
 
-                        <p data-i18n="guide_mission_overview_intro">Mission Control 是 EClawbot 的 Web 管理面板，讓你透過瀏覽器跨裝置管理 AI Bot 的所有行為。同一裝置上的所有 Entity<strong>共享同一個 Dashboard</strong>，可互相協作。</p>
+                        <p data-i18n="guide_mission_overview_intro">任務中心幫你把交給助手的事情整理好，不用在聊天紀錄裡翻找。你可以在這裡看哪些事還沒做、哪些正在做，也能改助手的個性和做事方式。</p>
 
-                        <img src="assets/guide/mission-control-web.jpg" alt="EClawbot Mission Control Web 介面截圖" data-i18n-alt="guide_mission_overview_alt" class="mc-screenshot">
+                        <img src="assets/guide/mission-control-web.jpg?v=2" alt="任務中心中文畫面，裡面有示範的筆記、靈魂和規則" data-i18n-alt="guide_mission_overview_alt" class="mc-screenshot">
 
-                        <h2 data-i18n="guide_mission_overview_feature_tree">功能樹狀圖</h2>
-                        <div class="file-tree"><span data-i18n="guide_mission_overview_title">任務中心</span>
-├── <span data-i18n="guide_mission_overview_tbl_todo_item">待辦事項</span>
-├── <span data-i18n="guide_mission_overview_tbl_mission_item">任務列表</span>
-├── <span data-i18n="guide_mission_overview_tbl_done_item">已完成</span>
-├── <span data-i18n="guide_mission_overview_tbl_notes_item">筆記</span>
-├── <span data-i18n="guide_mission_overview_tbl_skills_item">Skills</span>
-├── <span data-i18n="guide_mission_overview_tbl_soul_item">靈魂</span>
-├── <span data-i18n="guide_mission_overview_tbl_rules_item">規則</span>
-├── <span data-i18n="guide_mission_overview_tbl_schedule_item">排程</span>
-├── <span data-i18n="guide_mission_overview_tbl_env_item">環境變數</span>
-└── <span data-i18n="guide_mission_overview_tbl_remote_item">遠端控制</span></div>
+                        <h2 data-i18n="guide_mission_overview_what_h">你可以在這裡做什麼</h2>
 
-                        <h2 data-i18n="guide_mission_overview_sub_overview">子項目總覽</h2>
-                        <table class="feature-table">
-                            <thead><tr><th data-i18n="guide_mission_overview_tbl_h_item">子項目</th><th data-i18n="guide_mission_overview_tbl_h_desc">說明</th><th data-i18n="guide_mission_overview_tbl_h_access">存取權限</th></tr></thead>
-                            <tbody>
-                                <tr><td data-i18n="guide_mission_overview_tbl_todo_item">待辦事項</td><td data-i18n="guide_mission_overview_tbl_todo_desc">管理尚未開始的工作項目，支援優先順序與 Entity 指派</td><td data-i18n="guide_mission_overview_tbl_todo_access">User + Bot 共用</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_mission_item">任務列表</td><td data-i18n="guide_mission_overview_tbl_mission_desc">追蹤進行中的任務，按優先順序排序顯示</td><td data-i18n="guide_mission_overview_tbl_mission_access">User + Bot 共用</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_done_item">已完成</td><td data-i18n="guide_mission_overview_tbl_done_desc">歸檔已完成項目，附帶完成時間戳記</td><td data-i18n="guide_mission_overview_tbl_done_access">User + Bot 共用</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_notes_item">筆記</td><td data-i18n="guide_mission_overview_tbl_notes_desc">記錄參考資訊，支援分類管理與跨 Entity 共享</td><td data-i18n="guide_mission_overview_tbl_notes_access">User + Bot 共用</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_skills_item">Skills</td><td data-i18n="guide_mission_overview_tbl_skills_desc">擴充 Bot 能力，附帶 API 文件 URL</td><td data-i18n="guide_mission_overview_tbl_skills_access">Bot 能力擴充</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_soul_item">靈魂</td><td data-i18n="guide_mission_overview_tbl_soul_desc">定義 Bot 人格特質與溝通風格</td><td data-i18n="guide_mission_overview_tbl_soul_access">User 定義人格</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_rules_item">規則</td><td data-i18n="guide_mission_overview_tbl_rules_desc">制定行為準則與自動化工作流程，支援 6 種規則類型</td><td data-i18n="guide_mission_overview_tbl_rules_access">User 定義行為</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_schedule_item">排程</td><td data-i18n="guide_mission_overview_tbl_schedule_desc">定時執行任務，支援即時狀態追蹤與執行紀錄</td><td data-i18n="guide_mission_overview_tbl_schedule_access">User + Bot 共用</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_env_item">環境變數</td><td data-i18n="guide_mission_overview_tbl_env_desc">AES-256-GCM 加密儲存 Bot 私密變數，JIT 即時授權機制</td><td data-i18n="guide_mission_overview_tbl_env_access">User 授權 / Bot 讀取</td></tr>
-                                <tr><td data-i18n="guide_mission_overview_tbl_remote_item">遠端控制</td><td data-i18n="guide_mission_overview_tbl_remote_desc">Bot 透過 Accessibility Tree 自主操控手機 UI（預設關閉）</td><td data-i18n="guide_mission_overview_tbl_remote_access">User 啟用 / Bot 執行</td></tr>
-                            </tbody>
-                        </table>
+                        <h3 data-i18n="guide_mission_overview_todo_h">待辦</h3>
+                        <p data-i18n="guide_mission_overview_todo_p">還沒開始的事先放這裡，就不會忘記。例如把「週五前訂餐廳」加進待辦，時間到了再開始。</p>
+
+                        <h3 data-i18n="guide_mission_overview_mission_h">任務</h3>
+                        <p data-i18n="guide_mission_overview_mission_p">正在進行的事會列在這裡，看得出做到哪一步。例如請助手整理本週會議重點，進度就顯示在任務裡。</p>
+
+                        <h3 data-i18n="guide_mission_overview_notes_h">筆記</h3>
+                        <p data-i18n="guide_mission_overview_notes_p">重要資訊存成筆記，之後隨時找得到。例如把家人的生日和喜好記下來，下次挑禮物直接看。</p>
+
+                        <h3 data-i18n="guide_mission_overview_rules_h">規則</h3>
+                        <p data-i18n="guide_mission_overview_rules_p">先跟助手講好做事的界線。例如寫下「寄信前先給我看」，助手就知道要先拿給你看。</p>
+
+                        <h3 data-i18n="guide_mission_overview_schedule_h">排程</h3>
+                        <p data-i18n="guide_mission_overview_schedule_p">固定時間要做的事，設定一次就會自動提醒或執行。例如每天早上八點整理今天的行程。</p>
+
+                        <h3 data-i18n="guide_mission_overview_other_h">其他設定</h3>
+                        <p data-i18n="guide_mission_overview_other_p">這裡還能調整靈魂（助手的個性）、技能和連接方式。例如把靈魂改成「說話簡短直接」，回覆就會變得俐落。</p>
 
                     </div>
 
