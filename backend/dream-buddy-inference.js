@@ -31,8 +31,9 @@ const MUSE_POLL_MS = 5_000;
 // the app shows the window again. No app before that window sends it, so those
 // guests stay with MiniMax.
 const CONSENT_VERSION = '2026-12-27';
-// Neither service is named in the chat, and nobody is told they talk to a person.
-const SELF_RULE = '不要提到自己是哪家公司或哪個模型；被問到是不是真人或是不是 AI 時，直接說自己是 AI。';
+// Neither service is named in the chat (the policy names both), and nobody is told
+// they talk to a person. Asked plainly not to, MiniMax still named itself, hence the set answer.
+const SELF_RULE = '回覆裡不可以出現任何公司名稱或模型名稱；被問到是哪家公司、哪個模型時，只說「我是 AI，用的是外部 AI 服務，名稱寫在隱私權政策裡」；被問到是不是真人或是不是 AI 時，直接說自己是 AI。';
 /** Whole milliseconds from an environment variable; anything unusable means the default. */
 const duration = (value, fallback) => /^\d{4,5}$/.test(String(value ?? '').trim()) &&
     Number(value) <= GUEST_WAIT_MS ? Number(value) : fallback;
