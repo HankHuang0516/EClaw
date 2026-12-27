@@ -185,7 +185,7 @@
 .so-wait-next b{font-size:20px}
 .so-wait-alert{display:inline-flex;align-items:center;min-height:48px;padding:8px 16px;border-radius:10px;background:var(--so-acc);color:#fff;font-weight:700;text-decoration:none}
 .so-wait-foot{margin:0;padding:10px 16px 16px}
-.so-wait-raw{font-size:13px;color:var(--so-ink2)}
+.so-wait-raw{display:inline-flex;align-items:center;min-height:48px;font-size:14px;color:var(--so-ink2)}
 @media(max-width:620px){
   .so-wait-dialog{width:100vw;max-width:100vw;max-height:88dvh;margin:auto 0 0;border-radius:16px 16px 0 0;border-bottom:0}
 }

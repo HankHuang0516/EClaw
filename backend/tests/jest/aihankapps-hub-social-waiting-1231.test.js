@@ -147,3 +147,8 @@ describe('#1231 Hank #576 逾時標示與通知判定', () => {
         expect(theirs).toEqual([]);
     });
 });
+
+test('去警示頁、看原始紀錄：只關視窗，不同時退回上一步', () => {
+    const js = require('fs').readFileSync(require('path').join(__dirname, '../../aihankapps-hub/hub-social.js'), 'utf8');
+    for (const name of ['a', 'raw']) expect(js).toMatch(new RegExp('\\b' + name + "\\.addEventListener\\('click', \\(\\) => closeWait\\(true\\)\\)"));
+});
