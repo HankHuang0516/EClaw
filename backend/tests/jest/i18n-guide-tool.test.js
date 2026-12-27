@@ -328,3 +328,36 @@ describe('nearby recommendations are gone', () => {
         expect('附近美食推薦').toMatch(/附近/);
     });
 });
+
+// Board #1193: the Mission Control overview reads like plain language, not an
+// engineering document. No tree diagram, none of the old jargon, in the page
+// markup or in the Chinese/English texts readers see.
+describe('mission overview guide page is plain language (board #1193)', () => {
+    const loadI18n = require('./helpers/load-i18n');
+    const html = fs.readFileSync(path.join(__dirname, '../../public/portal/info.html'), 'utf8');
+    const { TRANSLATIONS } = loadI18n();
+    const start = html.indexOf('id="guide-mission-overview"');
+    const section = html.slice(html.lastIndexOf('<div', start), html.indexOf('id="guide-mission-todo"'));
+    const keys = [...new Set([...section.matchAll(/data-i18n(?:-alt)?="(guide_mission_overview_[a-z0-9_]+)"/g)].map(m => m[1]))];
+
+    test('no tree diagram and no jargon in the section markup', () => {
+        expect(section).not.toContain('file-tree');
+        expect(section).not.toContain('├──');
+        for (const word of ['Entity', 'Dashboard', 'AES', 'JIT']) {
+            expect(section).not.toContain(word);
+        }
+    });
+
+    test('all 15 languages exist and carry no jargon', () => {
+        expect(keys.length).toBeGreaterThanOrEqual(15);
+        for (const key of keys) {
+            for (const lang of ['en','zh','zh-CN','ja','ko','th','vi','id','fr','es','de','pt','ms','hi','ar']) {
+                const text = TRANSLATIONS[lang][key];
+                expect(text).toBeDefined();
+                for (const word of ['Entity', 'Dashboard', 'AES', 'JIT', '├──']) {
+                    expect(text).not.toContain(word);
+                }
+            }
+        }
+    });
+});
