@@ -2106,7 +2106,6 @@ describe('#143 attach prUrl while verifying / awaiting acceptance (multi-PR card
         // A card stored before this fix still has the bare name.
         pool.data.tasks[0].repo = 'wishlist-app';
         await claim(client, 1, CODER).expect(200);
-        await move(client, 1, CODER, 'coding').expect(200);
         const pr = 'https://github.com/HankHuang0516/wishlist-app/pull/609';
         expect((await move(client, 1, CODER, 'reviewing', { prUrl: 'https://github.com/other/wishlist-app/pull/7' }).expect(400)).body.detail.reason).toBe('pr_repo_mismatch');
         expect((await move(client, 1, CODER, 'reviewing', { prUrl: pr }).expect(200)).body.task.prUrls).toEqual([pr]);
