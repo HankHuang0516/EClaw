@@ -536,11 +536,11 @@
                 const descEl = document.getElementById('wz-result-desc');
                 const map = {
                     track1: ['wizard_target_track1_title', 'The free official bot', 'wizard_target_track1_desc', 'We open your dashboard at the official bots. Choose the free version and you can chat once it is connected.'],
-                    track2: ['wizard_target_track2_title', 'Track 2 — paid e-coin bot rental', 'wizard_target_track2_desc', "We'll open the paid plaza, e-coin wallet, and rental overview."],
-                    track3: ['wizard_target_track3_title', 'Track 3 — Connect OpenClaw', 'wizard_target_track3_desc', "We'll walk you through creating an OpenClaw key and filling it in."],
+                    track2: ['wizard_target_track2_title', 'Paid e-coin bot rental', 'wizard_target_track2_desc', "We'll open the paid plaza, e-coin wallet, and rental overview."],
+                    track3: ['wizard_target_track3_title', 'Connect OpenClaw', 'wizard_target_track3_desc', "We'll walk you through filling in your OpenClaw key so it connects."],
                     track4: ['wizard_target_track4_title', 'Connect Claude Code', 'wizard_target_track4_desc', 'We open the guide that connects the Claude Code on your computer.'],
                     hermes: ['wizard_target_hermes_title', 'Connect Hermes', 'wizard_target_hermes_desc', 'We open the guide that connects your own Hermes Agent. For engineers: you need Docker and a Cloudflare account.'],
-                    track6: ['wizard_target_track6_title', 'Track 6 — Agent evaluation arena', 'wizard_target_track6_desc', "We'll open the Arena and walk through the 12-part test."],
+                    track6: ['wizard_target_track6_title', 'Agent evaluation arena', 'wizard_target_track6_desc', "We'll open the Arena and walk through the 12-part test."],
                     dashboard: ['wizard_target_dashboard_title', 'Looking around', 'wizard_target_dashboard_desc', 'No tour. You can come back to these questions any time.']
                 };
                 const entry = track ? map[track] : null;
@@ -593,7 +593,13 @@
                 markComplete(track, dismissed);
                 // The dashboard would only show a visitor the login form.
                 const home = track === 'dashboard' && !(await window.Onboarding.currentUser());
-                location.href = home ? '/' : TRACK_ROUTES[track];
+                // Q3 "yes, I have a key ready" promises the walkthrough jumps to
+                // the paste step: tour step 3 is "copy the key and paste it into
+                // your OpenClaw config", and settings.html resumes at ?step=N.
+                const route = (track === 'track3' && answers.has_key === 'yes')
+                    ? '/portal/settings.html?tour=track3&step=3#channelApiCard'
+                    : TRACK_ROUTES[track];
+                location.href = home ? '/' : route;
             }
 
             // ── wire UI ──
