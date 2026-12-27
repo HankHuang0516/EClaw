@@ -1317,7 +1317,10 @@ const globalApiLimiter = createAllowance({
 // page and the API's own callers must not be able to use up each other's allowance.
 // Marking an animal from the web as the App does comes first, so its requests are counted only by its own limits;
 // it forwards fixed App API paths and nothing else (see the module's header).
-const strayMapApp = require('./aihankapps-stray-map-app').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined });
+const strayMapApp = require('./aihankapps-stray-map-app').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined,
+    // The last complete reading, kept in Postgres: after a deploy the map answers with the numbers it had
+    // while tiles are read again behind them, instead of a handful of animals for the first minutes (#1208).
+    snapshotStore: require('./aihankapps-stray-map-snapshot').createSnapshotStore({ getPool: () => chatPool, isReady: () => persistenceReady }) });
 app.use('/api/aihankapps/stray-map/app', strayMapApp);
 app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);

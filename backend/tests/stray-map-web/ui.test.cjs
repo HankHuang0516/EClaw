@@ -643,6 +643,7 @@ test('whole: while the server is still counting, or cannot, the map does what it
     await withElsewhere(marks, { before: () => { state.whole = query => ready ? wholeOf([cell('a', 25.04, 121.53, 1481), cell('c', 22.63, 120.35, 868)], 15102)(query) : counting(); } }, async ({ page }) => {
         // Two of the 2,349 have been found so far: that is not how many there are, and every kind can still turn out to be there.
         await statusIs(page, '動物資料還在整理，好了會自動更新 · 其他國家協尋照片 15 隻', 'still counting'); assert.doesNotMatch(await text(page, '#marks-legend-text'), /\d/); assert.equal((await bubbles(page)).length, 2, 'what was found is on the map');
+        assert.deepEqual(await page.locator('.mark-count:visible').allTextContents(), [], 'no circle writes a number that is not complete yet (#1208)');
         assert.deepEqual(await page.locator('.chip').evaluateAll(nodes => nodes.map(node => node.dataset.kind)), ['', 'DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], 'all of them, before it is known');
         await noteIs(page, ['', '看全世界'], 'no number that is not known');
         ready = true;
