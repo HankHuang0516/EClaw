@@ -145,15 +145,16 @@ function read(events, now) {
 
 const cache = new WeakMap();
 async function load(pool, now, listing = async () => null) {
-    const from = new Date(Math.min(dayStart(now), now - WINDOW));
-    const rows = (await pool.query(`SELECT id, task_id, actor, note, at FROM (
-        SELECT id, task_id, actor, note, at FROM ${EVENT_TABLE} WHERE task_id = ANY($1) AND at >= $2 AND note IS NOT NULL ORDER BY id DESC LIMIT ${ROWS_MAX}) recent ORDER BY id`,
-    [Object.values(CARDS), from])).rows;
-    const last = rows.length ? Number(rows[rows.length - 1].id) : 0, hit = cache.get(pool), day = dayStart(now);
-    let facts = hit && hit.last === last && hit.day === day && hit.count === rows.length ? hit.facts : null;
+    // 先只問最後一則留言的編號：沒有新的就用上次讀好的，不用每分鐘把全文搬一次
+    const cards = Object.values(CARDS), day = dayStart(now), hit = cache.get(pool);
+    const last = Number((await pool.query(`SELECT COALESCE(MAX(id), 0) AS last FROM ${EVENT_TABLE} WHERE task_id = ANY($1)`, [cards])).rows[0].last);
+    let facts = hit && hit.last === last && hit.day === day ? hit.facts : null;
     if (!facts) {
+        const rows = (await pool.query(`SELECT id, task_id, actor, note, at FROM (
+            SELECT id, task_id, actor, note, at FROM ${EVENT_TABLE} WHERE task_id = ANY($1) AND at >= $2 AND note IS NOT NULL ORDER BY id DESC LIMIT ${ROWS_MAX}) recent ORDER BY id`,
+        [cards, new Date(Math.min(day, now - WINDOW))])).rows;
         facts = read(rows.map(r => ({ id: Number(r.id), card: Number(r.task_id), actor: r.actor, note: r.note, at: new Date(r.at).getTime() })), now);
-        cache.set(pool, { last, day, count: rows.length, facts });
+        cache.set(pool, { last, day, facts });
     }
     const pace = await listing();
     const body = { ...facts, listing: pace ? { at: pace.ingestedAt, platforms: pace.platforms } : null };

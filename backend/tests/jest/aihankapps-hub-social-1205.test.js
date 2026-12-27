@@ -59,6 +59,7 @@ describe('#1205 看板留言讀成數字', () => {
     function api() {
         const rows = [], pool = { rows, query: jest.fn(async (sql, args = []) => {
             if (/^\s*(CREATE|ALTER)/.test(sql)) return { rows: [] };
+            if (/MAX\(id\)/.test(sql)) return { rows: [{ last: rows.reduce((m, r) => Math.max(m, r.id), 0) }] };
             if (/FROM aihankapps_hub_task_events/.test(sql)) return { rows: rows.filter(r => args[0].includes(r.card)).map(r => ({ id: r.id, task_id: r.card, actor: r.actor, note: r.note, at: new Date(r.at) })) };
             if (/FROM aihankapps_hub_ops_ingest/.test(sql)) return { rows: [] };
             throw new Error('unmocked SQL: ' + sql);
@@ -67,16 +68,17 @@ describe('#1205 看板留言讀成數字', () => {
         ops.mount(router, { getPool: () => pool, secret: SECRET, version: '1', isAdmin: async () => false, disabled: new Set(), now: () => NOW, log: { error: jest.fn() } });
         app.use('/hub', router);
         const auth = { Authorization: 'Bearer ' + mailbox.passcode(SECRET, 'muse-3', '1') };
-        return request(app).then(client => ({ rows, get: headers => client.get('/hub/ops/social').set({ ...auth, ...headers }), out: () => client.get('/hub/ops/social') }));
+        return request(app).then(client => ({ rows, fullReads: () => pool.query.mock.calls.filter(c => /SELECT id, task_id/.test(c[0])).length, get: headers => client.get('/hub/ops/social').set({ ...auth, ...headers }), out: () => client.get('/hub/ops/social') }));
     }
     test('GET /ops/social：沒登入 401；沒變動回 304；有新留言才重送', async () => {
-        const { rows, get, out } = await api();
+        const { rows, get, out, fullReads } = await api();
         await out().expect(401);
         rows.push(relay('14:03', '14:00', 'muse-7', FULL));
         const first = await get().expect(200);
         expect(first.body.social).toMatchObject({ listing: null, relay: { batons: [{ by: 'muse-7' }] } });
         expect(first.headers['cache-control']).toBe('private, no-cache');
         await get({ 'If-None-Match': first.headers.etag }).expect(304);
+        expect(fullReads()).toBe(1); // 沒有新留言就不再讀全文
         rows.push(relay('14:17', '14:15', 'muse-1', FULL));
         expect((await get({ 'If-None-Match': first.headers.etag }).expect(200)).body.social.relay.batons).toHaveLength(2);
     });
