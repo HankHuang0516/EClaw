@@ -636,14 +636,15 @@
 The E-claw team understands the importance of privacy to you. We hereby solemnly declare: <b>We will never sell, leak, or misuse any of your personal data.</b>\n\n
 <b>2. What Data Do We Collect?</b>\n
 To provide our service, we only collect the minimum data necessary for operation:\n
+- Account information: email address and encrypted password.\n
+- Sign-in with another account: when you sign in with Google, Facebook or a similar account, we keep the display name and picture that account provides.\n
 - Device ID: Used to distinguish different devices.\n
 - App Version: Used for compatibility checks.\n
 - Binding Data: Agent name and status.\n
 - GPS Location (Optional): Only when your AI Agent requests it. Stored in memory only, not persisted.\n
-- Voice Messages (Optional): Only when you press the record button in chat. Uploaded as part of chat history.\n\n
+- Voice Messages (Optional): Only when you press the record button in chat. Uploaded as part of chat history.\n
+- Chat photos (optional): a photo is uploaded and kept only when you choose to send it in a chat, and it is given to whoever you send it to.\n\n
 <b>We do NOT collect:</b>\n
-- Your name, phone number, or email.\n
-- Your camera data.\n
 - Information about other apps on your phone.\n\n
 <b>3. OpenClaw Protocol</b>\n
 We are firm supporters of the OpenClaw ecosystem. We will not build a closed "Walled Garden" and promise to maintain interoperability.\n\n
@@ -652,7 +653,7 @@ Messages are sent via encrypted HTTPS to your bound AI Agent. Data flow is contr
 <b>5. GPS and Microphone</b>\n
 GPS: On-demand only, no background tracking, data lost on server restart.\n
 Microphone: Active only while recording, no background listening.\n
-Neither is shared with third parties.\n\n
+GPS location data is given only to AI Agents you have bound, and only when they ask for it. Voice messages are given only to whoever you send them to: your AI Agent or a chat contact. An AI Agent may be run by someone else, and whoever runs it decides how it uses the data it receives.\n\n
 <b>6. Contact Us</b>\n
 If you have any questions, please contact us via our official email.
     </string>
