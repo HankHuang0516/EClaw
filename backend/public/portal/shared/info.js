@@ -171,6 +171,39 @@ window.addEventListener('DOMContentLoaded', async () => {
     // On opening the page the browser decides the place: the top, or on Back where the visitor was.
     handleHash(true);
     window.addEventListener('hashchange', () => handleHash());
+    // Switching panels changes the page height, so on Back the browser can
+    // clamp its own scroll restoration to the shorter panel's maximum
+    // before the taller panel is shown again (1280 wide: the features list
+    // came back at 423 instead of 1315, the clicked card off screen).
+    // Remember each hash's place and put it back after the panel switch.
+    window.addEventListener('scroll', () => {
+        if (!infoRestoringPlace) infoScrollPlaces.set(location.hash, window.scrollY);
+    }, { passive: true });
+    document.addEventListener('click', (event) => {
+        const link = event.target.closest('a[href]');
+        if (!link) return;
+        let target;
+        try { target = new URL(link.href, location.href); } catch { return; }
+        // A fresh click is not Back, even though Chrome fires popstate for
+        // it too. Mark it, so the popstate below does not restore the old
+        // place (the footer's "常見問題" link stayed at the bottom instead
+        // of returning to the top). The footer spells the link out in
+        // full (/portal/info.html#faq), so count any same-page link with
+        // a hash, not only href="#...".
+        if (target.origin === location.origin && target.pathname === location.pathname && target.hash) {
+            infoScrollPlaces.set(location.hash, window.scrollY);
+            infoLinkClick = { hash: target.hash, at: Date.now() };
+            infoRestoringPlace = false;
+        }
+    }, true);
+    window.addEventListener('popstate', () => {
+        if (infoLinkClick && infoLinkClick.hash === location.hash && Date.now() - infoLinkClick.at < 1000) {
+            infoLinkClick = null;
+            return;
+        }
+        infoLinkClick = null;
+        infoRestoringPlace = true;
+    });
 });
 
 function buildInfoTabPicker(forceRebuild = false) {
@@ -350,6 +383,10 @@ function isInfoTabHidden(target) {
     return !!(tab && tab.hidden && !tab.classList.contains('info-tab-flagged'));
 }
 
+const infoScrollPlaces = new Map();
+let infoRestoringPlace = false;
+let infoLinkClick = null;
+
 function handleHash(keepPlace = false) {
     const hash = location.hash.replace('#', '');
     if (!hash) return;
@@ -364,13 +401,24 @@ function handleHash(keepPlace = false) {
         document.querySelectorAll('.info-panel').forEach(p => p.classList.toggle('active', p === panel));
         updateInfoTabState(tabName);
         if (window._navigateToGuide) window._navigateToGuide(topic[2]);
+        restoreInfoPlace();
         return;
     }
     const validTabs = ['quickstart', 'guide', 'advanced', 'channel-plugins', 'faq', 'release-notes', 'boundaries', 'channel-repair', 'point-edit-demo'];
     // A hidden tab has no way back in, so old links to it open the default tab.
     if (validTabs.includes(hash) && !isInfoTabHidden(hash)) {
-        switchInfoTab(hash, keepPlace);
+        switchInfoTab(hash, keepPlace || infoRestoringPlace);
+        restoreInfoPlace();
     }
+}
+
+// Back/Forward only: a fresh link click keeps the browser's own behaviour.
+function restoreInfoPlace() {
+    if (!infoRestoringPlace) return;
+    infoRestoringPlace = false;
+    const place = infoScrollPlaces.get(location.hash);
+    if (typeof place !== 'number') return;
+    requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, place)));
 }
 
 function toggleFaq(el) {
