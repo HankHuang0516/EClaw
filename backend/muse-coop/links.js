@@ -26,6 +26,8 @@ function normalizeWorkUrl(value) {
 // 別的社團、臉書分享短網址看網址分不出來，提醒記帳的人先打開看。
 const COOP_GROUP = /^facebook\.com\/groups\/1147946308037610(?=[/?]|$)/;
 const isCoopGroupPost = (link) => COOP_GROUP.test(link || '');
+// 這個社團裡「某一篇」的連結（社團首頁、成員頁都不算）
+const isCoopPostLink = (link) => isCoopGroupPost(link) && /^facebook\.com\/groups\/\d+\/(posts|permalink)\/[^/?]+$/.test(link);
 const needsLook = (link) => /^facebook\.com\/(groups|share)\//.test(link || '');
 
-module.exports = { normalizeWorkUrl, isCoopGroupPost, needsLook };
+module.exports = { normalizeWorkUrl, isCoopGroupPost, isCoopPostLink, needsLook };

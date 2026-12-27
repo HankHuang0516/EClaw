@@ -1,0 +1,197 @@
+/**
+ * 看板 #1205 社群平台管理總表：把看板上固定格式的留言讀成數字、15 分鐘接力、依題目整理的排程、頂部目錄。
+ * 全部假資料。更正主辦人投稿的社團連結在 aihankapps-coop-gaps.test.js（那一份也用真的 PostgreSQL 跑）。
+ */
+/* global describe, test, expect, jest, beforeEach */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const request = require('./helpers/local-supertest');
+const { openTab } = require('./helpers/mini-dom');
+const social = require('../../aihankapps-hub-social');
+const ops = require('../../aihankapps-hub-ops');
+const mailbox = require('../../aihankapps-hub-mailbox');
+
+const root = path.resolve(__dirname, '../..');
+const file = name => fs.readFileSync(path.join(root, name), 'utf8');
+const plain = value => JSON.parse(JSON.stringify(value));
+const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const at = (hm, day = '27') => Date.parse(`2026-12-${day}T${hm}:00+08:00`);
+const NOW = at('15:05');
+let nextId = 0;
+const note = (card, when, text, actor = 'muse-7') => ({ id: ++nextId, card, actor, note: text, at: at(when) });
+const relay = (when, slot, muse, rest) => note(950, when, `【接力 ${slot} ${muse}】${rest}`, muse);
+const FULL = '臉書 0｜申請 0｜待審 0｜Threads 2（已回 2）｜IG －｜YT －｜TikTok －｜海巡 1｜交給下一棒：無';
+
+describe('#1205 看板留言讀成數字', () => {
+    test('接力：沒看的「－」是空的，不是 0；讀不到也不是 0', () => {
+        const [b] = social.read([relay('14:03', '14:00', 'muse-7', '臉書 0｜Threads 讀不到｜IG －｜海巡 2｜交給下一棒：看待審那篇')], NOW).relay.batons;
+        expect(b).toMatchObject({ slot: at('14:00'), by: 'muse-7', next: '看待審那篇' });
+        expect(b.seen.fb).toEqual({ n: 0 });
+        expect(b.seen.ig).toEqual({ n: null });
+        expect(b.seen.threads).toEqual({ n: null, note: '讀不到' });
+        expect(b.seen.patrol.n).toBe(2);
+        expect(b.seen.yt).toBeUndefined();
+    });
+    test('有人在等：照等多久排；處理完、或之後看過是 0，就不再列', () => {
+        const events = [note(954, '14:20', '【入社申請】申請者 B｜14:10 送出｜處理中'), note(950, '14:40', '【有人回】IG｜假帳號一｜13:50｜問怎麼加入')];
+        expect(social.read(events, NOW).waiting.map(w => [w.kind, w.who, w.since])).toEqual([['reply', '假帳號一', at('13:50')], ['join', '申請者 B', at('14:10')]]);
+        const later = [...events, note(954, '14:50', '【入社申請】申請者 B｜14:10 送出｜已放行'), note(950, '14:55', '【有人回】IG｜假帳號一｜13:50｜已回 14:54')];
+        expect(social.read(later, NOW).waiting).toEqual([]);
+        expect(social.read([events[0], relay('15:01', '15:00', 'muse-7', FULL)], NOW).waiting).toEqual([]);
+    });
+    test('格式說明、改卡面附的舊文字、Mac 寫的範例，都不是有人在等', () => {
+        expect(social.read([note(950, '14:00', '【有人回】平台｜對方帳號｜幾點｜內容', 'commander'), note(950, '14:00', '【有人回】Threads｜帳號｜14:00｜內容'),
+            note(954, '14:00', '改卡面（原文）\n【入社申請】申請者 Z｜13:00 送出'), note(954, '14:01', '【入社申請】有人申請就照這個格式寫')], NOW).waiting).toEqual([]);
+    });
+    test('海巡：卡上寫的總數加上之後每一棒的；昨天的只留上限，今天沒有紀錄是空的', () => {
+        const today = social.read([note(971, '12:00', '今日共好圈海巡留言 6/12（帶社團 3/4）\nThreads 今天第 1/2 位'), relay('14:03', '14:00', 'muse-7', FULL)], NOW).today;
+        expect(today.patrol.Threads).toMatchObject({ n: 7, cap: 12, invite: 3 });
+        expect(today.dm.Threads).toMatchObject({ n: 1, cap: 2 });
+        expect(today.replied.Threads.n).toBe(2);
+        const y = { ...note(971, '12:00', '今日共好圈海巡留言 6/12'), at: at('12:00', '26') };
+        expect(social.read([y], NOW).today.patrol.Threads).toEqual({ n: null, cap: 12 });
+    });
+
+    const SECRET = 'fake-only-jwt-secret-for-social-tests';
+    function api() {
+        const rows = [], pool = { rows, query: jest.fn(async (sql, args = []) => {
+            if (/^\s*(CREATE|ALTER)/.test(sql)) return { rows: [] };
+            if (/FROM aihankapps_hub_task_events/.test(sql)) return { rows: rows.filter(r => args[0].includes(r.card)).map(r => ({ id: r.id, task_id: r.card, actor: r.actor, note: r.note, at: new Date(r.at) })) };
+            if (/FROM aihankapps_hub_ops_ingest/.test(sql)) return { rows: [] };
+            throw new Error('unmocked SQL: ' + sql);
+        }) };
+        const app = express(), router = express.Router();
+        ops.mount(router, { getPool: () => pool, secret: SECRET, version: '1', isAdmin: async () => false, disabled: new Set(), now: () => NOW, log: { error: jest.fn() } });
+        app.use('/hub', router);
+        const auth = { Authorization: 'Bearer ' + mailbox.passcode(SECRET, 'muse-3', '1') };
+        return request(app).then(client => ({ rows, get: headers => client.get('/hub/ops/social').set({ ...auth, ...headers }), out: () => client.get('/hub/ops/social') }));
+    }
+    test('GET /ops/social：沒登入 401；沒變動回 304；有新留言才重送', async () => {
+        const { rows, get, out } = await api();
+        await out().expect(401);
+        rows.push(relay('14:03', '14:00', 'muse-7', FULL));
+        const first = await get().expect(200);
+        expect(first.body.social).toMatchObject({ listing: null, relay: { batons: [{ by: 'muse-7' }] } });
+        expect(first.headers['cache-control']).toBe('private, no-cache');
+        await get({ 'If-None-Match': first.headers.etag }).expect(304);
+        rows.push(relay('14:17', '14:15', 'muse-1', FULL));
+        expect((await get({ 'If-None-Match': first.headers.etag }).expect(200)).body.social.relay.batons).toHaveLength(2);
+    });
+});
+
+describe('#1205 失敗的排程帶原因', () => {
+    const body = fail => ({ at: NOW, muses: { 'muse-1': { readAt: NOW, why: null, items: [{ name: '假排程', what: '假工作', platforms: ['IG'], social: true, on: true, last: '失敗', lastAt: NOW, nextAt: null, ...fail }] } } });
+    const clean = fail => ops.cleanMuseSchedules(body(fail)).muses['muse-1'].items[0];
+    test('沒有 fail 的舊資料照收，格式不變；有的留下原因和補做', () => {
+        expect(clean({})).not.toHaveProperty('fail');
+        expect(clean({ fail: { id: 'S-1', at: NOW, why: '假原因', doneAt: NOW + MIN, doneBy: 'card', result: null, closed: true, other: 'x' } }).fail)
+            .toEqual({ id: 'S-1', at: NOW, why: '假原因', doneAt: NOW + MIN, doneBy: 'card', result: null, closed: true });
+        expect(clean({ fail: { at: NOW, doneBy: '別的' } }).fail).toMatchObject({ doneBy: null, doneAt: null, closed: false });
+        expect(() => clean({ fail: 'x' })).toThrow('OPS_SHAPE');
+    });
+});
+
+describe('#1205 畫面', () => {
+    let tab, S, H, facts, sched;
+    const item = extra => ({ name: '假排程', what: '假工作', platforms: ['Threads'], social: true, kind: '巡檢', card: 971, rule: '每2小時', once: false, on: true, nextAt: NOW + HOUR, lastAt: NOW - HOUR, last: '成功', ...extra });
+    const data = (items, extra = {}) => ({ at: NOW, muses: { 'muse-1': { readAt: NOW, why: null, items }, ...extra } });
+    beforeEach(() => {
+        facts = social.read([relay('14:03', '14:00', 'muse-7', FULL), relay('14:47', '14:45', 'muse-1', FULL)], NOW); facts.listing = null;
+        facts.relay.since = at('14:00'); sched = data([item()]);
+        const setup = (document, El) => {
+            El.prototype.getBoundingClientRect = function () { return { top: (this.y || 0) - tab.window.scrollY, height: 60, left: 0, width: 10 }; };
+            El.prototype.getAttribute = function (k) { return this.attrs[k] ?? null; };
+            El.prototype.insertBefore = function (n, ref) { this.append(n); this.children = this.children.filter(c => c !== n); this.children.splice(this.children.indexOf(ref), 0, n); return n; };
+            El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
+            El.prototype.contains = function (x) { return this === x || this.all().includes(x); };
+            document.createElementNS = (_, t) => new El(t);
+            document.documentElement = { scrollHeight: 99999 };
+        };
+        const get = url => (/ops\/social$/.test(url) ? { social: facts } : { schedules: sched });
+        tab = openTab({ ids: ['view'], now: () => NOW, globals: { scrollBy: () => {}, innerHeight: 800, getComputedStyle: () => ({ top: '52px' }) },
+            fetch: jest.fn(async url => ({ ok: true, status: 200, headers: { get: () => '"v"' }, json: async () => get(url) })) });
+        tab.load(file('aihankapps-hub/hub-social.js') + '\n' + file('aihankapps-hub/hub-schedules.js'), setup);
+        S = tab.window.HubSchedules; H = tab.window.HubSocial;
+        tab.window.scrollTo = (x, y) => { tab.window.scrollY = typeof x === 'object' ? x.top : y; };
+    });
+    const settled = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+    const view = async mount => { const el = tab.get('view'); el.replaceChildren(); const back = mount(el); await settled(); return { el, back }; };
+
+    test('接力：做了、沒有紀錄、進行中、還沒到分得開；開始之前的不算漏', () => {
+        const r = H.relayNow(facts.relay, NOW), state = hm => r.slots.find(s => s.at === at(hm)).state;
+        expect([state('08:00'), state('14:00'), state('14:15'), state('14:30'), state('14:45'), state('15:00'), state('15:15')]).toEqual(['none', 'ok', 'bad', 'bad', 'ok', 'now', 'next']);
+        expect(r.missed.map(s => s.who)).toEqual(['muse-1', 'muse-7']);
+        expect(H.hm(r.last.at)).toBe('14:45'); expect(H.hm(r.next.at)).toBe('15:15');
+        expect(H.relayNode(facts.relay, NOW).querySelectorAll('.so-who').map(n => n.textContent)).toEqual(['muse-7', 'muse-1']);
+    });
+
+    test('同一件事好幾條排程合成一題；登入檢查不放在接力底下', () => {
+        const t = S.topics(data([item({ name: '#971 Threads 海巡 9:00' }), item({ name: '#971 Threads 海巡 21:00' }), item({ name: 'Login check', what: '登入', card: 950, platforms: ['Threads', 'IG', '臉書'] }), item({ name: '#950 社群接力', card: 950 })]), NOW);
+        expect(plain(t.list.map(x => [x.group, x.title, x.items.length]))).toEqual([['relay', '社群接力', 1], ['coop', 'Threads 海巡', 2], ['other', '五站登入檢查', 1]]);
+    });
+
+    const bad = (name, fail) => item({ name, card: 1071, last: '失敗', lastAt: NOW - HOUR, fail });
+    const fixed = { at: NOW - HOUR, why: '假的原因', doneAt: NOW - 50 * MIN, doneBy: 'card', result: null, closed: false };
+    test('失敗：沒補好的才算失敗；別輪的紀錄不能拿來抵', () => {
+        const count = fail => S.topics(data([bad('a', fail)]), NOW).fails.length;
+        expect([count(undefined), count({ ...fixed, doneAt: null }), count(fixed), count({ ...fixed, doneAt: null, closed: true }), count({ ...fixed, at: NOW - DAY })]).toEqual([1, 1, 0, 0, 1]);
+        expect(S.groupItems([bad('a', fixed)])[0].mended).toBe(true);
+        expect(S.groupItems([bad('a')])[0].mended).toBeUndefined();
+    });
+    test.each([['還沒查到', undefined, ['還沒查到原因', '還沒查到有沒有補做'], 'is-bad'], ['還沒補', { ...fixed, doneAt: null }, ['假的原因', '還沒補做'], 'is-bad'],
+        ['排程重新打開', { ...fixed, doneBy: null }, ['今天 14:15 已經恢復'], 'is-fixed'],
+        ['補好了', fixed, ['假的原因', '今天 14:15 看板上有做完的紀錄'], 'is-fixed']])('點開失敗的那一件看得到原因和有沒有補做：%s', async (_, fail, words, mark) => {
+        sched = data([bad('a', fail)]); S.openTopic('coop|主辦人投稿');
+        const { el } = await view(e => S.mount(e));
+        for (const w of words) expect(el.querySelector('.agt-why').textContent).toContain(w);
+        expect(el.querySelector('.agt-ms').querySelectorAll('.' + mark)).toHaveLength(1);
+        expect(el.querySelectorAll('.agt-fail')).toHaveLength(mark === 'is-bad' ? 1 : 0);
+    });
+
+    test('依 muse 的原本排法還在，按一下就切過去', async () => {
+        const { el } = await view(e => S.mount(e));
+        expect(el.querySelectorAll('.agt')).toHaveLength(1);
+        el.querySelectorAll('button').find(b => b.dataset.key === 'seg:muse').click();
+        expect(el.querySelectorAll('.ags-m')).toHaveLength(1);
+        expect(el.querySelectorAll('.ags-table').length).toBeGreaterThan(0);
+    });
+
+    test('目錄：點了到那一區，連點兩區，返回一次就回到原本的位置', () => {
+        const nodes = [100, 3000, 9000].map(y => { const n = tab.document.createElement('section'); n.y = y; return n; });
+        const bar = H.jumpBar('假目錄', nodes.map((n, i) => ({ icon: 'sum', name: '區' + i, find: () => n })));
+        tab.window.scrollY = 1234;
+        const [, b, c] = bar.node.querySelectorAll('button');
+        b.click(); expect(tab.window.scrollY).toBe(3000 - 120);
+        c.click(); expect(tab.window.scrollY).toBe(9000 - 120);
+        tab.emit('scroll'); expect(c.attrs['aria-current']).toBe('location'); expect(b.attrs['aria-current']).toBeUndefined();
+        tab.back(); expect(tab.window.scrollY).toBe(1234);
+        bar.count(1, 2); expect(b.querySelector('em').textContent).toBe('2');
+        bar.count(1, 0); expect(b.querySelector('em')).toBeNull();
+        bar.dispose();
+    });
+
+    test('總表：先寫有沒有人在等；共好圈等著的一起排，等最久的第一', async () => {
+        let api;
+        const { el } = await view(e => { api = H.mount(e); return api; });
+        expect(el.querySelector('.so-hero').textContent).toContain('現在沒有人在等');
+        expect(el.querySelector('.so-trouble').textContent).toContain('接力沒有紀錄 2 棒');
+        expect(el.querySelectorAll('tr')).toHaveLength(6);
+        facts.waiting = [{ kind: 'join', who: '申請者 B', platform: '臉書', since: NOW - 10 * MIN, card: 954 }];
+        api.setCoop({ members: 3, busy: true, submissions: [], appeals: [], pending: [{ at: new Date(NOW - 40 * MIN).toISOString(), displayName: '假社員' }] });
+        expect(el.querySelectorAll('.so-w').map(n => n.textContent)).toEqual(['假社員回饋等給點40 分', '申請者 B入社申請10 分']);
+        expect(el.querySelector('.so-hero').textContent).toContain('等最久 40 分');
+        api.dispose();
+    });
+
+    test('名字當文字放，不組 HTML；頁面有載入、在排程之前；網址和原本的一樣', () => {
+        expect(file('aihankapps-hub/hub-social.js')).not.toMatch(/innerHTML|insertAdjacentHTML|outerHTML/);
+        const html = file('aihankapps-hub/index.html');
+        expect(html.indexOf('hub-social.js')).toBeGreaterThan(0);
+        expect(html.indexOf('hub-social.js')).toBeLessThan(html.indexOf('hub-schedules.js'));
+        expect(html).toContain('hub-social.css');
+        expect(file('aihankapps-hub/hub-app.js')).toContain("['coop-admin', '社群總表']");
+    });
+});

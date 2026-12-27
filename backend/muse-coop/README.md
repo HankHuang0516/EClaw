@@ -99,6 +99,13 @@ curl -sS -X POST https://eclawbot.com/api/aihankapps/hub/coop-admin/members/rena
 ```
 不扣點、不上總榜，也不寫流水；之後社員去回饋，照一般投稿給 3 點。`occurredAt` 填社團刊出的時間，比它早的回饋不收。
 
+社團那篇刪掉重發、作品還是同一個時，不要再登記一次，更正連結就好（執行的人）：`POST /submissions/投稿編號/source`
+```
+{ "sourceUrl": "社團新那篇的連結", "reason": "社團那篇重發" }
+```
+只改社團連結，作品連結、刊出時間、點數都不動；改前的連結留在 `sourceHistory`。同一個連結再送一次回 `duplicate: true`，不會多一筆。
+社員的投稿不能這樣改（`not_host_submission`）；別篇用過的連結會回 `source_url_used`。
+
 ## 投稿：沒收的、重複的
 
 - 沒收的一律回 409 和白話原因（`insufficient_points` 點數不夠、`not_active_member` 還沒入會或已退出、`reconcile_halt` 停核中）。

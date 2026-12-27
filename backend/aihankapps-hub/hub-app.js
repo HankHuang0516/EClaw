@@ -18,7 +18,7 @@
   const LOGIN = '/portal/?return_to=%2FAiHankApps%2Fhub%2F';
 
   const RANGES = [['7d', 7, '過去 7 天', '7 天'], ['30d', 30, '過去 30 天', '30 天'], ['90d', 90, '過去 90 天', '90 天'], ['1y', 364, '過去 1 年', '1 年']];
-  const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['agents', 'Agent 動態'], ['tasks', '任務看板'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源'], ['coop-admin', '共好圈總表']];
+  const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['agents', 'Agent 動態'], ['tasks', '任務看板'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源'], ['coop-admin', '社群總表']];
   const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
   // 兒童 App 遊玩量（#431）：指標／期間的切換狀態，存在 localStorage，重畫後不跳回預設
   const KIDS_APPS = [['chinesewords', '國小認字寫字'], ['bpmf', 'ㄅㄆㄇ']];
@@ -1248,10 +1248,16 @@
   // Agent 動態（共用渲染器 shared/agents-constellation.js）：資料跟著 /data 一起來，這一頁不另外讀取
   function viewAgents(el) {
     if (window.HubAgents) {
+      // 看板 #1205：頂部目錄，不用一路滑到底
+      const at = sel => () => el.querySelector(sel), jump = window.HubSocial ? window.HubSocial.jumpBar('Agent 動態目錄', [
+        { icon: 'star', name: '星圖', find: at('.ag') }, { icon: 'sum', name: '總覽', find: at('.ag-detail') }, { icon: 'flow', name: '任務流', find: at('.ag-tflow') },
+        { icon: 'relay', name: '接力', find: at('.ags-relay:not([hidden])') }, { icon: 'cal', name: '排程', find: at('.ags-host') }]) : null;
       const disposeStars = window.HubAgents.mount(el);
+      if (jump) el.prepend(jump.node);
       // 看板 #1151：每隻 muse 自己的社群排程，接在星圖下面（只有登入後的中樞有，共用的星圖不碰）
-      const disposeSchedules = window.HubSchedules ? window.HubSchedules.mount(el) : () => {};
-      disposeAgents = () => { disposeStars(); disposeSchedules(); };
+      const disposeSchedules = window.HubSchedules ? window.HubSchedules.mount(el, (key, n) => { if (jump) jump.count(key === 'relay' ? 3 : 4, n); }) : () => {};
+      disposeAgents = () => { disposeStars(); disposeSchedules(); if (jump) jump.dispose(); };
+      if (jump) jump.arrive({ relay: 3, sched: 4 });
     }
     else el.innerHTML = '<section class="card"><p class="muted">Agent 動態的畫面沒有載入，請重新整理。</p></section>';
   }
@@ -1259,7 +1265,7 @@
     if (window.HubTasks) disposeTasks = window.HubTasks.mount(el, location.hash === '#tasks-' + S.task ? S.task : null); // 關掉後網址已回 #tasks：重畫不再打開
     else el.innerHTML = '<section class="card"><p class="muted">目前無法顯示任務看板。</p></section>';
   }
-  const VIEW = { overview: viewOverview, live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) window.HubCoopAdmin.mountView(el); } };
+  const VIEW = { overview: viewOverview, live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); } };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;

@@ -13,6 +13,8 @@
 //   schedules    { schedules: [{ muse, name, enabled, lastRunAt }] }
 //   muse-schedules (#1151) { at, muses: { 'muse-N': { readAt, why, items: [{ name, what, platforms, social, kind,
 //                  card, rule, once, on, nextAt, lastAt, last }] } } }   (≤128KB; only the latest row is kept)
+//                  items may carry fail: { id, at, why, doneAt, doneBy: 'card'|'next'|null, result, closed } (#1205):
+//                  why that last run failed and whether it was made up for.
 //                  What the work console read from each muse's own "排定任務" list. Shown in the signed-in hub only:
 //                  GET /ops/muse-schedules (any hub identity), never part of /ops/summary or a public endpoint.
 // Times are epoch milliseconds. Only the latest payload per kind is shown; rows older than 24h are
@@ -21,6 +23,7 @@
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const commander = require('./aihankapps-hub-commander');
+const social = require('./aihankapps-hub-social');
 
 const OPS_TABLE = 'aihankapps_hub_ops_ingest';
 const KINDS = ['listing-pace', 'verifier', 'dot', 'schedules'];
@@ -98,6 +101,11 @@ const CLEANERS = Object.assign(Object.create(null), {
 const bool = value => { if (typeof value !== 'boolean') fail('OPS_SHAPE'); return value; };
 const plainObject = value => { if (!value || typeof value !== 'object' || Array.isArray(value)) fail('OPS_SHAPE'); return value; };
 const optional = (value, max) => (value === null || value === undefined ? null : cleanString(value, max));
+function cleanRunFail(value) {
+    plainObject(value);
+    return { id: optional(value.id, 20), at: cleanTime(value.at), why: optional(value.why, 200), doneAt: cleanTime(value.doneAt),
+        doneBy: ['card', 'next'].includes(value.doneBy) ? value.doneBy : null, result: optional(value.result, 160), closed: value.closed === undefined ? false : bool(value.closed) };
+}
 function cleanMuseSchedules(body) {
     const muses = {};
     for (const [id, entry] of Object.entries(plainObject(plainObject(body).muses))) {
@@ -114,6 +122,7 @@ function cleanMuseSchedules(body) {
                     social: bool(item.social), kind: optional(item.kind, 20), card: item.card ?? null,
                     rule: optional(item.rule, 80), once: item.once === undefined ? false : bool(item.once), on: bool(item.on),
                     nextAt: cleanTime(item.nextAt), lastAt: cleanTime(item.lastAt), last: optional(item.last, 20),
+                    ...(item.fail === null || item.fail === undefined ? {} : { fail: cleanRunFail(item.fail) }),
                 };
             }),
         };
@@ -237,6 +246,17 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         schedules: await museSchedules(getPool()) })));
     api.post('/ops/ingest/' + MUSE_SCHEDULES, auth, jsonWith(express.json({ limit: MUSE_SCHEDULES_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestMuseSchedules(getPool(), req.opsActor, req.body, { now })) })));
+    // 看板 #1205：社群總表。資料是看板上固定格式的留言，任何中樞身分本來就讀得到；沒變動回 304。
+    api.get('/ops/social', auth, guard(async (req, res) => {
+        const { body, tag } = await social.load(getPool(), now(), async () => {
+            await prepare(getPool());
+            const row = (await getPool().query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, ['listing-pace'])).rows[0];
+            return row ? { platforms: row.payload.platforms.map(({ platform, last1h, last24h, lastRunAt }) => ({ platform, last1h, last24h, lastRunAt })), ingestedAt: isoMs(row.at) } : null;
+        });
+        res.set({ 'Cache-Control': 'private, no-cache', ETag: tag });
+        if (req.get('if-none-match') === tag) return res.status(304).end();
+        return res.json({ success: true, social: body });
+    }));
     api.use('/ops', auth, json);
     api.get('/ops/summary', guard(async (req, res) => res.json({ success: true,
         summary: await summary(getPool(), req.opsActor, { now }) })));

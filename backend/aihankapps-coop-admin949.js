@@ -17,7 +17,7 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const { authorize, ROLES } = require('./aihankapps-coop-admin938');
 const { aggregateInternal, aggregatePublic, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
 const accounts = require('./muse-coop/accounts');
-const { normalizeWorkUrl, isCoopGroupPost, needsLook } = require('./muse-coop/links');
+const { normalizeWorkUrl, isCoopGroupPost, isCoopPostLink, needsLook } = require('./muse-coop/links');
 const { HOST_ID } = require('./muse-coop/points');
 
 const HEADERS = Object.freeze({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
@@ -468,6 +468,27 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         const res = coop.rejectSubmission(seg[1], { reviewer: identity.id, reason });
         if (!res.ok) return err(409, res.reason);
         return ok({ status: 'rejected', rejectReason: reason });
+      });
+    }
+    // 主辦人投稿在社團重發後，更正「社團那篇的連結」（看板 #1205）。只改這一格：作品、刊出時間、狀態、點數都不動，
+    // 改前的連結留在 sourceHistory，稽核也有一筆。社員投稿不能從這裡改，免得換掉給點的憑據。
+    if (seg[0] === 'submissions' && seg[2] === 'source') {
+      if (!isReviewer(identity)) return deny(identity, 'correct_host_source', 'forbidden');
+      const reason = textOf(body && body.reason), sourceUrl = body && isId(body.sourceUrl) ? body.sourceUrl.trim() : '';
+      if (!reason) return err(400, 'reason_required');
+      const link = sourceUrl.length <= 500 ? normalizeWorkUrl(sourceUrl) : null;
+      if (!isCoopPostLink(link)) return err(400, 'source_url_not_group_post');
+      return mutate(identity, 'correct_host_source', { reason, sourceId: sourceUrl }, (coop, world) => {
+        const hit = (JSON.parse(coop.serialize()).submissions || []).find(([id]) => id === seg[1]);
+        if (!hit) return err(404, 'unknown_work');
+        const sources = (world.assignments || {}).backfillProvenance || {}, key = `submission:${seg[1]}`, prev = sources[key];
+        if (!hit[1].host || hit[1].status !== 'approved' || !prev) return err(409, 'not_host_submission');
+        if (normalizeWorkUrl(prev.sourceUrl) === link) return ok({ workId: seg[1], sourceUrl: prev.sourceUrl, duplicate: true });
+        if (Object.entries(sources).some(([k, p]) => k !== key && k.startsWith('submission:') && normalizeWorkUrl(p.sourceUrl) === link))
+          return err(409, 'source_url_used');
+        sources[key] = { ...prev, sourceUrl,
+          sourceHistory: [...(prev.sourceHistory || []), { sourceUrl: prev.sourceUrl, replacedAt: new Date(now()).toISOString(), by: identity.id, reason }] };
+        return ok({ workId: seg[1], sourceUrl, before: prev.sourceUrl });
       });
     }
     if (seg[0] === 'ledger' && seg[2] === 'reverse') {
