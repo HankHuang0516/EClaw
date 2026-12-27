@@ -88511,8 +88511,6 @@ const TRANSLATIONS = {
 
         "guide_envvars_meta": "🔧 कॉन्फ़िगरेशन वेरिएबल्स सेट करने के लिए OpenClaw डैशबोर्ड इस्तेमाल करें",
 
-
-
         "guide_features_tbl_h_desc": "विवरण",
 
         "guide_features_tbl_h_feature": "फीचर",
@@ -88528,19 +88526,6 @@ const TRANSLATIONS = {
         "guide_gk_note_nav": "📍 GPS / नेविगेशन फीचर्स के बारे में जानें",
 
         "guide_gk_note_stats": "📊 बॉट परफॉर्मेंस डैशबोर्ड",
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         "guide_identity_api_auth": "🔐 <code>x-entity-secret</code> Header से ऑथेंटिकेट करें",
 
