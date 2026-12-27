@@ -16,6 +16,17 @@ const preservedContent = {
     '依時段自動切換',
     '公車多久到、',
   ],
+  anthill: [
+    // #1210: three gallery shots each tell one thing (foraging line,
+    // surface home, underground nest); the duplicate nest-entrance
+    // shot and the repeated gather-and-carry copy must not come back,
+    // and the four features stay 2x2 instead of 3+1.
+    'surface-693cab7596d0.jpg',
+    '三個畫面，三件事。',
+    '採集任務',
+    '族群日誌',
+    'grid-template-columns:repeat(2,minmax(0,1fr))',
+  ],
   'stray-map': [
     'id="start"',
     'id="full-features"',
