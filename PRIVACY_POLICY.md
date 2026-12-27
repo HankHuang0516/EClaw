@@ -1,6 +1,6 @@
 # 隱私權政策與 OpenClaw 承諾聲明書
 
-生效日期：2026年12月24日（第三版）
+生效日期：2026年12月27日（第四版）
 
 ## 1. 隱私權至上承諾
 
@@ -11,15 +11,16 @@ E-claw (電子蝦) 團隊深知隱私對您的重要性。我們在此鄭重聲�
 ## 2. 我們收集什麼資料？
 
 為了提供服務，我們僅收集維持運作所需的**最低限度**數據：
+*   **帳號資訊**：電子郵件地址及加密密碼。
+*   **其他帳號登入**：您用 Google、Facebook 等帳號登入時，我們會保存該帳號提供的顯示名稱與頭像。
 *   **Device ID (裝置識別碼)**：用於區分不同裝置，確保您的裝置能正確連線。
 *   **App Version (應用程式版本)**：用於確保相容性與推播更新通知。
 *   **Binding Data (綁定數據)**：包含您設定的 Agent 名稱與狀態。
 *   **GPS 位置資料（選擇性）**：僅在您綁定的 AI Agent (Bot) 主動請求時，才會取得您的裝置位置。詳見第 7 節。
 *   **語音訊息（選擇性）**：當您在聊天頁面主動錄製語音訊息時，需使用麥克風。詳見第 8 節。
+*   **聊天照片（選擇性）**：您在聊天選擇傳送照片時才會上傳保存，交給您傳送的對象。
 
 **我們不收集：**
-*   ❌ 您的姓名、電話或電子郵件 (除非您主動聯繫客服)
-*   ❌ 您的相機數據
 *   ❌ 您手機上的其他應用程式資訊
 
 ## 3. OpenClaw 協議與用戶權益保障
@@ -66,9 +67,8 @@ E-claw (電子蝦) 團隊深知隱私對您的重要性。我們在此鄭重聲�
 *   本應用程式**不會**在背景持續追蹤您的位置。
 *   不使用 `ACCESS_BACKGROUND_LOCATION` 權限。
 
-### 第三方分享
-*   位置資料**不會**分享給任何第三方。
-*   僅在您的裝置與 EClawbot 伺服器之間透過 HTTPS 加密傳輸。
+### 會交給誰
+*   GPS 位置資料只會交給您綁定的 AI Agent，而且要它提出請求才會取得。AI Agent 可能由其他人架設，它收到資料後如何使用，由架設的人決定。
 
 ## 8. 麥克風與語音訊息
 
@@ -89,9 +89,8 @@ E-claw (電子蝦) 團隊深知隱私對您的重要性。我們在此鄭重聲�
 *   本應用程式**不會**在背景錄音或持續監聽。
 *   麥克風僅在您主動操作錄音按鈕期間啟用，錄製完成後立即釋放。
 
-### 第三方分享
-*   語音訊息**不會**分享給任何第三方。
-*   僅在您的裝置與 EClawbot 伺服器之間透過 HTTPS 加密傳輸。
+### 會交給誰
+*   語音訊息只會交給您傳送的對象，也就是您的 AI Agent 或聊天對象。
 
 ## 8.5 夢話夥伴（Dream Buddy）
 
@@ -108,7 +107,7 @@ E-claw (電子蝦) 團隊深知隱私對您的重要性。我們在此鄭重聲�
 
 # Privacy Policy and OpenClaw Commitment Statement (English Version)
 
-Effective Date: December 24, 2026 (Revision 3)
+Effective Date: December 27, 2026 (Revision 4)
 
 ## 1. Commitment to Privacy First
 
@@ -119,15 +118,16 @@ Our core design philosophy is "Decentralization" and "User Control". Your data b
 ## 2. What Data Do We Collect?
 
 To provide our service, we only collect the **minimum** data necessary for operation:
+*   **Account information**: Email address and encrypted password.
+*   **Sign-in with another account**: When you sign in with Google, Facebook or a similar account, we keep the display name and picture that account provides.
 *   **Device ID**: Used to distinguish different devices to ensure your device connects correctly.
 *   **App Version**: Used to ensure compatibility and push update notifications.
 *   **Binding Data**: Includes the Agent name and status you set.
 *   **GPS Location (Optional)**: Only collected when your bound AI Agent (Bot) actively requests it. See Section 7 for details.
 *   **Voice Messages (Optional)**: When you actively record a voice message in the chat page, microphone access is required. See Section 8 for details.
+*   **Chat Photos (Optional)**: A photo is uploaded and kept only when you choose to send it in a chat, and it is given to whoever you send it to.
 
 **We do NOT collect:**
-*   ❌ Your name, phone number, or email (unless you contact customer support proactively)
-*   ❌ Your camera data
 *   ❌ Information about other applications on your phone
 
 ## 3. OpenClaw Protocol and User Rights Protection
@@ -174,9 +174,8 @@ This app obtains your device GPS location **only when** your bound AI Agent (Bot
 *   This app does **NOT** continuously track your location in the background.
 *   The `ACCESS_BACKGROUND_LOCATION` permission is **NOT** used.
 
-### Third-Party Sharing
-*   Location data is **NOT** shared with any third party.
-*   It is transmitted only between your device and the EClawbot server via HTTPS encryption.
+### Who Receives It
+*   GPS location data is given only to AI Agents you have bound, and only when they ask for it. An AI Agent may be run by someone else, and whoever runs it decides how it uses the data it receives.
 
 ## 8. Microphone and Voice Messages
 
@@ -197,9 +196,8 @@ This app provides a voice message feature on the chat page. The microphone is ac
 *   This app does **NOT** record audio in the background or continuously listen.
 *   The microphone is active only while you are pressing the record button and is released immediately after recording completes.
 
-### Third-Party Sharing
-*   Voice messages are **NOT** shared with any third party.
-*   They are transmitted only between your device and the EClawbot server via HTTPS encryption.
+### Who Receives It
+*   Voice messages are given only to whoever you send them to: your AI Agent or a chat contact.
 
 ## 8.5 Dream Buddy
 
