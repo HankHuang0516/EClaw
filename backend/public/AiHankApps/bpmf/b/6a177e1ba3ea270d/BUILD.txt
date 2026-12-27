@@ -1,3 +1,0 @@
-source: chinesewords-web bpmf/main 6a177e1ba
-built: 2026-12-28 00:31 +0800
-release: bpmf shared 6a177e1ba27080b8a3e23ee7cdbb6c7c31934735 6a177e1ba3ea270d
