@@ -375,7 +375,8 @@ async function readRows(query, since) {
              ORDER BY created_at, id`, [since])).rows
             .map(r => ({ ...r, createdAt: Number(r.createdAt) }));
     } catch (error) {
-        if (!/relation "aihankapps_hub_task_attachments" does not exist/.test(error.message)) throw error;
+        // 附件表還沒建（或整批表都還沒建）不是錯誤：交片清單空狀態。
+        if (!/relation "[^"]+" does not exist/.test(error.message)) throw error;
     }
     return { rows, meta, producers, deliveries, videoQuota, reconcile };
 }
