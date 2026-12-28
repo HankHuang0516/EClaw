@@ -247,7 +247,6 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
                     ? '今日交 ' + mine.filter(d => d.producedDate === today).length + ' 支' : '今日未交（被拒紀錄等 Mac 欄位）',
                 source: '未知（等 Mac 額度欄位）', updatedAt: generatedAt || null } });
     }
-    const uploadedUrls = new Set([...known.values()].map(v => v.url).filter(Boolean));
     const unuploaded = deliveryList.map(d => ({ ...d,
         ageDays: today ? dayIndex(today) - dayIndex(d.producedDate) : null,
         status: '待上' })).filter(d => d.ageDays != null && d.ageDays >= 0);
