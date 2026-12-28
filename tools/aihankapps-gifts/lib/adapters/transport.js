@@ -3,6 +3,9 @@
 // Delivery runs inside the game's own container (`railway ssh`), using the game's own mail
 // code, database connection and configuration. This tool never reads a game's secrets or
 // database URL; it only receives the one-line JSON result the script prints.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { spawnSync } = require('child_process');
 
 const RESULT_MARK = 'GIFT_RESULT ';
@@ -67,7 +70,24 @@ function wake(url, { spawn = spawnSync, pause = pauseMs, tries = 6 } = {}) {
   return false;
 }
 
-function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pause = pauseMs } = {}) {
+// A back-end that has moved off Railway is reached over SSH instead. Which ones have moved, and how to reach them, is in a
+// file on the operator's Mac (never in this repository); without the file, or for a service it does not list, nothing
+// changes. {"ssh": ["-F", "/path/to/ssh_config", "host-alias"], "services": {"<projectId>/<service>": "<app>"}}
+// The far end takes only an app's name and runs the script it reads from standard input inside that app's container.
+const HOSTS_FILE = path.join(os.homedir(), '.config', 'aihankapps', 'hosts.json');
+function sshRoute(target, file = process.env.AIHANKAPPS_HOSTS_FILE || HOSTS_FILE) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  const hosts = JSON.parse(text);
+  const app = (hosts.services || {})[`${target.projectId}/${target.service}`];
+  if (app === undefined) return null;
+  if (!/^[a-z]+$/.test(app) || !Array.isArray(hosts.ssh) || !hosts.ssh.length || hosts.ssh.some(arg => typeof arg !== 'string')) throw new Error('invalid_hosts_file');
+  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', ...hosts.ssh, app];
+}
+
+function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pause = pauseMs, hostsFile } = {}) {
+  const route = sshRoute(target, hostsFile);
+  if (route) return finish(spawn('ssh', route, { encoding: 'utf8', timeout: timeoutMs, input: script }));
   const ssh = () => finish(spawn('railway', ['ssh', '-p', target.projectId, '-e', target.environment, '-s', target.service, encode(script)],
     { encoding: 'utf8', timeout: timeoutMs }));
   if (!target.wakeUrl) return ssh();
@@ -83,4 +103,4 @@ function runLocal(script, { env = {}, spawn = spawnSync, timeoutMs = 180000 } = 
   return finish(spawn('sh', ['-c', script], { encoding: 'utf8', timeout: timeoutMs, env: { ...process.env, ...env } }));
 }
 
-module.exports = { RESULT_MARK, SLEEPING, WAKE_UA, shellFor, encode, finish, wake, runRailway, runLocal };
+module.exports = { RESULT_MARK, SLEEPING, WAKE_UA, shellFor, encode, finish, wake, sshRoute, runRailway, runLocal };
