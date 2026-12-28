@@ -442,6 +442,37 @@ describe('admin hub store: Railway service resources', () => {
         expect(built.error).toBeUndefined();
     });
 
+    test('usage read from a second place is added to Railway\'s, and nothing is asked when none is configured', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-hosts-')), file = path.join(dir, 'hosts.json'), now = Date.UTC(2026, 10, 10, 13, 30);
+        const spawn = jest.fn(() => ({ status: 0, stdout: JSON.stringify(answer) }));
+        expect(railway.hostClient({ spawn, now, file })).toBeNull();
+        fs.writeFileSync(file, JSON.stringify({ ssh: ['somewhere'], services: {} }));
+        expect(railway.hostClient({ spawn, now, file })).toBeNull();
+        expect(spawn).not.toHaveBeenCalled();
+        const usage = (id, name, value) => ({ structure: { project: { environments: { edges: [{ node: { id: 'e', name: 'production', serviceInstances: { edges: [{ node: { serviceId: id, serviceName: name, latestDeployment: null } }] } } }] }, volumes: { edges: [] } } },
+            metrics: { metrics: [{ measurement: 'NETWORK_TX_GB', tags: { serviceId: id }, values: [{ ts: Date.UTC(2026, 10, 8, 16) / 1000, value }] }] } });
+        const answer = { at: now / 1000 - 60, ...usage('99999999-2222-3333-4444-555555555555', 'wishlist', 1) }, first = usage(SID, 'wishlist-app', 0.5);
+        const gql = async (query, variables) => {
+            if (query !== railway.STRUCTURE) return first.metrics;
+            if (variables.id !== railway.PROJECTS[1].projectId) throw new Error('down');
+            return first.structure;
+        };
+        fs.writeFileSync(file, JSON.stringify({ usage: ['somewhere', 'usage'] }));
+        const both = await railway.collectAll({ now, gql, host: railway.hostClient({ spawn, now, file }) });
+        expect(spawn).toHaveBeenCalledTimes(1);
+        expect(both.infra.map(row => [row.name, row.project])).toEqual([['wishlist-app', 'Wishlist.ai'], ['wishlist', '主機']]);
+        expect(both.series).toHaveLength(1);
+        expect(both.series[0]).toMatchObject({ app: 'weesh', metric: 'netOutMb' });
+        expect(both.series[0].values[29]).toBe(1536);
+        const alone = await railway.collectAll({ now, gql, host: null });
+        expect(alone).toEqual(await railway.collectRailway({ now, gql }));
+        answer.at -= 7200;                                                      // an old answer is not today's usage
+        expect((await railway.collectAll({ now, gql, host: railway.hostClient({ spawn, now, file }) })).notes).toContain('主機：讀不到服務清單');
+        fs.writeFileSync(file, '{');
+        expect(() => railway.hostClient({ spawn, now, file })).toThrow('invalid_hosts_file');
+        fs.rmSync(dir, { recursive: true });
+    });
+
     test('the Railway login is read from the CLI after refreshing it, and missing logins stop that source only', async () => {
         const home = fs.mkdtempSync(path.join(os.tmpdir(), 'railway-home-'));
         const calls = [];
