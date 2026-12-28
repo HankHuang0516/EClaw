@@ -136,7 +136,7 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
         .map(d => ({ id: d.id != null ? Number(d.id) : null, filename: String(d.filename || ''),
             producer: typeof d.uploadedBy === 'string' ? d.uploadedBy : null,
             producedDate: isoDay(Math.floor((Number(d.createdAt) + 8 * 3600000) / DAY_MS)),
-            url: typeof d.url === 'string' ? d.url : null }))
+            url: typeof d.url === 'string' ? d.url : null, title: d.title || null, status: d.status || null, youtubeUrl: d.youtubeUrl || null, dropReason: d.dropReason || null }))
         .sort((a, b) => a.producedDate.localeCompare(b.producedDate) || (a.id || 0) - (b.id || 0));
     const deliveredOn = date => deliveryList.filter(d => d.producedDate === date).length;
     const byDay = new Map();
@@ -251,7 +251,7 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
     }
     const unuploaded = deliveryList.map(d => ({ ...d,
         ageDays: today ? dayIndex(today) - dayIndex(d.producedDate) : null,
-        status: '待上' })).filter(d => d.ageDays != null && d.ageDays >= 0);
+        status: d.status || 'waiting' })).filter(d => d.ageDays != null && d.ageDays >= 0 && d.status !== 'uploaded');
     const pipeline = {
         deliveries: deliveryList.slice(-200),
         deliveredToday: today ? deliveredOn(today) : 0,
