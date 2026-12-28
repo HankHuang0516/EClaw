@@ -724,6 +724,7 @@
     const pipelineHtml = p ? '<h4>每日生產線（看板 #990）今日交片 ' + V.fmtInt(p.deliveredToday) + ' 支・近 7 天交片 ' +
       V.fmtInt(p.deliveredWeek) + ' 支・今日有交 ' + V.fmtInt(p.rosterDeliveredToday) + '/' + V.fmtInt(p.rosterTotal) +
       ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）</h4>' +
+      '<p class="vv-missing">每天每隻都要叫到。額度未知：先生 1 支試，被拒只留紀錄。只有 3 天內因額度被拒過、又還沒到推估恢復時間的才免叫。</p>' +
       (vqStale ? '<p class="vv-missing">影片額度資料沒更新（未收到 videoQuota 或超過 24 小時）。</p>' : '') +
       '<p class="vv-missing">對帳：' + (v.reconcile && Array.isArray(v.reconcile.days) && v.reconcile.days.length
         ? v.reconcile.days.map(d => esc(String(d.date).slice(5).replace('-', '/')) + ' 差異 ' + V.fmtInt(d.diff || 0) + (d.why ? '（' + esc(d.why) + '）' : '')).join('・')
@@ -731,7 +732,13 @@
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>產出者</th><th>最近交片日</th><th class="num">今日交片</th><th>影片額度</th><th>狀態</th></tr></thead><tbody>' +
       '<tr><td>muse-1</td><td>—</td><td class="num">—</td><td>不生片</td><td>不生片</td></tr>' +
       p.roster.map(r => '<tr><td>' + esc(r.producer) + '</td><td>' + esc(r.lastDeliveredDate ? r.lastDeliveredDate.slice(5).replace('-', '/') : '未記錄') +
-        '</td><td class="num">' + V.fmtInt(r.todayCount) + '</td><td>' + vqText(r.producer) + '</td><td>' + (r.todayCount > 0 ? '今日已交' : '今日未交') + '</td></tr>').join('') +
+        '</td><td class="num">' + V.fmtInt(r.todayCount) + '</td><td>' + vqText(r.producer) + '</td><td>' + (() => { const m = vqBy[r.producer], t = m && m.today;
+        if (m && t && t.result === 'not_called' && m.remainingSource === 'estimated' && m.remainingSeconds === 0
+            && m.recoverAt && Date.parse(m.recoverAt) > Date.now()) return '免叫';
+        if (!t) return r.todayCount > 0 ? '已交 ' + r.todayCount + ' 支' : '沒叫到';
+        return t.result === 'delivered' ? '已交 ' + V.fmtInt(t.delivered || r.todayCount) + ' 支'
+          : t.result === 'rejected' ? '叫了被拒（' + reasonZh(t.reason) + '）'
+          : t.result === 'called' ? '叫了沒交' : t.result === 'not_called' ? '沒叫到' : '未知'; })() + '</td></tr>').join('') +
       '</tbody></table></div>' +
       '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploaded.length) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>檔案</th><th>產出者</th><th>交片日</th><th>狀態</th></tr></thead><tbody>' +
