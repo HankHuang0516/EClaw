@@ -598,7 +598,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         const {D}=await loadPage();
         D.inbox={feedback:[],notes:[
             {ref:'human-commander-escalate-9',state:'human',title:'正在處理中｜請 Mac 合併',note:'正在處理中（Mac 11:46）：CI 跑完就合併｜原請求：…',ask:'請 Mac 合併'},
-            {ref:'human-card9-decision',state:'human',title:'請決定 #9',note:'值班建的',ask:'A／B'},
+            {ref:'human-card9-decision',state:'human',title:'需要你處理：需要你處理：請決定 #9',note:'值班建的',ask:'A／B'},
         ]};
         D.computeAlerts(NOW);
         const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
