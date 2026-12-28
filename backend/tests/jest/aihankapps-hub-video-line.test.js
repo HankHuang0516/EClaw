@@ -71,6 +71,17 @@ describe('video line snapshot (#1284)', () => {
         expect((await client.get(API + '/ops/video-line').set(auth('dot')).expect(200)).body.videoLine.deliveries).toEqual([delivery()]);
     });
 
+    test('"not meant to be called" and "service error" are their own values, and both screens name them', async () => {
+        const { client } = await setup();
+        for (const today of [{ result: 'exempt', delivered: 0, reason: null, at: null }, { result: 'rejected', delivered: 0, reason: 'service_error', at: '2026-12-28T11:19:00.000Z' }]) {
+            await client.post(API + '/ops/ingest/video-line').set(auth('console')).send(body({ videoQuota: quota({ today }) })).expect(201);
+            expect((await client.get(API + '/ops/video-line').set(auth('muse-6')).expect(200)).body.videoLine.videoQuota.muses[0].today).toEqual(today);
+        }
+        const page = require('fs').readFileSync(require('path').join(__dirname, '../../aihankapps-hub/hub-app.js'), 'utf8');
+        expect(page.match(/result === 'exempt'\)? (?:return|\?) '免叫'/g)).toHaveLength(2);
+        expect(page.match(/'service_error'\)? (?:return|\?) '(?:叫了，)?服務出錯'/g)).toHaveLength(2);
+    });
+
     test('not known stays null, never 0', () => {
         const q = quota({ seconds7d: null, unmeasured7d: 2, remainingSeconds: null, remainingClips: null, remainingSource: 'unknown', recoverAt: null, recoverSource: 'unknown' });
         const out = line.cleanVideoLine(body({ deliveries: [delivery({ seconds: null, url: null, status: 'waiting', uploadedAt: null, youtubeUrl: null })], videoQuota: q, reconcile: null }));
