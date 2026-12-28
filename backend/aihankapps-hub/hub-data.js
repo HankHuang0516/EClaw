@@ -843,7 +843,9 @@
   //   處理的人在標題或說明最前面寫「正在處理中」→ 標題改「正在處理中：」、標籤「正在處理中」、降成警告，不算要 Hank 處理
   const WORKING_RE = /^\s*正在處理中/;
   const workingOf = n => !!(n && n.state !== 'done' && (WORKING_RE.test(n.title || '') || WORKING_RE.test(n.note || '')));
-  const humanTitle = (n, fallback) => workingOf(n) ? '正在處理中：' + String(n.title || fallback).replace(/^\s*正在處理中[｜|：:\s]*/, '') : '需要你處理：' + (n.title || fallback);
+  // 標題自己已經寫了「需要你處理」就不再加一次（2026-12-28：警示變成「需要你處理：需要你處理：…」）
+  const withNeed = t => '需要你處理：' + String(t).replace(/^(?:\s*需要你處理\s*[：:｜|]\s*)+/, '');
+  const humanTitle = (n, fallback) => workingOf(n) ? '正在處理中：' + String(n.title || fallback).replace(/^\s*正在處理中[｜|：:\s]*/, '') : withNeed(n.title || fallback);
   const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : D.TRIAGE[n.state], working: workingOf(n), note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
@@ -888,7 +890,7 @@
       const sev = human ? 'crit' : parentWeb && !n ? 'crit' : parentWeb && workingOf(n) ? 'warn' : n ? 'info' : 'warn';
       const atText = f.at ? new Date(f.at + TZ).toISOString().slice(0, 16).replace('T', ' ') : '';
       const parentDetail = '送出時間 ' + atText + '（Asia/Taipei）・回饋編號 ' + f.ref + '・查看位置：中樞警示頁本則（quote 為回饋原文）。' + (excerpt(f.text, 140) || '（沒有文字）');
-      out.push({ id: 'feedback-' + f.source, sev: sev, title: (human ? '需要你處理：' + (n.title || name + ' 的問題回饋') : parentWeb && !n ? '急件・新意見回饋：' + name + '・' + (cat || '未分類') : name + ' 問題回饋：' + what),
+      out.push({ id: 'feedback-' + f.source, sev: sev, title: (human ? withNeed(n.title || name + ' 的問題回饋') : parentWeb && !n ? '急件・新意見回饋：' + name + '・' + (cat || '未分類') : name + ' 問題回饋：' + what),
         detail: human ? n.ask : parentWeb ? parentDetail : excerpt(f.text, 140) || '（沒有文字）', quote: f.text || null, ask: human ? n.ask : null, triage: triageOf(n), rule: RULES[13][0], app: f.app, apps: null,
         since: f.at || null, go: null, ref: f.ref, source: '問題回饋（' + (FB_SOURCE[f.source] || f.source) + '）',
         basis: Object.assign({ source: f.source, category: f.category || null, version: f.version || null, channel: f.channel || null, rating: f.rating || null, hasImage: f.hasImage === true, receivedAt: f.at || null },
