@@ -224,3 +224,37 @@ describe('#1282 近7天明細／產出者／趨勢雙數', () => {
         expect(prod[0][1]).toEqual(['B-07', 'muse-3', '2026-12-20']);
     });
 });
+
+describe('#1284 pipeline C/E', () => {
+    test('deliveries count as produced, roster/coverage/unuploaded computed', () => {
+        const at = Date.UTC(2026, 11, 28, 4, 0); // Taipei 12/28 12:00
+        const out = vv.buildVideoViews({ rows: [], meta: [], producers: [], today: '2026-12-28', generatedAt: at,
+            deliveries: [
+                { id: 1, filename: '20261228-muse-6-1.mp4', uploadedBy: 'muse-6', createdAt: at, url: '/x/1' },
+                { id: 2, filename: '20261228-muse-6-2.mp4', uploadedBy: 'muse-6', createdAt: at, url: '/x/2' },
+                { id: 3, filename: 'old.mp4', uploadedBy: 'muse-7', createdAt: Date.UTC(2026, 11, 20, 4, 0), url: '/x/3' },
+            ] });
+        expect(out.daily[out.daily.length - 1].producedCount).toBe(2);
+        expect(out.pipeline.deliveredToday).toBe(2);
+        expect(out.pipeline.roster).toHaveLength(39);
+        expect(out.pipeline.rosterDeliveredToday).toBe(1);
+        expect(out.pipeline.unuploadedOverdue).toBe(1);
+        expect(out.pipeline.reconcileDiff).toBe(0);
+    });
+
+    test('#990 上架的片算進當天上線數，沒資料的日子仍是 null', () => {
+        const day = (m, d, h) => Date.UTC(2026, m - 1, d, h, 0);
+        const out = vv.buildVideoViews({ rows: [], producers: [], today: '2026-12-28', generatedAt: day(12, 28, 4),
+            meta: [{ day: '2026-12-26', uploadedCount: 152 }, { day: '2026-12-27', uploadedCount: 152 }],
+            deliveries: [
+                { id: 1, status: 'uploaded', uploadedBy: 'muse-3', createdAt: day(12, 27, 4), uploadedAt: day(12, 27, 13) },
+                { id: 2, status: 'uploaded', uploadedBy: 'muse-4', createdAt: day(12, 27, 4), uploadedAt: day(12, 27, 17) }, // 台北 12/28 01:00
+                { id: 3, status: 'waiting', uploadedBy: 'muse-5', createdAt: day(12, 26, 4), uploadedAt: null },
+            ] });
+        const up = Object.fromEntries(out.trend14.map(d => [d.date, d.uploadedDelta]));
+        expect(up['2026-12-27']).toBe(1);
+        expect(up['2026-12-28']).toBe(1);
+        expect(up['2026-12-26']).toBeNull();
+        expect(out.daily.find(d => d.date === '2026-12-27').uploadedDelta).toBe(1);
+    });
+});

@@ -696,6 +696,49 @@
       '</td><td>' + esc(x.producer || '未記錄') + '</td><td>' + esc(x.producedDate ? x.producedDate.slice(5).replace('-', '/') : '未記錄') +
       '</td><td class="num">' + vvDelta(x.weekDelta) + '</td></tr>').join('');
     const other = (!S.vvDay && v.weekDetailOther) ? '<tr><td class="vv-code">—</td><td class="vv-title">新進表內／缺統計差額（對帳）</td><td>—</td><td>—</td><td class="num">' + vvDelta(v.weekDetailOther) + '</td></tr>' : '';
+    // #1284 B/C/E: #990 交片、輪替表、未上架清單 (pipeline 由後端算, 這裡只顯示)
+    const p = v.pipeline || null;
+    const vq = v.videoQuota || D.videoQuota || null;
+    const vqBy = {};
+    if (vq && Array.isArray(vq.muses)) vq.muses.forEach(m => { if (m && m.muse) vqBy[m.muse] = m; });
+    const vqStale = !vq || !vq.generatedAt || (Date.now() - Date.parse(vq.generatedAt) > 24 * 3600000);
+    const tpTime = iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? new Date(t + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : '未知'; };
+    const reasonZh = r => r === 'budget_exhausted' ? '額度用完' : r === 'scheduled_unavailable' ? '排程不能生片' : '其他';
+    const vqText = code => {
+      if (code === 'muse-1') return '不生片';
+      if (vqStale) return '資料沒更新';
+      const m = vqBy[code];
+      if (!m) return '未知';
+      const sec = m.seconds7d == null ? '近 7 天生 ' + V.fmtInt(m.count7d || 0) + ' 支，秒數沒量到' : '近 7 天生 ' + V.fmtInt(m.count7d || 0) + ' 支共 ' + V.fmtInt(m.seconds7d) + ' 秒' + (m.unmeasured7d > 0 ? '（另有 ' + V.fmtInt(m.unmeasured7d) + ' 支沒量到）' : '');
+      const rem = m.remainingSeconds == null || m.remainingSource === 'unknown' ? '剩餘未知'
+        : (m.remainingSource === 'official' ? '剩 ' : '推估剩 ') + V.fmtInt(m.remainingSeconds) + ' 秒' + (m.remainingClips == null ? '' : '（約 ' + V.fmtInt(m.remainingClips) + ' 支）');
+      const rec = m.recoverAt ? '，' + (m.recoverSource === 'estimated' ? '推估 ' : '') + tpTime(m.recoverAt).replace('-', '/') + ' 恢復' : '';
+      return sec + '；' + rem + rec;
+    };
+    const pipelineHtml = p ? '<h4>每日生產線（看板 #990）今日交片 ' + V.fmtInt(p.deliveredToday) + ' 支・近 7 天交片 ' +
+      V.fmtInt(p.deliveredWeek) + ' 支・今日有交 ' + V.fmtInt(p.rosterDeliveredToday) + '/' + V.fmtInt(p.rosterTotal) +
+      ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）</h4>' +
+      '<p class="vv-missing">每天每隻都要叫到。額度未知：先生 1 支試，被拒只留紀錄。只有 3 天內因額度被拒過、又還沒到推估恢復時間的才免叫。</p>' +
+      (vqStale ? '<p class="vv-missing">影片額度資料沒更新（未收到 videoQuota 或超過 24 小時）。</p>' : '') +
+      '<p class="vv-missing">對帳：' + (v.reconcile && Array.isArray(v.reconcile.days) && v.reconcile.days.length
+        ? v.reconcile.days.map(d => esc(String(d.date).slice(5).replace('-', '/')) + ' 差異 ' + V.fmtInt(d.diff || 0) + (d.why ? '（' + esc(d.why) + '）' : '')).join('・')
+        : '未對帳') + '</p>' +
+      '<table class="tbl vv-roster"><thead><tr><th>誰</th><th>今天</th><th>影片額度</th><th>最近交片</th></tr></thead><tbody>' +
+      '<tr><td>muse-1</td><td>不生片</td><td>—</td><td>—</td></tr>' +
+      p.roster.map(r => '<tr><td>' + esc(r.producer) + '</td><td>' + (() => { const m = vqBy[r.producer], t = m && m.today;
+        if (m && t && t.result === 'not_called' && m.remainingSource === 'estimated' && m.remainingSeconds === 0
+            && m.recoverAt && Date.parse(m.recoverAt) > Date.now()) return '免叫';
+        if (!t) return r.todayCount > 0 ? '已交\u00a0' + r.todayCount + '\u00a0支' : '沒叫到';
+        return t.result === 'delivered' ? '已交\u00a0' + V.fmtInt(t.delivered || r.todayCount) + '\u00a0支'
+          : t.result === 'rejected' ? '叫了被拒（' + reasonZh(t.reason) + '）'
+          : t.result === 'called' ? '叫了沒交' : t.result === 'not_called' ? '沒叫到' : '未知'; })() + '</td><td>' + esc(vqText(r.producer)) + '</td><td>' + esc(r.lastDeliveredDate ? r.lastDeliveredDate.slice(5).replace('-', '/') : '還沒交過') + '</td></tr>').join('') +
+      '</tbody></table>' +
+      '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploadedWaiting) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>' + (p.unuploaded.length > 50 ? '<p class="vv-missing">只列最近 50 支。</p>' : '') +
+      '<table class="tbl vv-roster is-up"><thead><tr><th>檔案</th><th>產出者</th><th>交片日</th><th>狀態</th></tr></thead><tbody>' +
+      (p.unuploaded.slice(-50).map(d => '<tr><td class="vv-title">' + (d.url ? '<a href="' + esc(d.url) + '">' + esc(d.title || d.filename || '（附件已過期）') + '</a>' : esc(d.title || d.filename || '（附件已過期）')) +
+        '</td><td>' + esc(d.producer || '未記錄') + '</td><td>' + esc(d.producedDate.slice(5).replace('-', '/')) + '</td><td>' +
+        (d.status === 'dropped' ? '已淘汰' + (d.dropReason ? '：' + esc(d.dropReason) : '') : d.status === 'scheduled' ? '已排上傳' : d.ageDays > 3 ? '待上超過 3 天，請統籌排入或寫明淘汰' : '待上') + '</td></tr>').join('') ||
+        '<tr><td colspan="4" class="muted">沒有待上交片。</td></tr>') + '</tbody></table>' : '';
     const range = v.daily.length ? v.daily[0].date.slice(5).replace('-', '/') + '–' + v.daily[v.daily.length - 1].date.slice(5).replace('-', '/') : '';
     return '<div class="vv-week-panel" id="vv-week-panel">' +
       '<h4>近 7 天新增明細（' + range + '）合計 ' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</h4>' +
@@ -706,12 +749,35 @@
       (S.vvDay ? '<span class="muted">只看 ' + S.vvDay.slice(5).replace('-', '/') + ' 交片</span>' : '') + '</div>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl vv-week-tbl"><thead><tr><th>編號</th><th>影片</th><th>產出者</th><th>交片日</th><th class="num">近7天新增</th></tr></thead><tbody>' +
       (detailRows || '<tr><td colspan="5" class="muted">這天沒有交片紀錄的影片新增觀看。</td></tr>') + other + '</tbody></table></div>' +
+      pipelineHtml +
       (v.producerUnrecorded > 0 ? '<p class="vv-missing">產出者／交片日未記錄 ' + V.fmtInt(v.producerUnrecorded) + ' 支：交片紀錄查不到才寫未記錄，未計入產出趨勢；新片交片時自動帶入。</p>' : '') +
       '</div>';
   }
+  // #1285 產出趨勢圖第一屏: 標題/日期軸/支數/兩色圖例直接看得到, 預設近14天可切近7天, 零日基線
+  function vvTrendChartHtml(v) {
+    const days = S.vvTrendDays === 7 ? 7 : 14;
+    const src = (v.trend14 && v.trend14.length ? v.trend14 : v.daily).slice(-days);
+    const max = Math.max(1, ...src.map(d => Math.max(d.producedCount || 0, d.uploadedDelta || 0)));
+    const bars = src.map(d => {
+      const ph = Math.round((d.producedCount || 0) / max * 100), uh = d.uploadedDelta == null ? 0 : Math.round(d.uploadedDelta / max * 100);
+      return '<button type="button" class="vv-trend-day' + (S.vvDay === d.date ? ' is-sel' : '') + '" data-act="vv-day" data-v="' + d.date + '" style="min-height:56px" aria-label="' + d.date + ' 產出 ' + (d.producedCount || 0) + ' 支、上線 ' + (d.uploadedDelta == null ? '缺資料' : d.uploadedDelta + ' 支') + '">' +
+        '<span class="vv-trend-v is-two"><span class="vv-produced">' + (d.producedCount || 0) + '</span><span class="vv-uploaded">' + (d.uploadedDelta == null ? '—' : d.uploadedDelta) + '</span></span>' +
+        '<span class="vv-trend-track" style="border-bottom:2px solid currentColor"><i class="vv-trend-produced" style="height:' + ph + '%"></i>' +
+        (d.uploadedDelta == null ? '' : '<i class="vv-trend-uploaded" style="height:' + uh + '%"></i>') + '</span>' +
+        '<span class="vv-trend-d" style="white-space:nowrap">' + Number(d.date.slice(8)) + '</span></button>';
+    }).join('');
+    const allZero = src.every(d => !(d.producedCount || 0));
+    return '<div class="vv-trend-chart"><h4>產出趨勢圖（近 ' + days + ' 天，' + [src[0], src[src.length - 1]].map(d => d.date.slice(5).replace('-', '/')).join('～') + '）</h4>' +
+      '<p class="vv-trend-legend"><span class="vv-produced">■ 產出（依交片日）</span>　<span class="vv-uploaded">■ 上線（依上線日）</span>　每天上面的數字是產出、下面是上線，— 是沒有資料。點某天看明細</p>' +
+      (allZero ? '<p class="vv-missing">這段期間沒有新交片，基線為 0。</p>' : '') +
+      '<div class="vv-trend" role="group" aria-label="產出趨勢圖">' + bars + '</div>' +
+      '<div class="vv-week-filter"><button type="button" class="btn-ghost vv-chip" data-act="vv-trend" data-v="7" style="min-height:56px" aria-pressed="' + (days === 7) + '">近7天</button>' +
+      '<button type="button" class="btn-ghost vv-chip" data-act="vv-trend" data-v="14" style="min-height:56px" aria-pressed="' + (days === 14) + '">近14天</button>' +
+      '<button type="button" class="btn-ghost vv-chip" data-act="vv-day" data-v="" style="min-height:56px">全部日期</button></div></div>';
+  }
   function videoViewsCardHtml(cls) {
     const v = D.videoViews;
-    const head = cardHead('兒童爆款影片觀看數', 'YouTube Shorts 逐日統計（muse-1 每日約 21:00 更新・台北時間）');
+    const head = cardHead('兒童爆款影片觀看數', 'YouTube Shorts 逐日統計（muse-4 每日約 10:05 更新・台北時間）');
     if (!v) {
       return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
         '<p class="empty">正在重新讀取…<br><span class="muted">影片觀看數暫時讀不到，系統會自動重新讀取。</span></p></section>';
@@ -743,7 +809,7 @@
       '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + (v.unaccountedCount > 0 ? '（未含待統計 ' + V.fmtInt(v.unaccountedCount) + ' 支）' : '') + '</em></div>' +
       '<button type="button" class="vv-stat vv-week-btn" data-act="vv-week" aria-expanded="' + !!S.vvWeekOpen + '"><span>近 7 天新增' + (S.vvWeekOpen ? ' ▾ 收合明細' : ' ▸ 點開明細') + '</span><b>' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</b></button>' +
       (v.subscribers != null ? '<div class="vv-stat"><span>頻道訂閱</span><b>' + V.fmtInt(v.subscribers) + '</b></div>' : '') +
-      '</div>' + stale + vvWeekPanelHtml(v) +
+      '</div>' + vvTrendChartHtml(v) + stale + vvWeekPanelHtml(v) +
       '<div class="vv-bars" role="img" aria-label="近 7 天逐日總觀看數">' + bars + '</div>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>編號</th><th>影片</th><th class="num">最新觀看</th><th class="num">與前日增減</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       (v.videos.length > 10 ? '<button type="button" class="btn-ghost more vv-more" data-act="vv-all">' + (S.vvAll ? '只看前 10 名' : '顯示全部 ' + v.videos.length + ' 支') + '</button>' : '') +
@@ -1298,6 +1364,18 @@
         { icon: 'star', name: '星圖', find: at('.ag') }, { icon: 'sum', name: '總覽', find: at('.ag-detail') }, { icon: 'flow', name: '任務流', find: at('.ag-tflow') },
         { icon: 'relay', name: '接力', find: at('.ags-relay:not([hidden])') }, { icon: 'cal', name: '排程', find: at('.ags-host') }]) : null;
       const disposeStars = window.HubAgents.mount(el);
+      // #1284 F Agent 動態影片額度 (與輪替表同讀 videoQuota)
+      const vqEl = document.createElement('section'); vqEl.className = 'card';
+      const vv = D.videoViews || {}, vq = vv.videoQuota || D.videoQuota || null;
+      const stale = !vq || !vq.generatedAt || (Date.now() - Date.parse(vq.generatedAt) > 24 * 3600000);
+      vqEl.innerHTML = '<h3>影片額度</h3>' + (stale ? '<p class="muted">資料沒更新（未收到 videoQuota 或超過 24 小時）。muse-1 不生片。</p>'
+        : '<p class="muted">muse-1 不生片。</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>muse</th><th>近7天</th><th>剩餘</th><th>可再生成</th><th>最早恢復</th><th>今天</th><th>更新</th></tr></thead><tbody>' +
+          (vq.muses || []).map(m => '<tr><td>' + esc(m.muse) + '</td><td>' + V.fmtInt(m.count7d || 0) + ' 支' + (m.seconds7d == null ? '・秒數未知' : '共 ' + V.fmtInt(m.seconds7d) + ' 秒') + (m.unmeasured7d > 0 ? '・還有 ' + V.fmtInt(m.unmeasured7d) + ' 支沒量' : '') + '</td><td>' +
+            (m.remainingSeconds == null || m.remainingSource === 'unknown' ? '未知' : (m.remainingSource === 'official' ? '剩餘 ' : '推估 ') + V.fmtInt(m.remainingSeconds) + ' 秒') + '</td><td>' +
+            (m.remainingClips == null ? '未知' : V.fmtInt(m.remainingClips) + ' 支') + '</td><td>' + (m.recoverAt ? esc(new Date(Date.parse(m.recoverAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ')) : '未知') + '</td><td>' +
+            esc(m.today && m.today.result === 'delivered' ? '交 ' + (m.today.delivered || 0) + ' 支' : m.today && m.today.result === 'rejected' ? '被拒（' + (m.today.reason === 'budget_exhausted' ? '額度用完' : m.today.reason === 'scheduled_unavailable' ? '排程不能生片' : '其他') + '）' : m.today && m.today.result === 'called' ? '已叫生' : m.today && m.today.result === 'not_called' ? '未叫生' : '未知') + '</td><td>' +
+            esc(m.updatedAt ? new Date(Date.parse(m.updatedAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : '未知') + '</td></tr>').join('') + '</tbody></table></div>');
+      el.appendChild(vqEl);
       if (jump) el.prepend(jump.node);
       // 看板 #1151：每隻 muse 自己的社群排程，接在星圖下面（只有登入後的中樞有，共用的星圖不碰）
       const disposeSchedules = window.HubSchedules ? window.HubSchedules.mount(el, (key, n) => { if (jump) jump.count(key === 'relay' ? 3 : 4, n); }) : () => {};
@@ -1602,7 +1680,8 @@
     'rank-all': soft(() => { S.rankAll = !S.rankAll; }),
     'vv-all': soft(() => { S.vvAll = !S.vvAll; }),
     'vv-week': soft(() => { S.vvWeekOpen = !S.vvWeekOpen; if (!S.vvWeekOpen) S.vvDay = null; }),
-    'vv-day': soft(v => { S.vvDay = v || null; }),
+    'vv-day': soft(v => { S.vvDay = v || null; if (v) S.vvWeekOpen = true; }),
+    'vv-trend': soft(v => { S.vvTrendDays = Number(v) === 7 ? 7 : 14; }),
     'sm-scale': soft(v => { S.smScale = v; }),
     'copy-csv': v => { const c = CH[v]; if (c) copyText(c.csv ? c.csv() : V.csv(c.cfg), '已複製 CSV，可以直接貼到試算表'); else toast('這張圖目前沒有資料可以複製'); },
     'win': v => { S.win = v; store.set('win', v); render(); },

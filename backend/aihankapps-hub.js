@@ -514,8 +514,8 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
         // 表還沒建 (還沒第一筆) 是空狀態，不是錯誤，不補假 0。
         await section('videoViews', () => readOnly(getPool(), async query => {
             const since = isoDay(dayIndex(today) - 13);
-            const { rows, meta, producers } = await hubVideoViews.readRows(query, since);
-            videoViews = hubVideoViews.buildVideoViews({ rows, meta, producers, today, generatedAt });
+            const { rows, meta, producers, deliveries, videoQuota, reconcile } = await hubVideoViews.readRows(query, since);
+            videoViews = hubVideoViews.buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconcile, today, generatedAt });
             return { generatedAt, latestDate: videoViews.latestDate };
         }));
 

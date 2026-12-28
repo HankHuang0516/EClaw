@@ -113,7 +113,7 @@ const isoDay = index => new Date(index * DAY_MS).toISOString().slice(0, 10);
 // 回傳總覽要的形狀：近 7 天逐日總計（缺日 total=null 不補 0、增減不算）、
 // 最新一日每部（與前一日同編號比增減，前一日沒這支 delta=null）、
 // 已知但最新一日沒統計到的編號列在 missing（待統計），不假 0。
-function buildVideoViews({ rows, meta, producers, today, generatedAt }) {
+function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconcile, today, generatedAt }) {
     const producerByCode = new Map();
     for (const pr of producers || []) {
         if (!pr || !CODE_RE.test(pr.code || '')) continue;
@@ -128,6 +128,22 @@ function buildVideoViews({ rows, meta, producers, today, generatedAt }) {
         return pr && (pr.producer || pr.producedDate)
             ? { ...v, ...(pr.producer ? { producer: pr.producer } : {}), ...(pr.producedDate ? { producedDate: pr.producedDate } : {}) }
             : v;
+    };
+    // #1284 (Hank #599): #990 每日交片附件直接進總覽。交片日以台北日期算
+    // (createdAt 是 epoch ms); 產出者=附件上傳者。舊 152 支走產出者表,
+    // 兩邊不重疊, 產出數相加; 上線數仍只看 meta uploaded_count 差, 分開算。
+    const deliveryList = (deliveries || []).filter(d => d && Number.isFinite(Number(d.createdAt)))
+        .map(d => ({ id: d.id != null ? Number(d.id) : null, filename: String(d.filename || ''),
+            producer: typeof d.uploadedBy === 'string' ? d.uploadedBy : null,
+            producedDate: isoDay(Math.floor((Number(d.createdAt) + 8 * 3600000) / DAY_MS)),
+            url: typeof d.url === 'string' ? d.url : null, title: d.title || null, status: d.status || null, youtubeUrl: d.youtubeUrl || null, dropReason: d.dropReason || null,
+            uploadedDate: d.status === 'uploaded' && d.uploadedAt != null && Number.isFinite(Number(d.uploadedAt)) ? isoDay(Math.floor((Number(d.uploadedAt) + 8 * 3600000) / DAY_MS)) : null }))
+        .sort((a, b) => a.producedDate.localeCompare(b.producedDate) || (a.id || 0) - (b.id || 0));
+    const deliveredOn = date => deliveryList.filter(d => d.producedDate === date).length;
+    // 上線數＝152 支那張表的上線差額＋#990 當天真的上架的支數（每日交片不在那張表裡，只看差額會一直是 0）。兩邊都沒資料才是 null。
+    const withUploads = (date, delta) => {
+        const n = deliveryList.filter(d => d.uploadedDate === date).length;
+        return delta == null ? (n || null) : delta + n;
     };
     const byDay = new Map();
     let updatedAt = null;
@@ -154,14 +170,14 @@ function buildVideoViews({ rows, meta, producers, today, generatedAt }) {
     const daysWithData = [...byDay.keys()].sort();
     const latestDate = daysWithData.length ? daysWithData[daysWithData.length - 1] : null;
     // 近 7 天以「最新有資料那天」為尾（還沒第一筆時以今天為尾，全部缺資料）。
-    const endIso = latestDate || today;
+    const endIso = deliveryList.length && today && (!latestDate || today > latestDate) ? today : (latestDate || today);
     const daily = [];
     for (let i = 6; i >= 0; i--) {
         const date = isoDay(dayIndex(endIso) - i);
         const dayMap = byDay.get(date);
         const total = dayMap ? [...dayMap.values()].reduce((t, v) => t + v.views, 0) : null;
         daily.push({ date, total, delta: null, count: dayMap ? dayMap.size : 0,
-            producedCount: [...producerByCode.values()].filter(pr => pr.producedDate === date).length,
+            producedCount: [...producerByCode.values()].filter(pr => pr.producedDate === date).length + deliveredOn(date),
             uploadedDelta: null });
     }
     for (let i = 1; i < daily.length; i++) {
@@ -173,6 +189,17 @@ function buildVideoViews({ rows, meta, producers, today, generatedAt }) {
         if (cur && prev && cur.uploadedCount != null && prev.uploadedCount != null) {
             daily[i].uploadedDelta = Number(cur.uploadedCount) - Number(prev.uploadedCount);
         }
+    }
+    for (const d of daily) d.uploadedDelta = withUploads(d.date, d.uploadedDelta);
+    // #1285 趨勢圖近 14 天 (與 daily 同源: 產出者表 + #990/videoLine 交片)
+    const trend14 = [];
+    for (let i = 13; i >= 0; i--) {
+        const date = isoDay(dayIndex(endIso) - i);
+        const cur = metaByDay.get(date), prev = metaByDay.get(isoDay(dayIndex(date) - 1));
+        trend14.push({ date,
+            producedCount: [...producerByCode.values()].filter(pr => pr.producedDate === date).length + deliveredOn(date),
+            uploadedDelta: withUploads(date, cur && prev && cur.uploadedCount != null && prev.uploadedCount != null
+                ? Number(cur.uploadedCount) - Number(prev.uploadedCount) : null) });
     }
     const latestMap = latestDate ? byDay.get(latestDate) : new Map();
     const prevDate = latestDate ? isoDay(dayIndex(latestDate) - 1) : null;
@@ -221,14 +248,44 @@ function buildVideoViews({ rows, meta, producers, today, generatedAt }) {
     // 不能讓「已上線 101、表內 98、總計少一截」無聲發生（#712 退回 A）。
     const unaccountedCount = uploadedCount != null && latestDate
         ? Math.max(0, uploadedCount - latestMap.size - missing.length) : null;
+    // #1284 C/E/D: 輪替表 (muse-2~40)、交片未上架清單、每日對帳數字。
+    // 額度/被叫狀態不在中樞資料裡, 不假造: 只列交片事實, 沒交寫今日未交。
+    const roster = [];
+    for (let n = 2; n <= 40; n++) {
+        const code = 'muse-' + n, mine = deliveryList.filter(d => d.producer === code);
+        // #1284 F (Hank #605): 額度欄位由 Mac 資料來源貼卡後接 (真實剩餘/附件實際秒數/被拒紀錄),
+        // 未貼前不自己另設秒數推估: 只給支數事實與未知骨架, 與 C 同一份 roster。
+        const week = today ? mine.filter(d => dayIndex(today) - dayIndex(d.producedDate) >= 0
+            && dayIndex(today) - dayIndex(d.producedDate) < 7) : [];
+        roster.push({ producer: code, lastDeliveredDate: mine.length ? mine[mine.length - 1].producedDate : null,
+            todayCount: today ? mine.filter(d => d.producedDate === today).length : 0,
+            totalCount: mine.length,
+            weekCount: week.length });
+    }
+    const unuploaded = deliveryList.map(d => ({ ...d,
+        ageDays: today ? dayIndex(today) - dayIndex(d.producedDate) : null,
+        status: d.status || 'waiting' })).filter(d => d.ageDays != null && d.ageDays >= 0 && d.status !== 'uploaded');
+    const pipeline = {
+        deliveries: deliveryList.slice(-200),
+        deliveredToday: today ? deliveredOn(today) : 0,
+        deliveredWeek: daily.reduce((t, d) => t + deliveredOn(d.date), 0),
+        roster, rosterDeliveredToday: roster.filter(r => r.todayCount > 0).length, rosterTotal: roster.length,
+        coverageToday: roster.length ? roster.filter(r => r.todayCount > 0).length / roster.length : null,
+        unuploaded, unuploadedWaiting: unuploaded.filter(d => d.status !== 'dropped').length,
+        unuploadedOverdue: unuploaded.filter(d => d.ageDays > 3 && d.status !== 'dropped').length,
+        uploadedToday: (() => { const d = daily.find(x => x.date === today); return d ? d.uploadedDelta : null; })(),
+        // 對帳: 總覽產出數 (含 #990) 與交片附件逐日差; 構造上應為 0, 非 0 即警示。
+        reconcileDiff: daily.reduce((t, d) => t + Math.abs((d.producedCount || 0)
+            - [...producerByCode.values()].filter(pr => pr.producedDate === d.date).length - deliveredOn(d.date)), 0),
+    };
     return {
         generatedAt, hasData: latestDate !== null, latestDate, updatedAt,
         stale: latestDate !== null && today != null && dayIndex(today) - dayIndex(latestDate) > 1,
         uploadedCount, unaccountedCount,
         pendingCount: latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null,
         subscribers: latestMeta && latestMeta.subscribers != null ? Number(latestMeta.subscribers) : null,
-        latestTotal, latestDelta, weekDelta, daily, videos, missing,
-        weekDetail, weekDetailOther, producerUnrecorded,
+        latestTotal, latestDelta, weekDelta, daily, trend14, videos, missing,
+        weekDetail, weekDetailOther, producerUnrecorded, pipeline, videoQuota: videoQuota || null, reconcile: reconcile || null,
     };
 }
 
@@ -307,7 +364,29 @@ async function readRows(query, since) {
         if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
         producers = PRODUCER_SEED;
     }
-    return { rows, meta, producers };
+    let deliveries = [], videoQuota = null, reconcile = null;
+    try {
+        // Mac EClaw#6691 合併後: 長期紀錄 readLine 取代附件表 (附件只留3天), 不兩邊相加
+        const line = await require('./aihankapps-hub-video-line').readLine(query);
+        if (line) { deliveries = line.deliveries || []; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
+            return { rows, meta, producers, deliveries, videoQuota, reconcile }; }
+    } catch (error) {
+        if (!/Cannot find module/.test(error.message)) throw error;
+    }
+    try {
+        deliveries = (await query(
+            `SELECT id, filename, uploaded_by AS "uploadedBy",
+                    (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS "createdAt",
+                    '/api/aihankapps/hub/tasks/990/attachments/' || id AS url
+             FROM aihankapps_hub_task_attachments
+             WHERE task_id = 990 AND mime = 'video/mp4' AND created_at >= $1::date
+             ORDER BY created_at, id`, [since])).rows
+            .map(r => ({ ...r, createdAt: Number(r.createdAt) }));
+    } catch (error) {
+        // 附件表還沒建（或整批表都還沒建）不是錯誤：交片清單空狀態。
+        if (!/relation "[^"]+" does not exist/.test(error.message)) throw error;
+    }
+    return { rows, meta, producers, deliveries, videoQuota, reconcile };
 }
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,
