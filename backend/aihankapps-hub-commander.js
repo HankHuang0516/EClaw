@@ -530,6 +530,38 @@ const VERBS = Object.assign(Object.create(null), {
         return { id: args.id, note: text(args.note, { required: true, max: 300, field: 'note' }) };
     },
 });
+// 12/28 急件 6578：值班送 escalate 多帶了 card，又為了試 review.add 的欄位送出一筆空白檢討。
+//   以前的錯誤只講錯的那一格，範例也只有那一格 → 任何一種指令格式錯，都把那個指令的必填、選填和一份可以照抄的完整範例一起回。
+//   範例全是編的，不放真的卡號、內容或人名；測試會把每一份範例真的送過同一套檢查。
+const EXAMPLE_REPO = MERGE_REPOS[0], EXAMPLE_HEAD = 'abcdef123';
+const VERB_HELP = Object.assign(Object.create(null), {
+    'muse.send': { required: ['to', 'text'], example: { to: 'muse-1', text: '看板 #1：請貼目前做到哪一步' } },
+    'muse.wake': { required: ['to'], example: { to: 'muse-1' } },
+    'muse.status': { required: ['to'], example: { to: 'muse-1' } },
+    'dot.send': { required: ['title', 'text'], example: { title: '複核範例', text: '請看看板 #1 的附件，回通過或不通過' } },
+    'dot.result': { required: ['run'], example: { run: 'run-1' } },
+    'sim.run': { required: ['card', 'platform', 'steps', 'idempotencyKey'], optional: ['timeoutSec'],
+        example: { card: 1, platform: 'ios', steps: [{ action: 'open', url: 'https://example.com/' }, { action: 'screenshot' }], idempotencyKey: 'sim-example-1' } },
+    'pace.report': {}, 'pace.kick': {}, 'verifier.latest': {}, 'console.pending': {}, 'alert.list': {},
+    'kids.deploy': { required: ['app'], optional: ['branch'], example: { app: 'chinesewords' } },
+    'pr.merge': { required: ['repo', 'number', 'head'], optional: ['card'], example: { repo: EXAMPLE_REPO, number: 1, head: EXAMPLE_HEAD, card: 1 } },
+    'pr.update': { required: ['repo', 'number', 'head'], optional: ['card'], example: { repo: EXAMPLE_REPO, number: 1, head: EXAMPLE_HEAD, card: 1 } },
+    'ci.results': { required: ['repo', 'head'], optional: ['card'], example: { repo: EXAMPLE_REPO, head: EXAMPLE_HEAD, card: 1 } },
+    'review.add': { required: ['symptom', 'cause', 'fix', 'check'], optional: ['status', 'card'],
+        example: { symptom: '發生什麼', cause: '為什麼會這樣', fix: '改了哪裡', check: '怎麼確認不再犯', status: '已改', card: 1 } },
+    escalate: { required: ['text'], example: { text: '看板 #1：請 Mac 做什麼、資料在哪一則、做完交給誰' } },   // 卡號寫在 text 裡，沒有 card 這一格
+    'alert.raise': { required: ['slug', 'title', 'ask'], optional: ['note', 'images'],
+        example: { slug: 'card1-example', title: '要決定的事', ask: '請選 A 或 B', note: '補充說明' } },
+    'assets.decode': { required: ['repo', 'number', 'head', 'prefix'], optional: ['card', 'all'],
+        example: { repo: EXAMPLE_REPO, number: 1, head: EXAMPLE_HEAD, prefix: 'public/example/', card: 1 } },
+    'alert.working': { required: ['id', 'note'], example: { id: 'human-card1-example', note: '正在查原因' } },
+    'alert.resolve': { required: ['id', 'note'], example: { id: 'human-card1-example', note: '原因和處理結果' } },
+});
+function verbFormat(verb) {
+    const { required = [], optional = [], example = {} } = VERB_HELP[verb] || {};
+    return { verb, requiredFields: required, optionalFields: optional, example: { verb, args: example },
+        hint: '這次沒有送出。照 example 改好 args 再送一次；不要用假內容試欄位，格式對了就會真的執行。' };
+}
 function validateCommand(body) {
     shape(body, ['verb', 'args']);
     // hasOwn, not truthiness: 'constructor'/'toString' must not reach a prototype member.
@@ -539,7 +571,12 @@ function validateCommand(body) {
                 example: { verb: 'muse.send', args: { to: 'muse-1', text: '…' } } });
     }
     const check = VERBS[body.verb];
-    return { verb: body.verb, args: check(body.args ?? {}) };
+    try {
+        return { verb: body.verb, args: check(body.args ?? {}) };
+    } catch (error) {
+        if (error.code === 'COMMANDER_SHAPE') error.detail = { ...error.detail, format: verbFormat(body.verb) };
+        throw error;
+    }
 }
 
 // ---- storage ----------------------------------------------------------------------------------------------------
