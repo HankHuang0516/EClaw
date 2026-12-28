@@ -24,7 +24,8 @@ const multer = require('multer');
 const { createIndex, KIND_ORDER, REGION_KEYS, regionOf } = require('./aihankapps-stray-map-index');
 const { honest, inTaiwan, isOld, mask, postAddress } = require('./aihankapps-stray-map-text');
 
-const UPSTREAM = 'https://api-production-8bc1.up.railway.app';
+const { strayMapApi } = require('./lib/stray-map-api');
+const UPSTREAM = strayMapApi();
 const USER_AGENT = 'aihankapps-stray-map-web/1 (+https://eclawbot.com/AiHankApps/stray-map/)';
 const DEVICE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ADMIN_KEY = /^[A-Za-z0-9_-]{32,128}$/;   // the report admin key's shape; the App API checks the key itself

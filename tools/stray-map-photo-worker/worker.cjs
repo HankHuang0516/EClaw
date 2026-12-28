@@ -35,7 +35,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
-const API = 'https://api-production-8bc1.up.railway.app';
+// STRAY_MAP_API_URL names another host once the App API has moved; install.sh keeps it in the LaunchAgent.
+const API = /^https:\/\/[a-z0-9.-]+$/.test(process.env.STRAY_MAP_API_URL ?? '') ? process.env.STRAY_MAP_API_URL : 'https://api-production-8bc1.up.railway.app';
 const HELD = 'adult_content_uncertain';
 const MODEL = 'minimax-vision';
 const ROUND_MS = 60_000, PAUSE_MS = 5 * 60_000, KEY_WAIT_MS = 10 * 60_000, BUSY_MS = 2 * 60_000, MAX_BACKOFF_MS = 60 * 60_000;
