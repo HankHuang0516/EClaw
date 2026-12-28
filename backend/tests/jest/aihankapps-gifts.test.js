@@ -783,6 +783,12 @@ describe('command line', () => {
     expect(run('deliver', 'christmas-2099', 'rebound', '--target', 'local', ...scratch).stderr).toContain('deliver_requires_--commit');
     expect(run('deliver', 'christmas-2099', 'anthill', '--commit', '--target', 'local', ...scratch).stderr).toContain('game_not_in_campaign:anthill');
     expect(run('deliver', 'christmas-2099', 'rebound', '--commit', '--record', 'first', '--target', 'test').stderr).toContain('unknown_campaign:christmas-2099');
+    // No game has a test back-end: asking for one stops there and never reaches production.
+    for (const game of ['rebound', 'typeforge-twin-cities']) {
+      const none = run('status', 'christmas-2099', game, ...scratch, '--target', 'test');
+      expect([none.status, none.stdout, none.stderr]).toEqual([1, '', `no_test_environment:${game}\n`]);
+    }
+    expect(run('status', 'christmas-2099', 'rebound', ...scratch, '--target').stderr).toContain('invalid_target:undefined');
     // A sample directory can never be built into the published files.
     expect(run('build', ...scratch).stderr).toContain('custom_campaign_dir_requires_--public-dir_and_--promo-dir');
 
