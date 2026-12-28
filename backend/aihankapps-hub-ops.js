@@ -17,6 +17,7 @@
 //                  why that last run failed and whether it was made up for.
 //                  What the work console read from each muse's own "排定任務" list. Shown in the signed-in hub only:
 //                  GET /ops/muse-schedules (any hub identity), never part of /ops/summary or a public endpoint.
+//   video-line (#1284) the daily video line snapshot, see aihankapps-hub-video-line.js (only the latest row is kept)
 // Times are epoch milliseconds. Only the latest payload per kind is shown; rows older than 24h are
 // deleted on write. Every string is control-stripped and secret-masked before it is stored.
 
@@ -24,6 +25,7 @@ const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const commander = require('./aihankapps-hub-commander');
 const social = require('./aihankapps-hub-social');
+const videoLine = require('./aihankapps-hub-video-line');
 
 const OPS_TABLE = 'aihankapps_hub_ops_ingest';
 const KINDS = ['listing-pace', 'verifier', 'dot', 'schedules'];
@@ -157,15 +159,20 @@ async function ingest(pool, actor, kind, body, { now = Date.now } = {}) {
     return { kind, at: isoMs(row.at) };
 }
 
-async function ingestMuseSchedules(pool, actor, body, { now = Date.now } = {}) {
+// Kinds of which only the newest row is ever shown.
+async function ingestLatest(pool, actor, kind, clean, body, { now = Date.now } = {}) {
     if (actor !== 'console') fail('OPS_FORBIDDEN');
-    const payload = cleanMuseSchedules(body);
+    const payload = clean(body);
     await prepare(pool);
     const row = (await pool.query(`INSERT INTO ${OPS_TABLE} (kind, payload, at) VALUES ($1, $2::jsonb, $3) RETURNING *`,
-        [MUSE_SCHEDULES, JSON.stringify(payload), new Date(now())])).rows[0];
+        [kind, JSON.stringify(payload), new Date(now())])).rows[0];
     // Only the latest is ever shown, so older rows of this kind go right away.
-    await pool.query(`DELETE FROM ${OPS_TABLE} WHERE kind = $1 AND id < $2`, [MUSE_SCHEDULES, row.id]);
-    return { kind: MUSE_SCHEDULES, at: isoMs(row.at) };
+    await pool.query(`DELETE FROM ${OPS_TABLE} WHERE kind = $1 AND id < $2`, [kind, row.id]);
+    return { kind, at: isoMs(row.at) };
+}
+async function latestVideoLine(pool) {
+    await prepare(pool);
+    return videoLine.readLine((sql, args) => pool.query(sql, args), OPS_TABLE);
 }
 async function museSchedules(pool) {
     await prepare(pool);
@@ -211,7 +218,7 @@ async function summary(pool, actor, { now = Date.now } = {}) {
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
-function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console, onVideoLine } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: BODY_MAX });
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
@@ -245,7 +252,14 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/ops/muse-schedules', auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true,
         schedules: await museSchedules(getPool()) })));
     api.post('/ops/ingest/' + MUSE_SCHEDULES, auth, jsonWith(express.json({ limit: MUSE_SCHEDULES_MAX })), guard(async (req, res) =>
-        res.status(201).json({ success: true, ...(await ingestMuseSchedules(getPool(), req.opsActor, req.body, { now })) })));
+        res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, MUSE_SCHEDULES, cleanMuseSchedules, req.body, { now })) })));
+    api.get('/ops/video-line', auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true,
+        videoLine: await latestVideoLine(getPool()) })));
+    api.post('/ops/ingest/' + videoLine.KIND, auth, jsonWith(express.json({ limit: videoLine.BODY_MAX })), guard(async (req, res) => {
+        const saved = await ingestLatest(getPool(), req.opsActor, videoLine.KIND, videoLine.cleanVideoLine, req.body, { now });
+        onVideoLine?.();
+        return res.status(201).json({ success: true, ...saved });
+    }));
     // 看板 #1205：社群總表。資料是看板上固定格式的留言，任何中樞身分本來就讀得到；沒變動回 304。
     api.get('/ops/social', auth, guard(async (req, res) => {
         const { body, tag } = await social.load(getPool(), now(), async () => {
@@ -265,4 +279,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, mount };
+module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, mount };
