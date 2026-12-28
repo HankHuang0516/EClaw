@@ -135,8 +135,10 @@ function buildVideoViews({ rows, meta, producers, deliveries, olderTotals, video
     // #1325 (Hank #622): 封面附件被當交片送進來時 filename 與 title 都空，
     // 那不是一支影片，不算產出/待上 (真交片附件過期時 filename 空但 title 還在)。
     const rawDeliveries = (deliveries || []).filter(d => d && Number.isFinite(Number(d.createdAt)));
-    const excludedPhantom = rawDeliveries.filter(d => !String(d.filename || '').trim() && !String(d.title || '').trim()).length;
-    const deliveryList = rawDeliveries.filter(d => String(d.filename || '').trim() || String(d.title || '').trim())
+    // 已經上架或淘汰的一定是影片，不排除
+    const phantom = d => !['uploaded', 'dropped'].includes(d.status) && !String(d.filename || '').trim() && !String(d.title || '').trim();
+    const excludedPhantom = rawDeliveries.filter(phantom).length;
+    const deliveryList = rawDeliveries.filter(d => !phantom(d))
         .map(d => ({ id: d.id != null ? Number(d.id) : null, filename: String(d.filename || ''),
             producer: typeof d.uploadedBy === 'string' ? d.uploadedBy : null,
             producedDate: isoDay(Math.floor((Number(d.createdAt) + 8 * 3600000) / DAY_MS)),
