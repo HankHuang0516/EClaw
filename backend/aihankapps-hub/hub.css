@@ -881,6 +881,14 @@ th[data-tip]{cursor:help}
 .vv-no-new{display:block;width:100%;min-height:56px;margin:0 0 10px;padding:10px 14px;border:1px solid #f59e0b;border-radius:10px;background:rgba(245,158,11,.12);color:inherit;font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer}
 .vv-week-filter{display:flex;align-items:center;gap:10px;margin:10px 0 4px;flex-wrap:wrap}
 .vv-chip{min-height:56px;padding:0 16px}
+.tbl.vv-roster{table-layout:auto;margin-top:12px}
+.tbl.vv-roster th,.tbl.vv-roster td{white-space:normal;vertical-align:top;line-height:1.5}
+.tbl.vv-roster:not(.is-up) td:first-child,.tbl.vv-roster td:last-child:not(.is-long),.tbl.vv-roster.is-up td:nth-child(2),.tbl.vv-roster.is-up th{white-space:nowrap}
+.tbl.vv-roster.is-up td:first-child{overflow-wrap:anywhere}
+@media (max-width:719px){.tbl.vv-roster{font-size:13px}.tbl.vv-roster th,.tbl.vv-roster td{padding:8px 4px}.tbl.vv-roster.is-up td:last-child{white-space:normal;min-width:34px}}
+.vv-chip[aria-pressed="true"]{background:var(--ink);color:var(--panel);font-weight:700}
+.vv-trend-v.is-two{font-size:11px;line-height:1.35}
+.vv-trend-v.is-two span{display:block}
 .vv-week-tbl th:nth-child(3),.vv-week-tbl td:nth-child(3){width:84px;white-space:nowrap}
 .vv-week-tbl th:nth-child(4),.vv-week-tbl td:nth-child(4){width:64px;white-space:nowrap}
 .vv-week-tbl th:nth-child(5),.vv-week-tbl td:nth-child(5){width:84px}

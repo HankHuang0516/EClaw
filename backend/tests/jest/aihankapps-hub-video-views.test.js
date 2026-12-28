@@ -241,4 +241,20 @@ describe('#1284 pipeline C/E', () => {
         expect(out.pipeline.unuploadedOverdue).toBe(1);
         expect(out.pipeline.reconcileDiff).toBe(0);
     });
+
+    test('#990 上架的片算進當天上線數，沒資料的日子仍是 null', () => {
+        const day = (m, d, h) => Date.UTC(2026, m - 1, d, h, 0);
+        const out = vv.buildVideoViews({ rows: [], producers: [], today: '2026-12-28', generatedAt: day(12, 28, 4),
+            meta: [{ day: '2026-12-26', uploadedCount: 152 }, { day: '2026-12-27', uploadedCount: 152 }],
+            deliveries: [
+                { id: 1, status: 'uploaded', uploadedBy: 'muse-3', createdAt: day(12, 27, 4), uploadedAt: day(12, 27, 13) },
+                { id: 2, status: 'uploaded', uploadedBy: 'muse-4', createdAt: day(12, 27, 4), uploadedAt: day(12, 27, 17) }, // 台北 12/28 01:00
+                { id: 3, status: 'waiting', uploadedBy: 'muse-5', createdAt: day(12, 26, 4), uploadedAt: null },
+            ] });
+        const up = Object.fromEntries(out.trend14.map(d => [d.date, d.uploadedDelta]));
+        expect(up['2026-12-27']).toBe(1);
+        expect(up['2026-12-28']).toBe(1);
+        expect(up['2026-12-26']).toBeNull();
+        expect(out.daily.find(d => d.date === '2026-12-27').uploadedDelta).toBe(1);
+    });
 });

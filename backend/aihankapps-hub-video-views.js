@@ -136,9 +136,15 @@ function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconc
         .map(d => ({ id: d.id != null ? Number(d.id) : null, filename: String(d.filename || ''),
             producer: typeof d.uploadedBy === 'string' ? d.uploadedBy : null,
             producedDate: isoDay(Math.floor((Number(d.createdAt) + 8 * 3600000) / DAY_MS)),
-            url: typeof d.url === 'string' ? d.url : null, title: d.title || null, status: d.status || null, youtubeUrl: d.youtubeUrl || null, dropReason: d.dropReason || null }))
+            url: typeof d.url === 'string' ? d.url : null, title: d.title || null, status: d.status || null, youtubeUrl: d.youtubeUrl || null, dropReason: d.dropReason || null,
+            uploadedDate: d.status === 'uploaded' && d.uploadedAt != null && Number.isFinite(Number(d.uploadedAt)) ? isoDay(Math.floor((Number(d.uploadedAt) + 8 * 3600000) / DAY_MS)) : null }))
         .sort((a, b) => a.producedDate.localeCompare(b.producedDate) || (a.id || 0) - (b.id || 0));
     const deliveredOn = date => deliveryList.filter(d => d.producedDate === date).length;
+    // 上線數＝152 支那張表的上線差額＋#990 當天真的上架的支數（每日交片不在那張表裡，只看差額會一直是 0）。兩邊都沒資料才是 null。
+    const withUploads = (date, delta) => {
+        const n = deliveryList.filter(d => d.uploadedDate === date).length;
+        return delta == null ? (n || null) : delta + n;
+    };
     const byDay = new Map();
     let updatedAt = null;
     for (const row of rows || []) {
@@ -184,6 +190,7 @@ function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconc
             daily[i].uploadedDelta = Number(cur.uploadedCount) - Number(prev.uploadedCount);
         }
     }
+    for (const d of daily) d.uploadedDelta = withUploads(d.date, d.uploadedDelta);
     // #1285 趨勢圖近 14 天 (與 daily 同源: 產出者表 + #990/videoLine 交片)
     const trend14 = [];
     for (let i = 13; i >= 0; i--) {
@@ -191,8 +198,8 @@ function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconc
         const cur = metaByDay.get(date), prev = metaByDay.get(isoDay(dayIndex(date) - 1));
         trend14.push({ date,
             producedCount: [...producerByCode.values()].filter(pr => pr.producedDate === date).length + deliveredOn(date),
-            uploadedDelta: cur && prev && cur.uploadedCount != null && prev.uploadedCount != null
-                ? Number(cur.uploadedCount) - Number(prev.uploadedCount) : null });
+            uploadedDelta: withUploads(date, cur && prev && cur.uploadedCount != null && prev.uploadedCount != null
+                ? Number(cur.uploadedCount) - Number(prev.uploadedCount) : null) });
     }
     const latestMap = latestDate ? byDay.get(latestDate) : new Map();
     const prevDate = latestDate ? isoDay(dayIndex(latestDate) - 1) : null;
@@ -264,7 +271,8 @@ function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconc
         deliveredWeek: daily.reduce((t, d) => t + deliveredOn(d.date), 0),
         roster, rosterDeliveredToday: roster.filter(r => r.todayCount > 0).length, rosterTotal: roster.length,
         coverageToday: roster.length ? roster.filter(r => r.todayCount > 0).length / roster.length : null,
-        unuploaded, unuploadedOverdue: unuploaded.filter(d => d.ageDays > 3).length,
+        unuploaded, unuploadedWaiting: unuploaded.filter(d => d.status !== 'dropped').length,
+        unuploadedOverdue: unuploaded.filter(d => d.ageDays > 3 && d.status !== 'dropped').length,
         uploadedToday: (() => { const d = daily.find(x => x.date === today); return d ? d.uploadedDelta : null; })(),
         // 對帳: 總覽產出數 (含 #990) 與交片附件逐日差; 構造上應為 0, 非 0 即警示。
         reconcileDiff: daily.reduce((t, d) => t + Math.abs((d.producedCount || 0)
