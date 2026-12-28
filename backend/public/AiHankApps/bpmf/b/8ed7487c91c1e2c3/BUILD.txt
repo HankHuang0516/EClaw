@@ -1,3 +1,0 @@
-source: chinesewords-web bpmf/main 8ed7487c9
-built: 2026-12-28 19:40 +0800
-release: bpmf shared 8ed7487c9842692a171b10bb4aaa2fbc64db9b5a 8ed7487c91c1e2c3
