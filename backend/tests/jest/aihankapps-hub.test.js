@@ -610,6 +610,22 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(ranked.findIndex(a=>a.ref==='human-card9-decision')).toBeLessThan(ranked.findIndex(a=>a.ref==='human-commander-escalate-9'));
     });
 
+    test('值班或 Mac 的事（12/28 看板 #1284）：標題不加「需要你處理」，是警告、不算要 Hank 處理', async () => {
+        const {D}=await loadPage();
+        D.inbox={feedback:[],notes:[
+            {ref:'human-video-short-1228',state:'human',title:'值班處理：每日影片 12/28 交 30 支',note:'n',ask:'值班：分批叫'},
+            {ref:'human-video-diff-1228',state:'human',title:'Mac 處理：總覽對不起來',note:'n',ask:'Mac：查'},
+            {ref:'human-video-noup-1228',state:'human',title:'值班處理：還沒上架',note:'正在處理中（muse-7）',ask:'值班：補'},
+            {ref:'human-card9-decision',state:'human',title:'值班處理不了，請決定 #9',note:'n',ask:'A／B'},
+        ]};
+        D.computeAlerts(NOW);
+        const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
+        expect(by['human-video-short-1228']).toMatchObject({sev:'warn',title:'值班處理：每日影片 12/28 交 30 支',triage:expect.objectContaining({label:'值班處理',working:true})});
+        expect(by['human-video-diff-1228']).toMatchObject({sev:'warn',title:'Mac 處理：總覽對不起來',triage:expect.objectContaining({label:'Mac 處理',working:true})});
+        expect(by['human-video-noup-1228'].triage.label).toBe('正在處理中');
+        expect(by['human-card9-decision']).toMatchObject({sev:'crit',title:'需要你處理：值班處理不了，請決定 #9',triage:expect.objectContaining({working:false})});
+    });
+
     test('警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖，沒圖的舊警示是空陣列', async () => {
         const {D}=await loadPage();
         const img=(id,ref)=>({id,ref,filename:'after-'+id+'.webp',size:10,url:'/api/aihankapps/hub/alert-images/'+ref+'/'+id});

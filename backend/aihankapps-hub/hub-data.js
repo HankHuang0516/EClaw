@@ -845,8 +845,11 @@
   const workingOf = n => !!(n && n.state !== 'done' && (WORKING_RE.test(n.title || '') || WORKING_RE.test(n.note || '')));
   // 標題自己已經寫了「需要你處理」就不再加一次（2026-12-28：警示變成「需要你處理：需要你處理：…」）
   const withNeed = t => '需要你處理：' + String(t).replace(/^(?:\s*需要你處理\s*[：:｜|]\s*)+/, '');
-  const humanTitle = (n, fallback) => workingOf(n) ? '正在處理中：' + String(n.title || fallback).replace(/^\s*正在處理中[｜|：:\s]*/, '') : withNeed(n.title || fallback);
-  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : D.TRIAGE[n.state], working: workingOf(n), note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
+  // 標題開頭寫「值班處理：」或「Mac 處理：」＝不是 Hank 的事（2026-12-28 看板 #1284）：不加「需要你處理」、降成警告、不算要 Hank 處理
+  const dutyOf = n => { const m = n && n.state === 'human' && !workingOf(n) ? /^\s*(值班|Mac)\s*處理\s*[：:｜|]/.exec(n.title || '') : null; return m ? (m[1] === 'Mac' ? 'Mac 處理' : '值班處理') : null; };
+  const notHank = n => workingOf(n) || !!dutyOf(n);
+  const humanTitle = (n, fallback) => dutyOf(n) ? String(n.title).trim() : workingOf(n) ? '正在處理中：' + String(n.title || fallback).replace(/^\s*正在處理中[｜|：:\s]*/, '') : withNeed(n.title || fallback);
+  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : dutyOf(n) || D.TRIAGE[n.state], working: notHank(n), note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
     // 看板 #119: 待 Hank 裁決事項一律上警示，附卡號連結與等待時間；已裁決的不再觸發。
@@ -873,7 +876,7 @@
       if (!n) return;
       used[a.ref] = true;
       a.triage = triageOf(n);
-      if (n.state === 'human') { a.sev = workingOf(n) ? 'warn' : 'crit'; a.title = humanTitle(n, a.title); a.ask = n.ask; }
+      if (n.state === 'human') { a.sev = notHank(n) ? 'warn' : 'crit'; a.title = humanTitle(n, a.title); a.ask = n.ask; }
     });
     // 2. 每則回報一則警示；排程結案的不再顯示
     (inbox.feedback || []).forEach(f => {
@@ -906,7 +909,7 @@
         return;
       }
       if (n.state !== 'human') return;
-      out.push({ id: 'human', sev: workingOf(n) ? 'warn' : 'crit', title: humanTitle(n, ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
+      out.push({ id: 'human', sev: notHank(n) ? 'warn' : 'crit', title: humanTitle(n, ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
         app: n.app || null, apps: null, since: n.createdAt || null, go: null, ref: ref, source: '警示處理排程',
         basis: { ref: ref, standalone: n.standalone === true, raisedAt: n.createdAt || null, updatedAt: n.updatedAt || null } });
     });
