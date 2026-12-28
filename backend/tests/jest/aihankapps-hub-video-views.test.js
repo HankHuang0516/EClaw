@@ -135,7 +135,7 @@ describe('writeDay/readRows with a fake pool (#712)', () => {
         expect(result).toEqual({ date: '2026-12-21', videos: 2 });
         expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views \(/.test(sql))).toHaveLength(2);
         expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views_meta/.test(sql))).toHaveLength(1);
-        const missing = async () => { throw new Error('relation "aihankapps_hub_video_views" does not exist'); };
+        const missing = async sql => { if (/SAVEPOINT/.test(sql)) return { rows: [] }; throw new Error('relation "aihankapps_hub_video_views" does not exist'); };
         await expect(vv.readRows(missing, '2026-12-08')).resolves.toMatchObject({ rows: [], meta: [] });
     });
 });
