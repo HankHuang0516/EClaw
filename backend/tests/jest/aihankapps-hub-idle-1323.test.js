@@ -51,7 +51,14 @@ describe('#1323 board', () => {
         const { groups, total } = tab.window.HubIdle.split(TASKS, DATA, NOW);
         expect(total).toBe(6); expect(Object.values(groups).reduce((n, g) => n + g.length, 0)).toBe(total);
         expect(groups.unsorted.map(x => x.t.id)).toEqual([6]); // 剛滿 6 小時、總站還沒分到的，不能默默不見
-        expect(box.querySelectorAll('.idle-row')).toHaveLength(6); expect(box.textContent).toContain('要做：叫 muse-1 建排程'); expect(box.textContent).toContain('1 張等超過 1 小時');
+        expect(box.querySelectorAll('.idle-row')).toHaveLength(1); expect(box.textContent).toContain('要做：叫 muse-1 建排程');
+        expect(box.querySelectorAll('.idle-chip').map(c => c.textContent)).toEqual(['等 Mac 11 張超過 1 小時', '等排程 1', '等日期或等人 1', '還沒分類 1', '放附件的卡 1']);
+    });
+    test('tapping a kind lists its cards, tapping again closes; more than one unattended card folds into one chip', async () => {
+        const { root } = await board({ ...DATA, rows: DATA.rows.map(r => (r.id === 4 ? row(4, 'none') : r)) }), box = root.querySelector('.task-idle'), chip = k => box.querySelector('.is-' + k);
+        expect(box.querySelectorAll('.idle-row')).toHaveLength(1); expect(chip('more').textContent).toBe('還有 1 張');
+        chip('more').fire('click'); expect(box.querySelectorAll('.idle-row')).toHaveLength(2);
+        chip('sched').fire('click'); expect(box.querySelector('.idle-rows').textContent).toContain('假卡3'); chip('sched').fire('click'); expect(box.querySelectorAll('.idle-row')).toHaveLength(1);
     });
     test('a routine card shows how often and when next, and is not called stalled while it waits for its run', async () => {
         const { root } = await board(DATA), card = root.querySelector('.task-schedule-card');
@@ -60,7 +67,7 @@ describe('#1323 board', () => {
     test('no data, or data too old, never reads as zero', async () => {
         for (const idle of [null, { ...DATA, at: NOW - 4 * HOUR }]) {
             const box = (await board(idle)).root.querySelector('.task-idle');
-            expect(box.querySelector('strong').textContent).toBe('－'); expect(box.textContent).toContain('還沒分類6 張');
+            expect(box.querySelector('strong').textContent).toBe('－'); expect(box.textContent).toContain('還沒分類 6');
         }
     });
     test('names are text, never HTML', () => { expect(read('hub-idle.js')).not.toMatch(/innerHTML|insertAdjacentHTML|outerHTML/); });
