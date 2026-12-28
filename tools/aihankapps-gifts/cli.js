@@ -143,13 +143,15 @@ function resolveDelivery(ctx, campaignId, gameId) {
 function run(game, script, target) {
   if (target === 'local') return transport.runLocal(script);
   const railway = target === 'test' ? game.delivery.testRailway : game.delivery.railway;
+  // Never falls back to production: a game without a test back-end simply has nothing to run against.
   if (!railway) throw new Error(`no_${target}_environment:${game.id}`);
   return transport.runRailway(railway, script);
 }
 
 function commandDeliver(mode, args, options) {
   const ctx = context(options);
-  const target = options.target || 'production';
+  // `--target` with its value missing must not quietly mean production.
+  const target = 'target' in options ? options.target : 'production';
   if (!['production', 'test', 'local'].includes(target)) throw new Error(`invalid_target:${target}`);
   const record = options.record || 'none';
   if (!['first', 'final', 'none'].includes(record)) throw new Error(`invalid_record:${record}`);

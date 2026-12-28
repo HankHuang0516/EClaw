@@ -140,7 +140,7 @@ GIFT_APP_DIR=<遊戲伺服器原始碼資料夾> DATABASE_URL=postgres://localho
   node tools/aihankapps-gifts/cli.js deliver <id> <game> --commit --target local --campaign-dir <樣本資料夾>
 ```
 
-雙城烽火另有測試環境，可以只讀地檢查連線與雜湊：`cli.js status <id> typeforge-twin-cities --target test`。
+目前沒有任何遊戲有測試環境：`--target test` 會停在 `no_test_environment:<game>`，不會改連正式環境。要演練就用上面的本機副本。
 
 測試：`cd backend && npx jest --testPathPattern='tests/jest/(aihankapps-gifts|portfolio-gift-sidebar)\.test\.js$'`。樣式要寫到檔名：只寫 `aihankapps-gifts` 的話，資料夾名稱含這幾個字的工作副本會跑整套測試。工作副本在 `.worktrees/` 底下時再加 `--testPathIgnorePatterns='/node_modules/'`。
 

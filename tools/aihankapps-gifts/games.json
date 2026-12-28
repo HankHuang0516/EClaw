@@ -137,7 +137,6 @@
       "delivery": {
         "adapter": "typeforge",
         "railway": { "project": "noble-fascination", "projectId": "68db2b85-9ead-420e-abec-587eb84b41b1", "environment": "production", "service": "summit-battle-api", "wakeUrl": "https://summit-battle-api-production.up.railway.app/health" },
-        "testRailway": { "project": "noble-fascination", "projectId": "68db2b85-9ead-420e-abec-587eb84b41b1", "environment": "cosmetics-test", "service": "summit-battle-api-test" },
         "product": "dual-city",
         "appDir": "/app",
         "toolSha256": {
