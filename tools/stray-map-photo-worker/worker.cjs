@@ -127,9 +127,33 @@ const isWaiting = photo => photo !== null && typeof photo === 'object' && UUID.t
     && typeof photo.animalId === 'string' && UUID.test(photo.animalId);
 
 function runCommand(file, args, options) {
-    return new Promise(resolve => execFile(file, args, { maxBuffer: 16 * 1024 * 1024, ...options }, (error, stdout, stderr) => resolve({
-        ok: !error, code: error ? (typeof error.code === 'number' ? error.code : -1) : 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''),
-    })));
+    const { input, ...rest } = options || {};
+    return new Promise(resolve => {
+        const child = execFile(file, args, { maxBuffer: 16 * 1024 * 1024, ...rest }, (error, stdout, stderr) => resolve({
+            ok: !error, code: error ? (typeof error.code === 'number' ? error.code : -1) : 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''),
+        }));
+        if (input !== undefined) { child.stdin.on('error', () => {}); child.stdin.end(input); }
+    });
+}
+
+// The hub server can also run on another machine: ~/.config/aihankapps/hosts.json, the file the hub's own tools read
+// (tools/aihankapps-gifts/lib/adapters/transport.js), says so. Then the secret comes from there, the same way: into this
+// process only, and no output in an error. No file, or no entry for this service: Railway, as before.
+const HUB_KEY = '844a6139-9b8f-43d6-a698-f97db1fa05c0/eclaw';
+const HOSTS_FILE = path.join(os.homedir(), '.config', 'aihankapps', 'hosts.json');
+async function hubSecret(run, cwd, file = HOSTS_FILE) {
+    let hosts;
+    try { hosts = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) {
+        if (error.code === 'ENOENT') return railwaySecret(run, cwd);
+        throw new Error('hosts.json cannot be read');
+    }
+    const app = hosts.services?.[HUB_KEY];
+    if (app === undefined) return railwaySecret(run, cwd);
+    if (!/^[a-z]+$/.test(app) || !Array.isArray(hosts.ssh) || !hosts.ssh.length || hosts.ssh.some(arg => typeof arg !== 'string')) throw new Error('hosts.json is not valid');
+    const out = await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', ...hosts.ssh, app],
+        { cwd, timeout: 60_000, input: 'node -e "process.stdout.write(String(process.env.JWT_SECRET))"\n' });
+    if (!out.ok) throw new Error('reading the hub key failed (exit ' + out.code + ')');
+    return out.stdout;
 }
 
 // JWT_SECRET from Railway into this process only. The worker's folder is linked to the hub's Railway project (install.sh).
@@ -149,7 +173,7 @@ function writeLog(dir, text) {
 }
 
 function createWorker({
-    fetchImpl = globalThis.fetch, run = runCommand, readSecret = () => railwaySecret(run, HERE), dir = HERE, tmp = os.tmpdir(),
+    fetchImpl = globalThis.fetch, run = runCommand, readSecret = () => hubSecret(run, HERE), dir = HERE, tmp = os.tmpdir(),
     mcode = MCODE, now = Date.now, log = text => writeLog(dir, text), print = () => {},
 } = {}) {
     const state = {
@@ -345,4 +369,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).then(code => process.exit(code), error => { console.error(error.message); process.exit(1); });
 
-module.exports = { createWorker, signingKey, sign, readAnswer, summaryOf, isWaiting, aiPause, refused, railwaySecret, PROMPT, MODEL, API, HELD, REFUSED_SUMMARY };
+module.exports = { createWorker, signingKey, sign, readAnswer, summaryOf, isWaiting, aiPause, refused, railwaySecret, hubSecret, runCommand, PROMPT, MODEL, API, HELD, REFUSED_SUMMARY };

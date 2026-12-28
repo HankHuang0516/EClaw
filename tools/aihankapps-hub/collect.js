@@ -329,7 +329,7 @@ const LOCAL = [{ id: 'railway', name: 'Railway 後台資源', apps: railway.RAIL
   async collect(now) {
     const token = railway.readToken();
     if (!token) return { value: null, detail: 'Railway CLI login missing (run railway login)' };
-    try { return { value: await railway.collectRailway({ now, gql: railway.client(token) }) }; } catch (error) { return { value: null, detail: String(error.message || error) }; }
+    try { return { value: await railway.collectAll({ now, gql: railway.client(token) }) }; } catch (error) { return { value: null, detail: String(error.message || error) }; }
   } },
   { id: 'timehut', name: '時光相簿伺服器', apps: ['timehut'], collect: () => collectTimehut() },
   { id: 'attention', name: '上架警示板', apps: ['weesh'], collect: now => collectAttention({ now }) },
