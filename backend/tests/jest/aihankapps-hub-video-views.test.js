@@ -143,7 +143,7 @@ describe('誰可以送逐日觀看數（看板 #508 改派）', () => {
         const { client, inserts } = await setup();
         const res = await client.post('/video-views').set(bearer(actor)).send(good).expect(200);
         expect(res.body).toMatchObject({ success: true, me: actor, videos: 2 });
-        expect(inserts()).toBe(3);
+        expect(inserts()).toBe(4); // 種子對照表 1 筆批次 INSERT + 2 支影片 + 1 筆 meta
     });
     test('管理者照舊可以代送', async () => {
         const { client } = await setup();

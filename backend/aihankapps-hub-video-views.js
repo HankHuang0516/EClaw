@@ -238,11 +238,13 @@ function prepare(pool) {
         prepared = (async () => {
             for (const sql of SCHEMA) await pool.query(sql);
             // 種子只補缺、不覆寫：新片自動帶入的值比種子新，不能被種子蓋回去。
-            for (const seed of PRODUCER_SEED) {
+            if (PRODUCER_SEED.length) {
+                const values = PRODUCER_SEED.map((_, i) =>
+                    `($${i * 4 + 1}, $${i * 4 + 2}, $${i * 4 + 3}::date, $${i * 4 + 4})`).join(', ');
                 await pool.query(
                     `INSERT INTO ${PRODUCER_TABLE} (code, producer, produced_date, evidence)
-                     VALUES ($1, $2, $3::date, $4) ON CONFLICT (code) DO NOTHING`,
-                    [seed.code, seed.producer || null, seed.producedDate || null, seed.evidence || 'seed']);
+                     VALUES ${values} ON CONFLICT (code) DO NOTHING`,
+                    PRODUCER_SEED.flatMap(seed => [seed.code, seed.producer || null, seed.producedDate || null, seed.evidence || 'seed']));
             }
         })()
             .catch(error => { prepared = null; throw error; });
