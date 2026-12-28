@@ -707,7 +707,7 @@
     const pipelineHtml = p ? '<h4>每日生產線（看板 #990）今日交片 ' + V.fmtInt(p.deliveredToday) + ' 支・近 7 天交片 ' +
       V.fmtInt(p.deliveredWeek) + ' 支・今日有交 ' + V.fmtInt(p.rosterDeliveredToday) + '/' + V.fmtInt(p.rosterTotal) +
       ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）</h4>' +
-      '<p class="vv-missing">每天每隻都要叫到。額度未知：先生 1 支試，被拒只留紀錄。只有 3 天內因額度被拒過、又還沒到推估恢復時間的才免叫。</p>' +
+      '<p class="vv-missing">每天每隻都要叫到。額度未知：先生 1 支試，被拒只留紀錄。只有 3 天內因額度被拒過、又還沒到推估恢復時間的才免叫；值班、在跑上架或社群的當天也免叫。</p>' +
       (vqStale ? '<p class="vv-missing">影片額度資料沒更新（未收到 videoQuota 或超過 24 小時）。</p>' : '') +
       '<p class="vv-missing">對帳：' + (v.reconcile && Array.isArray(v.reconcile.days) && v.reconcile.days.length
         ? v.reconcile.days.map(d => esc(String(d.date).slice(5).replace('-', '/')) + ' 差異 ' + V.fmtInt(d.diff || 0) + (d.why ? '（' + esc(d.why) + '）' : '')).join('・')
@@ -717,6 +717,8 @@
       p.roster.map(r => '<tr><td>' + esc(r.producer) + '</td><td>' + (() => { const m = vqBy[r.producer], t = m && m.today;
         if (m && t && t.result === 'not_called' && m.remainingSource === 'estimated' && m.remainingSeconds === 0
             && m.recoverAt && Date.parse(m.recoverAt) > Date.now()) return '免叫';
+        if (t && t.result === 'exempt') return '免叫';
+        if (t && t.result === 'rejected' && t.reason === 'service_error') return '叫了，服務出錯';
         if (!t) return r.todayCount > 0 ? '已交\u00a0' + r.todayCount + '\u00a0支' : '沒叫到';
         return t.result === 'delivered' ? '已交\u00a0' + V.fmtInt(t.delivered || r.todayCount) + '\u00a0支'
           : t.result === 'rejected' ? '叫了被拒（' + reasonZh(t.reason) + '）'
@@ -1393,7 +1395,7 @@
           (vq.muses || []).map(m => '<tr><td>' + esc(m.muse) + '</td><td>' + V.fmtInt(m.count7d || 0) + ' 支' + (m.seconds7d == null ? '・秒數未知' : '共 ' + V.fmtInt(m.seconds7d) + ' 秒') + (m.unmeasured7d > 0 ? '・還有 ' + V.fmtInt(m.unmeasured7d) + ' 支沒量' : '') + '</td><td>' +
             (m.remainingSeconds == null || m.remainingSource === 'unknown' ? '未知' : (m.remainingSource === 'official' ? '剩餘 ' : '推估 ') + V.fmtInt(m.remainingSeconds) + ' 秒') + '</td><td>' +
             (m.remainingClips == null ? '未知' : V.fmtInt(m.remainingClips) + ' 支') + '</td><td>' + (m.recoverAt ? esc(new Date(Date.parse(m.recoverAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ')) : '未知') + '</td><td>' +
-            esc(m.today && m.today.result === 'delivered' ? '交 ' + (m.today.delivered || 0) + ' 支' : m.today && m.today.result === 'rejected' ? '被拒（' + (m.today.reason === 'budget_exhausted' ? '額度用完' : m.today.reason === 'scheduled_unavailable' ? '排程不能生片' : '其他') + '）' : m.today && m.today.result === 'called' ? '已叫生' : m.today && m.today.result === 'not_called' ? '未叫生' : '未知') + '</td><td>' +
+            esc(m.today && m.today.result === 'exempt' ? '免叫' : m.today && m.today.result === 'rejected' && m.today.reason === 'service_error' ? '服務出錯' : m.today && m.today.result === 'delivered' ? '交 ' + (m.today.delivered || 0) + ' 支' : m.today && m.today.result === 'rejected' ? '被拒（' + (m.today.reason === 'budget_exhausted' ? '額度用完' : m.today.reason === 'scheduled_unavailable' ? '排程不能生片' : '其他') + '）' : m.today && m.today.result === 'called' ? '已叫生' : m.today && m.today.result === 'not_called' ? '未叫生' : '未知') + '</td><td>' +
             esc(m.updatedAt ? new Date(Date.parse(m.updatedAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : '未知') + '</td></tr>').join('') + '</tbody></table></div>');
       el.appendChild(vqEl);
       if (jump) el.prepend(jump.node);

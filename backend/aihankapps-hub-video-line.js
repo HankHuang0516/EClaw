@@ -21,8 +21,9 @@ const BODY_MAX = '768kb';
 const MAX_DELIVERIES = 2000;
 const STATUSES = ['waiting', 'scheduled', 'uploaded', 'dropped'];
 const SOURCES = ['official', 'estimated', 'unknown'];
-const RESULTS = ['delivered', 'rejected', 'called', 'not_called', 'unknown'];
-const REASONS = ['budget_exhausted', 'scheduled_unavailable', 'other'];
+// exempt = not meant to be called today (on duty, busy with listings, or allowance used up); service_error = the video service gave no result (503)
+const RESULTS = ['delivered', 'rejected', 'called', 'not_called', 'exempt', 'unknown'];
+const REASONS = ['budget_exhausted', 'scheduled_unavailable', 'service_error', 'other'];
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const YT_RE = /^https:\/\/(?:www\.|m\.)?youtube\.com\/(?:shorts\/|watch\?v=)[\w-]{6,20}$/;
 const FILE_RE = /^\/api\/aihankapps\/hub\/tasks\/\d+\/attachments\/\d+$/;
