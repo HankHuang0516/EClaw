@@ -14,6 +14,12 @@ const mailbox = require('./aihankapps-hub-mailbox');
 
 const TABLE = 'aihankapps_hub_video_views';
 const META_TABLE = 'aihankapps_hub_video_views_meta';
+// 看板 #1282 (Hank #592): 每支影片的產出者與交片日。舊片由交片留言／附件
+// 對照表種子補齊 (video-producers.json，只放代號與 muse 代號，不放私人名)；
+// 新片交片時統計 payload 帶 producer/producedDate 自動寫入。查不到就是沒有
+// 這一列，畫面寫「未記錄」，不用上傳者或抓取日冒充。
+const PRODUCER_TABLE = 'aihankapps_hub_video_producers';
+const PRODUCER_SEED = require('./aihankapps-hub/video-producers.json');
 // 一般編號 A-01 形式；試跑三支原編號 T01/T02/T03（#508）照原樣接受，不改名。
 const CODE_RE = /^(?:[A-Z]-\d{2}|T\d{2})$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -39,6 +45,13 @@ const SCHEMA = [
         subscribers BIGINT,
         uploaded_count INT,
         pending_count INT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS ${PRODUCER_TABLE} (
+        code TEXT PRIMARY KEY,
+        producer TEXT,
+        produced_date DATE,
+        evidence TEXT NOT NULL DEFAULT '',
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
 ];
@@ -69,7 +82,20 @@ function cleanPayload(body, today) {
         const url = typeof v.url === 'string' ? v.url.trim() : '';
         if (url && !YT_RE.test(url)) fail('VIDEO_VIEWS_SHAPE');
         const title = typeof v.title === 'string' ? v.title.slice(0, 200) : '';
-        return { code: v.code, title, url, views: v.views, likes, comments };
+        // #1282 新片自動帶入：有值才收、格式不對整批擋下；舊 payload 沒這兩欄照舊通過。
+        let producer = null, producedDate = null;
+        if (v.producer != null) {
+            if (typeof v.producer !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(v.producer)) fail('VIDEO_VIEWS_SHAPE');
+            producer = v.producer;
+        }
+        if (v.producedDate != null) {
+            if (typeof v.producedDate !== 'string' || !DAY_RE.test(v.producedDate)) fail('VIDEO_VIEWS_SHAPE');
+            const pd = new Date(v.producedDate + 'T00:00:00Z');
+            if (Number.isNaN(pd.getTime()) || pd.toISOString().slice(0, 10) !== v.producedDate) fail('VIDEO_VIEWS_SHAPE');
+            if (today && v.producedDate > today) fail('VIDEO_VIEWS_SHAPE');
+            producedDate = v.producedDate;
+        }
+        return { code: v.code, title, url, views: v.views, likes, comments, producer, producedDate };
     });
     const subscribers = optCount(body.subscribers);
     const uploadedCount = optCount(body.uploadedCount);
@@ -87,7 +113,22 @@ const isoDay = index => new Date(index * DAY_MS).toISOString().slice(0, 10);
 // 回傳總覽要的形狀：近 7 天逐日總計（缺日 total=null 不補 0、增減不算）、
 // 最新一日每部（與前一日同編號比增減，前一日沒這支 delta=null）、
 // 已知但最新一日沒統計到的編號列在 missing（待統計），不假 0。
-function buildVideoViews({ rows, meta, today, generatedAt }) {
+function buildVideoViews({ rows, meta, producers, today, generatedAt }) {
+    const producerByCode = new Map();
+    for (const pr of producers || []) {
+        if (!pr || !CODE_RE.test(pr.code || '')) continue;
+        producerByCode.set(pr.code, {
+            producer: typeof pr.producer === 'string' && pr.producer ? pr.producer : null,
+            producedDate: typeof pr.producedDate === 'string' && DAY_RE.test(pr.producedDate) ? pr.producedDate : null,
+        });
+    }
+    const withProducer = v => {
+        const pr = producerByCode.get(v.code);
+        // 有值才送 (#6319 相容)：舊前端忽略新欄位，沒記錄就不出現這兩欄。
+        return pr && (pr.producer || pr.producedDate)
+            ? { ...v, ...(pr.producer ? { producer: pr.producer } : {}), ...(pr.producedDate ? { producedDate: pr.producedDate } : {}) }
+            : v;
+    };
     const byDay = new Map();
     let updatedAt = null;
     for (const row of rows || []) {
@@ -119,18 +160,50 @@ function buildVideoViews({ rows, meta, today, generatedAt }) {
         const date = isoDay(dayIndex(endIso) - i);
         const dayMap = byDay.get(date);
         const total = dayMap ? [...dayMap.values()].reduce((t, v) => t + v.views, 0) : null;
-        daily.push({ date, total, delta: null, count: dayMap ? dayMap.size : 0 });
+        daily.push({ date, total, delta: null, count: dayMap ? dayMap.size : 0,
+            producedCount: [...producerByCode.values()].filter(pr => pr.producedDate === date).length,
+            uploadedDelta: null });
     }
     for (let i = 1; i < daily.length; i++) {
         if (daily[i].total != null && daily[i - 1].total != null) daily[i].delta = daily[i].total - daily[i - 1].total;
+    }
+    // #1282 趨勢圖上線數：meta uploaded_count 逐日差；任一天沒 meta 就 null 不補 0。
+    for (let i = 0; i < daily.length; i++) {
+        const cur = metaByDay.get(daily[i].date), prev = metaByDay.get(isoDay(dayIndex(daily[i].date) - 1));
+        if (cur && prev && cur.uploadedCount != null && prev.uploadedCount != null) {
+            daily[i].uploadedDelta = Number(cur.uploadedCount) - Number(prev.uploadedCount);
+        }
     }
     const latestMap = latestDate ? byDay.get(latestDate) : new Map();
     const prevDate = latestDate ? isoDay(dayIndex(latestDate) - 1) : null;
     const prevMap = prevDate ? byDay.get(prevDate) : null;
     const videos = [...latestMap.values()].map(v => {
         const prev = prevMap ? prevMap.get(v.code) : null;
-        return { ...v, delta: prev ? v.views - prev.views : null };
+        return withProducer({ ...v, delta: prev ? v.views - prev.views : null });
     }).sort((a, b) => b.views - a.views || a.code.localeCompare(b.code));
+    // #1282 近 7 天新增明細：逐支把窗口內「相鄰兩天都有統計」的增減加總，
+    // 與 weekDelta 同口徑；新進表內／缺統計造成的差額另列 weekDetailOther 對帳，
+    // 明細合計 + 差額 = weekDelta，不抽樣、不藏差。
+    const weekDetail = [];
+    {
+        const gainByCode = new Map();
+        for (let i = 1; i < daily.length; i++) {
+            const cur = byDay.get(daily[i].date), prev = byDay.get(daily[i - 1].date);
+            if (!cur || !prev) continue;
+            for (const [code, v] of cur) {
+                const pv = prev.get(code);
+                if (pv) gainByCode.set(code, (gainByCode.get(code) || 0) + (v.views - pv.views));
+            }
+        }
+        const knownLatest = new Map([...latestMap.values()].map(v => [v.code, v]));
+        for (const [code, gain] of gainByCode) {
+            const base = knownLatest.get(code) || [...byDay.values()].map(m => m.get(code)).filter(Boolean).pop();
+            weekDetail.push(withProducer({
+                code, title: base ? base.title : '', url: base ? base.url : '', weekDelta: gain,
+            }));
+        }
+        weekDetail.sort((a, b) => b.weekDelta - a.weekDelta || a.code.localeCompare(b.code));
+    }
     const known = new Map();
     for (const day of daysWithData) for (const v of byDay.get(day).values()) known.set(v.code, v);
     const missing = [...known.values()].filter(v => !latestMap.has(v.code))
@@ -140,6 +213,9 @@ function buildVideoViews({ rows, meta, today, generatedAt }) {
     const latestTotal = daily.length && daily[daily.length - 1].date === latestDate ? daily[daily.length - 1].total : null;
     const latestDelta = daily.length && daily[daily.length - 1].date === latestDate ? daily[daily.length - 1].delta : null;
     const weekDelta = daily.reduce((t, d) => (d.delta == null ? t : (t || 0) + d.delta), null);
+    const weekDetailSum = weekDetail.reduce((t, v) => t + v.weekDelta, 0);
+    const weekDetailOther = weekDelta == null ? null : weekDelta - weekDetailSum;
+    const producerUnrecorded = videos.filter(v => !v.producer || !v.producedDate).length;
     const uploadedCount = latestMeta && latestMeta.uploadedCount != null ? Number(latestMeta.uploadedCount) : (latestDate ? latestMap.size : null);
     // 已上線但最新一日表內與已知待統計都沒有的支數：畫面要交代總計未含，
     // 不能讓「已上線 101、表內 98、總計少一截」無聲發生（#712 退回 A）。
@@ -152,13 +228,25 @@ function buildVideoViews({ rows, meta, today, generatedAt }) {
         pendingCount: latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null,
         subscribers: latestMeta && latestMeta.subscribers != null ? Number(latestMeta.subscribers) : null,
         latestTotal, latestDelta, weekDelta, daily, videos, missing,
+        weekDetail, weekDetailOther, producerUnrecorded,
     };
 }
 
 let prepared = null;
 function prepare(pool) {
     if (!prepared) {
-        prepared = (async () => { for (const sql of SCHEMA) await pool.query(sql); })()
+        prepared = (async () => {
+            for (const sql of SCHEMA) await pool.query(sql);
+            // 種子只補缺、不覆寫：新片自動帶入的值比種子新，不能被種子蓋回去。
+            if (PRODUCER_SEED.length) {
+                const values = PRODUCER_SEED.map((_, i) =>
+                    `($${i * 4 + 1}, $${i * 4 + 2}, $${i * 4 + 3}::date, $${i * 4 + 4})`).join(', ');
+                await pool.query(
+                    `INSERT INTO ${PRODUCER_TABLE} (code, producer, produced_date, evidence)
+                     VALUES ${values} ON CONFLICT (code) DO NOTHING`,
+                    PRODUCER_SEED.flatMap(seed => [seed.code, seed.producer || null, seed.producedDate || null, seed.evidence || 'seed']));
+            }
+        })()
             .catch(error => { prepared = null; throw error; });
     }
     return prepared;
@@ -175,6 +263,17 @@ async function writeDay(pool, payload) {
                    likes = EXCLUDED.likes, comments = EXCLUDED.comments, updated_at = NOW()`,
             [payload.date, v.code, v.title, v.url, v.views, v.likes, v.comments]);
     }
+    for (const v of payload.videos) {
+        if (!v.producer && !v.producedDate) continue;
+        await pool.query(
+            `INSERT INTO ${PRODUCER_TABLE} (code, producer, produced_date, evidence, updated_at)
+             VALUES ($1, $2, $3::date, 'payload', NOW())
+             ON CONFLICT (code) DO UPDATE
+               SET producer = COALESCE(EXCLUDED.producer, ${PRODUCER_TABLE}.producer),
+                   produced_date = COALESCE(EXCLUDED.produced_date, ${PRODUCER_TABLE}.produced_date),
+                   evidence = 'payload', updated_at = NOW()`,
+            [v.code, v.producer, v.producedDate]);
+    }
     await pool.query(
         `INSERT INTO ${META_TABLE} (day, subscribers, uploaded_count, pending_count, updated_at)
          VALUES ($1::date, $2, $3, $4, NOW())
@@ -187,7 +286,7 @@ async function writeDay(pool, payload) {
 
 // 讀近 14 天（彙總要最新日、前一日與近 7 天；多讀一週讓缺日看得出來）。
 async function readRows(query, since) {
-    let rows, meta;
+    let rows, meta, producers = [];
     try {
         rows = (await query(
             `SELECT day::text AS day, code, title, url, views, likes, comments, updated_at AS "updatedAt"
@@ -201,7 +300,14 @@ async function readRows(query, since) {
         if (/relation "aihankapps_hub_video_views(_meta)?" does not exist/.test(error.message)) { rows = []; meta = []; }
         else throw error;
     }
-    return { rows, meta };
+    try {
+        producers = (await query(
+            `SELECT code, producer, produced_date::text AS "producedDate" FROM ${PRODUCER_TABLE}`)).rows;
+    } catch (error) {
+        if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
+        producers = PRODUCER_SEED;
+    }
+    return { rows, meta, producers };
 }
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,
