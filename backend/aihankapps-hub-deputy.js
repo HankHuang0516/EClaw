@@ -555,9 +555,10 @@ async function timeline(pool, taskId) {
 }
 async function stats(pool, from, to) {
     await prepare(pool);
-    // Events before the window are needed too: a card accepted today may have been waiting since yesterday.
+    // Routine cards never finish, so they are left out. Events before the window are needed too: a card accepted today may have been waiting since yesterday.
     const events = (await pool.query(`SELECT id, task_id, actor, from_status, to_status, LEFT(note, 200) AS note, at FROM ${EVENT_TABLE}
-        WHERE at < $2 AND task_id IN (SELECT DISTINCT task_id FROM ${EVENT_TABLE} WHERE at >= $1 AND at < $2) ORDER BY id`, [new Date(from), new Date(to)])).rows.map(presentEvent);
+        WHERE at < $2 AND task_id IN (SELECT e.task_id FROM ${EVENT_TABLE} e JOIN ${TASK_TABLE} t ON t.id = e.task_id
+            WHERE e.at >= $1 AND e.at < $2 AND NOT COALESCE(t.routine, FALSE)) ORDER BY id`, [new Date(from), new Date(to)])).rows.map(presentEvent);
     const actions = (await pool.query(`SELECT * FROM ${ACTION_TABLE} WHERE at >= $1 AND at < $2 ORDER BY id`, [new Date(from), new Date(to)])).rows.map(presentAction);
     return { from, to, ...review.stats(events, actions, from, to) };
 }
