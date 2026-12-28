@@ -1,3 +1,3 @@
-source: chinesewords-web bpmf/main e7a957309
-built: 2026-12-29 03:50 +0800
-release: bpmf shared e7a95730979e22b766fe51f8e160bd3c9c3ffc49 e7a957309a7a0122
+source: chinesewords-web bpmf/main 02326718f
+built: 2026-12-29 04:33 +0800
+release: bpmf shared 02326718f0642083793cd9aee2d1d1190961039e 02326718f72cc4e2
