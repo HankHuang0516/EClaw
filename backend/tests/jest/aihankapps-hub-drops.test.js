@@ -223,6 +223,30 @@ test('a disabled agent is refused; 503 until the database is ready; too many wai
     free(); expect((await second).status).toBe(201);
 });
 
+test('a sender that hangs up while its file is being saved keeps its turn until the save is over; one that never finishes is cut off', async () => {
+    const http = require('http');
+    const pool = fakePool(), app = express(), router = express.Router(); let open = 0, most = 0, free = [];
+    const slow = { ...pool, connect: () => new Promise(resolve => { most = Math.max(most, ++open); free.push(async () => { const c = await pool.connect(); resolve({ ...c, release: () => { open--; } }); }); }) };
+    drops.mount(router, { getPool: () => slow, secret: SECRET, version: '1', turn: drops.turns({ holdMs: 300 }), log: { error: jest.fn() } });
+    app.use('/api/aihankapps/hub', router);
+    const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
+    const until = async check => { for (let i = 0; i < 400 && !check(); i++) await new Promise(r => setTimeout(r, 5)); expect(check()).toBe(true); };
+    const start = (name, length = jpeg().length) => { const req = http.request({ port: server.address().port, host: '127.0.0.1', method: 'POST', path: API + 'round-1?filename=' + name,
+        headers: { ...bearer('muse-7'), 'Content-Type': 'image/jpeg', 'Content-Length': length } }); req.on('error', () => { req.failed = true; }); req.on('response', res => { req.status = res.statusCode; res.resume(); }); req.write(jpeg()); return req; };
+    try {
+        const one = start('a.jpg'); one.end(); await until(() => free.length === 1);
+        one.destroy();
+        const two = start('b.jpg'); two.end(); await new Promise(r => setTimeout(r, 80));
+        expect([free.length, most]).toEqual([1, 1]);
+        await free.shift()(); await until(() => free.length === 1);
+        await free.shift()(); await until(() => two.status === 201);
+        expect(most).toBe(1);
+        const stuck = start('c.jpg', 5000), after = start('d.jpg'); after.end();
+        await until(() => stuck.failed === true && free.length === 1);
+        await free.shift()(); await until(() => after.status === 201);
+    } finally { server.closeAllConnections(); await new Promise(r => server.close(r)); }
+});
+
 test('the hourly sweep runs by itself, waits for the database and does not keep the process alive', async () => {
     jest.useFakeTimers();
     try {
@@ -233,7 +257,13 @@ test('the hourly sweep runs by itself, waits for the database and does not keep 
         await jest.advanceTimersByTimeAsync(2 * 60000);   // the first sweep, a minute after the start
         ready = true;
         const before = await pool.count();
-        await jest.advanceTimersByTimeAsync(HOUR);
+        await jest.advanceTimersByTimeAsync(60000);       // the first sweep was put off, not skipped
         expect([before, await pool.count()]).toEqual([1, 0]);
+        await drops.addFile(pool, 'round-1', 'muse-7', { filename: 'b.jpg', mime: 'image/jpeg', data: jpeg() });
+        await pool.age(25);
+        await jest.advanceTimersByTimeAsync(5 * 60000);   // the first sweep runs once only
+        const waiting = await pool.count();
+        await jest.advanceTimersByTimeAsync(HOUR);
+        expect([waiting, await pool.count()]).toEqual([1, 0]);
     } finally { jest.useRealTimers(); }
 });

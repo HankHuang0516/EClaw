@@ -82,6 +82,7 @@ async function addFile(pool, batch, sender, upload) {
         // one upload at a time, so two uploads together cannot both pass the limits below. This process already lets
         // one through at a time (see turns); the lock covers a second server during a deployment, and gives up early.
         await client.query("SET LOCAL lock_timeout = '3s'");
+        await client.query("SET LOCAL statement_timeout = '20s'");
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [TABLE]);
         const used = (await client.query(`SELECT COALESCE(SUM(size), 0)::bigint AS total,
                 COUNT(*) FILTER (WHERE batch = $1)::int AS n, COALESCE(SUM(size) FILTER (WHERE batch = $1), 0)::bigint AS batch_total
@@ -130,9 +131,13 @@ function turns({ waiting = MAX_WAITING, holdMs = UPLOAD_MS } = {}) {
         if (busy && queue.length >= waiting) return full();
         const start = () => {
             if (res.destroyed || res.writableEnded) return next();
-            let done = false; const release = () => { if (!done) { done = true; clearTimeout(timer); next(); } };
+            // free only when the connection is closed and the work for it is over: a sender that hangs up right after
+            // its last byte leaves the database write running
+            let done = false, closed = false, working = 0;
+            const release = () => { if (!done && closed && !working) { done = true; clearTimeout(timer); next(); } };
             const timer = setTimeout(() => req.destroy(), holdMs); timer.unref();
-            res.once('close', release);
+            req.dropWork = async work => { working += 1; try { return await work(); } finally { working -= 1; release(); } };
+            res.once('close', () => { closed = true; release(); });
             return go();
         };
         if (busy) return queue.push(start);
@@ -167,8 +172,8 @@ function mount(router, { getPool, secret, isReady = () => true, version, disable
         if (!error) return next();
         const big = error.type === 'entity.too.large';
         return reply(res, big ? 413 : 400, big ? 'TASK_ATTACHMENT_SIZE' : 'TASK_SHAPE', big ? { limit: MAX_FILE_BYTES } : undefined);
-    }), guard(async (req, res) => res.status(201).json({ success: true, file: await addFile(getPool(), batchOf(req.params.batch), req.dropActor, {
-        filename: req.query.filename, mime: String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(), data: req.body }) })));
+    }), guard(async (req, res) => res.status(201).json({ success: true, file: await req.dropWork(() => addFile(getPool(), batchOf(req.params.batch), req.dropActor, {
+        filename: req.query.filename, mime: String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(), data: req.body })) })));
     api.get('/:batch', guard(async (req, res) => res.json({ success: true, files: await listFiles(getPool(), batchOf(req.params.batch)) })));
     api.get('/:batch/:id', guard(async (req, res) => {
         const id = Number(req.params.id);
@@ -181,8 +186,9 @@ function mount(router, { getPool, secret, isReady = () => true, version, disable
     api.use((_req, res) => reply(res, 405, 'DROP_METHOD'));
     router.use('/drops', api);
     if (sweepMs > 0) {
-        const run = () => { const pool = isReady() && getPool(); if (pool) sweep(pool).catch(() => log.error('[AiHankAppsHub] drop sweep failed')); };
-        setTimeout(run, Math.min(FIRST_SWEEP_MS, sweepMs)).unref();
+        const run = () => { const pool = isReady() && getPool(); if (pool) sweep(pool).catch(() => log.error('[AiHankAppsHub] drop sweep failed')); return !!pool; };
+        const first = () => setTimeout(() => { if (!run()) first(); }, Math.min(FIRST_SWEEP_MS, sweepMs)).unref();   // again a minute later while the database is not ready
+        first();
         setInterval(run, sweepMs).unref();
     }
 }
