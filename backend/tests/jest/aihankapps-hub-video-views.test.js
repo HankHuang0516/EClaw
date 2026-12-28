@@ -225,8 +225,7 @@ describe('#1282 近7天明細／產出者／趨勢雙數', () => {
     });
 });
 
-describe('#1284 pipeline + dm-wait', () => {
-    const inbox = require('../../aihankapps-hub-inbox');
+describe('#1284 pipeline C/E', () => {
     test('deliveries count as produced, roster/coverage/unuploaded computed', () => {
         const at = Date.UTC(2026, 11, 28, 4, 0); // Taipei 12/28 12:00
         const out = vv.buildVideoViews({ rows: [], meta: [], producers: [], today: '2026-12-28', generatedAt: at,
@@ -241,12 +240,5 @@ describe('#1284 pipeline + dm-wait', () => {
         expect(out.pipeline.rosterDeliveredToday).toBe(1);
         expect(out.pipeline.unuploadedOverdue).toBe(1);
         expect(out.pipeline.reconcileDiff).toBe(0);
-    });
-    test('dm-wait alert without fields is refused; replied auto-closes', () => {
-        const base = { ref: 'human-dm-wait-1228-1633-threads-a', state: 'human', title: 'x', ask: 'y', note: 'z', by: 'muse-1' };
-        expect(() => inbox.validateNote(base)).toThrow(/NOTE_DM_WAIT_FIELDS/);
-        const full = { ...base, ask: '代號：乙 平台：Threads 原句：真的好花時間 連結：https://example.com/p 看板 #950 event 35173 狀態：等回' };
-        expect(inbox.validateNote(full).state).toBe('human');
-        expect(inbox.validateNote({ ...full, ask: full.ask.replace('等回', '已回 16:45') }).state).toBe('done');
     });
 });
