@@ -113,7 +113,7 @@ const isoDay = index => new Date(index * DAY_MS).toISOString().slice(0, 10);
 // 回傳總覽要的形狀：近 7 天逐日總計（缺日 total=null 不補 0、增減不算）、
 // 最新一日每部（與前一日同編號比增減，前一日沒這支 delta=null）、
 // 已知但最新一日沒統計到的編號列在 missing（待統計），不假 0。
-function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt }) {
+function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconcile, today, generatedAt }) {
     const producerByCode = new Map();
     for (const pr of producers || []) {
         if (!pr || !CODE_RE.test(pr.code || '')) continue;
@@ -253,11 +253,7 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
         roster.push({ producer: code, lastDeliveredDate: mine.length ? mine[mine.length - 1].producedDate : null,
             todayCount: today ? mine.filter(d => d.producedDate === today).length : 0,
             totalCount: mine.length,
-            quota: { weekCount: week.length, weekSeconds: null, remainingSeconds: null,
-                canGenerate: null, earliestRecoveryDate: null,
-                todayResult: today && mine.some(d => d.producedDate === today)
-                    ? '今日交 ' + mine.filter(d => d.producedDate === today).length + ' 支' : '今日未交（被拒紀錄等 Mac 欄位）',
-                source: '未知（等 Mac 額度欄位）', updatedAt: generatedAt || null } });
+            weekCount: week.length });
     }
     const unuploaded = deliveryList.map(d => ({ ...d,
         ageDays: today ? dayIndex(today) - dayIndex(d.producedDate) : null,
@@ -281,7 +277,7 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
         pendingCount: latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null,
         subscribers: latestMeta && latestMeta.subscribers != null ? Number(latestMeta.subscribers) : null,
         latestTotal, latestDelta, weekDelta, daily, trend14, videos, missing,
-        weekDetail, weekDetailOther, producerUnrecorded, pipeline,
+        weekDetail, weekDetailOther, producerUnrecorded, pipeline, videoQuota: videoQuota || null, reconcile: reconcile || null,
     };
 }
 
@@ -360,7 +356,15 @@ async function readRows(query, since) {
         if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
         producers = PRODUCER_SEED;
     }
-    let deliveries = [];
+    let deliveries = [], videoQuota = null, reconcile = null;
+    try {
+        // Mac EClaw#6691 合併後: 長期紀錄 readLine 取代附件表 (附件只留3天), 不兩邊相加
+        const line = await require('./aihankapps-hub-video-line').readLine(query);
+        if (line) { deliveries = line.deliveries || []; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
+            return { rows, meta, producers, deliveries, videoQuota, reconcile }; }
+    } catch (error) {
+        if (!/Cannot find module/.test(error.message)) throw error;
+    }
     try {
         deliveries = (await query(
             `SELECT id, filename, uploaded_by AS "uploadedBy",
@@ -373,7 +377,7 @@ async function readRows(query, since) {
     } catch (error) {
         if (!/relation "aihankapps_hub_task_attachments" does not exist/.test(error.message)) throw error;
     }
-    return { rows, meta, producers, deliveries };
+    return { rows, meta, producers, deliveries, videoQuota, reconcile };
 }
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,

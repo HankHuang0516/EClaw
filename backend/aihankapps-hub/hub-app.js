@@ -702,6 +702,8 @@
     const vqBy = {};
     if (vq && Array.isArray(vq.muses)) vq.muses.forEach(m => { if (m && m.muse) vqBy[m.muse] = m; });
     const vqStale = !vq || !vq.generatedAt || (Date.now() - Date.parse(vq.generatedAt) > 24 * 3600000);
+    const tpTime = iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? new Date(t + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : '未知'; };
+    const reasonZh = r => r === 'budget_exhausted' ? '額度用完' : r === 'scheduled_unavailable' ? '排程不能生片' : '其他';
     const vqText = code => {
       if (code === 'muse-1') return '不生片';
       if (vqStale) return '資料沒更新';
@@ -712,17 +714,20 @@
       const clips = m.remainingClips == null ? '可再生成未知' : '可再生成 ' + V.fmtInt(m.remainingClips) + ' 支';
       const sec = m.seconds7d == null ? '近7天秒數未知' : '近7天 ' + V.fmtInt(m.count7d || 0) + ' 支共 ' + V.fmtInt(m.seconds7d) + ' 秒';
       const un = m.unmeasured7d > 0 ? '・還有 ' + V.fmtInt(m.unmeasured7d) + ' 支沒量' : '';
-      const rec = m.recoverAt ? '・最早恢復 ' + esc(String(m.recoverAt).slice(5, 16).replace('T', ' ')) + (m.recoverSource === 'estimated' ? '（推估）' : '') : '・最早恢復未知';
+      const rec = m.recoverAt ? '・最早恢復 ' + tpTime(m.recoverAt) + (m.recoverSource === 'estimated' ? '（推估）' : '') : '・最早恢復未知';
       const t = m.today || {};
       const today = '・今天 ' + (t.result === 'delivered' ? '交 ' + V.fmtInt(t.delivered || 0) + ' 支'
-        : t.result === 'rejected' ? '被拒（' + esc(t.reason || 'other') + '）'
+        : t.result === 'rejected' ? '被拒（' + reasonZh(t.reason) + '）'
         : t.result === 'called' ? '已叫生' : t.result === 'not_called' ? '未叫生' : '叫生結果未知');
-      return sec + un + '・' + rem + '・' + clips + rec + today + '・更新 ' + esc(String(m.updatedAt || vq.generatedAt || '').slice(5, 16).replace('T', ' '));
+      return sec + un + '・' + rem + '・' + clips + rec + today + '・更新 ' + tpTime(m.updatedAt || vq.generatedAt);
     };
     const pipelineHtml = p ? '<h4>每日生產線（看板 #990）今日交片 ' + V.fmtInt(p.deliveredToday) + ' 支・近 7 天交片 ' +
       V.fmtInt(p.deliveredWeek) + ' 支・今日有交 ' + V.fmtInt(p.rosterDeliveredToday) + '/' + V.fmtInt(p.rosterTotal) +
-      ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）・對帳差異 ' + V.fmtInt(p.reconcileDiff) + ' 支</h4>' +
+      ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）</h4>' +
       (vqStale ? '<p class="vv-missing">影片額度資料沒更新（未收到 videoQuota 或超過 24 小時）。</p>' : '') +
+      '<p class="vv-missing">對帳：' + (v.reconcile && Array.isArray(v.reconcile.days) && v.reconcile.days.length
+        ? v.reconcile.days.map(d => esc(String(d.date).slice(5).replace('-', '/')) + ' 差異 ' + V.fmtInt(d.diff || 0) + (d.why ? '（' + esc(d.why) + '）' : '')).join('・')
+        : '未對帳') + '</p>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>產出者</th><th>最近交片日</th><th class="num">今日交片</th><th>影片額度</th><th>狀態</th></tr></thead><tbody>' +
       '<tr><td>muse-1</td><td>—</td><td class="num">—</td><td>不生片</td><td>不生片</td></tr>' +
       p.roster.map(r => '<tr><td>' + esc(r.producer) + '</td><td>' + esc(r.lastDeliveredDate ? r.lastDeliveredDate.slice(5).replace('-', '/') : '未記錄') +
@@ -730,7 +735,7 @@
       '</tbody></table></div>' +
       '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploaded.length) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>檔案</th><th>產出者</th><th>交片日</th><th>狀態</th></tr></thead><tbody>' +
-      (p.unuploaded.slice(-50).map(d => '<tr><td class="vv-title">' + (d.url ? '<a href="' + esc(d.url) + '">' + esc(d.filename) + '</a>' : esc(d.filename)) +
+      (p.unuploaded.slice(-50).map(d => '<tr><td class="vv-title">' + (d.url ? '<a href="' + esc(d.url) + '">' + esc(d.title || d.filename || '（附件已過期）') + '</a>' : esc(d.title || d.filename || '（附件已過期）')) +
         '</td><td>' + esc(d.producer || '未記錄') + '</td><td>' + esc(d.producedDate.slice(5).replace('-', '/')) + '</td><td>' +
         (d.status === 'dropped' ? '已淘汰' + (d.dropReason ? '：' + esc(d.dropReason) : '') : d.status === 'scheduled' ? '已排上傳' : d.ageDays > 3 ? '待上超過 3 天，請統籌排入或寫明淘汰' : '待上') + '</td></tr>').join('') ||
         '<tr><td colspan="4" class="muted">沒有待上交片。</td></tr>') + '</tbody></table></div>' : '';
@@ -1359,6 +1364,18 @@
         { icon: 'star', name: '星圖', find: at('.ag') }, { icon: 'sum', name: '總覽', find: at('.ag-detail') }, { icon: 'flow', name: '任務流', find: at('.ag-tflow') },
         { icon: 'relay', name: '接力', find: at('.ags-relay:not([hidden])') }, { icon: 'cal', name: '排程', find: at('.ags-host') }]) : null;
       const disposeStars = window.HubAgents.mount(el);
+      // #1284 F Agent 動態影片額度 (與輪替表同讀 videoQuota)
+      const vqEl = document.createElement('section'); vqEl.className = 'card';
+      const vv = D.videoViews || {}, vq = vv.videoQuota || D.videoQuota || null;
+      const stale = !vq || !vq.generatedAt || (Date.now() - Date.parse(vq.generatedAt) > 24 * 3600000);
+      vqEl.innerHTML = '<h3>影片額度</h3>' + (stale ? '<p class="muted">資料沒更新（未收到 videoQuota 或超過 24 小時）。muse-1 不生片。</p>'
+        : '<p class="muted">muse-1 不生片。</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>muse</th><th>近7天</th><th>剩餘</th><th>可再生成</th><th>最早恢復</th><th>今天</th><th>更新</th></tr></thead><tbody>' +
+          (vq.muses || []).map(m => '<tr><td>' + esc(m.muse) + '</td><td>' + V.fmtInt(m.count7d || 0) + ' 支' + (m.seconds7d == null ? '・秒數未知' : '共 ' + V.fmtInt(m.seconds7d) + ' 秒') + (m.unmeasured7d > 0 ? '・還有 ' + V.fmtInt(m.unmeasured7d) + ' 支沒量' : '') + '</td><td>' +
+            (m.remainingSeconds == null || m.remainingSource === 'unknown' ? '未知' : (m.remainingSource === 'official' ? '剩餘 ' : '推估 ') + V.fmtInt(m.remainingSeconds) + ' 秒') + '</td><td>' +
+            (m.remainingClips == null ? '未知' : V.fmtInt(m.remainingClips) + ' 支') + '</td><td>' + (m.recoverAt ? esc(new Date(Date.parse(m.recoverAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ')) : '未知') + '</td><td>' +
+            esc(m.today && m.today.result === 'delivered' ? '交 ' + (m.today.delivered || 0) + ' 支' : m.today && m.today.result === 'rejected' ? '被拒（' + (m.today.reason === 'budget_exhausted' ? '額度用完' : m.today.reason === 'scheduled_unavailable' ? '排程不能生片' : '其他') + '）' : m.today && m.today.result === 'called' ? '已叫生' : m.today && m.today.result === 'not_called' ? '未叫生' : '未知') + '</td><td>' +
+            esc(m.updatedAt ? new Date(Date.parse(m.updatedAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : '未知') + '</td></tr>').join('') + '</tbody></table></div>');
+      el.appendChild(vqEl);
       if (jump) el.prepend(jump.node);
       // 看板 #1151：每隻 muse 自己的社群排程，接在星圖下面（只有登入後的中樞有，共用的星圖不碰）
       const disposeSchedules = window.HubSchedules ? window.HubSchedules.mount(el, (key, n) => { if (jump) jump.count(key === 'relay' ? 3 : 4, n); }) : () => {};
