@@ -1,1 +1,0 @@
-{"version":2,"app":"bpmf","build":"6f1cc9137c9c6d63","base":"/AiHankApps/bpmf/b/6f1cc9137c9c6d63/","mode":"shared","audience":"production"}
