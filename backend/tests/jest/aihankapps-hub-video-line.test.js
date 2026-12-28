@@ -51,6 +51,7 @@ describe('video line snapshot (#1284)', () => {
         expect(got.deliveries[0]).toEqual(delivery({ title: '新片名' }));
         expect(got.videoQuota.muses[0]).toMatchObject({ muse: 'muse-13', remainingSource: 'estimated', today: { reason: 'budget_exhausted' } });
         expect(got.ingestedAt).toBe(EPOCH);
+        expect(got.generatedAt).toBe('2026-12-28T10:00:00.000Z');
     });
 
     test('a bad body is refused whole and the good snapshot stays', async () => {
@@ -80,7 +81,8 @@ describe('video line snapshot (#1284)', () => {
 
     test('before the first push there is simply nothing yet', async () => {
         const missing = async () => { throw Object.assign(new Error('relation "aihankapps_hub_ops_ingest" does not exist'), { code: '42P01' }); };
-        expect(await line.readLine(missing, ops.OPS_TABLE)).toBe(null);
-        await expect(line.readLine(async () => { throw new Error('connection lost'); }, ops.OPS_TABLE)).rejects.toThrow('connection lost');
+        expect(line.TABLE).toBe(ops.OPS_TABLE);
+        expect(await line.readLine(missing)).toBe(null);
+        await expect(line.readLine(async () => { throw new Error('connection lost'); })).rejects.toThrow('connection lost');
     });
 });

@@ -16,7 +16,7 @@
 const mailbox = require('./aihankapps-hub-mailbox');
 const commander = require('./aihankapps-hub-commander');
 
-const KIND = 'video-line';
+const KIND = 'video-line', TABLE = 'aihankapps_hub_ops_ingest'; // the table belongs to aihankapps-hub-ops.js
 const BODY_MAX = '768kb';
 const MAX_DELIVERIES = 2000;
 const STATUSES = ['waiting', 'scheduled', 'uploaded', 'dropped'];
@@ -89,14 +89,15 @@ function cleanVideoLine(body) {
 }
 
 // query: (sql, args) => rows holder, so the read-only connection of /hub/data can use it as well.
-async function readLine(query, table) {
+// → { generatedAt, deliveries, videoQuota, reconcile, at, ingestedAt } or null.
+async function readLine(query) {
     let row;
-    try { row = (await query(`SELECT payload, at FROM ${table} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [KIND])).rows[0]; }
+    try { row = (await query(`SELECT payload, at FROM ${TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [KIND])).rows[0]; }
     catch (error) {
         if (error.code === '42P01' || /relation "[^"]+" does not exist/.test(error.message)) return null; // nothing was ever pushed
         throw error;
     }
-    return row ? { ...row.payload, ingestedAt: new Date(row.at).getTime() } : null;
+    return row ? { generatedAt: new Date(row.payload.at).toISOString(), ...row.payload, ingestedAt: new Date(row.at).getTime() } : null;
 }
 
-module.exports = { KIND, BODY_MAX, cleanVideoLine, readLine };
+module.exports = { KIND, TABLE, BODY_MAX, cleanVideoLine, readLine };

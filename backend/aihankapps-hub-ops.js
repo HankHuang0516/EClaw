@@ -172,7 +172,7 @@ async function ingestLatest(pool, actor, kind, clean, body, { now = Date.now } =
 }
 async function latestVideoLine(pool) {
     await prepare(pool);
-    return videoLine.readLine((sql, args) => pool.query(sql, args), OPS_TABLE);
+    return videoLine.readLine((sql, args) => pool.query(sql, args));
 }
 async function museSchedules(pool) {
     await prepare(pool);
