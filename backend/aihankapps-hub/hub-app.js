@@ -1243,7 +1243,7 @@
     const app = D.BYKEY[a.app || (a.apps || [])[0]] || null, acked = isAcked(a);
     // 問題回饋的原文、排程的判斷、要 Hank 做的事（Hank 2026-11-13「讓我看到需要我怎麼幫忙」）
     const tr = a.triage, quote = a.quote && a.quote !== a.detail ? '<blockquote class="al-q">' + esc(a.quote) + '</blockquote>' : '';
-    const ask = a.ask ? '<p class="al-ask"><b>要你做的事</b>' + esc(a.ask) + '</p>' : '';
+    const ask = a.ask ? '<p class="al-ask' + (/^你不用/.test(a.ask) ? ' is-none' : '') + '"><b>' + (/^你不用/.test(a.ask) ? '不用你處理' : '要你做的事') + '</b>' + esc(a.ask) + '</p>' : '';
     // 警示直接掛圖（12/21 Hank #350）：縮圖，點開看原圖
     const imgs = (a.images || []).filter(i => i && /^\/api\/aihankapps\/hub\/alert-images\//.test(String(i.url || '')));
     const gallery = imgs.length ? '<div class="al-imgs" aria-label="警示附圖 ' + imgs.length + ' 張">' + imgs.map(i => '<a class="al-img" href="' + esc(i.url) + '" target="_blank" rel="noopener noreferrer" title="點開看原圖：' + esc(i.filename || '附圖') + '">' +

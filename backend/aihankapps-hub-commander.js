@@ -162,6 +162,8 @@ const HOUR_MS = 3600000;
 const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 12, sim: 6, museSend: 80,
     // 副指揮：每人 40；全部副指揮合計 60（Mac 一則一則送，一小時的量有限，總指揮的 80 另外算）
     deputySend: 40, deputySendAll: 60 };
+// 12/28 Hank #599: the whole Mac work order used to show twice, once under "what you need to do". It is not for him.
+const ESCALATE_ASK = '你不用做什麼。這是值班交給 Mac 處理的事，下面是工作內容，做完會自動結案。';
 const ESCALATE_ALERT_TEXT_MAX = 900; // the holder still writes at most 500; an appended alert carries several of them (a note keeps 1000)
 const UNCOUNTED_VERBS = new Set(['kids.deploy', 'muse.send']);
 const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadable, not evidence of eligibility
@@ -968,7 +970,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
         const handled = existing.state === 'done';
         if (hasMeta && !handled) {
             try {
-                await inbox.setNote(pool, { ref, state: 'human', title, note: detail, ask: detail, by: command.requested_by, standalone: true });
+                await inbox.setNote(pool, { ref, state: 'human', title, note: detail, ask: ESCALATE_ASK, by: command.requested_by, standalone: true });
             } catch (error) {
                 if (typeof error.code === 'string' && error.code.startsWith('NOTE_')) fail('COMMANDER_SHAPE');
                 throw error;
@@ -986,7 +988,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     }
     try {
         await inbox.setNote(pool, { ref, state: 'human', title,
-            note: detail, ask: detail, by: command.requested_by, standalone: true });
+            note: detail, ask: ESCALATE_ASK, by: command.requested_by, standalone: true });
     } catch (error) {
         if (typeof error.code === 'string' && error.code.startsWith('NOTE_')) fail('COMMANDER_SHAPE');
         throw error;

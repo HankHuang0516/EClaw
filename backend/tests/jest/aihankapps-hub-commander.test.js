@@ -546,6 +546,10 @@ describe('escalate alerts (v1.3)', () => {
             .send({ kind: 'commander-escalate', text: '需要 Claude 看', commandId }).expect(201);
         expect(res.body.alert.by).toBe('muse-5'); // from the command, not the request
         expect(pool.data.notes[0]).toMatchObject({ state: 'human', standalone: true, by_who: 'muse-5' });
+        // 12/28 Hank #599: the work order is for the Mac; under "what you need to do" he only reads that he need not act.
+        expect(pool.data.notes[0].note).toContain('需要 Claude 看');
+        expect(pool.data.notes[0].ask).toMatch(/^你不用做什麼/);
+        expect(pool.data.notes[0].ask).not.toContain('需要 Claude 看');
     });
 
     test('switch off: console escalate 423; hourly cap 12 then 429', async () => {
@@ -597,7 +601,7 @@ describe('escalate alerts (v1.3)', () => {
         expect(res.body.alert.text).not.toContain('/Users/hank/some/very/long/path');
         expect(res.body.alert.text).not.toContain('sk-livefake');
         expect(res.body.alert.text).not.toContain('abcdefghijklmnop');
-        expect(pool.data.notes[0].ask).toBe(res.body.alert.text);
+        expect(pool.data.notes[0].note).toBe(res.body.alert.text);
     });
 });
 

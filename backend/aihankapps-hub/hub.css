@@ -473,6 +473,8 @@ td.att em{font-variant-numeric:tabular-nums}
 @media (min-width:720px){.al-imgs{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.al-img img{height:150px}}
 .al-ask{margin-top:4px;font-size:13px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
 .al-ask b{display:block;font-size:11px;color:var(--crit-ink);letter-spacing:.02em}
+.al-ask.is-none b{color:var(--ok-ink)}
+.al-ask,.al-tr span{white-space:pre-line}
 .al-tr{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin-top:4px;font-size:12px;line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}
 .al-tr b{flex:none;font-size:11px;padding:1px 7px;border-radius:999px;background:var(--panel-2);color:var(--ink-2)}
 .al-tr span{min-width:0}
