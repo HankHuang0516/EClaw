@@ -116,7 +116,8 @@ async function collectRailway({ now = Date.now(), gql, projects = PROJECTS }) {
       const deployment = si.latestDeployment;
       const volume = volumes[si.serviceId];
       out.infra.push({ id: si.serviceId, name: si.serviceName.slice(0, 80), project: p.project, apps,
-        deploy: deployment ? { status: String(deployment.status || '').slice(0, 20), at: Date.parse(deployment.createdAt) || null } : null,
+        deploy: deployment ? { status: String(deployment.status || '').slice(0, 20), at: Date.parse(deployment.createdAt) || null,
+          ...(typeof deployment.note === 'string' && deployment.note ? { note: deployment.note.slice(0, 600) } : {}) } : null,
         volume: volume && volume.sizeMb > 0 ? { usedMb: round(volume.usedMb, 1), sizeMb: round(volume.sizeMb, 1) } : null, hourly, daily });
       if (apps[0]) {
         const a = perApp[apps[0]] || (perApp[apps[0]] = { netInMb: new Array(DAYS).fill(null), netOutMb: new Array(DAYS).fill(null) });

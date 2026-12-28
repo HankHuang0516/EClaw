@@ -782,7 +782,7 @@
       '<p class="hint">' + ico('info') + '<span>近 30 天那一排每一格是一天，灰色是那天還沒有檢查紀錄。可用率從開始檢查那天算起，不是從服務上線那天。</span></p>' : '<p class="empty">還沒有服務檢查的紀錄；伺服器啟動後一分鐘內會有第一筆。</p>') + '</section>';
   }
   // ---- 後台資源（Railway）：每個服務的上傳／下載、CPU、記憶體、空間、部署 ----------------
-  const DEPLOY = { SUCCESS: ['ok', '運作中'], SLEEPING: ['info', '休眠中'], FAILED: ['crit', '部署失敗'], CRASHED: ['crit', '當掉了'], REMOVED: ['info', '已移除'] };
+  const DEPLOY = { SUCCESS: ['ok', '運作中'], SLEEPING: ['info', '休眠中'], FAILED: ['crit', '部署失敗'], CRASHED: ['crit', '當掉了'], EXITED: ['crit', '停了'], MISSING: ['crit', '不見了'], REMOVED: ['info', '已移除'] };
   const infraSum = arr => (arr || []).reduce((t, v) => t + (v || 0), 0);
   const lastOf = arr => { for (let i = (arr || []).length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
   function infraRowsHtml(rows) {

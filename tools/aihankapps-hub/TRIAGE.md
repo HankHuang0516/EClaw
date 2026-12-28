@@ -126,12 +126,12 @@ Hank 在中樞每則警示上可以按「確認」，旁邊可以寫一段**對�
 **後台服務（`svc-down-*`）**：
 
 - `since` 距今不到 30 分鐘 → `auto`。
-- 超過 30 分鐘 → `human`：「<服務> 從 <時間> 起沒有回應，請到 Railway 看部署與日誌。」
+- 超過 30 分鐘 → `human`：「<服務> 從 <時間> 起沒有回應，請把這則 ID 貼給 Claude 查那段時間的紀錄。」
 - `svc-down-timehut-public` 是拾光的新網址（網站和新版 App 用的，先經過 Cloudflare 才到伺服器）；`svc-down-timehut` 是同一台伺服器自己的網址。超過 30 分鐘時先看兩則是不是都在：
   - 兩則都在 → 伺服器本身的問題，照上一條寫 `svc-down-timehut`；`svc-down-timehut-public` 寫 `auto`：「和 svc-down-timehut 同一件事，伺服器恢復後會一起解除。」
   - 只有 `svc-down-timehut-public` → 伺服器沒事，問題在新網址到伺服器之間（DNS、Cloudflare 或憑證）。寫 `human`，`--ask`：「拾光新網址從 <時間> 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。請把這則 ID 貼給 Claude。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。」不要寫「請到 Railway 看部署與日誌」。
 
-**部署失敗（`deploy-*`）** → `human`，寫出服務名稱與狀態。
+**服務沒有在跑（`deploy-*`）** → `human`，寫出服務名稱、狀態，和警示內容裡的原因（誰、結束碼、最後幾行、影響哪個站）。沒有結束碼就寫「不見了，原因不明」，不要寫當掉。
 
 **空間（`space-*`）**：
 
