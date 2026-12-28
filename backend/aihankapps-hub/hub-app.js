@@ -696,6 +696,21 @@
       '</td><td>' + esc(x.producer || '未記錄') + '</td><td>' + esc(x.producedDate ? x.producedDate.slice(5).replace('-', '/') : '未記錄') +
       '</td><td class="num">' + vvDelta(x.weekDelta) + '</td></tr>').join('');
     const other = (!S.vvDay && v.weekDetailOther) ? '<tr><td class="vv-code">—</td><td class="vv-title">新進表內／缺統計差額（對帳）</td><td>—</td><td>—</td><td class="num">' + vvDelta(v.weekDetailOther) + '</td></tr>' : '';
+    // #1284 B/C/E: #990 交片、輪替表、未上架清單 (pipeline 由後端算, 這裡只顯示)
+    const p = v.pipeline || null;
+    const pipelineHtml = p ? '<h4>每日生產線（看板 #990）今日交片 ' + V.fmtInt(p.deliveredToday) + ' 支・近 7 天交片 ' +
+      V.fmtInt(p.deliveredWeek) + ' 支・今日有交 ' + V.fmtInt(p.rosterDeliveredToday) + '/' + V.fmtInt(p.rosterTotal) +
+      ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）・對帳差異 ' + V.fmtInt(p.reconcileDiff) + ' 支</h4>' +
+      '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>產出者</th><th>最近交片日</th><th class="num">今日交片</th><th>狀態</th></tr></thead><tbody>' +
+      p.roster.map(r => '<tr><td>' + esc(r.producer) + '</td><td>' + esc(r.lastDeliveredDate ? r.lastDeliveredDate.slice(5).replace('-', '/') : '未記錄') +
+        '</td><td class="num">' + V.fmtInt(r.todayCount) + '</td><td>' + (r.todayCount > 0 ? '今日已交' : '今日未交（額度/被叫狀態不在中樞，不假造）') + '</td></tr>').join('') +
+      '</tbody></table></div>' +
+      '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploaded.length) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>' +
+      '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>檔案</th><th>產出者</th><th>交片日</th><th>狀態</th></tr></thead><tbody>' +
+      (p.unuploaded.slice(-50).map(d => '<tr><td class="vv-title">' + (d.url ? '<a href="' + esc(d.url) + '">' + esc(d.filename) + '</a>' : esc(d.filename)) +
+        '</td><td>' + esc(d.producer || '未記錄') + '</td><td>' + esc(d.producedDate.slice(5).replace('-', '/')) + '</td><td>' +
+        (d.ageDays > 3 ? '待上超過 3 天，請統籌排入或寫明淘汰' : '待上') + '</td></tr>').join('') ||
+        '<tr><td colspan="4" class="muted">沒有待上交片。</td></tr>') + '</tbody></table></div>' : '';
     const range = v.daily.length ? v.daily[0].date.slice(5).replace('-', '/') + '–' + v.daily[v.daily.length - 1].date.slice(5).replace('-', '/') : '';
     return '<div class="vv-week-panel" id="vv-week-panel">' +
       '<h4>近 7 天新增明細（' + range + '）合計 ' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</h4>' +
@@ -706,6 +721,7 @@
       (S.vvDay ? '<span class="muted">只看 ' + S.vvDay.slice(5).replace('-', '/') + ' 交片</span>' : '') + '</div>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl vv-week-tbl"><thead><tr><th>編號</th><th>影片</th><th>產出者</th><th>交片日</th><th class="num">近7天新增</th></tr></thead><tbody>' +
       (detailRows || '<tr><td colspan="5" class="muted">這天沒有交片紀錄的影片新增觀看。</td></tr>') + other + '</tbody></table></div>' +
+      pipelineHtml +
       (v.producerUnrecorded > 0 ? '<p class="vv-missing">產出者／交片日未記錄 ' + V.fmtInt(v.producerUnrecorded) + ' 支：交片紀錄查不到才寫未記錄，未計入產出趨勢；新片交片時自動帶入。</p>' : '') +
       '</div>';
   }

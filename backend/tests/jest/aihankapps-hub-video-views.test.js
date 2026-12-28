@@ -224,3 +224,29 @@ describe('#1282 近7天明細／產出者／趨勢雙數', () => {
         expect(prod[0][1]).toEqual(['B-07', 'muse-3', '2026-12-20']);
     });
 });
+
+describe('#1284 pipeline + dm-wait', () => {
+    const inbox = require('../../aihankapps-hub-inbox');
+    test('deliveries count as produced, roster/coverage/unuploaded computed', () => {
+        const at = Date.UTC(2026, 11, 28, 4, 0); // Taipei 12/28 12:00
+        const out = vv.buildVideoViews({ rows: [], meta: [], producers: [], today: '2026-12-28', generatedAt: at,
+            deliveries: [
+                { id: 1, filename: '20261228-muse-6-1.mp4', uploadedBy: 'muse-6', createdAt: at, url: '/x/1' },
+                { id: 2, filename: '20261228-muse-6-2.mp4', uploadedBy: 'muse-6', createdAt: at, url: '/x/2' },
+                { id: 3, filename: 'old.mp4', uploadedBy: 'muse-7', createdAt: Date.UTC(2026, 11, 20, 4, 0), url: '/x/3' },
+            ] });
+        expect(out.daily[out.daily.length - 1].producedCount).toBe(2);
+        expect(out.pipeline.deliveredToday).toBe(2);
+        expect(out.pipeline.roster).toHaveLength(39);
+        expect(out.pipeline.rosterDeliveredToday).toBe(1);
+        expect(out.pipeline.unuploadedOverdue).toBe(1);
+        expect(out.pipeline.reconcileDiff).toBe(0);
+    });
+    test('dm-wait alert without fields is refused; replied auto-closes', () => {
+        const base = { ref: 'human-dm-wait-1228-1633-threads-a', state: 'human', title: 'x', ask: 'y', note: 'z', by: 'muse-1' };
+        expect(() => inbox.validateNote(base)).toThrow(/NOTE_DM_WAIT_FIELDS/);
+        const full = { ...base, ask: '代號：乙 平台：Threads 原句：真的好花時間 連結：https://example.com/p 看板 #950 event 35173 狀態：等回' };
+        expect(inbox.validateNote(full).state).toBe('human');
+        expect(inbox.validateNote({ ...full, ask: full.ask.replace('等回', '已回 16:45') }).state).toBe('done');
+    });
+});

@@ -245,6 +245,23 @@ function validateNote(input, appIds) {
     if (!note) fail('NOTE_TEXT');
     if (input.state === 'human' && !ask) fail('NOTE_ASK_REQUIRED');
     if ([note, ask, title].some(sensitive)) fail('NOTE_SENSITIVE');
+    // #1284 (Hank #599): dm-wait 警示沒寫誰/原句/連結/卡號, Hank 找不到解釋。
+    // 這類警示寫入時強制六欄位 (代號/平台/原句/連結/看板卡號與 event/狀態),
+    // 寫不出就不發; 狀態已回/謝謝收尾自動結案 (done), 不留著嚇人。
+    let state = input.state;
+    if (/^human-dm-wait-/.test(input.ref)) {
+        const text = [title, ask, note].filter(Boolean).join('\n');
+        const need = [['代號', /代號\s*[:：]\s*\S+/], ['平台', /平台\s*[:：]\s*\S+/],
+            ['原句', /原句\s*[:：]\s*\S+/], ['連結', /連結\s*[:：]\s*https?:\/\/\S+/],
+            ['看板卡號與event', /看板\s*#\d+[^\n]*event\s*\d+/i], ['狀態', /狀態\s*[:：]\s*\S+/]];
+        const missing = need.filter(([, re]) => !re.test(text)).map(([k]) => k);
+        if (missing.length && state !== 'done') {
+            throw Object.assign(new Error('NOTE_DM_WAIT_FIELDS: 缺 ' + missing.join('、')
+                + '。dm-wait 警示必含 代號：/平台：/原句：/連結：https://…/看板 #卡號 event 編號/狀態：等回或已回幾點'),
+                { code: 'NOTE_DM_WAIT_FIELDS', missing });
+        }
+        if (/狀態\s*[:：]\s*(已回|已結案|謝謝收尾|不用再回)/.test(text)) state = 'done';
+    }
     const standalone = input.standalone === true || input.ref.startsWith('human-');
     if (standalone && !SLUG.test(input.ref.slice('human-'.length))) fail('NOTE_REF');
     if (standalone && input.state !== 'done' && !title) fail('NOTE_TITLE_REQUIRED');
@@ -253,7 +270,7 @@ function validateNote(input, appIds) {
         if (typeof input.app !== 'string' || (appIds && !appIds.has(input.app))) fail('NOTE_APP');
         app = input.app;
     }
-    return { ref: input.ref, state: input.state, note, ask: ask || null, title: title || null, app, by, standalone };
+    return { ref: input.ref, state, note, ask: ask || null, title: title || null, app, by, standalone };
 }
 
 async function setNote(pool, input, { appIds } = {}) {

@@ -442,6 +442,7 @@
     // Hank 2026-12-14「照建議改」：Mac 判沒通過的不用再看，一天超過 3 張才提醒，因為可能是 Mac 判錯
     ['浪浪地圖 Mac 可能判錯', '浪浪地圖', '前 24 小時 Mac 判斷是色情、沒通過的照片超過 3 張；3 張以下不提醒', 'warn'],
     // Hank 2026-12-23「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」：少畫的 Muse 不能只寫在 Mac 的收集紀錄裡
+    ['每日影片生產線異常', '兒童爆款影片（看板 #990 交片／上傳）', '台北 19:30 後今日交片低於 10 支、21:30 後今日上線 0 支、總覽與 #990 對帳差異不為 0、或交片待上超過 3 天，任一發生自動警示給值班與 Mac，不等 Hank 發現', 'warn'],
     ['Agent 動態少畫了 Muse', 'Agent 動態（中樞與公開頁）', '收集工具這次有 Muse 沒送上來（超過中樞一份快照能收的 agent 數上限）；快照上限本來就跟著 agent 數量增加，正常不會發生', 'warn'],
   ];
   const COLLECTORS = { rebound: ['REBOUND 遊戲伺服器', 'REBOUND'], summit: ['活字戰紀伺服器', '雙城烽火、巔峰之戰'], wishlist: ['Wishlist.ai 後台', 'Wishlist.ai'],
@@ -777,6 +778,30 @@
             basis: { user: ref, reason: code, kind, count: f[1], failed: l.failedTotal, received: l.received, processedBefore: l.processed, lastReceivedAt: l.lastReceivedAt, readAt: thAsOf, reasons: l.reasons } });
       });
     });
+    // #1284 D (Hank #599): 每日影片自動檢查, 不等 Hank 發現。用 hubAsOf 的台北時刻。
+    {
+      const p = D.videoViews && D.videoViews.pipeline;
+      if (p) {
+        const tp = new Date(hubAsOf + TZ), mins = tp.getUTCHours() * 60 + tp.getUTCMinutes();
+        const rule = '每日影片生產線異常';
+        if (mins >= 19 * 60 + 30 && p.deliveredToday < 10) add('video-deliver-low', 'warn',
+          '每日影片：今日交片只有 ' + p.deliveredToday + ' 支（19:30 門檻 10 支）',
+          '看板 #990 今日交片 ' + p.deliveredToday + ' 支、今日有交的 muse ' + p.rosterDeliveredToday + '/' + p.rosterTotal + '。值班照輪替表叫滿有額度者，被拒換下一隻。',
+          { rule, go: 'overview', source: '看板 #990 交片附件', basis: { deliveredToday: p.deliveredToday, rosterDeliveredToday: p.rosterDeliveredToday } });
+        if (mins >= 21 * 60 + 30 && p.uploadedToday === 0) add('video-upload-zero', 'warn',
+          '每日影片：今日上線 0 支（21:30 後）',
+          '今日交片 ' + p.deliveredToday + ' 支但上線差為 0，統籌確認上傳是否卡住。',
+          { rule, go: 'overview', source: '逐日統計 uploaded_count 差', basis: { uploadedToday: 0, deliveredToday: p.deliveredToday } });
+        if (p.reconcileDiff !== 0) add('video-reconcile-diff', 'crit',
+          '每日影片：總覽與 #990 對帳差異 ' + p.reconcileDiff + ' 支',
+          '總覽產出數與 #990 交片附件逐日對不起來，值班與 Mac 查資料接線。',
+          { rule, go: 'overview', source: '總覽產出數 vs #990 附件', basis: { reconcileDiff: p.reconcileDiff } });
+        if (p.unuploadedOverdue > 0) add('video-unuploaded-overdue', 'warn',
+          '每日影片：交片待上超過 3 天共 ' + p.unuploadedOverdue + ' 支',
+          '待上清單在總覽影片卡；統籌排入上傳或寫明淘汰原因。',
+          { rule, go: 'overview', source: '#990 交片未上架清單', basis: { unuploadedOverdue: p.unuploadedOverdue } });
+      }
+    }
     applyInbox(out);
     // 警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖；連到急件 note 的待裁決警示也帶那則 note 的圖
     const images = (D.inbox && D.inbox.alertImages) || {};
