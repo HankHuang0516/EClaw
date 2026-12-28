@@ -2591,6 +2591,50 @@ describe('#103 COMMANDER_SHAPE detail', () => {
     });
 });
 
+describe('指令格式錯：一次講清楚允許的欄位和完整範例（12/28 急件 6578）', () => {
+    const shapeOf = (verb, args) => {
+        try { commander.validateCommand({ verb, args }); } catch (error) { return error; }
+        return null;
+    };
+    test('escalate 多帶 card、review.add 少欄位：回應直接列必填、選填和範例，而且沒有送出', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const extra = await sendCmd(client, 'muse-5', 'escalate', { text: 'hi', card: 9 }).expect(400);
+        expect(extra.body.error).toBe('COMMANDER_SHAPE');
+        expect(extra.body.detail).toMatchObject({ reason: 'extra_fields', extraFields: ['card'], allowedFields: ['text'],
+            format: { verb: 'escalate', requiredFields: ['text'], optionalFields: [], example: { verb: 'escalate' } } });
+        expect(extra.body.detail.format.hint).toContain('沒有送出');
+        const row = await sendCmd(client, 'muse-5', 'review.add', { symptom: 'x' }).expect(400);
+        expect(row.body.detail).toMatchObject({ field: 'cause', reason: 'missing_field',
+            format: { requiredFields: ['symptom', 'cause', 'fix', 'check'], optionalFields: ['status', 'card'] } });
+        const list = await client.get(API + '/commands?mine=1').set(auth('muse-5')).expect(200);
+        expect(list.body.commands).toHaveLength(0);
+    });
+    test('每個指令都有說明；範例照抄就過得了檢查，必填少一格就被擋', () => {
+        for (const verb of Object.keys(commander.VERBS)) {
+            const { format } = shapeOf(verb, { bogus: 1 }).detail;
+            expect(format.example.verb).toBe(verb);
+            const { args } = commander.validateCommand(format.example);
+            for (const field of format.requiredFields) {
+                const { [field]: _gone, ...rest } = format.example.args;
+                expect(shapeOf(verb, rest).code).toBe('COMMANDER_SHAPE');
+            }
+            const allowed = shapeOf(verb, { ...format.example.args, bogus: 1 }).detail.allowedFields;
+            expect([...format.requiredFields, ...format.optionalFields].sort()).toEqual([...allowed].sort());
+            expect(args).toBeTruthy();
+        }
+    });
+    test('範例是編的：沒有真的卡號、網址、附件；回應不把送來的內容抄回去', () => {
+        for (const verb of Object.keys(commander.VERBS)) {
+            const error = shapeOf(verb, { bogus: '送來的私人內容' });
+            expect(JSON.stringify(error.detail)).not.toContain('送來的私人內容');
+            const shown = JSON.stringify(error.detail.format.example);
+            expect(shown).not.toMatch(/#\d{2,}|attachments|@|"card":(?!1[,}])|https?:\/\/(?!example\.com)/);
+        }
+    });
+});
+
 describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => {
     const fs = require('fs');
     const path = require('path');
