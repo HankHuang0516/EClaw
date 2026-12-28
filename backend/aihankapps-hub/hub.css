@@ -885,6 +885,7 @@ th[data-tip]{cursor:help}
 .tbl.vv-roster th,.tbl.vv-roster td{white-space:normal;vertical-align:top;line-height:1.5}
 .tbl.vv-roster:not(.is-up) td:first-child,.tbl.vv-roster td:last-child:not(.is-long),.tbl.vv-roster.is-up td:nth-child(2),.tbl.vv-roster.is-up th{white-space:nowrap}
 .tbl.vv-roster.is-up td:first-child{overflow-wrap:anywhere}
+.tbl.vv-roster:not(.is-up) td:nth-child(2){min-width:64px}
 @media (max-width:719px){.tbl.vv-roster{font-size:13px}.tbl.vv-roster th,.tbl.vv-roster td{padding:8px 4px}.tbl.vv-roster.is-up td:last-child{white-space:normal;min-width:34px}}
 .vv-chip[aria-pressed="true"]{background:var(--ink);color:var(--panel);font-weight:700}
 .vv-trend-v.is-two{font-size:11px;line-height:1.35}
