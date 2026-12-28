@@ -16,6 +16,7 @@ jobs:
   postgres:
     name: Muse coop PostgreSQL
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17

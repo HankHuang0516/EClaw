@@ -54,6 +54,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build-macos:
     runs-on: macos-14
+    timeout-minutes: 30
     # Job-level env so signing steps can gate on secret presence (secrets are
     # not readable in `if:` directly; a job-level env from a secret is).
     env:
@@ -150,6 +151,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 50
     # Job-level env so signing steps can gate on secret presence.
     env:
       WINDOWS_CERT_THUMBPRINT: ${{ secrets.WINDOWS_CERT_THUMBPRINT }}
@@ -243,6 +245,7 @@ jobs:
   verify:
     needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name != 'pull_request'
     steps:
       - name: Download all artifacts

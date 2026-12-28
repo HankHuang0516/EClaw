@@ -25,6 +25,7 @@ jobs:
   ios-i18n:
     name: i18n key consistency
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         id: checkout
