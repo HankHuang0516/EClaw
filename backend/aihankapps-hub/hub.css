@@ -876,6 +876,7 @@ th[data-tip]{cursor:help}
 .vv-trend-day.is-sel .vv-trend-track{outline:3px solid #f59e0b;outline-offset:2px;border-radius:6px}
 .vv-trend-d{display:block;margin-top:8px;font-size:12px;color:var(--ink-3)}
 .vv-trend-day.is-sel .vv-trend-d{font-weight:700;color:var(--ink)}
+.vv-no-new{display:block;width:100%;min-height:56px;margin:0 0 10px;padding:10px 14px;border:1px solid #f59e0b;border-radius:10px;background:rgba(245,158,11,.12);color:inherit;font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer}
 .vv-week-filter{display:flex;align-items:center;gap:10px;margin:10px 0 4px;flex-wrap:wrap}
 .vv-chip{min-height:56px;padding:0 16px}
 .vv-week-tbl th:nth-child(3),.vv-week-tbl td:nth-child(3){width:84px;white-space:nowrap}
@@ -884,7 +885,15 @@ th[data-tip]{cursor:help}
 @media (max-width:560px){
   .vv-trend{gap:4px}
   .vv-trend-track{height:64px}
-  .vv-week-tbl th:nth-child(3),.vv-week-tbl td:nth-child(3){width:64px}
-  .vv-week-tbl th:nth-child(4),.vv-week-tbl td:nth-child(4){width:52px}
-  .vv-week-tbl th:nth-child(5),.vv-week-tbl td:nth-child(5){width:64px}
+  /* #1282 退回修 2：手機明細改卡片式列，影片標題整行橫讀不直排 */
+  .vv-week-tbl thead{display:none}
+  .vv-week-tbl,.vv-week-tbl tbody,.vv-week-tbl tr{display:block}
+  .vv-week-tbl tr{padding:8px 2px;border-bottom:1px solid var(--line)}
+  .vv-week-tbl td{display:block;width:auto;border:0;padding:2px 4px}
+  .vv-week-tbl td.vv-code{display:inline-block;padding-right:8px}
+  .vv-week-tbl td.vv-title{display:block;font-size:15px;line-height:1.45}
+  .vv-week-tbl td:nth-child(3),.vv-week-tbl td:nth-child(4),.vv-week-tbl td:nth-child(5){display:inline-block;width:auto;white-space:nowrap;margin-right:14px;font-size:13px}
+  .vv-week-tbl td:nth-child(3)::before{content:'產出者 ';color:var(--ink-3)}
+  .vv-week-tbl td:nth-child(4)::before{content:'交片日 ';color:var(--ink-3)}
+  .vv-week-tbl td:nth-child(5)::before{content:'近7天新增 ';color:var(--ink-3)}
 }

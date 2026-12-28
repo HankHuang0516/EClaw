@@ -681,6 +681,15 @@
         (d.uploadedDelta == null ? '' : '<i class="vv-trend-uploaded" style="height:' + uh + '%"></i>') + '</span>' +
         '<span class="vv-trend-d">' + d.date.slice(5).replace('-', '/') + '</span></button>';
     }).join('');
+    // #1282 退回修 1：近 7 天產出全 0 時，圖上方講清楚沒有新交片，
+    // 最近交片日與支數由明細資料算出（不寫死）；點它篩到那天明細。
+    const weekProduced = v.daily.reduce((t, d) => t + (d.producedCount || 0), 0);
+    const producedDates = detail.map(x => x.producedDate).filter(Boolean).sort();
+    const lastProducedDate = producedDates.length ? producedDates[producedDates.length - 1] : null;
+    const lastProducedCount = lastProducedDate ? detail.filter(x => x.producedDate === lastProducedDate).length : 0;
+    const noNewNote = (!weekProduced && lastProducedDate)
+      ? '<button type="button" class="vv-no-new" data-act="vv-day" data-v="' + lastProducedDate + '" aria-pressed="' + (S.vvDay === lastProducedDate) + '">近 7 天沒有新交片，最近一次交片 ' +
+        lastProducedDate.slice(5).replace('-', '/') + '（' + V.fmtInt(lastProducedCount) + ' 支）▸ 點看那天明細</button>' : '';
     const shownDetail = S.vvDay ? detail.filter(x => x.producedDate === S.vvDay) : detail;
     const detailRows = shownDetail.map(x => '<tr><td class="vv-code">' + esc(x.code) + '</td><td class="vv-title">' +
       (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title || x.code) + '</a>' : esc(x.title || x.code)) +
@@ -690,6 +699,7 @@
     const range = v.daily.length ? v.daily[0].date.slice(5).replace('-', '/') + '–' + v.daily[v.daily.length - 1].date.slice(5).replace('-', '/') : '';
     return '<div class="vv-week-panel" id="vv-week-panel">' +
       '<h4>近 7 天新增明細（' + range + '）合計 ' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</h4>' +
+      noNewNote +
       '<p class="vv-trend-legend"><span class="vv-produced">■ 產出（依交片日）</span>　<span class="vv-uploaded">■ 上線（依上線日）</span>　點某一天只看那天交片的明細</p>' +
       '<div class="vv-trend" role="group" aria-label="近 7 天產出與上線趨勢圖">' + trend + '</div>' +
       '<div class="vv-week-filter"><button type="button" class="btn-ghost vv-chip" data-act="vv-day" data-v="" aria-pressed="' + (!S.vvDay) + '">全部日期</button>' +

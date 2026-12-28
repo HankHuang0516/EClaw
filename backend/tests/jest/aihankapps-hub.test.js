@@ -1247,6 +1247,20 @@ describe('admin hub: the page reads the answer correctly', () => {
             const view = app.slice(app.indexOf('function viewAlerts(el) {'), app.indexOf('// ---- 資料來源'));
             expect(view).not.toMatch(/S\.alertFilter = [^=]/);
         });
+        test('#1282 week panel says when nothing was produced this week and keeps titles readable on phones', () => {
+            const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
+            const css = fs.readFileSync(path.join(pageDir, 'hub.css'), 'utf8');
+            // 近 7 天產出全 0：圖上方一句話講清楚，最近交片日/支數由明細算出不寫死，點它篩到那天
+            expect(app).toContain('近 7 天沒有新交片，最近一次交片 ');
+            expect(app).toContain("const weekProduced = v.daily.reduce((t, d) => t + (d.producedCount || 0), 0);");
+            expect(app).toContain('(!weekProduced && lastProducedDate)');
+            expect(app).toContain('class="vv-no-new" data-act="vv-day" data-v="');
+            expect(app).not.toContain('最近一次交片 12/21');
+            // 手機明細卡片式列：標題整行、表頭隱藏、欄位加標籤，不再 42px 直排
+            expect(css).toContain('.vv-week-tbl thead{display:none}');
+            expect(css).toContain('.vv-week-tbl td.vv-title{display:block');
+            expect(css).toContain(".vv-week-tbl td:nth-child(3)::before{content:'產出者 '");
+        });
         test('#70 shared page stop() on 401/403 clears drafts (identity lost, not general actions)', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
             const body = app.slice(app.indexOf('function stop(error) {'), app.indexOf('const isTyping'));
