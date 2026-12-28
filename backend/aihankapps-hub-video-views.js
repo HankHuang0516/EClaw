@@ -304,7 +304,7 @@ async function readRows(query, since) {
         producers = (await query(
             `SELECT code, producer, produced_date::text AS "producedDate" FROM ${PRODUCER_TABLE}`)).rows;
     } catch (error) {
-        if (!/relation "aihankapps_hub_video_producers" does not exist/.test(error.message)) throw error;
+        if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
         producers = PRODUCER_SEED;
     }
     return { rows, meta, producers };
