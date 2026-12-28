@@ -113,6 +113,21 @@ describe('buildVideoViews (#712)', () => {
 });
 
 describe('writeDay/readRows with a fake pool (#712)', () => {
+    // 12/28 19:47 正式站：產出者表還沒建，錯誤接住了但交易已作廢，整個影片區塊讀不到。替身照 Postgres 的規矩：出錯後只認退回。
+    test('one missing table does not abort the rest of the transaction', async () => {
+        for (const absent of ['aihankapps_hub_video_producers', 'aihankapps_hub_video_views', 'aihankapps_hub_ops_ingest', 'aihankapps_hub_task_attachments']) {
+            let aborted = false;
+            const tx = async sql => {
+                if (/^ROLLBACK TO SAVEPOINT/.test(sql)) { aborted = false; return { rows: [] }; }
+                if (aborted) throw new Error('current transaction is aborted, commands ignored until end of transaction block');
+                if (new RegExp('FROM ' + absent + '\\b').test(sql)) { aborted = true; throw Object.assign(new Error(`relation "${absent}" does not exist`), { code: '42P01' }); }
+                return { rows: [] };
+            };
+            await expect(vv.readRows(tx, '2026-12-08')).resolves.toMatchObject({ rows: [], meta: [] });
+            expect(aborted).toBe(false);
+        }
+    });
+
     test('writes each video plus meta; readRows tolerates missing table', async () => {
         const calls = [];
         const pool = { query: async (sql, values) => { calls.push([sql, values]); return { rows: [] }; } };
@@ -120,7 +135,7 @@ describe('writeDay/readRows with a fake pool (#712)', () => {
         expect(result).toEqual({ date: '2026-12-21', videos: 2 });
         expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views \(/.test(sql))).toHaveLength(2);
         expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views_meta/.test(sql))).toHaveLength(1);
-        const missing = async () => { throw new Error('relation "aihankapps_hub_video_views" does not exist'); };
+        const missing = async sql => { if (/SAVEPOINT/.test(sql)) return { rows: [] }; throw new Error('relation "aihankapps_hub_video_views" does not exist'); };
         await expect(vv.readRows(missing, '2026-12-08')).resolves.toMatchObject({ rows: [], meta: [] });
     });
 });
