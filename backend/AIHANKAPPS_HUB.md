@@ -549,6 +549,21 @@ Hank 2026-12-24：「把 value 放到我的 Railway 後台存成 key 然後測�
 - 防護：`AIHANKAPPS_HUB_SECRETS_DISABLED=1` 整條關掉（`503 SECRETS_DISABLED`）；每個身分每分鐘 30 次（`429 SECRETS_RATE`）；回應一律 `Cache-Control: no-store`；每次讀取留一行日誌（身分、方法、名稱、狀態碼、時間），不記值。
 - 讀到的值不要貼進對話、看板、信箱或日誌。
 
+## 副指揮試行（2026-12-28）
+
+值班總指揮（席位現任）之外，最多 3 位副指揮可以一起派工、催、驗收；合併、部署、給 Mac 的急件、發警示、換值班、改規則仍只有總指揮。名單有到期時間，看伺服器時間；清空或到期就立刻回到只有一位，不用部署。名單讀不到也當作沒開。程式：`aihankapps-hub-deputy.js`（名單、鎖、紀錄）、`aihankapps-hub-desk-checks.js`（程式確認）、`aihankapps-hub-desk-review.js`（時間線、數字）。
+
+- `POST /seat/deputies`（Mac 總指揮、網站管理者）：`{ muses, until, note }`；`muses: []` 清空。要讀過目前手冊、不能是現任或停用的人、最長 14 天。`GET /seat/deputies` 看現在的名單。
+- 副指揮能做：`POST /tasks`、`PATCH /tasks/:id`（改派）、對等驗收的卡 `transition` 到 `accepted`／`reopened`／`coding`／`claimed`／`verifying`、`POST /commands` 的 `muse.send`。自己做過或核對過的卡不行。每個動作都要一句理由（開卡、改派用 `reason`，驗收、退回用 `note`，傳話用 `reason`），沒寫回 `400 DESK_REASON`；總指揮沒寫照過，記成「沒寫理由」。
+- `muse.send` 可以多帶 `card`、`reason`、`seenEvent`、`basis`（跟 `verb` 同一層，不放進 `args`）。副指揮一定要有卡號（`card`，或內容寫「看板 #N」）。上限：副指揮每人一小時 40 則、合計 60 則，不佔總指揮的 80 則。
+- 一張卡同時只有一位：第一個動作自動佔住，別人回 `409 DESK_BUSY`（`detail` 寫誰、到幾點）。10 分鐘沒動作自動放開。Mac 總指揮和管理者不受限制，但一樣留紀錄。
+- 看的是舊的就不執行：讀過卡之後別人又加了紀錄，回 `409 DESK_STALE`，`detail.newEvents` 是新的紀錄。也可以自己帶 `seenEvent`。
+- 驗收前程式先確認：有證據、需要的截圖在、附件連結在、我們自己網站的連結打得開、有合併紀錄；合併版本是人填的就直接問 GitHub 合併了沒、檢查綠不綠。沒過回 `409 DESK_CHECKS`；查不到的副指揮不能驗，總指揮可以。真的不用合併就在理由或證據寫「免合併：原因」。
+- `POST /desk/next`：拿一張等最久、沒人在處理的卡（附前一位的決定和程式確認結果）；`POST /desk/cards/:id/pass { choice: "skip"|"help", reason }` 跳過或幫忙補一部分；`/take` 續 10 分鐘；`/release` 放開；`GET /desk/queue` 看還有哪些。每週用量剩 20% 以下不再拿到新的。
+- `GET /desk/cards/:id/timeline`：這張卡從頭到尾誰做了什麼、看到什麼、依據什麼、下一步是誰，並標出可疑的步驟。`GET /desk/stats?from=&to=` 算等驗收、卡住、重複、互相矛盾。`GET /desk/daily?day=&baseFrom=&baseTo=` 跟試行前比，碰到停止條件回 `suggestStop: true`。
+- 抽查：`GET /desk/audits`（總指揮每天 10 張副指揮驗過的卡）、`POST /desk/cards/:id/audit { passed, reason }`。
+- 每個動作（含被擋的、鎖到期）都在 `aihankapps_hub_commander_desk_actions` 自動留一筆，只能新增。
+
 ## 公開版 Agent 動態（2026-12-15；2026-12-18 看板 #197 更正 #131）
 
 Hank：「把APP作品集內的dot專案進度移除 然後把Agent動態移到APP作品集的層級並公開展示，不洩漏任何私密信息」「公開版 Agent 動態上，平台名稱要照實寫，反正對方不知道我的MUSE帳號」。

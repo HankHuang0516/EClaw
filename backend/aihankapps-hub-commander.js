@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const mailbox = require('./aihankapps-hub-mailbox');
 const inbox = require('./aihankapps-hub-inbox');
+const deputy = require('./aihankapps-hub-deputy');
 
 const SEAT_TABLE = 'aihankapps_hub_commander_seat';
 const COMMAND_TABLE = 'aihankapps_hub_commands';
@@ -101,6 +102,8 @@ const SCHEMA = [
         END IF;
     END $$`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commands_created ON ${COMMAND_TABLE} (created_at DESC)`,
+    // 副指揮試行 (2026-12-28): 'deputy' on what a deputy sent, so their messages never use up the seat's own hourly allowance.
+    `ALTER TABLE ${COMMAND_TABLE} ADD COLUMN IF NOT EXISTS sender_role TEXT`,
     `CREATE TABLE IF NOT EXISTS ${REVIEW_TABLE} (
         id BIGSERIAL PRIMARY KEY, repo TEXT NOT NULL, pr INT NOT NULL, head TEXT NOT NULL,
         verdict TEXT NOT NULL CHECK (verdict IN ('ship', 'fix')), note TEXT,
@@ -154,7 +157,9 @@ const HOUR_MS = 3600000;
 //   擋重複的是執行器：同一款 App 前一個部署 PR 還開著就不開新的；部署 PR 照常要 CI 綠、能合併才合。
 // 12/19（Hank 12/17「盡量放寬限制」；12/18 起 29 位 muse、派工一次配完）：傳話 muse.send 自己一個額度 80，不算進總數，
 //   跟 Mac 執行器一樣（執行器的總數本來就不算傳話），傳話多的時候合併、求助不會被擠掉。
-const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6, sim: 6, museSend: 80 };
+const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6, sim: 6, museSend: 80,
+    // 副指揮：每人 40；全部副指揮合計 60（Mac 一則一則送，一小時的量有限，總指揮的 80 另外算）
+    deputySend: 40, deputySendAll: 60 };
 const UNCOUNTED_VERBS = new Set(['kids.deploy', 'muse.send']);
 const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadable, not evidence of eligibility
 const KIDS_BRANCH = Object.assign(Object.create(null), { chinesewords: 'art/b-impl', bpmf: 'bpmf/main' });
@@ -588,12 +593,13 @@ function eligible(usage) {
     return !!usage && (usage.leftPct >= MIN_LEFT_PCT || (usage.extraLeft !== null && usage.extraLeft >= MIN_EXTRA_LEFT));
 }
 async function presentSeat(pool, row, now = Date.now) {
+    const desk = await deputy.current(pool, row.holder || null, now);
     const usage = row.holder ? await usageOf(pool, row.holder, now) : null;
     // Queued commands from a previous holder stay queued (B): the executor refuses them before running,
     // because a command it already picked up must be able to report its real result.
     const stale = (await pool.query(`SELECT COUNT(*)::int AS n FROM ${COMMAND_TABLE}
-        WHERE state = 'queued' AND requested_by LIKE 'muse-%' AND requested_by IS DISTINCT FROM $1`,
-    [row.holder || null])).rows[0];
+        WHERE state = 'queued' AND requested_by LIKE 'muse-%' AND requested_by IS DISTINCT FROM $1 AND NOT (requested_by = ANY($2))`,
+    [row.holder || null, desk ? desk.deputies : []])).rows[0];
     const history = (await pool.query(`SELECT * FROM ${HISTORY_TABLE} ORDER BY id DESC LIMIT 5`)).rows
         .map(h => ({ at: isoMs(h.at), by: h.by, from: h.from_holder || null, to: h.to_holder || null, note: h.note || null }));
     // Who has read which handbook version, so the console can keep standby readers of the current version
@@ -605,6 +611,7 @@ async function presentSeat(pool, row, now = Date.now) {
         handbookVersion: row.handbook_version ?? null, handbookCurrent: row.handbook_current ?? null,
         version: row.version, commandsEnabled: row.commands_enabled === true,
         eligible: row.holder ? eligible(usage) : null, usage, history, handbookReads, staleQueued: stale ? stale.n : 0,
+        ...(desk ? { deputies: deputy.presentDesk(desk) } : {}),
     };
 }
 
@@ -640,6 +647,14 @@ async function setSeat(pool, actor, body, { now = Date.now, disabled = mailbox.d
         return seat;
     });
     return presentSeat(pool, updated, now);
+}
+
+// Which of these Muses have not read the current handbook (used when naming deputies).
+async function unreadHandbook(pool, muses) {
+    const version = (await seatRow(pool)).handbook_current ?? null;
+    if (version === null) return { unread: muses, version };
+    const read = new Set((await pool.query(`SELECT muse, version, at FROM ${READ_TABLE} ORDER BY muse`)).rows.filter(r => r.version === version).map(r => r.muse));
+    return { unread: muses.filter(muse => !read.has(muse)), version };
 }
 
 async function markHandbook(pool, actor, body) {
@@ -703,21 +718,59 @@ function rateLimitDetail(scope, limit, used, oldestMs, nowMs, windowMs = HOUR_MS
         retryAfterSeconds: oldestMs == null ? null
             : Math.max(0, Math.ceil((oldestMs + windowMs - nowMs) / 1000)) };
 }
-async function createCommand(pool, actor, body, { now = Date.now } = {}) {
-    const input = validateCommand(body);
+// 副指揮試行: a message may carry which card it is about, why, and what the sender had seen. They are kept in the desk records;
+// the queued command itself keeps its fixed { to, text } shape. Without `card` the numbers written as 「看板 #N」 are used.
+const SEND_META = ['card', 'reason', 'seenEvent', 'basis'];
+function splitSend(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || body.verb !== 'muse.send') return { body, meta: {} };
+    const rest = { ...body }, meta = {};
+    for (const key of SEND_META) if (key in rest) { meta[key] = rest[key]; delete rest[key]; }
+    return { body: rest, meta };
+}
+function sendCards(meta, message) {
+    if (meta.card !== undefined && meta.card !== null) {
+        if (!Number.isSafeInteger(meta.card) || meta.card < 1) fieldFail('card', 'wrong_type', { actualType: typeof meta.card, example: { card: 1234 } });
+        return [meta.card];
+    }
+    return [...new Set([...message.matchAll(/(?:看板|任務|卡片?)\s*[#＃]\s*(\d{1,7})(?!\d)/g)].map(m => Number(m[1])))].sort((a, b) => a - b).slice(0, 10);
+}
+async function createCommand(pool, actor, raw, { now = Date.now } = {}) {
+    const { body, meta } = splitSend(raw);
     const row = await seatRow(pool);
-    if (actor !== 'commander' && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+    const desk = await deputy.current(pool, row.holder || null, now);
+    if (!desk || !deputy.roleOf(desk, actor)) return queueCommand(pool, actor, validateCommand(body), row, { now });
+    const send = body && body.verb === 'muse.send', reason = send ? deputy.textOf(meta.reason, 'reason') : null, step = send ? deputy.metaOf(meta) : {};
+    const verb = body && typeof body.verb === 'string' ? body.verb.slice(0, 40) : null;
+    return deputy.guarded(pool, desk, actor, { action: send ? 'send' : 'command:' + verb, reason, basis: step.basis }, async () => {
+        const asDeputy = deputy.isDeputy(desk, actor);
+        if (asDeputy && !send) {
+            deputy.stop('DESK_FORBIDDEN', { reason: 'deputy_verb', verb, allowed: ['muse.send'],
+                hint: '副指揮只能送 muse.send。合併、部署、給 Mac 的急件、發警示、換值班只有總指揮' + (row.holder ? '（' + row.holder + '）' : '') + '能做，請在卡上留言請總指揮送。' });
+        }
+        const input = validateCommand(body);
+        const cards = send ? sendCards(meta, input.args.text) : [];
+        if (asDeputy && !cards.length) {
+            deputy.stop('DESK_SHAPE', { field: 'card', reason: 'card_required', hint: '副指揮傳話要帶是哪張卡：加 card（卡號數字），或在內容寫「看板 #卡號」。',
+                example: { verb: 'muse.send', card: 1234, reason: '停了兩小時沒動，問進度', args: { to: 'muse-5', text: '看板 #1234 …' } } });
+        }
+        return queueCommand(pool, actor, input, row, { now, desk, cards, reason, step, named: meta.card != null });
+    });
+}
+async function queueCommand(pool, actor, input, row, { now, desk = null, cards = [], reason = null, step = {}, named = false }) {
+    const asDeputy = deputy.isDeputy(desk, actor);
+    if (actor !== 'commander' && actor !== row.holder && !asDeputy) fail('COMMANDER_FORBIDDEN');
     if (!(await commandsEnabled(pool))) fail('COMMANDS_DISABLED');
     // Count and insert in one locked transaction so parallel requests cannot both pass the cap.
     const created = await transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(29424731)');
         const counts = (await client.query(`SELECT verb, COUNT(*)::int AS n, MIN(created_at) AS oldest
-            FROM ${COMMAND_TABLE} WHERE created_at >= $1 GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
+            FROM ${COMMAND_TABLE} WHERE created_at >= $1 AND sender_role IS NULL GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
         const byVerb = Object.fromEntries(counts.map(r => [r.verb, r.n]));
         const counted = counts.filter(r => !UNCOUNTED_VERBS.has(r.verb));
         const total = counted.reduce((sum, r) => sum + r.n, 0);
         const verbLimit = { 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick, 'sim.run': LIMITS.sim, 'muse.send': LIMITS.museSend }[input.verb];
-        if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
+        if (asDeputy) await assertDeputySends(client, actor, now);
+        else if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
             const row = counts.find(r => r.verb === input.verb);
             fail('COMMANDER_RATE_LIMIT', undefined,
                 rateLimitDetail(input.verb, verbLimit, byVerb[input.verb], isoMs(row && row.oldest), now()));
@@ -739,11 +792,29 @@ async function createCommand(pool, actor, body, { now = Date.now } = {}) {
                 return existing;
             }
         }
-        return (await client.query(`INSERT INTO ${COMMAND_TABLE} (verb, args, requested_by, created_at)
-            VALUES ($1, $2::jsonb, $3, $4) RETURNING *`,
-        [input.verb, JSON.stringify(input.args), actor, new Date(now())])).rows[0];
+        // Cards that do not exist (a PR number written as 任務 #N) are skipped, unless the sender named the card on purpose.
+        const known = cards.length ? (await client.query('SELECT id FROM aihankapps_hub_tasks WHERE id = ANY($1::bigint[]) ORDER BY id', [cards])).rows.map(card => Number(card.id)) : [];
+        if ((named || asDeputy) && !known.length) deputy.stop('DESK_NOT_FOUND', { field: 'card', hint: '找不到這張卡。' });
+        const steps = [];
+        for (const taskId of known) steps.push(await deputy.begin(client, desk, actor, { taskId, action: 'send', reason, ...step, strict: asDeputy || named }));
+        const command = (await client.query(`INSERT INTO ${COMMAND_TABLE} (verb, args, requested_by, created_at, sender_role)
+            VALUES ($1, $2::jsonb, $3, $4, $5) RETURNING *`,
+        [input.verb, JSON.stringify(input.args), actor, new Date(now()), asDeputy ? 'deputy' : null])).rows[0];
+        for (const one of steps) await deputy.finish(client, desk, one, { commandId: Number(command.id), detail: { to: input.args.to } });
+        return command;
     });
     return presentCommand(created);
+}
+async function assertDeputySends(client, actor, now) {
+    const rows = (await client.query(`SELECT requested_by, COUNT(*)::int AS n, MIN(created_at) AS oldest FROM ${COMMAND_TABLE}
+        WHERE created_at >= $1 AND sender_role = 'deputy' GROUP BY requested_by`, [new Date(now() - HOUR_MS)])).rows;
+    const mine = rows.find(r => r.requested_by === actor), all = rows.reduce((sum, r) => sum + r.n, 0);
+    if (mine && mine.n >= LIMITS.deputySend) {
+        fail('COMMANDER_RATE_LIMIT', undefined, rateLimitDetail('deputy:' + actor, LIMITS.deputySend, mine.n, isoMs(mine.oldest), now()));
+    }
+    if (all >= LIMITS.deputySendAll) {
+        fail('COMMANDER_RATE_LIMIT', undefined, rateLimitDetail('deputies', LIMITS.deputySendAll, all, Math.min(...rows.map(r => isoMs(r.oldest))), now()));
+    }
 }
 
 async function listCommands(pool, actor, query) {
@@ -757,7 +828,7 @@ async function listCommands(pool, actor, query) {
     }
     if (keys.length === 1 && query.mine === '1') {
         const row = await seatRow(pool);
-        if (actor !== 'commander' && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+        if (actor !== 'commander' && actor !== row.holder && !deputy.isDeputy(await deputy.current(pool, row.holder || null), actor)) fail('COMMANDER_FORBIDDEN');
         const rows = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} WHERE requested_by = $1
             ORDER BY id DESC LIMIT 50`, [actor])).rows;
         return { commands: rows.map(presentCommand), commandsEnabled: row.commands_enabled === true };
@@ -1268,6 +1339,10 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
                     ...(error.reason ? { reason: error.reason } : {}),
                     ...(error.detail ? { detail: error.detail } : {}) });
             }
+            if (error.desk) {
+                if (error.detail && error.detail.retryAfterSeconds) res.set('Retry-After', String(error.detail.retryAfterSeconds));
+                return res.status(error.status).json({ success: false, error: error.code, detail: error.detail });
+            }
             log.error('[AiHankAppsHub] commander seat request failed');
             return reply(res, 503, 'COMMANDER_UNAVAILABLE');
         }
@@ -1372,7 +1447,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 }
 
 module.exports = {
-    SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
+    SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, unreadHandbook, usageOf, eligible,
     validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount,
     hubPageFiles, hubPageVersion, APP_VERSION,
 };

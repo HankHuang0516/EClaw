@@ -66,6 +66,7 @@ const hubVideoViews = require('./aihankapps-hub-video-views');
 const publicAgents = require('./aihankapps-public-agents');
 const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
+const hubDeputy = require('./aihankapps-hub-deputy');
 const hubRelay = require('./aihankapps-hub-relay');
 const hubFeedbackInbox = require('./aihankapps-hub-feedback-inbox');
 const hubSupportMail = require('./aihankapps-hub-support-mail');
@@ -970,7 +971,11 @@ function createRouters(options) {
     // additionally holds the commander's board powers (create/assign/accept/reopen/cancel/note).
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
-        now: options.now });
+        getDesk: holder => hubDeputy.current(getPool(), holder, options.now), now: options.now });
+    // 副指揮試行 (2026-12-28): deputies for the seat, one lock per card, the work list and the per-card timeline.
+    hubDeputy.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
+        handbook: hubCommander.unreadHandbook, usageOf: hubCommander.usageOf, now: options.now });
     // 警示直接掛圖 (12/21 Hank #350): agents attach before/after images to the alert itself; same login as the board.
     hubAlertImages.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });

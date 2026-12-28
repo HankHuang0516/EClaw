@@ -1,0 +1,412 @@
+/* global describe, test, expect, beforeAll, afterAll, beforeEach */
+'use strict';
+
+// 副指揮試行：同一張卡同時只有一位處理、副手不能合併、到期自動恢復、看舊的不能動手、每一步留紀錄。
+// The database part needs a real PostgreSQL (locks are the point): HUB_DEPUTY_TEST_DATABASE_URL, a local throwaway database.
+// CI: .github/workflows/hub-deputy-postgres-ci.yml. All data here is made up.
+const express = require('express');
+const request = require('./helpers/local-supertest');
+const review = require('../../aihankapps-hub-desk-review');
+
+const M = 60000;
+describe('回頭看一張卡（純計算）', () => {
+    const ev = (id, at, actor, from, to, note = null) => ({ id, taskId: 1, at: at * M, actor, from, to, note });
+    const act = (id, at, actor, action, extra = {}) => ({ id, taskId: 1, at: at * M, actor, role: 'deputy', action, lockId: 1, seenEvent: 1, latestEvent: 1,
+        basis: null, reason: '理由', prevId: null, result: 'ok', code: null, detail: null, eventId: null, commandId: null, spentMs: 5 * M, ...extra });
+    const kinds = r => r.doubts.map(d => d.kind).sort();
+
+    test('兩個人改派給不同的人＝互相矛盾；改派給同一個人＝重複', () => {
+        const flip = [ev(1, 0, 'muse-33', 'open', 'open', '欄位同步 coder: 無→muse-5 reviewer: 無→muse-6'), ev(2, 20, 'muse-34', 'open', 'open', '欄位同步 coder: muse-5→muse-7 reviewer: muse-6→muse-6')];
+        expect(kinds(review.timeline(flip, []))).toEqual(['contradiction']);
+        const same = [flip[0], ev(2, 5, 'muse-34', 'open', 'open', '欄位同步 coder: 無→muse-5 reviewer: 無→muse-6')];
+        expect(kinds(review.timeline(same, []))).toEqual(['twice']);
+    });
+    test('一位退回、另一位沒有新的交件就結案＝矛盾；中間重新交件就不是', () => {
+        const back = ev(1, 0, 'muse-33', 'awaiting_acceptance', 'verifying', '缺截圖');
+        // Straight back without work cannot happen on the board, so the pair is told apart by the hand-in between them.
+        expect(kinds(review.timeline([back, ev(3, 9, 'muse-34', 'awaiting_acceptance', 'accepted')], []))).toEqual(['contradiction']);
+        expect(kinds(review.timeline([back, ev(2, 5, 'muse-6', 'verifying', 'awaiting_acceptance'), ev(3, 9, 'muse-34', 'awaiting_acceptance', 'accepted')], []))).toEqual([]);
+    });
+    test('標出：用舊資料動手、到期後又動手（中間有別人）、驗收缺證據、同時傳話', () => {
+        const actions = [act(1, 0, 'muse-33', 'take'), act(2, 11, 'muse-33', 'expire', { role: 'system' }), act(3, 12, 'muse-34', 'send'), act(4, 13, 'muse-33', 'send', { detail: { unseen: 2 } }),
+            act(5, 14, 'muse-11', 'accept', { role: 'commander', detail: { missing: ['卡上沒有附證據'] } })];
+        const result = review.timeline([], actions);
+        expect(kinds(result)).toEqual(['after_expiry', 'old_view', 'twice', 'weak_accept']);
+        expect(result.doubts.find(d => d.kind === 'after_expiry').why).toContain('中間還有別人處理過');
+        expect(result.steps.map(s => s.who)).toEqual(['muse-33', '系統', 'muse-34', 'muse-33', 'muse-11']);
+    });
+    test('數字：等驗收多久、卡住多久、還在等的、誰做了幾件', () => {
+        const events = [ev(1, 0, 'muse-5', 'verifying', 'awaiting_acceptance'), ev(2, 30, 'muse-11', 'awaiting_acceptance', 'accepted'),
+            { ...ev(3, 10, 'muse-5', 'coding', 'blocked'), taskId: 2 }, { ...ev(4, 100, 'muse-5', 'blocked', 'coding'), taskId: 2 }, { ...ev(5, 110, 'muse-5', 'coding', 'awaiting_acceptance'), taskId: 2 }];
+        const s = review.stats(events, [act(1, 1, 'muse-33', 'send', { taskId: 3 }), act(2, 1, 'muse-34', 'accept', { result: 'refused', code: 'DESK_BUSY' })], 0, 200 * M);
+        expect(s.waitingAcceptance).toMatchObject({ count: 1, medianMin: 30, stillWaiting: 1 });
+        expect(s.blocked).toMatchObject({ count: 1, medianMin: 90 });
+        expect(s.decisions).toEqual({ 'muse-11': { accept: 1 }, 'muse-33': { send: 1 } });
+        expect(s.refused).toEqual({ DESK_BUSY: 1 });
+        expect(s.doneTwice + s.contradictions).toBe(0);
+    });
+});
+
+const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
+(url ? describe : describe.skip)('副指揮（真的 PostgreSQL）', () => {
+    const { Pool } = require('pg');
+    const mailbox = require('../../aihankapps-hub-mailbox');
+    const tasks = require('../../aihankapps-hub-tasks');
+    const commander = require('../../aihankapps-hub-commander');
+    const deputy = require('../../aihankapps-hub-deputy');
+    const SECRET = 'fake-only-jwt-secret-for-deputy-tests', API = '/api/aihankapps/hub';
+    const HOLDER = 'muse-11', A = 'muse-33', B = 'muse-34', C = 'muse-37', WHY = '截圖和合併都核對過了';
+    let pool, client, offset = 0, usage = {}, web = {}, asked = [];
+    // The outside world: { url fragment: status or JSON body }. Anything not listed is unreachable.
+    const fetcher = async link => {
+        asked.push(link);
+        const hit = Object.keys(web).find(part => link.includes(part));
+        if (hit === undefined) throw new Error('offline');
+        const body = web[hit];
+        return typeof body === 'number' ? { ok: body < 400, status: body } : { ok: true, status: 200, json: async () => body };
+    };
+    const now = () => Date.now() + offset;
+    const auth = actor => (actor === 'admin' ? { 'x-test-admin': '1' } : { Authorization: 'Bearer ' + mailbox.passcode(SECRET, actor, '1') });
+    const post = (actor, path, body = {}) => client.post(API + path).set(auth(actor)).send(body);
+    const patch = (actor, id, body) => client.patch(API + '/tasks/' + id).set(auth(actor)).send(body);
+    const get = (actor, path) => client.get(API + path).set(auth(actor));
+    const q = async (sql, args) => (await pool.query(sql, args)).rows;
+    const roster = (muses = [A, B, C], hours = 72, actor = 'commander') => post(actor, '/seat/deputies', muses.length ? { muses, until: now() + hours * 60 * M, note: '試行' } : { muses });
+    let n = 0;
+    // A finished card waiting for acceptance, written straight into the tables with the events a real one has.
+    async function finished({ claimed = 'muse-5', reviewer = 'muse-6', evidence = '三尺寸都過', requirements = '改按鈕', pr = true, sha = 'a'.repeat(40), byConsole = true, title } = {}) {
+        n += 1;
+        const id = Number((await q(`INSERT INTO aihankapps_hub_tasks (title, requirements, acceptance, kind, status, claimed_by, coder, reviewer, pr_urls, merge_sha, evidence, submitted_by, submitted_coder, created_by)
+            VALUES ($1, $2, '能用', 'code', 'awaiting_acceptance', $3, $3, $4, $5, $6, $7, $3, $3, 'commander') RETURNING id`,
+        [title || '測試卡 ' + n, requirements, claimed, reviewer, pr ? ['https://github.com/example/demo/pull/' + n] : [], sha, evidence]))[0].id);
+        for (const [actor, from, to] of [['commander', null, 'open'], [claimed, 'open', 'claimed'], [claimed, 'claimed', 'coding'], [byConsole ? 'console' : claimed, 'coding', 'verifying'], [reviewer || claimed, 'verifying', 'awaiting_acceptance']]) {
+            await q('INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status) VALUES ($1, $2, $3, $4)', [id, actor, from, to]);
+        }
+        return id;
+    }
+    const accept = (actor, id, extra = {}) => post(actor, '/tasks/' + id + '/transition', { to: 'accepted', note: WHY, ...extra });
+    const read = (actor, id) => get(actor, '/tasks/' + id);
+    const send = (actor, id, extra = {}) => post(actor, '/commands', { verb: 'muse.send', args: { to: 'muse-5', text: '看板 #' + id + ' 做到哪了' }, reason: '停了兩小時沒動靜', ...extra });
+    const log = id => q('SELECT * FROM aihankapps_hub_commander_desk_actions WHERE task_id = $1 ORDER BY id', [id]);
+
+    beforeAll(async () => {
+        const at = new URL(url);
+        if (!['127.0.0.1', 'localhost'].includes(at.hostname) || !at.pathname.startsWith('/hub_deputy_test')) throw new Error('只能用本機的隔離測試資料庫');
+        pool = new Pool({ connectionString: url, max: 12 });
+        await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+        const app = express(), router = express.Router();
+        const common = { getPool: () => pool, secret: SECRET, version: '1', disabled: new Set(), now, isAdmin: async req => req.get('x-test-admin') === '1' };
+        const getHolder = () => commander.currentHolder(pool);
+        commander.mount(router, common);
+        tasks.mount(router, { ...common, getHolder, getDesk: holder => deputy.current(pool, holder, now), fetcher });
+        deputy.mount(router, { ...common, getHolder, handbook: commander.unreadHandbook, usageOf: async (_pool, muse) => usage[muse] || null, fetcher });
+        app.use(API, router);
+        for (const module of [tasks, commander, deputy, mailbox]) await module.prepare(pool);
+        await pool.query("UPDATE aihankapps_hub_commander_seat SET holder = $1, commands_enabled = TRUE, handbook_current = 11 WHERE id = 1", [HOLDER]);
+        for (const muse of [A, B, C]) await pool.query('INSERT INTO aihankapps_hub_commander_handbook_reads (muse, version) VALUES ($1, 11)', [muse]);
+        // local-supertest closes its server after each test, so the app is bound again before each one.
+        global.__deputyApp = app;
+    });
+    beforeEach(async () => {
+        client = await request(global.__deputyApp);
+        offset = 0; usage = {}; web = {}; asked = [];
+        await pool.query('DELETE FROM aihankapps_hub_commander_desk_locks; DELETE FROM aihankapps_hub_commander_desk_views; DELETE FROM aihankapps_hub_commands');
+        await pool.query("UPDATE aihankapps_hub_tasks SET routine = TRUE"); // cards of earlier tests leave the work list
+        expect((await roster()).status).toBe(200);
+    });
+    afterAll(async () => { if (pool) await pool.end(); });
+
+    test('名單只有 Mac 總指揮和管理者能設；要讀過目前手冊；總指揮本人、超過 14 天、過去的時間不收', async () => {
+        for (const actor of [HOLDER, A, 'console', 'muse-5', 'dot']) expect((await roster([B], 1, actor)).status).toBe(403);
+        expect((await client.get(API + '/seat/deputies')).status).toBe(401);
+        expect((await roster(['muse-5'])).body.detail.hint).toContain('還沒讀過目前的手冊');
+        expect((await roster([HOLDER])).status).toBe(409);
+        expect((await roster([A], 24 * 15)).status).toBe(400);
+        expect((await roster([A, B, C, 'muse-20'])).body.detail.hint).toContain('一共 4 位'); // the fifth person
+        expect((await roster([A], -1)).status).toBe(400);
+        const ok = await roster([A, B, C], 72, 'admin');
+        expect(ok.body.deputies).toMatchObject({ active: true, muses: [A, B, C] });
+        expect((await get('muse-5', '/seat')).body.seat.deputies.muses).toEqual([A, B, C]);
+    });
+
+    test('兩位同時搶同一張：20 輪都剛好一位成功，另一位 409 寫明誰在處理、幾分鐘後放開', async () => {
+        for (let round = 0; round < 20; round += 1) {
+            const id = await finished();
+            await Promise.all([read(A, id), read(B, id), read(C, id)]);
+            const answers = await Promise.all([A, B, C].map(actor => patch(actor, id, { reviewer: 'muse-' + (20 + [A, B, C].indexOf(actor)), reason: '原本的驗的人沒空' })));
+            expect(answers.map(r => r.status).sort()).toEqual([200, 409, 409]);
+            const winner = [A, B, C][answers.findIndex(r => r.status === 200)];
+            for (const lost of answers.filter(r => r.status === 409)) {
+                expect(lost.body.error).toBe('DESK_BUSY');
+                expect(lost.body.detail.by).toBe(winner);
+                expect(lost.body.detail.hint).toMatch(/處理中.*(9|10) 分鐘後放開/);
+            }
+            expect((await q("SELECT COUNT(*)::int AS n FROM aihankapps_hub_task_events WHERE task_id = $1 AND note LIKE '欄位同步%'", [id]))[0].n).toBe(1);
+        }
+    });
+
+    test('拿一張：三位同時按，拿到三張不同的卡；再按一次還是同一張；等最久的排最前', async () => {
+        const ids = [await finished(), await finished(), await finished(), await finished()];
+        const got = await Promise.all([A, B, C].map(actor => post(actor, '/desk/next')));
+        const cards = got.map(r => r.body.card.id);
+        expect(new Set(cards).size).toBe(3);
+        expect(cards.every(id => ids.includes(id))).toBe(true);
+        expect(got[0].body).toMatchObject({ again: false, card: { work: 'accept' } });
+        expect(cards).not.toContain(ids[3]); // the longest waits went first
+        expect((await post(A, '/desk/next')).body).toMatchObject({ again: true, card: { id: cards[0] } });
+        const left = (await get(HOLDER, '/desk/queue')).body.cards.map(c => c.id);
+        expect(left).toEqual(ids.filter(id => !cards.includes(id)));
+        const board = (await get('muse-5', '/tasks')).body;
+        expect(board.deputies.muses).toEqual([A, B, C]);
+        expect(board.tasks.find(t => t.id === cards[1]).handling.by).toBe(B);
+        await read(A, cards[0]);
+        expect((await accept(A, cards[0])).status).toBe(200);
+        expect((await post(A, '/desk/next')).body.card.id).toBe(left[0]); // decided on the first one: the next one now
+    });
+
+    test('自己做的、核對的卡不會排給自己，也不能驗收、退回、改派', async () => {
+        for (const card of [{ claimed: A }, { reviewer: A }]) {
+            const id = await finished(card);
+            await read(A, id);
+            expect((await get(A, '/desk/queue')).body.cards.map(c => c.id)).not.toContain(id);
+            expect((await accept(A, id)).body).toMatchObject({ error: 'DESK_FORBIDDEN', detail: { reason: 'own_card' } });
+            expect((await post(A, '/tasks/' + id + '/transition', { to: 'reopened', note: '重做一次吧' })).status).toBe(403);
+            expect((await patch(A, id, { reviewer: 'muse-20', reason: '把自己換掉' })).status).toBe(403);
+            // Taken off the card by somebody else, having worked on it still counts.
+            await q("UPDATE aihankapps_hub_tasks SET claimed_by = 'muse-5', coder = 'muse-5', reviewer = 'muse-6', submitted_by = 'muse-5', submitted_coder = 'muse-5' WHERE id = $1", [id]);
+            expect((await accept(A, id)).status).toBe(403);
+            await read(B, id);
+            expect((await accept(B, id)).status).toBe(200);
+        }
+    });
+
+    test('副指揮不能合併、部署、送急件、發警示、換值班、取消卡；總指揮照舊可以送合併', async () => {
+        const merge = { verb: 'pr.merge', args: { repo: 'HankHuang0516/EClaw', number: 1, head: 'abcdef123' } };
+        for (const command of [merge, { verb: 'kids.deploy', args: { app: 'bpmf' } }, { verb: 'escalate', args: { text: '急' } },
+            { verb: 'alert.raise', args: { slug: 'abc', title: 'x', ask: 'y' } }, { verb: 'muse.wake', args: { to: 'muse-5' } }]) {
+            const answer = await post(A, '/commands', command);
+            expect([answer.status, answer.body.error]).toEqual([403, 'DESK_FORBIDDEN']);
+            expect(answer.body.detail.hint).toContain('只有總指揮（muse-11）能做');
+        }
+        expect((await q('SELECT COUNT(*)::int AS n FROM aihankapps_hub_commands'))[0].n).toBe(0);
+        expect((await post(HOLDER, '/commands', merge)).status).toBe(201);
+        expect((await post(A, '/seat', { to: A })).status).toBe(403);
+        const id = await finished();
+        await read(A, id);
+        const cancel = await post(A, '/tasks/' + id + '/transition', { to: 'cancelled', note: '不做了' });
+        expect(cancel.status).toBe(409);
+        expect(cancel.body.detail.hint).toContain('請留言給總指揮');
+        const refused = await q("SELECT code FROM aihankapps_hub_commander_desk_actions WHERE action = 'command:pr.merge' AND result = 'refused'");
+        expect(refused[0].code).toBe('DESK_FORBIDDEN');
+    });
+
+    test('沒帶理由就擋並說要補什麼；總指揮沒帶理由照過，記成「沒寫理由」', async () => {
+        const id = await finished();
+        await read(A, id);
+        const bare = await accept(A, id, { note: undefined });
+        expect(bare.body).toMatchObject({ error: 'DESK_REASON', detail: { field: 'note' } });
+        expect((await patch(A, id, { reviewer: 'muse-20' })).body.detail.field).toBe('reason');
+        expect((await send(A, id, { reason: undefined })).body.error).toBe('DESK_REASON');
+        expect((await post(A, '/tasks', { title: 't', requirements: 'r', acceptance: 'a', kind: 'ops' })).body.error).toBe('DESK_REASON');
+        expect((await post(A, '/tasks', { title: 't', requirements: 'r', acceptance: 'a', kind: 'ops', reason: '巡檢發現沒人管' })).status).toBe(201);
+        await get(HOLDER, '/tasks');
+        expect((await post(HOLDER, '/tasks/' + id + '/transition', { to: 'accepted' })).status).toBe(200);
+        expect((await log(id)).find(a => a.action === 'accept' && a.result === 'ok')).toMatchObject({ actor: HOLDER, role: 'holder', reason: '沒寫理由' });
+    });
+
+    test('看的是舊的就擋下並給最新紀錄；看過新紀錄再送就過；沒讀過卡也不行；自己的留言不算新紀錄', async () => {
+        const id = await finished();
+        expect((await accept(A, id)).body.detail.reason).toBe('card_not_read');
+        await read(A, id);
+        await post(A, '/tasks/' + id + '/note', { note: '我在看' });
+        await post('muse-6', '/tasks/' + id + '/note', { note: '等一下，手機版破版了' });
+        const stale = await accept(A, id);
+        expect(stale.body).toMatchObject({ error: 'DESK_STALE', detail: { reason: 'card_moved', newEvents: [{ actor: 'muse-6', note: '等一下，手機版破版了' }] } });
+        expect((await read('muse-5', id)).body.task.status).toBe('awaiting_acceptance');
+        expect((await accept(A, id, { seenEvent: 1 })).status).toBe(409); // says itself that it saw an old one
+        expect((await accept(A, id)).status).toBe(200);
+        const row = (await log(id)).find(a => a.action === 'accept' && a.result === 'ok');
+        expect(Number(row.seen_event)).toBe(stale.body.detail.latestEvent);
+    });
+
+    test('總指揮看過列表就算看過；只看篩選過的列表，沒列出來的卡不算', async () => {
+        const [listed, other] = [await finished(), await finished()];
+        await get(HOLDER, '/tasks');
+        for (const id of [listed, other]) await post('muse-6', '/tasks/' + id + '/note', { note: '補一張圖' });
+        await q("UPDATE aihankapps_hub_tasks SET status = 'verifying' WHERE id = $1", [other]);
+        await get(HOLDER, '/tasks?status=awaiting_acceptance');
+        await q("UPDATE aihankapps_hub_tasks SET status = 'awaiting_acceptance' WHERE id = $1", [other]);
+        const close = id => post(HOLDER, '/tasks/' + id + '/transition', { to: 'accepted' });
+        expect((await close(listed)).status).toBe(200);
+        expect((await close(other)).body.error).toBe('DESK_STALE');
+    });
+
+    test('驗收前系統先查：沒證據、缺截圖、附件連結打不開、沒合併紀錄都不能結案；寫「免合併」可以', async () => {
+        const cases = [[{ evidence: null }, '沒有附證據'], [{ requirements: '附截圖' }, '附件 0 張'], [{ evidence: '見 /tasks/1/attachments/999' }, '打不開'],
+            [{ sha: null }, 'PR 還沒有合併紀錄'], [{ sha: null, pr: false }, '沒有 PR 也沒有合併紀錄']];
+        for (const [card, why] of cases) for (const actor of [A, HOLDER]) {
+            const id = await finished(card);
+            await read(actor, id);
+            const answer = await accept(actor, id);
+            expect([answer.status, answer.body.error]).toEqual([409, 'DESK_CHECKS']);
+            expect(answer.body.detail.hint).toContain(why);
+        }
+        const id = await finished({ sha: null, pr: false });
+        await read(A, id);
+        expect((await accept(A, id, { note: '免合併：這張只列清單' })).status).toBe(200);
+        expect((await get(HOLDER, '/desk/cards/' + id + '/timeline')).body.doubts.map(d => d.kind)).toEqual(['weak_accept']);
+    });
+
+    test('人填的合併版本：直接問 GitHub。沒合併、檢查沒全綠都擋；查不到就只有總指揮能驗；死連結擋；別人的網址不會去開', async () => {
+        const pull = { merged: true, head: { sha: 'abc' } }, green = { total_count: 1, check_runs: [{ status: 'completed', conclusion: 'success' }] };
+        const verdictFor = async (actor, world, card = {}) => {
+            web = world;
+            const id = await finished({ byConsole: false, ...card });
+            await read(actor, id);
+            const answer = await accept(actor, id);
+            return [answer.status, answer.body.detail && answer.body.detail.hint];
+        };
+        expect((await verdictFor(A, { '/pulls/': pull, '/check-runs': green }))[0]).toBe(200);
+        expect((await verdictFor(A, { '/pulls/': { merged: false, head: {} } }))[1]).toContain('還沒合併');
+        expect((await verdictFor(HOLDER, { '/pulls/': pull, '/check-runs': { total_count: 1, check_runs: [{ status: 'completed', conclusion: 'failure' }] } }))[1]).toContain('沒有全綠');
+        expect((await verdictFor(A, {}))[1]).toContain('請留言給總指揮來驗');
+        expect((await verdictFor(HOLDER, {}))[0]).toBe(200);
+        const evidence = '見 https://eclawbot.com/AiHankApps/nope/ 和 http://127.0.0.1/x https://10.0.0.1/y https://evil.example/z https://eclawbot.com:8443/a https://eclawbot.com.evil.example/b';
+        asked = [];
+        expect((await verdictFor(A, { 'eclawbot.com/AiHankApps/nope': 404 }, { byConsole: true, evidence }))[1]).toContain('網頁連結打不開');
+        expect(asked).toEqual(['https://eclawbot.com/AiHankApps/nope/']);
+    });
+
+    test('自己選：跳過、幫忙都要一句原因，下一位看得到前一位的決定；簡單的卡不加人；用量 20% 以下不再拿到', async () => {
+        const id = await finished();
+        expect((await post(A, '/desk/next')).body).toMatchObject({ card: { id, simple: false }, previous: null, checks: { missing: [] } });
+        expect((await post(A, '/desk/cards/' + id + '/pass', { choice: 'skip' })).body.error).toBe('DESK_REASON');
+        expect((await post(A, '/desk/cards/' + id + '/pass', { choice: 'skip', reason: '要看手機畫面，我開不了' })).status).toBe(200);
+        expect((await post(A, '/desk/next')).body.card).toBeNull(); // not handed back to the one who passed
+        const second = (await post(B, '/desk/next')).body;
+        expect(second).toMatchObject({ card: { id }, previous: { from: A, action: 'skip', reason: '要看手機畫面，我開不了' } });
+        expect((await post(B, '/desk/cards/' + id + '/pass', { choice: 'help', reason: '補了桌面截圖的比對' })).status).toBe(200);
+        usage = { [C]: { leftPct: 20 } };
+        expect((await post(C, '/desk/next')).body).toMatchObject({ card: null, hint: expect.stringContaining('只剩 20%') });
+        usage = { [C]: { leftPct: 21 } };
+        expect((await post(C, '/desk/next')).body.previous).toMatchObject({ from: B, action: 'help' });
+        await read(C, id);
+        expect((await accept(C, id)).status).toBe(200);
+        const simple = await finished({ reviewer: null, evidence: null });
+        const got = (await post(A, '/desk/next')).body;
+        expect(got).toMatchObject({ card: { id: simple, simple: true }, checks: { missing: ['卡上沒有附證據'] } });
+        expect(got.todo).toContain('退回補齊就好');
+        expect((await post(A, '/desk/cards/' + simple + '/pass', { choice: 'help', reason: '我補一下說明' })).body.detail.reason).toBe('simple_card');
+    });
+
+    test('總指揮抽查副手驗過的卡，誤放行比例和停止建議每天算得出來', async () => {
+        const id = await finished();
+        await read(A, id);
+        await accept(A, id);
+        expect((await get(A, '/desk/audits')).status).toBe(403);
+        const list = (await get(HOLDER, '/desk/audits')).body;
+        expect(list.wanted).toBe(10);
+        expect(list.cards.length).toBeLessThanOrEqual(10);
+        expect((await post(A, '/desk/cards/' + id + '/audit', { passed: true, reason: '有過' })).status).toBe(403);
+        expect((await post(HOLDER, '/desk/cards/' + id + '/audit', { passed: false, reason: '手機版按鈕按不到' })).status).toBe(200);
+        expect((await post(HOLDER, '/desk/cards/' + id + '/audit', { passed: true, reason: '再看一次' })).status).toBe(404);
+        const iso = ms => encodeURIComponent(new Date(ms).toISOString());
+        const day = (await get(HOLDER, '/desk/daily?baseFrom=' + iso(Date.now() - 72 * 60 * M) + '&baseTo=' + iso(Date.now() - 24 * 60 * M))).body;
+        expect(day.day.audits).toEqual({ checked: 1, wrong: 1, wrongPct: 100 });
+        expect(day.suggestStop).toBe(true);
+        expect(day.summary).toContain('誤放行 100%');
+        expect((await get(HOLDER, '/desk/cards/' + id + '/timeline')).body.doubts.map(d => d.kind)).toContain('wrong_accept');
+        expect((await get(HOLDER, '/desk/daily')).status).toBe(200); // baseline from the day the trial began
+        expect((await get(HOLDER, '/desk/daily?day=x')).status).toBe(400);
+    });
+
+    test('催過的卡別人 10 分鐘內不能再催；到期自動放開並留紀錄；換人會帶上一位最後做的事', async () => {
+        const id = await finished();
+        await Promise.all([read(A, id), read(B, id)]);
+        expect((await send(A, id)).status).toBe(201);
+        expect((await send(B, id)).body).toMatchObject({ error: 'DESK_BUSY', detail: { by: A } });
+        expect((await send(HOLDER, id, { reason: undefined })).status).toBe(409);
+        offset = 9 * M;
+        expect((await send(B, id)).status).toBe(409);
+        offset = 10 * M + 1000;
+        const mine = await post(B, '/desk/cards/' + id + '/take');
+        expect(mine.body.handover).toMatchObject({ from: A, action: 'send', reason: '停了兩小時沒動靜' });
+        const rows = await log(id);
+        expect(rows.map(r => [r.actor, r.action, r.result])).toEqual([[A, 'take', 'ok'], [A, 'send', 'ok'], [B, 'send', 'refused'], [HOLDER, 'send', 'refused'], [B, 'send', 'refused'],
+            [A, 'expire', 'ok'], [B, 'take', 'ok']]);
+        for (let i = 1; i < rows.length; i += 1) expect(rows[i].prev_id).toBe(rows[i - 1].id); // one chain
+        expect(rows[1].command_id).not.toBeNull();
+        expect((await post(B, '/desk/cards/' + id + '/release', { reason: '交給下一位' })).status).toBe(200);
+        expect((await send(A, id)).status).toBe(201);
+        await expect(pool.query("UPDATE aihankapps_hub_commander_desk_actions SET reason = 'x'")).rejects.toThrow('append-only');
+    });
+
+    test('副指揮每人每小時 40 則，不吃總指揮的 80；傳話一定要說是哪張卡', async () => {
+        const id = await finished();
+        await read(A, id);
+        await q("INSERT INTO aihankapps_hub_commands (verb, args, requested_by, created_at, sender_role) SELECT 'muse.send', '{}', $1, NOW(), 'deputy' FROM generate_series(1, 40)", [A]);
+        expect((await send(A, id)).body).toMatchObject({ error: 'COMMANDER_RATE_LIMIT', detail: { scope: 'deputy:' + A, limit: 40 } });
+        await q("INSERT INTO aihankapps_hub_commands (verb, args, requested_by, created_at) SELECT 'muse.send', '{}', $1, NOW() FROM generate_series(1, 79)", [HOLDER]);
+        const plain = { verb: 'muse.send', args: { to: 'muse-5', text: '大家辛苦了' } };
+        expect((await post(HOLDER, '/commands', plain)).status).toBe(201);
+        expect((await post(HOLDER, '/commands', plain)).body.detail).toMatchObject({ scope: 'muse.send', limit: 80 });
+        expect((await post(B, '/commands', { ...plain, reason: '打個招呼而已' })).body.detail.reason).toBe('card_required');
+        await read(B, id);
+        const ok = await send(B, id);
+        expect(ok.body.command.args).toEqual({ to: 'muse-5', text: '看板 #' + id + ' 做到哪了' }); // the executor's fixed shape
+        expect((await get(B, '/commands?mine=1')).body.commands).toHaveLength(1);
+    });
+
+    test.each([['到期', async () => { offset = 73 * 60 * M; }], ['清空', async () => { expect((await roster([])).body.deputies.active).toBe(false); }]])('%s後立刻恢復成只有一位', async (_name, end) => {
+        const [one, two] = [await finished(), await finished()];
+        await Promise.all([read(A, one), read(A, two)]);
+        expect((await send(A, two)).status).toBe(201);
+        await end();
+        expect((await accept(A, one)).status).toBe(409);
+        expect((await patch(A, one, { reviewer: 'muse-20', reason: '換人驗看看' })).status).toBe(403);
+        expect((await send(A, one)).status).toBe(403);
+        expect((await post(A, '/desk/next')).body.error).toBe('DESK_OFF');
+        expect((await post(A, '/tasks', { title: 't', requirements: 'r', acceptance: 'a', kind: 'ops', reason: '開一張新的' })).status).toBe(403);
+        const board = (await get(HOLDER, '/tasks')).body;
+        expect(board.deputies).toBeUndefined();
+        expect(board.tasks.some(t => t.handling)).toBe(false);
+        expect((await get(HOLDER, '/seat')).body.seat.deputies).toBeUndefined();
+        // The holder works as before: no lock left behind by the deputy, no reason, no reading first.
+        const before = (await log(two)).length;
+        expect((await post(HOLDER, '/tasks/' + two + '/transition', { to: 'accepted' })).status).toBe(200);
+        expect((await log(two)).length).toBe(before);
+        expect((await get(HOLDER, '/desk/cards/' + two + '/timeline')).body.steps.some(s => s.did === '傳話')).toBe(true); // looking back still works
+    });
+
+    test('交班給副指揮：他變成總指揮，不再受副指揮限制；原本的總指揮手上的鎖放開', async () => {
+        const id = await finished();
+        await get(HOLDER, '/tasks');
+        await patch(HOLDER, id, { reviewer: 'muse-20' });
+        await q('UPDATE aihankapps_hub_commander_seat SET holder = $1 WHERE id = 1', [A]);
+        try {
+            await read(A, id);
+            expect((await post(A, '/tasks/' + id + '/transition', { to: 'accepted' })).status).toBe(200);
+            expect((await get(A, '/seat')).body.seat.deputies.muses).toEqual([B, C]);
+        } finally { await q('UPDATE aihankapps_hub_commander_seat SET holder = $1 WHERE id = 1', [HOLDER]); }
+    });
+
+    test('時間線和數字：只有指揮的人能看；Mac 和管理者不受鎖限制但一樣留紀錄', async () => {
+        const id = await finished();
+        await read(A, id);
+        await send(A, id);
+        expect((await accept('admin', id)).status).toBe(200);
+        expect((await get('muse-5', '/desk/cards/' + id + '/timeline')).status).toBe(403);
+        const line = (await get('commander', '/desk/cards/' + id + '/timeline')).body;
+        const last = line.steps.find(s => s.did === '驗收');
+        expect(last).toMatchObject({ who: 'admin', role: 'admin', next: '結束', reason: WHY });
+        const iso = ms => encodeURIComponent(new Date(ms).toISOString());
+        const s = (await get(HOLDER, '/desk/stats?from=' + iso(Date.now() - 60 * M) + '&to=' + iso(Date.now() + 60 * M))).body;
+        expect(s.decisions.admin.accept).toBeGreaterThan(0);
+        expect(s.waitingAcceptance.count).toBeGreaterThan(0);
+    });
+
+    test('舊版程式用同一個資料庫照常跑：新欄位可以空著', async () => {
+        const row = (await q("INSERT INTO aihankapps_hub_commands (verb, args, requested_by, created_at) VALUES ('muse.wake', '{}', 'muse-11', NOW()) RETURNING sender_role"))[0];
+        expect(row.sender_role).toBeNull();
+    });
+});
