@@ -967,7 +967,8 @@ function createRouters(options) {
     // 營運摘要 (看板 #50, G2): usage for every muse plus console-ingested pace/verifier/Dot/schedules;
     // administrator, commander, console and the current seat holder read, console alone writes.
     hubOps.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now });
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now,
+        onVideoLine: () => { data.invalidate(); alerts.invalidate(); } });
     // 任務看板 (派工 #29): agent passcode or the same-origin administrator session. The seat holder
     // additionally holds the commander's board powers (create/assign/accept/reopen/cancel/note).
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
