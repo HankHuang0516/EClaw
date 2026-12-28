@@ -23,8 +23,8 @@ function fakePool() {
     let rows = [], next = 1;
     const fresh = r => r.created_at.getTime() > Date.now() - 24 * HOUR;
     const query = async (sql, v = []) => {
-        if (/^\s*(CREATE|BEGIN|COMMIT|ROLLBACK)/.test(sql) || sql.includes('pg_advisory_xact_lock')) return { rows: [] };
-        if (sql.startsWith('DELETE')) { const before = rows.length; rows = sql.includes('created_at <=') ? rows.filter(fresh) : rows.filter(r => r.batch !== v[0]); return { rowCount: before - rows.length, rows: [] }; }
+        if (/^\s*(CREATE|SET|BEGIN|COMMIT|ROLLBACK)/.test(sql) || sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+        if (sql.startsWith('DELETE')) { const before = rows.length; rows = sql.includes('created_at <=') ? rows.filter(fresh) : rows.filter(r => !(r.batch === v[0] && v[1].some((id, i) => id === r.id && v[2][i] === r.sha256))); return { rowCount: before - rows.length, rows: [] }; }
         if (sql.includes('COUNT(*)')) {
             const others = rows.filter(r => !(r.batch === v[0] && r.sender === v[1] && r.filename === v[2])), mine = others.filter(r => r.batch === v[0]);
             const sum = list => list.reduce((s, r) => s + r.size, 0);
@@ -76,6 +76,7 @@ describe.each(backends)('hub drops on %s', (_name, make) => {
     let pool, client;
     const send = (batch, actor, { bytes = jpeg(), type = 'image/jpeg', name = 'a.jpg' } = {}) =>
         client.post(API + encodeURIComponent(batch) + '?filename=' + encodeURIComponent(name)).set(actor ? bearer(actor) : {}).set('Content-Type', type).send(bytes);
+    const take = (batch, files, actor = 'console') => client.delete(API + batch).set(bearer(actor)).send({ files });
     const read = (url, actor = 'console', method = 'get') => client[method](API + url).set(bearer(actor));
 
     beforeAll(() => store.start(), 40000);
@@ -101,7 +102,8 @@ describe.each(backends)('hub drops on %s', (_name, make) => {
         expect(Buffer.from(file.body).equals(bytes)).toBe(true);
         expect([file.headers['x-content-type-options'], file.headers['cache-control'], file.headers['content-disposition']]).toEqual(['nosniff', 'private, no-store', 'attachment']);
         expect((await read('round-2/' + sent.body.file.id)).status).toBe(404);   // the number alone does not open another batch
-        expect((await read('round-1', 'console', 'delete')).body).toEqual({ success: true, removed: 1 });
+        expect((await take('round-2', list.body.files)).body.removed).toBe(0);
+        expect((await take('round-1', list.body.files)).body).toEqual({ success: true, removed: 1 });
         expect((await read('round-1')).body.files).toEqual([]);
         expect((await read('round-2')).body.files).toHaveLength(1);
     });
@@ -132,13 +134,47 @@ describe.each(backends)('hub drops on %s', (_name, make) => {
         const over = await send('round-1', 'muse-7', { name: 'over.jpg' });
         expect([over.status, over.body.error, over.body.detail.reason]).toEqual([409, 'DROP_LIMIT', 'batch_files']);
         expect((await send('round-1', 'muse-7', { bytes: jpeg('repaired') })).status).toBe(201);   // a full batch can still repair a file
-        await read('round-1', 'console', 'delete');
+        expect((await take('round-1', (await read('round-1')).body.files)).body.removed).toBe(drops.MAX_BATCH_FILES);
         for (let i = 0; i < 10; i++) await drops.addFile(pool, 'round-1', 'muse-7', { filename: i + '.jpg', mime: 'image/jpeg', data: jpeg() });
         await pool.sizeAll(drops.MAX_FILE_BYTES);
         expect((await send('round-1', 'muse-7', { name: 'over.jpg' })).body.detail.reason).toBe('batch_bytes');
         for (let b = 2; b < 5; b++) for (let i = 0; i < 10; i++) await drops.addFile(pool, 'round-' + b, 'muse-7', { filename: i + '.jpg', mime: 'image/jpeg', data: jpeg() });
         await pool.sizeAll(drops.MAX_FILE_BYTES);
         expect((await send('round-9', 'muse-7')).body.detail.reason).toBe('total_bytes');
+    });
+
+    test('removing takes only what was collected: a file sent or replaced after the list was read stays', async () => {
+        for (const name of ['a.jpg', 'b.jpg']) await send('round-1', 'muse-7', { name });
+        const listed = (await read('round-1')).body.files;
+        await send('round-1', 'muse-7', { name: 'b.jpg', bytes: jpeg('newer') });
+        await send('round-1', 'muse-7', { name: 'c.jpg' });
+        expect((await take('round-1', listed)).body.removed).toBe(1);
+        expect((await read('round-1')).body.files.map(f => f.filename).sort()).toEqual(['b.jpg', 'c.jpg']);
+        for (const files of [undefined, [], [{ id: 1 }], [{ id: '1', sha256: 'a'.repeat(64) }], 'all']) expect((await take('round-1', files)).status).toBe(400);
+    });
+
+    test('many uploads at once take turns: one database connection at a time, and the limit still holds', async () => {
+        for (let i = 0; i < drops.MAX_BATCH_FILES - 3; i++) await drops.addFile(pool, 'round-1', 'muse-7', { filename: 'n' + i + '.jpg', mime: 'image/jpeg', data: jpeg() });
+        let open = 0, most = 0; const connect = pool.connect.bind(pool);
+        pool.connect = async (...cb) => { if (cb.length) return connect(...cb); const c = await connect(), release = c.release.bind(c); most = Math.max(most, ++open); c.release = (...a) => { open--; c.release = release; return release(...a); }; return c; };
+        const all = await Promise.all(Array.from({ length: 12 }, (_, i) => send('round-1', 'muse-7', { name: 'p' + i + '.jpg' })));
+        expect(all.map(r => r.status).sort()).toEqual([...Array(3).fill(201), ...Array(9).fill(409)]);
+        expect(most).toBe(1);
+        expect(await pool.count()).toBe(drops.MAX_BATCH_FILES);
+        // without the turns (two servers during a deployment) the database lock alone keeps the limit
+        if (_name === 'PostgreSQL') {
+            const two = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => drops.addFile(pool, 'round-2', 'muse-7', { filename: i + '.jpg', mime: 'image/jpeg', data: jpeg() })));
+            expect(two.every(r => r.status === 'fulfilled')).toBe(true);
+            await pool.sizeAll(1); await pool.query(`UPDATE ${drops.TABLE} SET size = ${drops.MAX_FILE_BYTES} WHERE batch = 'round-2'`);
+            const last = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => drops.addFile(pool, 'round-2', 'muse-7', { filename: 'z' + i + '.jpg', mime: 'image/jpeg', data: Buffer.concat([jpeg(), Buffer.alloc(drops.MAX_FILE_BYTES - 10)]) })));
+            expect(last.filter(r => r.status === 'fulfilled')).toHaveLength(2);
+        }
+    });
+
+    test('expired files do not use up the limits', async () => {
+        for (let i = 0; i < drops.MAX_BATCH_FILES; i++) await drops.addFile(pool, 'round-1', 'muse-7', { filename: i + '.jpg', mime: 'image/jpeg', data: jpeg() });
+        await pool.age(25);
+        expect((await send('round-1', 'muse-7', { name: 'new.jpg' })).status).toBe(201);
     });
 
     test('not collected within 24 hours: no longer listed or served, and swept', async () => {
@@ -154,6 +190,39 @@ describe.each(backends)('hub drops on %s', (_name, make) => {
     });
 });
 
+test('the hub itself serves /drops, before its administrator check', async () => {
+    const hub = require('../../aihankapps-hub'), pool = fakePool(), app = express();
+    const deny = (_req, res) => res.status(401).json({ success: false, error: 'administrator only' });
+    const routers = hub.createRouters({ authMiddleware: deny, adminMiddleware: deny, getPool: () => pool, getAuthPool: () => pool, isReady: () => true,
+        getDeviceStats: () => ({}), mailboxSecret: SECRET });
+    app.use('/api/aihankapps/hub', routers.api);
+    const client = await request(app), url = API + 'round-1';
+    expect((await client.post(url + '?filename=a.jpg').set(bearer('muse-7')).set('Content-Type', 'image/jpeg').send(jpeg())).status).toBe(201);
+    const files = (await client.get(url).set(bearer('console'))).body.files;
+    expect(files.map(f => f.filename)).toEqual(['a.jpg']);
+    expect((await client.delete(url).set(bearer('console')).send({ files })).body).toEqual({ success: true, removed: 1 });
+    expect((await client.get(url)).body.error).toBe('DROP_UNAUTHORIZED');
+});
+
+test('a disabled agent is refused; 503 until the database is ready; too many waiting is 503', async () => {
+    const pool = fakePool(), app = express(), router = express.Router(); let ready = false, free;
+    const slow = { ...pool, connect: () => new Promise(resolve => { free = () => resolve(pool.connect()); }) };
+    drops.mount(router, { getPool: () => slow, secret: SECRET, version: '1', disabled: new Set(['muse-1']), isReady: () => ready, turn: drops.turns({ waiting: 1 }), log: { error: jest.fn() } });
+    app.use('/api/aihankapps/hub', router);
+    const client = await request(app), post = (actor, name) => client.post(API + 'round-1?filename=' + name).set(bearer(actor)).set('Content-Type', 'image/jpeg').send(jpeg());
+    expect((await post('muse-7', 'a.jpg')).status).toBe(503);
+    ready = true;
+    expect((await post('muse-1', 'a.jpg')).status).toBe(401);
+    const first = post('muse-7', 'a.jpg').then(r => r); while (!free) await new Promise(r => setTimeout(r, 5));
+    const release = free; free = null;
+    const second = post('muse-7', 'b.jpg').then(r => r); await new Promise(r => setTimeout(r, 60));
+    const third = await post('muse-7', 'c.jpg');
+    expect([third.status, third.body.error, third.headers['retry-after']]).toEqual([503, 'DROP_BUSY', '5']);
+    release(); expect((await first).status).toBe(201);
+    while (!free) await new Promise(r => setTimeout(r, 5));
+    free(); expect((await second).status).toBe(201);
+});
+
 test('the hourly sweep runs by itself, waits for the database and does not keep the process alive', async () => {
     jest.useFakeTimers();
     try {
@@ -161,7 +230,7 @@ test('the hourly sweep runs by itself, waits for the database and does not keep 
         await drops.addFile(pool, 'round-1', 'muse-7', { filename: 'a.jpg', mime: 'image/jpeg', data: jpeg() });
         await pool.age(25);
         drops.mount(express.Router(), { getPool: () => pool, secret: SECRET, isReady: () => ready, sweepMs: HOUR });
-        await jest.advanceTimersByTimeAsync(HOUR);
+        await jest.advanceTimersByTimeAsync(2 * 60000);   // the first sweep, a minute after the start
         ready = true;
         const before = await pool.count();
         await jest.advanceTimersByTimeAsync(HOUR);
