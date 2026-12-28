@@ -37,6 +37,9 @@
 .task-wait,.task-board-badge{display:inline-block;margin:5px 3px 0 0;font-size:11px}
 .task-wait.is-outside{border-color:#c52f3a;color:var(--ink);font-weight:600}
 .task-board-badge{border-radius:6px;background:#ffdf7a;color:#442c00;padding:1px 5px;font-weight:700}
+.task-handling{margin:4px 0;padding:6px 8px;border-radius:6px;background:#246e66;color:#fff;font-size:12px;font-weight:700}
+.task-trial{margin:0 0 12px;padding:8px 12px;border:1px solid var(--line);border-inline-start:3px solid #398b82;border-radius:8px;background:var(--panel-2)}
+.task-trial[hidden]{display:none}
 .task-reason{margin:6px 0 0;color:var(--ink);font-size:12px;line-height:1.45}
 .task-progress{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;padding:0;margin:8px 0 2px;list-style:none}
 .task-progress li{height:4px;border-radius:3px;background:var(--line-2)}

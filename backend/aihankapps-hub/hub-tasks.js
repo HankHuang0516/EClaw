@@ -66,6 +66,7 @@
   const priorities = ['P0', 'P1', 'P2', 'P3'];
   const labels = Object.fromEntries([...statuses, ['blocked', '卡住'], ['cancelled', '已取消']]);
   const time = new Intl.DateTimeFormat('zh-TW', {timeZone:'Asia/Taipei', dateStyle:'short', timeStyle:'short'});
+  const clock = new Intl.DateTimeFormat('zh-TW', {timeZone:'Asia/Taipei', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
   const errors = {
     TASK_LIMIT:'這位 Muse 這條線已有一件正在動手的任務（已接或自己寫程式中）。', CODER_BUSY:'Dot 正在寫另一件任務。',
     TASK_TRANSITION:'這一步現在不能做，請重新整理看最新狀態', TASK_SECRET:'內容看起來有金鑰或密碼，請拿掉再送',
@@ -137,6 +138,7 @@
     const age = elapsed(t.lastEventAt, Date.now());
     const people = node('div','task-members');
     for (const member of members) people.append(node('span','task-member',member));
+    if (t.handling && t.handling.until > Date.now()) el.append(node('p','task-handling',person(t.handling.by,'指揮') + ' 正在處理' + (open ? '' : '，' + clock.format(t.handling.until) + ' 前沒有新動作就換人')));
     el.append(people,node('p','task-board-meta','上次更新：' + age + (age === '時間未確認' ? '' : '前')));
     if (t.stale === true) el.append(node('span','task-board-badge','超過 6 小時沒動'));
     if (t.status === 'blocked') el.append(node('p','task-reason',blockedText(t) + '：' + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
@@ -240,6 +242,7 @@
     toolbar.append(search,filter,cancelLabel,button('＋ 新任務',openCreate,'btn is-primary'));
     const status=node('p','task-board-message','正在讀取任務…');
     status.setAttribute('role','status');
+    const trial=node('p','task-trial'); trial.hidden=true;
     const tabs=node('div','task-mobile-tabs'), board=node('div','task-board-grid');
     tabs.setAttribute('role','group'); tabs.setAttribute('aria-label','任務階段');
     const dialog=node('dialog','task-drawer');
@@ -356,7 +359,7 @@
         schedList.append(el);
       }
     }
-    section.append(summary,schedule,toolbar,status,tabs,board,legend,dialog);
+    section.append(summary,trial,schedule,toolbar,status,tabs,board,legend,dialog);
     el.replaceChildren(section);
     // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
     const disposeCommander = window.HubCommander ? window.HubCommander.mount(el) : null;
@@ -378,6 +381,7 @@
       if(!response.ok || data?.success!==true) {
         const errorCode=data?.code || data?.error?.code || data?.error, why=assigneeError(errorCode, data?.detail);
         if(why) throw new Error(why);
+        if(/^DESK_/.test(errorCode) && data?.detail?.hint) throw new Error(data.detail.hint);
         throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?(opts.forbidden||'這個帳號沒有權限。'):body?'目前無法儲存變更。':'目前讀不到任務。'));
       }
       return data;
@@ -467,6 +471,9 @@
       if(controller.signal.aborted) return;
       me=data.me||null; drafts.verify(data.me, 'tasks');
       tasks=data.tasks;
+      const helpers=data.deputies?.active ? data.deputies.muses : [];
+      trial.hidden=!helpers.length;
+      trial.textContent=helpers.length ? '副指揮試行中：'+helpers.map(id=>person(id,'')).join('、')+' 也可以派工和驗收，到 '+time.format(data.deputies.until)+' 為止。' : '';
       paint();
     }
 

@@ -9,6 +9,7 @@ const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
 const AVAILABILITY_TABLE = 'aihankapps_hub_muse_availability';
 const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 const video = require('./hub-task-video');
+const deputy = require('./aihankapps-hub-deputy');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
 // claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
 // someone else and no longer hold the slot. Each lane (code, ops/other, verify) has one slot, checked when
@@ -274,9 +275,9 @@ function withNamedRoles(task) {
         task.reviewer && task.reviewer !== named.coder) task = { ...task, coder: named.coder };
     return task;
 }
-function newTask(actor, body, holder = null) {
-    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
-    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority', 'coder', 'reviewer', 'assignAnyway']);
+function newTask(actor, body, holder = null, desk = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder && !deputy.isDeputy(desk, actor)) fail('TASK_FORBIDDEN');
+    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority', 'coder', 'reviewer', 'assignAnyway', 'reason']);
     const priority = body.priority === undefined ? DEFAULT_PRIORITY : body.priority;
     if (!KINDS.includes(body.kind) || !PRIORITIES.includes(priority)) fail('TASK_SHAPE');
     const requirements = safeText(body.requirements, { required: true });
@@ -311,7 +312,7 @@ function safeWaitingOn(value) {
     return value;
 }
 function transitionInput(body) {
-    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence', 'waitingOn']);
+    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence', 'waitingOn', 'seenEvent', 'basis']);
     if (!STATUSES.includes(body.to) && body.to !== 'reopened') {
         fail('TASK_TRANSITION', { reason: 'unknown_status',
             targetStatus: typeof body.to === 'string' && /^[a-z_]{1,30}$/.test(body.to) ? body.to : null,
@@ -331,7 +332,8 @@ function transitionInput(body) {
 }
 
 // Decide without side effects; persistence below owns the concurrency and audit trail.
-function decideTransition(task, actor, input, holder = null) {
+// `asDeputy`: a deputy accepting or returning a finished card (transition() below decides when that applies).
+function decideTransition(task, actor, input, holder = null, asDeputy = false) {
     task = withNamedRoles(task);
     const { to, note, evidence, prUrl, mergeSha } = input;
     const from = task.status;
@@ -345,14 +347,14 @@ function decideTransition(task, actor, input, holder = null) {
     // muse→muse mail cannot use 'review' (mailbox MUSE_TO_MUSE), so role notices use info there.
     const roleNotice = (fromId, recipient, action) =>
         notice(fromId, recipient, isMuse(fromId) && isMuse(recipient) ? 'info' : 'review', action);
-    const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder);
+    const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder) || asDeputy;
     // Nobody accepts/reopens their own submission — including after a role reassign overwrote
     // claimed_by/coder, which is why the submitter identity is stored separately (#92).
     const ownSubmission = actor === task.claimed_by || actor === coder ||
         actor === task.submitted_by || actor === task.submitted_coder;
     // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
     const supervisorSender = actor === 'admin' ? 'hank' : actor;
-    const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : '總指揮';
+    const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : asDeputy ? '副指揮（' + actor + '）' : '總指揮';
     // 12/17 (Hank：「整個流程必須考慮到各種場景 盡量放寬限制 必須要提高任務結案效率」): everyone on the card — assignee,
     // writer, verifier, the seat — can move it along; the console (the executor, right after it merges) can hand a
     // merged card to the verifier.
@@ -505,7 +507,7 @@ function decideTransition(task, actor, input, holder = null) {
         // waitingFor follows the status (reviewer), the verify lane holds no coder slot, and
         // coder/prUrls/mergeSha/attachments/evidence are untouched. The coder may not use this
         // to bounce their own card, and nobody else may either.
-        if (actor !== holder && !isReviewer) {
+        if (actor !== holder && !asDeputy && !isReviewer) {
             fail('TASK_FORBIDDEN', transitionDetail(task, to, 'evidence_return_forbidden', holder,
                 { whoCanTransition: [holder, task.reviewer].filter(Boolean) }));
         }
@@ -721,8 +723,10 @@ async function record(client, taskId, actor, from, to, note) {
 // already done. Creating is now idempotent: the same creator, title and requirements while that card
 // is still open and under 10 minutes old returns the existing card (duplicate: true) instead of a new one.
 const DUPLICATE_WINDOW = '10 minutes';
-async function create(pool, actor, body, now, holder = null) {
-    const input = newTask(actor, body, holder);
+async function create(pool, actor, body, now, holder = null, desk = null) {
+    const input = newTask(actor, body, holder, desk);
+    const reason = safeText(body.reason, { field: 'reason', max: 1024 });
+    if (deputy.isDeputy(desk, actor) && !reason) deputy.stop('DESK_REASON', { reason: 'reason_required', field: 'reason', hint: '副指揮開卡要帶一句理由（reason）：為什麼要開這張。' });
     await prepare(pool);
     return transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-create:' + actor]);
@@ -736,7 +740,8 @@ async function create(pool, actor, body, now, holder = null) {
             VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9) RETURNING *`,
         [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority,
             input.coder, input.reviewer])).rows[0];
-        task.last_event_at = await record(client, task.id, actor, null, 'open', assigned?.note ?? null);
+        task.last_event_at = await record(client, task.id, actor, null, 'open', [reason, assigned?.note].filter(Boolean).join('\n') || null);
+        await deputy.created(client, desk, actor, Number(task.id), reason);
         return withNotice(present(task, now(), holder), assigned);
     });
 }
@@ -897,29 +902,55 @@ async function claim(pool, id, actor, now, holder = null) {
 const SHOT_WANTED = /截圖|screenshot/i;
 const SHOT_WAIVED = /(?:免|不用|不需要?|無需)截圖/;
 const SHOT_LINKED = /\/attachments\/\d+|附件\s*#?\s*\d{2,}/;
-async function requireScreenshots(client, task, next, holder) {
+async function screenshotsMissing(client, task, evidenceText) {
     const asked = `${task.requirements || ''}\n${task.acceptance || ''}`;
-    if (!SHOT_WANTED.test(asked) || SHOT_WAIVED.test(asked)) return;
-    const evidence = String(next.evidence || '');
-    if (SHOT_LINKED.test(evidence) || SHOT_WAIVED.test(evidence)) return;
+    if (!SHOT_WANTED.test(asked) || SHOT_WAIVED.test(asked)) return false;
+    const evidence = String(evidenceText || '');
+    if (SHOT_LINKED.test(evidence) || SHOT_WAIVED.test(evidence)) return false;
     const usage = (await client.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [task.id])).rows[0];
-    if (Number(usage && usage.n) > 0) return;
+    return !(Number(usage && usage.n) > 0);
+}
+async function requireScreenshots(client, task, next, holder) {
+    if (!await screenshotsMissing(client, task, next.evidence)) return;
     fail('TASK_TRANSITION', transitionDetail(task, 'awaiting_acceptance', 'screenshots_not_attached', holder, {
         missingFields: ['attachments'],
         hint: `需求寫到截圖，卡上附件 0 張：先 POST /api/aihankapps/hub/tasks/${task.id}/attachments 上傳截圖（PNG／JPEG／WebP，單檔 2 MB 內），再帶 evidence 交件；截圖附在別張卡就在 evidence 貼附件連結；確定不用截圖在 evidence 寫「免截圖：理由」`,
     }));
 }
 
-async function transition(pool, id, actor, body, now, sendMessage = mailbox.sendMessage, holder = null) {
-    const input = transitionInput(body);
+// 副指揮試行 (aihankapps-hub-deputy.js): which supervising step this transition is, or null when it is somebody's own work on
+// the card (or the trial is off). A deputy supervises finished cards only: accept, or send back.
+const RETURN_TO = ['reopened', 'coding', 'claimed', 'verifying'];
+function deskAction(desk, actor, task, to) {
+    const role = deputy.roleOf(desk, actor), finished = task.status === 'awaiting_acceptance';
+    const action = finished && to === 'accepted' ? 'accept' : finished && RETURN_TO.includes(to) ? 'return' : to === 'cancelled' ? 'cancel' : 'move';
+    if (!role || (role === 'deputy' && !['accept', 'return'].includes(action))) return null;
+    const own = [task.claimed_by, task.coder, withNamedRoles(task).reviewer].includes(actor);
+    return own && (action === 'move' || to === 'verifying') ? null : action;
+}
+const DEPUTY_HINT = '副指揮可以驗收、退回、改派、開卡和傳話；取消、解除卡住、代轉狀態、合併請留言給總指揮。';
+async function transition(pool, id, actor, body, now, sendMessage = mailbox.sendMessage, holder = null, desk = null, outside = null) {
+    const input = transitionInput(body), meta = deputy.metaOf(body);
     if (actor === 'duet-ro') fail('TASK_TRANSITION');
     await prepare(pool);
     if (sendMessage === mailbox.sendMessage) await mailbox.prepare(pool);
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
+        const action = deskAction(desk, actor, task, input.to), asDeputy = !!action && deputy.isDeputy(desk, actor);
+        if (asDeputy) await deputy.assertOutsider(client, desk, actor, withNamedRoles(task));
+        const step = action ? await deputy.begin(client, desk, actor, { taskId: Number(task.id), action, reason: input.note, reasonField: 'note', ...meta }) : null;
+        let decided;
+        try { decided = decideTransition(task, actor, input, holder, asDeputy); }
+        catch (error) {
+            if (deputy.isDeputy(desk, actor) && error.detail && error.detail.reason === 'transition_not_allowed') error.detail = { ...error.detail, hint: error.detail.hint || DEPUTY_HINT };
+            throw error;
+        }
+        const { next, messages, unchanged } = decided;
         if (unchanged) return present(task, now(), holder);
+        const checks = action === 'accept' ? await deputy.acceptChecks(client, task, { note: input.note, outside,
+            screenshotsMissing: await screenshotsMissing(client, task, String(task.evidence || '') + '\n' + (input.note || '')) }) : null;
+        if (checks) deputy.requireChecks(step, checks);
         const restored = task.status === 'blocked' && task.blocked_from === 'awaiting_acceptance';
         if (next.status === 'awaiting_acceptance' && task.status !== 'awaiting_acceptance' && !restored) {
             await requireScreenshots(client, task, next, holder);
@@ -946,6 +977,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
                 throw error;
             }
         }
+        await deputy.finish(client, desk, step, { done: TERMINAL.includes(next.status), detail: checks });
         return present(updated, now(), holder);
     }).catch(constraintError);
 }
@@ -1015,9 +1047,9 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
 //   （PATCH coder 一律 400 TASK_SHAPE，claimedBy 留在舊人，新人 claim 被擋、或兩邊各跑一份）。
 //   → 非程式卡可帶 assignee：已接（或之後狀態）的卡把 claimedBy 換給新的 muse，舊人失去轉狀態的權限；
 //   程式卡照舊用 coder。待接的卡帶 assignee 只改需求第一行的「指定：」（急件 1557），由指定的人自己 claim。
-function roleUpdateInput(task, actor, body, holder = null) {
-    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
-    shape(body, ['coder', 'reviewer', 'assignee', 'reason', 'assignAnyway']);
+function roleUpdateInput(task, actor, body, holder = null, desk = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder && !deputy.isDeputy(desk, actor)) fail('TASK_FORBIDDEN');
+    shape(body, ['coder', 'reviewer', 'assignee', 'reason', 'assignAnyway', 'seenEvent', 'basis']);
     if (body.coder === undefined && body.reviewer === undefined && body.assignee === undefined) fail('TASK_SHAPE');
     if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
     let assignee;
@@ -1041,12 +1073,14 @@ function roleUpdateInput(task, actor, body, holder = null) {
     return { coder, reviewer, assignee, reason: safeText(body.reason), assignAnyway: assignReason(body.assignAnyway) };
 }
 
-async function updateRoles(pool, id, actor, body, now, holder = null) {
+async function updateRoles(pool, id, actor, body, now, holder = null, desk = null) {
     await prepare(pool);
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        const input = roleUpdateInput(task, actor, body, holder);
+        const input = roleUpdateInput(task, actor, body, holder, desk);
+        await deputy.assertOutsider(client, desk, actor, withNamedRoles(task));
+        const step = await deputy.begin(client, desk, actor, { taskId: Number(task.id), action: 'assign', reason: input.reason, ...deputy.metaOf(body) });
         const executor = input.assignee || (task.kind === 'code' && input.coder && input.coder !== 'dot' ? input.coder : null);
         const requirements = syncRoleLines(task.requirements, { coder: input.coder, reviewer: input.reviewer, executor });
         // 欄位沒變、文字也已經跟欄位一致才是什麼都不做；欄位一樣但文字還是舊人（急件 1557 以前改派的卡）照樣改寫
@@ -1103,6 +1137,7 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
             (requirements !== task.requirements ? '（需求前三行的寫／驗／指定已同步）' : '') +
             (input.reason ? ' 原因：' + input.reason : '') + (assigned ? '\n' + assigned.note : '');
         updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
+        await deputy.finish(client, desk, step);
         return withNotice(present(updated, now(), holder), assigned);
     }).catch(constraintError);
 }
@@ -1551,7 +1586,7 @@ async function attachTasks(payload, { canReadTasks, load } = {}) {
 const mimeOf = req => String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version, disabled, now = Date.now,
-    sendMessage, getHolder = async () => null, log = console } = {}) {
+    sendMessage, getHolder = async () => null, getDesk = async () => null, fetcher, log = console } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: '120kb' });
     // Raw image bytes only: the global JSON parser in backend/index.js skips non-JSON bodies,
@@ -1565,6 +1600,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         try { return await work(req, res, next); }
         catch (error) {
             if (taskErrors.has(error.code) && error.status === taskErrors.get(error.code)) return reply(res, error.status, error.code, error.detail);
+            if (error.desk) return reply(res, error.status, error.code, error.detail);
             // Exception messages and DB detail can contain user text. Never print them or reflect input.
             log.error('[AiHankAppsHub] task board request failed');
             return reply(res, 503, 'TASK_UNAVAILABLE');
@@ -1599,17 +1635,45 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
             return next();
         });
     }));
-    api.get('/', guard(async (req, res) => res.json({ success: true, me: req.taskActor === 'admin' ? 'hank' : req.taskActor, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
+    // 副指揮試行: `desk` is null while the trial is off, and then every line below that names it does nothing.
+    const onDesk = async (req, action, work) => {
+        const holder = await getHolder(), desk = await getDesk(holder), body = req.body && typeof req.body === 'object' ? req.body : {};
+        const short = value => (typeof value === 'string' && !looksLikeSecret(value) ? value.replace(CONTROL, ' ').slice(0, 300) : null);
+        if (!deputy.roleOf(desk, req.taskActor)) return work(holder, desk);
+        return deputy.guarded(getPool(), desk, req.taskActor, { action, taskId: req.params.id ? taskId(req.params.id) : null,
+            reason: short(body.reason ?? body.note), basis: short(body.basis) }, () => work(holder, desk));
+    };
+    api.get('/', guard(async (req, res) => {
+        const holder = await getHolder(), desk = await getDesk(holder);
+        const mark = desk && desk.holder === req.taskActor ? await deputy.boardMark(getPool()) : null;
+        const tasks = await list(getPool(), req.taskActor, req.query, now, holder);
+        if (desk) {
+            const busy = await deputy.handling(getPool(), desk);
+            for (const task of tasks) if (busy.has(task.id)) task.handling = busy.get(task.id);
+            if (mark !== null && Object.keys(req.query).length) await deputy.sawCards(getPool(), desk, req.taskActor, tasks.map(task => task.id), mark);
+            else if (mark !== null) await deputy.saw(getPool(), desk, req.taskActor, 0, mark);
+        }
+        res.json({ success: true, me: req.taskActor === 'admin' ? 'hank' : req.taskActor, ...(desk ? { deputies: deputy.presentDesk(desk) } : {}), tasks });
+    }));
     // 12/21 急件 3436：改派前先查名額（放在 /:id 前面）
     api.get('/slots', guard(async (req, res) => res.json({ success: true, ...await slots(getPool(), req.query, await getHolder(), now) })));
     // 12/25 急件 5077：工作總站定時送「現在不能接的人」；開卡、改派時照這份擋。
     api.post('/availability', guard(async (req, res) => res.json({ success: true, ...await reportAvailability(getPool(), req.taskActor, req.body, now) })));
     api.get('/availability', guard(async (_req, res) => { await prepare(getPool()); res.json({ success: true, ...await readAvailability(getPool(), now) }); }));
-    api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
+    api.get('/:id', guard(async (req, res) => {
+        const id = taskId(req.params.id), holder = await getHolder(), desk = await getDesk(holder);
+        const card = await detail(getPool(), id, now, holder);
+        if (desk) {
+            const busy = (await deputy.handling(getPool(), desk, id)).get(id);
+            if (busy) card.task.handling = busy;
+            await deputy.saw(getPool(), desk, req.taskActor, id, card.events.length ? card.events[card.events.length - 1].id : 0);
+        }
+        res.json({ success: true, ...card });
+    }));
     api.get('/:id/events/:eventId', guard(async (req, res) => res.json({ success: true,
         event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));
     api.post('/', guard(async (req, res) => {
-        const { duplicate, ...task } = await create(getPool(), req.taskActor, req.body, now, await getHolder());
+        const { duplicate, ...task } = await onDesk(req, 'create', (holder, desk) => create(getPool(), req.taskActor, req.body, now, holder, desk));
         if (!duplicate) return res.status(201).json({ success: true, task });
         return res.status(200).json({ success: true, task, duplicate: true,
             hint: '10 分鐘內你建過同標題、同需求、還開著的卡，沒有另建，回的是原本那張（#' + task.id + '）' });
@@ -1649,13 +1713,14 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         });
         return res.send(attachment.data);
     }));
-    api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
-        req.body, now, sendMessage, await getHolder()) })));
+    api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await onDesk(req, { accepted: 'accept', reopened: 'return', cancelled: 'cancel' }[req.body && req.body.to] || 'move',
+        async (holder, desk) => transition(getPool(), taskId(req.params.id), req.taskActor, req.body, now, sendMessage, holder, desk,
+            desk && req.body && req.body.to === 'accepted' ? await deputy.lookOutside(getPool(), desk, req.taskActor, taskId(req.params.id), typeof req.body.note === 'string' ? req.body.note : '', fetcher) : null)) })));
     api.patch('/:id', guard(async (req, res) => {
         const has = field => !!req.body && typeof req.body === 'object' && Object.prototype.hasOwnProperty.call(req.body, field);
         const run = has('waitingOn') ? setWaitingOn : has('routine') ? setRoutine : Object.keys(TEXT_FIELDS).some(has) ? updateText : updateRoles;
-        return res.json({ success: true, task: await run(getPool(), taskId(req.params.id),
-            req.taskActor, req.body, now, await getHolder()) });
+        return res.json({ success: true, task: await onDesk(req, run === updateRoles ? 'assign' : 'move',
+            (holder, desk) => run(getPool(), taskId(req.params.id), req.taskActor, req.body, now, holder, desk)) });
     }));
     api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
         req.taskActor, req.body, now, await getHolder()) })));
