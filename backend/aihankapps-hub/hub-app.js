@@ -764,10 +764,10 @@
         '<span class="vv-trend-v is-two"><span class="vv-produced">' + (d.producedCount || 0) + '</span><span class="vv-uploaded">' + (d.uploadedDelta == null ? '—' : d.uploadedDelta) + '</span></span>' +
         '<span class="vv-trend-track" style="border-bottom:2px solid currentColor"><i class="vv-trend-produced" style="height:' + ph + '%"></i>' +
         (d.uploadedDelta == null ? '' : '<i class="vv-trend-uploaded" style="height:' + uh + '%"></i>') + '</span>' +
-        '<span class="vv-trend-d" style="font-size:10px;white-space:nowrap">' + d.date.slice(8) + '日</span></button>';
+        '<span class="vv-trend-d" style="white-space:nowrap">' + Number(d.date.slice(8)) + '</span></button>';
     }).join('');
     const allZero = src.every(d => !(d.producedCount || 0));
-    return '<div class="vv-trend-chart"><h4>產出趨勢圖（近 ' + days + ' 天）</h4>' +
+    return '<div class="vv-trend-chart"><h4>產出趨勢圖（近 ' + days + ' 天，' + [src[0], src[src.length - 1]].map(d => d.date.slice(5).replace('-', '/')).join('～') + '）</h4>' +
       '<p class="vv-trend-legend"><span class="vv-produced">■ 產出（依交片日）</span>　<span class="vv-uploaded">■ 上線（依上線日）</span>　每天上面的數字是產出、下面是上線，— 是沒有資料。點某天看明細</p>' +
       (allZero ? '<p class="vv-missing">這段期間沒有新交片，基線為 0。</p>' : '') +
       '<div class="vv-trend" role="group" aria-label="產出趨勢圖">' + bars + '</div>' +
