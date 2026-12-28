@@ -342,53 +342,60 @@ async function writeDay(pool, payload) {
 }
 
 // 讀近 14 天（彙總要最新日、前一日與近 7 天；多讀一週讓缺日看得出來）。
-// #1284 退回修復：唯讀交易內任一查詢失敗（缺表/逾時）會讓整個交易中止，
-// 後續查詢全回 "current transaction is aborted"，整段 videoViews 變 null。
-// 每個來源用 SAVEPOINT 隔離：失敗只降級該來源（空/種子/附件 fallback），
-// 其餘來源照常，畫面永遠有趨勢/輪替/未上架，不整段消失。
-async function isolated(query, name, run, fallback) {
-    try { await query('SAVEPOINT ' + name); } catch { try { return await run(); } catch (error) { return typeof fallback === 'function' ? fallback(error) : fallback; } }
-    try {
-        const value = await run();
-        await query('RELEASE SAVEPOINT ' + name).catch(() => {});
-        return value;
-    } catch (error) {
-        await query('ROLLBACK TO SAVEPOINT ' + name).catch(() => {});
-        await query('RELEASE SAVEPOINT ' + name).catch(() => {});
-        return typeof fallback === 'function' ? fallback(error) : fallback;
-    }
+// 中樞在同一筆唯讀交易裡讀。少一張表時 Postgres 會把整筆交易作廢，後面每句都失敗，
+// 只接住那個錯誤不夠：每段先立存檔點，讀完一律退回存檔點（唯讀，沒有東西會遺失）。
+async function step(query, run) {
+    await query('SAVEPOINT vv_step');
+    try { return await run(); }
+    finally { await query('ROLLBACK TO SAVEPOINT vv_step').catch(() => {}); }
 }
 
 async function readRows(query, since) {
-    const { rows, meta } = await isolated(query, 'vv_rows', async () => ({
-        rows: (await query(
+    let rows, meta, producers = [];
+    try {
+        await step(query, async () => {
+        rows = (await query(
             `SELECT day::text AS day, code, title, url, views, likes, comments, updated_at AS "updatedAt"
-             FROM ${TABLE} WHERE day >= $1::date ORDER BY day, code`, [since])).rows,
-        meta: (await query(
+             FROM ${TABLE} WHERE day >= $1::date ORDER BY day, code`, [since])).rows;
+        meta = (await query(
             `SELECT day::text AS day, subscribers, uploaded_count AS "uploadedCount",
                     pending_count AS "pendingCount", updated_at AS "updatedAt"
-             FROM ${META_TABLE} WHERE day >= $1::date ORDER BY day`, [since])).rows,
-    }), { rows: [], meta: [] });
-    // 產出者表還沒建或還沒種子時用種子補缺（只補缺不覆寫 DB 已有列）。
-    const dbProducers = await isolated(query, 'vv_producers', async () =>
-        (await query(`SELECT code, producer, produced_date::text AS "producedDate" FROM ${PRODUCER_TABLE}`)).rows, []);
-    const seenCodes = new Set(dbProducers.map(pr => pr && pr.code));
-    const producers = [...dbProducers, ...PRODUCER_SEED.filter(pr => !seenCodes.has(pr.code))];
-    let deliveries = [], videoQuota = null, reconcile = null;
-    const line = await isolated(query, 'vv_line', async () =>
-        require('./aihankapps-hub-video-line').readLine(query), null);
-    if (line) {
-        deliveries = line.deliveries || []; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
-        return { rows, meta, producers, deliveries, videoQuota, reconcile };
+             FROM ${META_TABLE} WHERE day >= $1::date ORDER BY day`, [since])).rows;
+        });
+    } catch (error) {
+        // 表還沒建（還沒送過第一筆）不是錯誤：空狀態。
+        if (/relation "aihankapps_hub_video_views(_meta)?" does not exist/.test(error.message)) { rows = []; meta = []; }
+        else throw error;
     }
-    deliveries = await isolated(query, 'vv_attach', async () => (await query(
-        `SELECT id, filename, uploaded_by AS "uploadedBy",
-                (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS "createdAt",
-                '/api/aihankapps/hub/tasks/990/attachments/' || id AS url
-         FROM aihankapps_hub_task_attachments
-         WHERE task_id = 990 AND mime = 'video/mp4' AND created_at >= $1::date
-         ORDER BY created_at, id`, [since])).rows
-        .map(r => ({ ...r, createdAt: Number(r.createdAt) })), []);
+    try {
+        producers = (await step(query, () => query(
+            `SELECT code, producer, produced_date::text AS "producedDate" FROM ${PRODUCER_TABLE}`))).rows;
+    } catch (error) {
+        if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
+        producers = PRODUCER_SEED;
+    }
+    let deliveries = [], videoQuota = null, reconcile = null;
+    try {
+        // Mac EClaw#6691 合併後: 長期紀錄 readLine 取代附件表 (附件只留3天), 不兩邊相加
+        const line = await step(query, () => require('./aihankapps-hub-video-line').readLine(query));
+        if (line) { deliveries = line.deliveries || []; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
+            return { rows, meta, producers, deliveries, videoQuota, reconcile }; }
+    } catch (error) {
+        if (!/Cannot find module/.test(error.message)) throw error;
+    }
+    try {
+        deliveries = (await step(query, () => query(
+            `SELECT id, filename, uploaded_by AS "uploadedBy",
+                    (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS "createdAt",
+                    '/api/aihankapps/hub/tasks/990/attachments/' || id AS url
+             FROM aihankapps_hub_task_attachments
+             WHERE task_id = 990 AND mime = 'video/mp4' AND created_at >= $1::date
+             ORDER BY created_at, id`, [since]))).rows
+            .map(r => ({ ...r, createdAt: Number(r.createdAt) }));
+    } catch (error) {
+        // 附件表還沒建（或整批表都還沒建）不是錯誤：交片清單空狀態。
+        if (!/relation "[^"]+" does not exist/.test(error.message)) throw error;
+    }
     return { rows, meta, producers, deliveries, videoQuota, reconcile };
 }
 

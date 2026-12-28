@@ -670,17 +670,6 @@
   function vvWeekPanelHtml(v) {
     if (!S.vvWeekOpen) return '';
     const detail = v.weekDetail || [];
-    const maxTrend = Math.max(1, ...v.daily.map(d => Math.max(d.producedCount || 0, d.uploadedDelta || 0)));
-    const trend = v.daily.map(d => {
-      const sel = S.vvDay === d.date;
-      const ph = Math.max(3, Math.round((d.producedCount || 0) / maxTrend * 100));
-      const uh = d.uploadedDelta == null ? 0 : Math.max(3, Math.round(d.uploadedDelta / maxTrend * 100));
-      return '<button type="button" class="vv-trend-day' + (sel ? ' is-sel' : '') + '" data-act="vv-day" data-v="' + d.date + '" aria-pressed="' + sel + '" aria-label="' + d.date + ' 產出 ' + (d.producedCount || 0) + ' 支、上線 ' + (d.uploadedDelta == null ? '缺資料' : d.uploadedDelta + ' 支') + '">' +
-        '<span class="vv-trend-v"><span class="vv-produced">' + (d.producedCount || 0) + '</span> / <span class="vv-uploaded">' + (d.uploadedDelta == null ? '—' : d.uploadedDelta) + '</span></span>' +
-        '<span class="vv-trend-track"><i class="vv-trend-produced" style="height:' + ph + '%"></i>' +
-        (d.uploadedDelta == null ? '' : '<i class="vv-trend-uploaded" style="height:' + uh + '%"></i>') + '</span>' +
-        '<span class="vv-trend-d">' + d.date.slice(5).replace('-', '/') + '</span></button>';
-    }).join('');
     // #1282 退回修 1：近 7 天產出全 0 時，圖上方講清楚沒有新交片，
     // 最近交片日與支數由明細資料算出（不寫死）；點它篩到那天明細。
     const weekProduced = v.daily.reduce((t, d) => t + (d.producedCount || 0), 0);
@@ -743,8 +732,6 @@
     return '<div class="vv-week-panel" id="vv-week-panel">' +
       '<h4>近 7 天新增明細（' + range + '）合計 ' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</h4>' +
       noNewNote +
-      '<p class="vv-trend-legend"><span class="vv-produced">■ 產出（依交片日）</span>　<span class="vv-uploaded">■ 上線（依上線日）</span>　點某一天只看那天交片的明細</p>' +
-      '<div class="vv-trend" role="group" aria-label="近 7 天產出與上線趨勢圖">' + trend + '</div>' +
       '<div class="vv-week-filter"><button type="button" class="btn-ghost vv-chip" data-act="vv-day" data-v="" aria-pressed="' + (!S.vvDay) + '">全部日期</button>' +
       (S.vvDay ? '<span class="muted">只看 ' + S.vvDay.slice(5).replace('-', '/') + ' 交片</span>' : '') + '</div>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl vv-week-tbl"><thead><tr><th>編號</th><th>影片</th><th>產出者</th><th>交片日</th><th class="num">近7天新增</th></tr></thead><tbody>' +
@@ -761,7 +748,7 @@
     const src = (v.trend14 && v.trend14.length ? v.trend14 : v.daily).slice(-days);
     if (!src.length) return '';
     const W = 720, H = 260, L = 34, R = 14, T = 26, B = 34;
-    const max = Math.max(1, ...src.map(d => Math.max(d.producedCount || 0, d.uploadedDelta || 0)));
+    const max = Math.max(5, Math.ceil(Math.max(1, ...src.map(d => Math.max(d.producedCount || 0, d.uploadedDelta || 0))) / 5) * 5);
     const x = i => L + (src.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (src.length - 1));
     const y = n => T + (H - T - B) * (1 - n / max);
     const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
@@ -781,7 +768,7 @@
       '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(d[key]).toFixed(1) + '" r="4" class="vv-dot ' + cls + '"/>' +
       '<text x="' + (x(i) + (d[key] === 0 ? dx : 0)).toFixed(1) + '" y="' + (y(d[key]) + (d[key] === 0 ? -10 : dy)).toFixed(1) + '" class="vv-pt ' + cls + '" text-anchor="middle">' + d[key] + '</text>').join('');
     const dates = src.map((d, i) => '<text x="' + x(i).toFixed(1) + '" y="' + (H - 12) + '" class="vv-axis" text-anchor="middle">' +
-      d.date.slice(5).replace('-', '/') + '</text>').join('');
+      Number(d.date.slice(8)) + '</text>').join('');
     const hits = src.map((d, i) => '<rect x="' + (x(i) - (W - L - R) / Math.max(1, src.length - 1) / 2).toFixed(1) + '" y="0" width="' +
       ((W - L - R) / Math.max(1, src.length - 1)).toFixed(1) + '" height="' + H + '" fill="transparent" data-act="vv-day" data-v="' + d.date +
       '" style="cursor:pointer"><title>' + d.date + ' 產出 ' + (d.producedCount || 0) + ' 支、上線 ' +
