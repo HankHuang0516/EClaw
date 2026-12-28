@@ -541,28 +541,48 @@ describe('escalate alerts (v1.3)', () => {
         await client.post(API + '/alerts').set(auth('console'))
             .send({ kind: 'other', text: '急件', commandId }).expect(400);
         await client.post(API + '/alerts').set(auth('console'))
-            .send({ kind: 'commander-escalate', text: 'x'.repeat(501), commandId }).expect(400);
+            .send({ kind: 'commander-escalate', text: 'x'.repeat(901), commandId }).expect(400);
         const res = await client.post(API + '/alerts').set(auth('console'))
             .send({ kind: 'commander-escalate', text: '需要 Claude 看', commandId }).expect(201);
         expect(res.body.alert.by).toBe('muse-5'); // from the command, not the request
         expect(pool.data.notes[0]).toMatchObject({ state: 'human', standalone: true, by_who: 'muse-5' });
     });
 
-    test('switch off: console escalate 423; hourly cap 6 then 429', async () => {
+    test('switch off: console escalate 423; hourly cap 12 then 429', async () => {
         const { client } = await setup();
         const commandId = await escalateCommand(client);
         await client.post(API + '/seat/switch').set(auth('admin')).send({ enabled: false }).expect(200);
         await client.post(API + '/alerts').set(auth('console'))
             .send({ kind: 'commander-escalate', text: '急件', commandId }).expect(423);
         await enable(client).expect(200);
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < 12; i++) {
             const cmd = await sendCmd(client, 'muse-5', 'escalate', { text: '急件 ' + i }).expect(201);
             await client.post(API + '/alerts').set(auth('console'))
                 .send({ kind: 'commander-escalate', text: '急件 ' + i, commandId: cmd.body.command.id }).expect(201);
         }
-        const seventh = await sendCmd(client, 'muse-5', 'escalate', { text: '第七筆' }).expect(201);
+        const extra = await sendCmd(client, 'muse-5', 'escalate', { text: '第十三筆' }).expect(201);
         await client.post(API + '/alerts').set(auth('console'))
-            .send({ kind: 'commander-escalate', text: '第七筆', commandId: seventh.body.command.id }).expect(429);
+            .send({ kind: 'commander-escalate', text: '第十三筆', commandId: extra.body.command.id }).expect(429);
+    });
+
+    // 急件 6418: the executor appends a second escalation for the same card to the first alert while it is still open.
+    test('same commandId with taskId appends in place, uses no hourly slot, and leaves a handled alert alone', async () => {
+        const { client, pool } = await setup();
+        const commandId = await escalateCommand(client);
+        const send = (text, extra = {}) => client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text, commandId, ...extra }).expect(201);
+        const first = '看板 #1133 ' + '甲'.repeat(400);
+        await send(first);
+        const both = first + '〔補充 2，15:30，指令 #6402〕看板 #1133 ' + '乙'.repeat(420);
+        const merged = await send(both, { title: '（補充 2）看板 #1133', taskId: 1133 });
+        expect(merged.body.alert.text).toContain('指令 #6402〕');
+        expect(pool.data.notes).toHaveLength(1);
+        expect(pool.data.notes[0].note).toContain('乙'.repeat(420));
+        expect(pool.data.notes[0].title).toBe('（補充 2）看板 #1133');
+        pool.data.notes[0].state = 'done';
+        const late = await send(both + '〔補充 3，15:40，指令 #6403〕', { title: '（補充 3）看板 #1133', taskId: 1133 });
+        expect(late.body.alert.text).not.toContain('指令 #6403〕'); // the executor sees this and sends a new alert
+        expect(pool.data.notes).toHaveLength(1);
     });
 
     test('SHA, long paths and key prefixes are masked, not 503', async () => {
