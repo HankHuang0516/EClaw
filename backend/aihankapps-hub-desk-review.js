@@ -129,14 +129,21 @@ function stats(events, actions, from, to) {
         audits: { checked: audited.length, wrong, wrongPct: audited.length ? Math.round(wrong / audited.length * 1000) / 10 : null }, timePerDecision: Object.fromEntries(Object.entries(spent).map(([who, list]) => [who, spread(list)])) };
 }
 
-// 停止條件（Hank 2026-12-28）：一天重複或矛盾 3 次以上、誤放行超過 10%、等驗收沒有變短，任何一項就建議停。
+// 停止條件（Hank 2026-12-28）：任何一項成立就建議停。Waiting for acceptance was already short before the trial, so it only has to
+// stay short; the real wait was on blocked cards, so that is what has to improve. Too few cards prove nothing either way.
+const ENOUGH = 5, CLASHES = 3, WRONG_PCT = 10, ACCEPT_MIN = 10;
 function verdict(day, base) {
-    const reasons = [], clash = day.doneTwice + day.contradictions;
-    if (clash >= 3) reasons.push('重複處理或互相矛盾 ' + clash + ' 次（一天 3 次以上）');
-    if (day.audits.wrongPct !== null && day.audits.wrongPct > 10) reasons.push('副指揮誤放行 ' + day.audits.wrongPct + '%（超過 10%）');
-    const [now, before] = [day.waitingAcceptance.medianMin, base.waitingAcceptance.medianMin];
-    if (now !== null && before !== null && now >= before) reasons.push('等驗收沒有變短：中位數 ' + now + ' 分鐘，試行前 ' + before + ' 分鐘');
-    return { suggestStop: reasons.length > 0, reasons, summary: reasons.length ? '建議停：' + reasons.join('；') : '沒有碰到停止條件' };
+    const reasons = [], notJudged = [], clash = day.doneTwice + day.contradictions;
+    if (clash >= CLASHES) reasons.push('重複處理或互相矛盾 ' + clash + ' 次（一天 ' + CLASHES + ' 次以上）');
+    if (day.audits.checked < ENOUGH) notJudged.push('誤放行：抽查 ' + day.audits.checked + ' 張，件數太少，不判斷');
+    else if (day.audits.wrongPct > WRONG_PCT) reasons.push('副指揮誤放行 ' + day.audits.wrongPct + '%（超過 ' + WRONG_PCT + '%）');
+    if (day.blocked.count < ENOUGH) notJudged.push('卡住：解開 ' + day.blocked.count + ' 張，件數太少，不判斷');
+    else if (base.blocked.medianMin === null) notJudged.push('卡住：試行前沒有數字可以比，不判斷');
+    else if (day.blocked.medianMin >= base.blocked.medianMin) reasons.push('卡住沒有變短：中位數 ' + day.blocked.medianMin + ' 分鐘，試行前 ' + base.blocked.medianMin + ' 分鐘');
+    const wait = day.waitingAcceptance.medianMin;
+    if (wait !== null && wait > ACCEPT_MIN) reasons.push('等驗收變慢：中位數 ' + wait + ' 分鐘（超過 ' + ACCEPT_MIN + ' 分鐘）');
+    return { suggestStop: reasons.length > 0, reasons, notJudged,
+        summary: (reasons.length ? '建議停：' + reasons.join('；') : '沒有碰到停止條件') + (notJudged.length ? '。' + notJudged.join('；') : '') };
 }
 
 module.exports = { verdict, timeline, stats, decisionOf, clashes };

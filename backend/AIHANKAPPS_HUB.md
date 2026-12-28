@@ -560,7 +560,7 @@ Hank 2026-12-24：「把 value 放到我的 Railway 後台存成 key 然後測�
 - 看的是舊的就不執行：讀過卡之後別人又加了紀錄，回 `409 DESK_STALE`，`detail.newEvents` 是新的紀錄。也可以自己帶 `seenEvent`。
 - 驗收前程式先確認：有證據、需要的截圖在、附件連結在、我們自己網站的連結打得開、有合併紀錄；合併版本是人填的就直接問 GitHub 合併了沒、檢查綠不綠。沒過回 `409 DESK_CHECKS`；查不到的副指揮不能驗，總指揮可以。真的不用合併就在理由或證據寫「免合併：原因」。
 - `POST /desk/next`：拿一張等最久、沒人在處理的卡（附前一位的決定和程式確認結果）；`POST /desk/cards/:id/pass { choice: "skip"|"help", reason }` 跳過或幫忙補一部分；`/take` 續 10 分鐘；`/release` 放開；`GET /desk/queue` 看還有哪些。每週用量剩 20% 以下不再拿到新的。
-- `GET /desk/cards/:id/timeline`：這張卡從頭到尾誰做了什麼、看到什麼、依據什麼、下一步是誰，並標出可疑的步驟。`GET /desk/stats?from=&to=` 算等驗收、卡住、重複、互相矛盾。`GET /desk/daily?day=&baseFrom=&baseTo=` 跟試行前比，碰到停止條件回 `suggestStop: true`。
+- `GET /desk/cards/:id/timeline`：這張卡從頭到尾誰做了什麼、看到什麼、依據什麼、下一步是誰，並標出可疑的步驟。`GET /desk/stats?from=&to=` 算等驗收、卡住、重複、互相矛盾。`GET /desk/daily?day=&baseFrom=&baseTo=` 跟試行前比，碰到任何一項停止條件回 `suggestStop: true`：重複或矛盾一天 3 次以上、誤放行超過 10%、卡住的中位數沒有比試行前短、等驗收的中位數超過 10 分鐘。抽查或解開的卡住少於 5 張，那一項不判斷，寫在 `notJudged`。
 - 抽查：`GET /desk/audits`（總指揮每天 10 張副指揮驗過的卡）、`POST /desk/cards/:id/audit { passed, reason }`。
 - 每個動作（含被擋的、鎖到期）都在 `aihankapps_hub_commander_desk_actions` 自動留一筆，只能新增。
 

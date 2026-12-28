@@ -47,6 +47,34 @@ describe('回頭看一張卡（純計算）', () => {
     });
 });
 
+describe('停止條件', () => {
+    const day = ({ clash = 0, checked = 10, wrongPct = 0, freed = 5, blocked = 40, wait = 4 } = {}) => ({ doneTwice: clash, contradictions: 0,
+        audits: { checked, wrongPct }, blocked: { count: freed, medianMin: blocked }, waitingAcceptance: { medianMin: wait } });
+    const base = day({ blocked: 81.1, wait: 4.7 });
+    const stops = change => review.verdict(day(change), base).suggestStop;
+
+    test('都正常：不停，也沒有不判斷的項目', () => {
+        expect(review.verdict(day(), base)).toEqual({ suggestStop: false, reasons: [], notJudged: [], summary: '沒有碰到停止條件' });
+    });
+    test('卡住變長或一樣長就停，變短不停', () => {
+        expect(review.verdict(day({ blocked: 95 }), base).summary).toContain('建議停：卡住沒有變短：中位數 95 分鐘，試行前 81.1 分鐘');
+        expect([stops({ blocked: 81.1 }), stops({ blocked: 81 })]).toEqual([true, false]);
+    });
+    test('件數太少不判斷：解開的卡住、抽查都要滿 5 張', () => {
+        const few = review.verdict(day({ freed: 4, blocked: 500, checked: 4, wrongPct: 100 }), base);
+        expect(few.suggestStop).toBe(false);
+        expect(few.notJudged).toEqual(['誤放行：抽查 4 張，件數太少，不判斷', '卡住：解開 4 張，件數太少，不判斷']);
+        expect(few.summary).toContain('件數太少，不判斷');
+        expect([stops({ freed: 5, blocked: 500 }), stops({ checked: 5, wrongPct: 20 })]).toEqual([true, true]);
+    });
+    test('等驗收 9 分不停、剛好 10 分不停、11 分停；當天沒有等驗收的卡也不停', () => {
+        expect([9, 10, 11, null].map(wait => stops({ wait }))).toEqual([false, false, true, false]);
+    });
+    test('重複或矛盾 2 次不停、3 次停；誤放行 10% 不停、超過才停', () => {
+        expect([stops({ clash: 2 }), stops({ clash: 3 }), stops({ wrongPct: 10 }), stops({ wrongPct: 10.1 })]).toEqual([false, true, false, true]);
+    });
+});
+
 const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('副指揮（真的 PostgreSQL）', () => {
     const { Pool } = require('pg');
@@ -313,8 +341,8 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         const iso = ms => encodeURIComponent(new Date(ms).toISOString());
         const day = (await get(HOLDER, '/desk/daily?baseFrom=' + iso(Date.now() - 72 * 60 * M) + '&baseTo=' + iso(Date.now() - 24 * 60 * M))).body;
         expect(day.day.audits).toEqual({ checked: 1, wrong: 1, wrongPct: 100 });
-        expect(day.suggestStop).toBe(true);
-        expect(day.summary).toContain('誤放行 100%');
+        expect(day.suggestStop).toBe(false); // one looked at again proves nothing yet
+        expect(day.summary).toContain('抽查 1 張，件數太少，不判斷');
         expect((await get(HOLDER, '/desk/cards/' + id + '/timeline')).body.doubts.map(d => d.kind)).toContain('wrong_accept');
         expect((await get(HOLDER, '/desk/daily')).status).toBe(200); // baseline from the day the trial began
         expect((await get(HOLDER, '/desk/daily?day=x')).status).toBe(400);
