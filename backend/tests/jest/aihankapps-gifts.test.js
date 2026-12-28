@@ -675,6 +675,28 @@ describe('delivery to the games', () => {
     expect(silent.detail).toContain('Project not found');
   });
 
+  test('a back-end that moved is reached over SSH with the script on standard input; every other one stays on Railway', () => {
+    const { project: _p, wakeUrl: _w, ...target } = reboundGame.delivery.railway;
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hosts-')), 'hosts.json');
+    const spawn = jest.fn(() => ({ status: 0, stdout: 'GIFT_RESULT {"ok":true}\n', stderr: '' }));
+    transport.runRailway(target, 'true', { spawn, hostsFile: file });
+    fs.writeFileSync(file, JSON.stringify({ ssh: ['-F', '/x/config', 'new-host'], services: { [`${target.projectId}/another-service`]: 'another' } }));
+    transport.runRailway(target, 'true', { spawn, hostsFile: file });
+    expect(spawn.mock.calls.map(call => call[0])).toEqual(['railway', 'railway']);
+    fs.writeFileSync(file, JSON.stringify({ ssh: ['-F', '/x/config', 'new-host'], services: { [`${target.projectId}/${target.service}`]: 'rebound' } }));
+    expect(transport.runRailway({ ...target, wakeUrl: 'https://x.test/health' }, 'the script', { spawn, hostsFile: file }).value).toEqual({ ok: true });
+    expect(spawn).toHaveBeenCalledTimes(3);
+    expect(spawn.mock.calls[2][0]).toBe('ssh');
+    expect(spawn.mock.calls[2][1].slice(-4)).toEqual(['-F', '/x/config', 'new-host', 'rebound']);
+    expect(spawn.mock.calls[2][2]).toEqual(expect.objectContaining({ input: 'the script' }));
+    // A broken file must not quietly send the work to the old place.
+    fs.writeFileSync(file, '{');
+    expect(() => transport.runRailway(target, 'true', { spawn, hostsFile: file })).toThrow();
+    fs.writeFileSync(file, JSON.stringify({ ssh: ['h'], services: { [`${target.projectId}/${target.service}`]: 'a; id' } }));
+    expect(() => transport.runRailway(target, 'true', { spawn, hostsFile: file })).toThrow('invalid_hosts_file');
+    expect(spawn).toHaveBeenCalledTimes(3);
+  });
+
   // 2026-12-04 the game servers were set to sleep when idle; from then on every `railway ssh` into them failed with
   // Railway's "serverless (sleeping)" message (the hub's collector-stale-summit alert, and Christmas delivery would too).
   const ASLEEP = { status: 1, stdout: '', stderr: 'state\n\nThis may happen because the service is serverless (sleeping) and has scaled to zero.' };
