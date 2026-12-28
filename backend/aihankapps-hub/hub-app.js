@@ -698,12 +698,35 @@
     const other = (!S.vvDay && v.weekDetailOther) ? '<tr><td class="vv-code">—</td><td class="vv-title">新進表內／缺統計差額（對帳）</td><td>—</td><td>—</td><td class="num">' + vvDelta(v.weekDetailOther) + '</td></tr>' : '';
     // #1284 B/C/E: #990 交片、輪替表、未上架清單 (pipeline 由後端算, 這裡只顯示)
     const p = v.pipeline || null;
+    const vq = v.videoQuota || D.videoQuota || null;
+    const vqBy = {};
+    if (vq && Array.isArray(vq.muses)) vq.muses.forEach(m => { if (m && m.muse) vqBy[m.muse] = m; });
+    const vqStale = !vq || !vq.generatedAt || (Date.now() - Date.parse(vq.generatedAt) > 24 * 3600000);
+    const vqText = code => {
+      if (code === 'muse-1') return '不生片';
+      if (vqStale) return '資料沒更新';
+      const m = vqBy[code];
+      if (!m) return '未知';
+      const rem = m.remainingSeconds == null || m.remainingSource === 'unknown' ? '剩餘未知'
+        : (m.remainingSource === 'official' ? '剩餘 ' : '推估剩餘 ') + V.fmtInt(m.remainingSeconds) + ' 秒';
+      const clips = m.remainingClips == null ? '可再生成未知' : '可再生成 ' + V.fmtInt(m.remainingClips) + ' 支';
+      const sec = m.seconds7d == null ? '近7天秒數未知' : '近7天 ' + V.fmtInt(m.count7d || 0) + ' 支共 ' + V.fmtInt(m.seconds7d) + ' 秒';
+      const un = m.unmeasured7d > 0 ? '・還有 ' + V.fmtInt(m.unmeasured7d) + ' 支沒量' : '';
+      const rec = m.recoverAt ? '・最早恢復 ' + esc(String(m.recoverAt).slice(5, 16).replace('T', ' ')) + (m.recoverSource === 'estimated' ? '（推估）' : '') : '・最早恢復未知';
+      const t = m.today || {};
+      const today = '・今天 ' + (t.result === 'delivered' ? '交 ' + V.fmtInt(t.delivered || 0) + ' 支'
+        : t.result === 'rejected' ? '被拒（' + esc(t.reason || 'other') + '）'
+        : t.result === 'called' ? '已叫生' : t.result === 'not_called' ? '未叫生' : '叫生結果未知');
+      return sec + un + '・' + rem + '・' + clips + rec + today + '・更新 ' + esc(String(m.updatedAt || vq.generatedAt || '').slice(5, 16).replace('T', ' '));
+    };
     const pipelineHtml = p ? '<h4>每日生產線（看板 #990）今日交片 ' + V.fmtInt(p.deliveredToday) + ' 支・近 7 天交片 ' +
       V.fmtInt(p.deliveredWeek) + ' 支・今日有交 ' + V.fmtInt(p.rosterDeliveredToday) + '/' + V.fmtInt(p.rosterTotal) +
       ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）・對帳差異 ' + V.fmtInt(p.reconcileDiff) + ' 支</h4>' +
-      '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>產出者</th><th>最近交片日</th><th class="num">今日交片</th><th>影片額度（等 Mac 資料來源欄位）</th><th>狀態</th></tr></thead><tbody>' +
+      (vqStale ? '<p class="vv-missing">影片額度資料沒更新（未收到 videoQuota 或超過 24 小時）。</p>' : '') +
+      '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>產出者</th><th>最近交片日</th><th class="num">今日交片</th><th>影片額度</th><th>狀態</th></tr></thead><tbody>' +
+      '<tr><td>muse-1</td><td>—</td><td class="num">—</td><td>不生片</td><td>不生片</td></tr>' +
       p.roster.map(r => '<tr><td>' + esc(r.producer) + '</td><td>' + esc(r.lastDeliveredDate ? r.lastDeliveredDate.slice(5).replace('-', '/') : '未記錄') +
-        '</td><td class="num">' + V.fmtInt(r.todayCount) + '</td><td>' + (r.quota ? '近7天交 ' + V.fmtInt(r.quota.weekCount) + ' 支・已用秒數/剩餘/可再生成/最早恢復：' + esc(r.quota.source) + '・' + esc(r.quota.todayResult) : '未知') + '</td><td>' + (r.todayCount > 0 ? '今日已交' : '今日未交（額度/被叫狀態不在中樞，不假造）') + '</td></tr>').join('') +
+        '</td><td class="num">' + V.fmtInt(r.todayCount) + '</td><td>' + vqText(r.producer) + '</td><td>' + (r.todayCount > 0 ? '今日已交' : '今日未交') + '</td></tr>').join('') +
       '</tbody></table></div>' +
       '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploaded.length) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>檔案</th><th>產出者</th><th>交片日</th><th>狀態</th></tr></thead><tbody>' +

@@ -238,6 +238,8 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
         const code = 'muse-' + n, mine = deliveryList.filter(d => d.producer === code);
         // #1284 F (Hank #605): 額度欄位由 Mac 資料來源貼卡後接 (真實剩餘/附件實際秒數/被拒紀錄),
         // 未貼前不自己另設秒數推估: 只給支數事實與未知骨架, 與 C 同一份 roster。
+        const week = today ? mine.filter(d => dayIndex(today) - dayIndex(d.producedDate) >= 0
+            && dayIndex(today) - dayIndex(d.producedDate) < 7) : [];
         roster.push({ producer: code, lastDeliveredDate: mine.length ? mine[mine.length - 1].producedDate : null,
             todayCount: today ? mine.filter(d => d.producedDate === today).length : 0,
             totalCount: mine.length,
