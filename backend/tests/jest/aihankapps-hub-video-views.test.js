@@ -258,3 +258,30 @@ describe('#1284 pipeline C/E', () => {
         expect(out.daily.find(d => d.date === '2026-12-27').uploadedDelta).toBe(1);
     });
 });
+
+// 2026-12-28：#6688 上線後總覽整塊影片區讀不到。總覽用同一個交易跑全部查詢，其中一張表還沒建，後面每一句都被 PostgreSQL 拒絕。
+describe('readRows inside one transaction: a missing table must not take the rest down', () => {
+    const transaction = missing => {
+        let aborted = false;
+        return async sql => {
+            if (/^ROLLBACK TO SAVEPOINT/.test(sql)) { aborted = false; return { rows: [] }; }
+            if (aborted) throw Object.assign(new Error('current transaction is aborted, commands ignored until end of transaction block'), { code: '25P02' });
+            if (/SAVEPOINT/.test(sql)) return { rows: [] };
+            const table = (/FROM (aihankapps_\w+)/.exec(sql) || [])[1];
+            if (missing.includes(table)) { aborted = true; throw Object.assign(new Error(`relation "${table}" does not exist`), { code: '42P01' }); }
+            if (table === 'aihankapps_hub_ops_ingest') return { rows: [{ at: 1000, payload: { at: 1000, deliveries: [{ id: 1 }], videoQuota: { muses: [] } } }] };
+            if (table === 'aihankapps_hub_task_attachments') return { rows: [{ id: 7, createdAt: '5' }] };
+            return { rows: [] };
+        };
+    };
+    test('no producer table: the video quota is still read', async () => {
+        const out = await vv.readRows(transaction(['aihankapps_hub_video_producers']), '2026-12-15');
+        expect(out.videoQuota).toEqual({ muses: [] });
+        expect(out.deliveries).toEqual([{ id: 1 }]);
+        expect(out.producers.length).toBeGreaterThan(0);
+    });
+    test('no table at all except attachments: falls back to the card attachments', async () => {
+        const out = await vv.readRows(transaction(['aihankapps_hub_video_views', 'aihankapps_hub_video_views_meta', 'aihankapps_hub_video_producers', 'aihankapps_hub_ops_ingest']), '2026-12-15');
+        expect(out).toMatchObject({ rows: [], meta: [], videoQuota: null, deliveries: [{ id: 7, createdAt: 5 }] });
+    });
+});

@@ -87,7 +87,7 @@ function fakePool(overrides = {}) {
     pool.query = async sql => { pool.direct.push(sql); return { rows: [] }; };
     const pick = key => { if (tables[key] instanceof Error) throw tables[key]; return { rows: tables[key] }; };
     const answer = (sql, values) => {
-        if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ')) return { rows: [] };
+        if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ') || /^(?:RELEASE |ROLLBACK TO )?SAVEPOINT /.test(sql)) return { rows: [] };
         const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_alert_images') ? 'alertImages' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
             : sql.includes('FROM feedback') ? 'eclawFeedback' : sql.includes("comment <> ''") ? 'betaItems' : sql.includes('description, app_version') ? 'fraudItems'
             : sql.includes('FROM aihankapps_hub_ops_ingest') ? 'vvLine' : sql.includes('FROM aihankapps_hub_task_attachments') ? 'vvAttachments' : sql.includes('FROM aihankapps_hub_video_producers') ? 'vvProducers' : sql.includes('FROM aihankapps_hub_video_views_meta') ? 'vvMeta' : sql.includes('FROM aihankapps_hub_video_views') ? 'vvRows'

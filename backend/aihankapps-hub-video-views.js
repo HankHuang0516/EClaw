@@ -341,25 +341,39 @@ async function writeDay(pool, payload) {
     return { date: payload.date, videos: payload.videos.length };
 }
 
+// 總覽把這裡的查詢放在同一個唯讀交易裡：任何一句失敗（例如表還沒建），PostgreSQL 會讓後面每一句都失敗。
+// 2026-12-28 產出者表還沒建，接在後面的影片額度全被拒，總覽整塊消失 → 可能沒有表的查詢先設還原點，失敗就退回去。
+async function optional(query, run) {
+    await query('SAVEPOINT video_views_optional');
+    try {
+        const result = await run();
+        await query('RELEASE SAVEPOINT video_views_optional');
+        return result;
+    } catch (error) {
+        await query('ROLLBACK TO SAVEPOINT video_views_optional');
+        throw error;
+    }
+}
+
 // 讀近 14 天（彙總要最新日、前一日與近 7 天；多讀一週讓缺日看得出來）。
 async function readRows(query, since) {
     let rows, meta, producers = [];
     try {
-        rows = (await query(
+        rows = (await optional(query, () => query(
             `SELECT day::text AS day, code, title, url, views, likes, comments, updated_at AS "updatedAt"
-             FROM ${TABLE} WHERE day >= $1::date ORDER BY day, code`, [since])).rows;
-        meta = (await query(
+             FROM ${TABLE} WHERE day >= $1::date ORDER BY day, code`, [since]))).rows;
+        meta = (await optional(query, () => query(
             `SELECT day::text AS day, subscribers, uploaded_count AS "uploadedCount",
                     pending_count AS "pendingCount", updated_at AS "updatedAt"
-             FROM ${META_TABLE} WHERE day >= $1::date ORDER BY day`, [since])).rows;
+             FROM ${META_TABLE} WHERE day >= $1::date ORDER BY day`, [since]))).rows;
     } catch (error) {
         // 表還沒建（還沒送過第一筆）不是錯誤：空狀態。
         if (/relation "aihankapps_hub_video_views(_meta)?" does not exist/.test(error.message)) { rows = []; meta = []; }
         else throw error;
     }
     try {
-        producers = (await query(
-            `SELECT code, producer, produced_date::text AS "producedDate" FROM ${PRODUCER_TABLE}`)).rows;
+        producers = (await optional(query, () => query(
+            `SELECT code, producer, produced_date::text AS "producedDate" FROM ${PRODUCER_TABLE}`))).rows;
     } catch (error) {
         if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
         producers = PRODUCER_SEED;
@@ -367,20 +381,20 @@ async function readRows(query, since) {
     let deliveries = [], videoQuota = null, reconcile = null;
     try {
         // Mac EClaw#6691 合併後: 長期紀錄 readLine 取代附件表 (附件只留3天), 不兩邊相加
-        const line = await require('./aihankapps-hub-video-line').readLine(query);
+        const line = await require('./aihankapps-hub-video-line').readLine((sql, values) => optional(query, () => query(sql, values)));
         if (line) { deliveries = line.deliveries || []; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
             return { rows, meta, producers, deliveries, videoQuota, reconcile }; }
     } catch (error) {
         if (!/Cannot find module/.test(error.message)) throw error;
     }
     try {
-        deliveries = (await query(
+        deliveries = (await optional(query, () => query(
             `SELECT id, filename, uploaded_by AS "uploadedBy",
                     (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS "createdAt",
                     '/api/aihankapps/hub/tasks/990/attachments/' || id AS url
              FROM aihankapps_hub_task_attachments
              WHERE task_id = 990 AND mime = 'video/mp4' AND created_at >= $1::date
-             ORDER BY created_at, id`, [since])).rows
+             ORDER BY created_at, id`, [since]))).rows
             .map(r => ({ ...r, createdAt: Number(r.createdAt) }));
     } catch (error) {
         // 附件表還沒建（或整批表都還沒建）不是錯誤：交片清單空狀態。
