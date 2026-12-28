@@ -157,9 +157,12 @@ const HOUR_MS = 3600000;
 //   擋重複的是執行器：同一款 App 前一個部署 PR 還開著就不開新的；部署 PR 照常要 CI 綠、能合併才合。
 // 12/19（Hank 12/17「盡量放寬限制」；12/18 起 29 位 muse、派工一次配完）：傳話 muse.send 自己一個額度 80，不算進總數，
 //   跟 Mac 執行器一樣（執行器的總數本來就不算傳話），傳話多的時候合併、求助不會被擠掉。
-const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6, sim: 6, museSend: 80,
+// 12/28 急件 6418：一小時 7 則急件都是不同張卡的真事，第 7 則晚 4 分鐘才到 → escalate 6→12，跟 Mac 執行器一起改。
+//   同一張卡 30 分鐘內再送的，執行器會附加到同一則警示（同一個 commandId 再送一次、帶 taskId），不算新的一則。
+const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 12, sim: 6, museSend: 80,
     // 副指揮：每人 40；全部副指揮合計 60（Mac 一則一則送，一小時的量有限，總指揮的 80 另外算）
     deputySend: 40, deputySendAll: 60 };
+const ESCALATE_ALERT_TEXT_MAX = 900; // the holder still writes at most 500; an appended alert carries several of them (a note keeps 1000)
 const UNCOUNTED_VERBS = new Set(['kids.deploy', 'muse.send']);
 const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadable, not evidence of eligibility
 const KIDS_BRANCH = Object.assign(Object.create(null), { chinesewords: 'art/b-impl', bpmf: 'bpmf/main' });
@@ -928,7 +931,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     const commandId = typeof body.commandId === 'string' && /^\d+$/.test(body.commandId)
         ? Number(body.commandId) : body.commandId;
     if (!Number.isSafeInteger(commandId) || commandId < 1) fail('COMMANDER_SHAPE');
-    if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 500 || CONTROL.test(body.text)) fail('COMMANDER_SHAPE');
+    if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > ESCALATE_ALERT_TEXT_MAX || CONTROL.test(body.text)) fail('COMMANDER_SHAPE');
     if (actor === 'console' && !(await commandsEnabled(pool))) fail('COMMANDS_DISABLED');
     const command = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} WHERE id = $1`, [commandId])).rows[0];
     if (!command || command.verb !== 'escalate') fail('COMMANDER_SHAPE');
