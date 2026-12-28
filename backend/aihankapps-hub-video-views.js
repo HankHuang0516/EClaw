@@ -113,7 +113,7 @@ const isoDay = index => new Date(index * DAY_MS).toISOString().slice(0, 10);
 // 回傳總覽要的形狀：近 7 天逐日總計（缺日 total=null 不補 0、增減不算）、
 // 最新一日每部（與前一日同編號比增減，前一日沒這支 delta=null）、
 // 已知但最新一日沒統計到的編號列在 missing（待統計），不假 0。
-function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconcile, today, generatedAt }) {
+function buildVideoViews({ rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile, today, generatedAt }) {
     const producerByCode = new Map();
     for (const pr of producers || []) {
         if (!pr || !CODE_RE.test(pr.code || '')) continue;
@@ -291,23 +291,36 @@ function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconc
     // 已上線 (舊 meta + #990 已上) + 待上 (#990 待上/已排 + 舊待補傳) + 淘汰。
     // 產出用產出者表獨立計數，不用右邊三項反推，diff 非 0 就是真差額要列出。
     const legacyPending = latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null;
-    const deliveryUploaded = deliveryList.filter(d => d.status === 'uploaded').length;
-    const deliveryDropped = deliveryList.filter(d => d.status === 'dropped').length;
-    const deliveryWaiting = deliveryList.length - deliveryUploaded - deliveryDropped;
+    // #1325: 14 天以前的交片只剩合計 (olderTotals)，四個總數都要加上，
+    // 片子從清單掉出去時總數不變少。舊格式沒帶就當 0。
+    const older = { uploaded: 0, waiting: 0, dropped: 0 };
+    if (olderTotals && typeof olderTotals === 'object') {
+        for (const k of Object.keys(older)) {
+            const n = Number(olderTotals[k]);
+            if (Number.isSafeInteger(n) && n >= 0) older[k] = n;
+        }
+    }
+    const olderSum = older.uploaded + older.waiting + older.dropped;
+    const deliveryUploaded = deliveryList.filter(d => d.status === 'uploaded').length + older.uploaded;
+    const deliveryDropped = deliveryList.filter(d => d.status === 'dropped').length + older.dropped;
+    const deliveryWaiting = deliveryList.length
+        - deliveryList.filter(d => d.status === 'uploaded').length
+        - deliveryList.filter(d => d.status === 'dropped').length + older.waiting;
     const legacyTotal = producerByCode.size > 0 ? producerByCode.size
         : (uploadedCount != null && legacyPending != null ? uploadedCount + legacyPending : null);
     const accounting = (uploadedCount != null && legacyPending != null && legacyTotal != null) ? {
-        producedDeliveries: deliveryList.length,
+        producedDeliveries: deliveryList.length + olderSum,
         legacyTotal,
-        producedTotal: legacyTotal + deliveryList.length,
+        producedTotal: legacyTotal + deliveryList.length + olderSum,
         uploadedTotal: uploadedCount + deliveryUploaded,
         waitingTotal: legacyPending + deliveryWaiting,
         droppedTotal: deliveryDropped,
         legacyUploaded: uploadedCount,
         legacyPending,
         deliveryUploaded, deliveryWaiting, deliveryDropped,
+        olderTotals: older,
         excludedPhantom,
-        diff: (legacyTotal + deliveryList.length)
+        diff: (legacyTotal + deliveryList.length + olderSum)
             - ((uploadedCount + deliveryUploaded) + (legacyPending + deliveryWaiting) + deliveryDropped),
     } : null;
     return {
@@ -406,12 +419,12 @@ async function readRows(query, since) {
         if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
         producers = PRODUCER_SEED;
     }
-    let deliveries = [], videoQuota = null, reconcile = null;
+    let deliveries = [], olderTotals = null, videoQuota = null, reconcile = null;
     try {
         // Mac EClaw#6691 合併後: 長期紀錄 readLine 取代附件表 (附件只留3天), 不兩邊相加
         const line = await step(query, () => require('./aihankapps-hub-video-line').readLine(query));
-        if (line) { deliveries = line.deliveries || []; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
-            return { rows, meta, producers, deliveries, videoQuota, reconcile }; }
+        if (line) { deliveries = line.deliveries || []; olderTotals = line.olderTotals || null; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
+            return { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile }; }
     } catch (error) {
         if (!/Cannot find module/.test(error.message)) throw error;
     }
@@ -428,7 +441,7 @@ async function readRows(query, since) {
         // 附件表還沒建（或整批表都還沒建）不是錯誤：交片清單空狀態。
         if (!/relation "[^"]+" does not exist/.test(error.message)) throw error;
     }
-    return { rows, meta, producers, deliveries, videoQuota, reconcile };
+    return { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile };
 }
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,

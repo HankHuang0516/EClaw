@@ -69,6 +69,12 @@ function cleanVideoLine(body) {
     const ids = new Set();
     return {
         at: time(body.at),
+        // #1325: deliveries only carry the last 14 days; older films arrive as
+        // totals so the overview numbers do not shrink as days fall out of the list.
+        // Optional for old senders: absent means zero, wrong type rejects whole.
+        olderTotals: none(body.olderTotals) ? { uploaded: 0, waiting: 0, dropped: 0 }
+            : (() => { const o = object(body.olderTotals);
+                return { uploaded: count(o.uploaded), waiting: count(o.waiting), dropped: count(o.dropped) }; })(),
         deliveries: list(body.deliveries, MAX_DELIVERIES, d => {
             object(d);
             const id = time(d.id);

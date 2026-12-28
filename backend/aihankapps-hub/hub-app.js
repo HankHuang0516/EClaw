@@ -827,11 +827,11 @@
     // #1325 (Hank #622): 第一屏四個數字同一口徑 (舊兒童片 + 每日交片全算)，
     // 恆等式寫在畫面上；舊版已上線/待補傳只算舊片，與產出趨勢對不起來。
     const acc = v.accounting || null;
-    const accHtml = acc ? '<p class="vv-missing">對帳：每日交片產出 ' + V.fmtInt(acc.producedDeliveries) +
-      ' 支＋舊兒童片（代補傳來源）' + V.fmtInt(acc.legacyTotal) + ' 支＝已上線 ' + V.fmtInt(acc.uploadedTotal) +
-      ' 支＋待上 ' + V.fmtInt(acc.waitingTotal) + ' 支＋淘汰 ' + V.fmtInt(acc.droppedTotal) + ' 支' +
-      (acc.diff ? '；差額 ' + V.fmtInt(acc.diff) + ' 支對不起來，請值班查' : '，差額 0') +
-      '。待補傳 ' + V.fmtInt(acc.legacyPending) + ' 支是舊片還沒補傳的，已含在待上裡，不另外加。</p>' : '';
+    const accHtml = acc ? '<p class="vv-missing">產出 ' + V.fmtInt(acc.producedTotal) +
+      ' 支＝已上線 ' + V.fmtInt(acc.uploadedTotal) + '＋待上 ' + V.fmtInt(acc.waitingTotal) +
+      '＋淘汰 ' + V.fmtInt(acc.droppedTotal) +
+      (acc.diff ? '，差 ' + V.fmtInt(Math.abs(acc.diff)) + ' 支，處理中' : '，對得上') +
+      (acc.legacyPending > 0 ? '。待上裡有 ' + V.fmtInt(acc.legacyPending) + ' 支是舊片' : '') + '。</p>' : '';
     return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
       '<div class="vv-stats">' +
       (acc ? '<div class="vv-stat"><span>產出總數</span><b>' + V.fmtInt(acc.producedTotal) + ' 支</b></div>' : '') +

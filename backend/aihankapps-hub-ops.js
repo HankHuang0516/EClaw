@@ -13,7 +13,8 @@
 //   schedules    { schedules: [{ muse, name, enabled, lastRunAt }] }
 //   muse-schedules (#1151) { at, muses: { 'muse-N': { readAt, why, items: [{ name, what, platforms, social, kind,
 //                  card, rule, once, on, nextAt, lastAt, last }] } } }   (≤128KB; only the latest row is kept)
-//                  items may carry fail: { id, at, why, doneAt, doneBy: 'card'|'next'|null, result, closed } (#1205):
+//                  items may carry fail: { id, at, why, doneAt, doneBy: 'card'|'next'|null, result, closed } (#1205),
+//                  plus { alert, closedAt, waitAt, prevClosedAt } (#1322):
 //                  why that last run failed and whether it was made up for.
 //                  What the work console read from each muse's own "排定任務" list. Shown in the signed-in hub only:
 //                  GET /ops/muse-schedules (any hub identity), never part of /ops/summary or a public endpoint.
@@ -26,6 +27,7 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const commander = require('./aihankapps-hub-commander');
 const social = require('./aihankapps-hub-social');
 const videoLine = require('./aihankapps-hub-video-line');
+const hubVideoViews = require('./aihankapps-hub-video-views');
 
 const OPS_TABLE = 'aihankapps_hub_ops_ingest';
 const KINDS = ['listing-pace', 'verifier', 'dot', 'schedules'];
@@ -106,7 +108,9 @@ const optional = (value, max) => (value === null || value === undefined ? null :
 function cleanRunFail(value) {
     plainObject(value);
     return { id: optional(value.id, 20), at: cleanTime(value.at), why: optional(value.why, 200), doneAt: cleanTime(value.doneAt),
-        doneBy: ['card', 'next'].includes(value.doneBy) ? value.doneBy : null, result: optional(value.result, 160), closed: value.closed === undefined ? false : bool(value.closed) };
+        doneBy: ['card', 'next'].includes(value.doneBy) ? value.doneBy : null, result: optional(value.result, 160), closed: value.closed === undefined ? false : bool(value.closed),
+        // #1322: the alert this failure belongs to: has one, when it was closed, which run it is waiting for, and an earlier close it came back after
+        alert: value.alert === undefined ? null : bool(value.alert), closedAt: cleanTime(value.closedAt), waitAt: cleanTime(value.waitAt), prevClosedAt: cleanTime(value.prevClosedAt) };
 }
 function cleanMuseSchedules(body) {
     const muses = {};
@@ -173,6 +177,28 @@ async function ingestLatest(pool, actor, kind, clean, body, { now = Date.now } =
 async function latestVideoLine(pool) {
     await prepare(pool);
     return videoLine.readLine((sql, args) => pool.query(sql, args));
+}
+// #1325: the work console reads this every 10 minutes to reconcile
+// produced = uploaded + waiting + dropped against its own records, so the
+// accounting here is the same one the overview shows (legacy films included).
+async function latestAccounting(pool, nowMs = Date.now()) {
+    if (!pool || typeof pool.connect !== 'function') return null;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN READ ONLY');
+        const query = (sql, args) => client.query(sql, args);
+        const today = new Date(nowMs + 8 * 3600000).toISOString().slice(0, 10);
+        const since = new Date(Date.parse(today + 'T00:00:00Z') - 13 * 86400000).toISOString().slice(0, 10);
+        const parts = await hubVideoViews.readRows(query, since);
+        const accounting = hubVideoViews.buildVideoViews({ ...parts, today, generatedAt: nowMs }).accounting;
+        await client.query('COMMIT');
+        return accounting;
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        if (typeof client.release === 'function') client.release();
+    }
 }
 async function museSchedules(pool) {
     await prepare(pool);
@@ -253,8 +279,12 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         schedules: await museSchedules(getPool()) })));
     api.post('/ops/ingest/' + MUSE_SCHEDULES, auth, jsonWith(express.json({ limit: MUSE_SCHEDULES_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, MUSE_SCHEDULES, cleanMuseSchedules, req.body, { now })) })));
-    api.get('/ops/video-line', auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true,
-        videoLine: await latestVideoLine(getPool()) })));
+    api.get('/ops/video-line', auth, guard(async (req, res) => {
+        const line = await latestVideoLine(getPool());
+        const accounting = await latestAccounting(getPool(), now());
+        return res.set('Cache-Control', 'no-store').json({ success: true,
+            videoLine: line ? { ...line, accounting } : null, accounting });
+    }));
     api.post('/ops/ingest/' + videoLine.KIND, auth, jsonWith(express.json({ limit: videoLine.BODY_MAX })), guard(async (req, res) => {
         const saved = await ingestLatest(getPool(), req.opsActor, videoLine.KIND, videoLine.cleanVideoLine, req.body, { now });
         onVideoLine?.();
@@ -279,4 +309,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, mount };
+module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, latestAccounting, mount };

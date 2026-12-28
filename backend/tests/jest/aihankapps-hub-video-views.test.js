@@ -317,3 +317,28 @@ describe('#1325 全片對帳 (Hank #622)', () => {
         expect(out.accounting.diff).toBe(1);
     });
 });
+
+describe('#1325 olderTotals: 片子掉出 14 天清單總數不變', () => {
+    test('移到 olderTotals 後四個數字不變', () => {
+        const at = Date.UTC(2026, 11, 28, 4, 0);
+        const producers = Array.from({ length: 12 }, (_, i) => ({
+            code: 'A-' + String(i + 1).padStart(2, '0'), producer: 'muse-3', producedDate: '2026-12-20',
+        }));
+        const mk = (id, status) => ({ id, filename: id + '.mp4', title: 't' + id, status, uploadedBy: 'muse-6', createdAt: at, uploadedAt: status === 'uploaded' ? at : null });
+        const all = [mk(1, 'uploaded'), mk(2, 'uploaded'), mk(3, 'waiting'), mk(4, 'dropped')];
+        const base = {
+            rows: [{ day: '2026-12-27', code: 'A-01', views: 40 }],
+            meta: [{ day: '2026-12-27', uploadedCount: 10, pendingCount: 2 }],
+            producers, today: '2026-12-28', generatedAt: at,
+        };
+        const before = vv.buildVideoViews({ ...base, deliveries: all }).accounting;
+        const after = vv.buildVideoViews({
+            ...base, deliveries: all.slice(2),
+            olderTotals: { uploaded: 2, waiting: 0, dropped: 0 },
+        }).accounting;
+        for (const k of ['producedTotal', 'uploadedTotal', 'waitingTotal', 'droppedTotal', 'diff']) {
+            expect(after[k]).toBe(before[k]);
+        }
+        expect(after.olderTotals).toEqual({ uploaded: 2, waiting: 0, dropped: 0 });
+    });
+});
