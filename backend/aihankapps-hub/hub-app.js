@@ -701,9 +701,9 @@
     const pipelineHtml = p ? '<h4>每日生產線（看板 #990）今日交片 ' + V.fmtInt(p.deliveredToday) + ' 支・近 7 天交片 ' +
       V.fmtInt(p.deliveredWeek) + ' 支・今日有交 ' + V.fmtInt(p.rosterDeliveredToday) + '/' + V.fmtInt(p.rosterTotal) +
       ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）・對帳差異 ' + V.fmtInt(p.reconcileDiff) + ' 支</h4>' +
-      '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>產出者</th><th>最近交片日</th><th class="num">今日交片</th><th>影片額度（依交片紀錄推估）</th><th>狀態</th></tr></thead><tbody>' +
+      '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>產出者</th><th>最近交片日</th><th class="num">今日交片</th><th>影片額度（等 Mac 資料來源欄位）</th><th>狀態</th></tr></thead><tbody>' +
       p.roster.map(r => '<tr><td>' + esc(r.producer) + '</td><td>' + esc(r.lastDeliveredDate ? r.lastDeliveredDate.slice(5).replace('-', '/') : '未記錄') +
-        '</td><td class="num">' + V.fmtInt(r.todayCount) + '</td><td>' + (r.quota ? '近7天 ' + V.fmtInt(r.quota.weekCount) + ' 支約' + V.fmtInt(r.quota.weekSecondsEstimate) + '秒・估計剩約' + V.fmtInt(r.quota.remainingSecondsEstimate) + '秒可再生成約' + V.fmtInt(r.quota.canGenerateEstimate) + '支・最早恢復 ' + esc(r.quota.earliestRecoveryDate ? r.quota.earliestRecoveryDate.slice(5).replace('-', '/') : '—') + '・' + esc(r.quota.todayResult) : '未知') + '</td><td>' + (r.todayCount > 0 ? '今日已交' : '今日未交（額度/被叫狀態不在中樞，不假造）') + '</td></tr>').join('') +
+        '</td><td class="num">' + V.fmtInt(r.todayCount) + '</td><td>' + (r.quota ? '近7天交 ' + V.fmtInt(r.quota.weekCount) + ' 支・已用秒數/剩餘/可再生成/最早恢復：' + esc(r.quota.source) + '・' + esc(r.quota.todayResult) : '未知') + '</td><td>' + (r.todayCount > 0 ? '今日已交' : '今日未交（額度/被叫狀態不在中樞，不假造）') + '</td></tr>').join('') +
       '</tbody></table></div>' +
       '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploaded.length) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>檔案</th><th>產出者</th><th>交片日</th><th>狀態</th></tr></thead><tbody>' +

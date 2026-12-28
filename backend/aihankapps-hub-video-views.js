@@ -236,22 +236,16 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
     const roster = [];
     for (let n = 2; n <= 40; n++) {
         const code = 'muse-' + n, mine = deliveryList.filter(d => d.producer === code);
-        // #1284 F (Hank #605): 影片額度紀錄與 C 同一份資料。附件沒有秒數欄位,
-        // 已生成秒數以每支約 10 秒、近 7 天額度約 200 秒推估, 一律標推估不冒充真實額度;
-        // 被拒 (video_daily_budget_exhausted) 紀錄待系統端來源接入, 接入前 todayResult 只寫交片事實。
-        const week = today ? mine.filter(d => dayIndex(today) - dayIndex(d.producedDate) >= 0
-            && dayIndex(today) - dayIndex(d.producedDate) < 7) : [];
-        const weekSecondsEstimate = week.length * 10;
-        const remainingSecondsEstimate = Math.max(0, 200 - weekSecondsEstimate);
+        // #1284 F (Hank #605): 額度欄位由 Mac 資料來源貼卡後接 (真實剩餘/附件實際秒數/被拒紀錄),
+        // 未貼前不自己另設秒數推估: 只給支數事實與未知骨架, 與 C 同一份 roster。
         roster.push({ producer: code, lastDeliveredDate: mine.length ? mine[mine.length - 1].producedDate : null,
             todayCount: today ? mine.filter(d => d.producedDate === today).length : 0,
             totalCount: mine.length,
-            quota: { weekCount: week.length, weekSecondsEstimate,
-                remainingSecondsEstimate, canGenerateEstimate: Math.floor(remainingSecondsEstimate / 10),
-                earliestRecoveryDate: week.length ? isoDay(dayIndex(week[0].producedDate) + 7) : null,
+            quota: { weekCount: week.length, weekSeconds: null, remainingSeconds: null,
+                canGenerate: null, earliestRecoveryDate: null,
                 todayResult: today && mine.some(d => d.producedDate === today)
-                    ? '今日交 ' + mine.filter(d => d.producedDate === today).length + ' 支' : '今日未交（被拒紀錄未知）',
-                source: '依交片紀錄推估', updatedAt: generatedAt || null } });
+                    ? '今日交 ' + mine.filter(d => d.producedDate === today).length + ' 支' : '今日未交（被拒紀錄等 Mac 欄位）',
+                source: '未知（等 Mac 額度欄位）', updatedAt: generatedAt || null } });
     }
     const uploadedUrls = new Set([...known.values()].map(v => v.url).filter(Boolean));
     const unuploaded = deliveryList.map(d => ({ ...d,
