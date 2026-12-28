@@ -756,10 +756,10 @@
     const bars = src.map(d => {
       const ph = Math.round((d.producedCount || 0) / max * 100), uh = d.uploadedDelta == null ? 0 : Math.round(d.uploadedDelta / max * 100);
       return '<button type="button" class="vv-trend-day' + (S.vvDay === d.date ? ' is-sel' : '') + '" data-act="vv-day" data-v="' + d.date + '" style="min-height:56px" aria-label="' + d.date + ' 產出 ' + (d.producedCount || 0) + ' 支、上線 ' + (d.uploadedDelta == null ? '缺資料' : d.uploadedDelta + ' 支') + '">' +
-        '<span class="vv-trend-v"><span class="vv-produced">' + (d.producedCount || 0) + '</span>/<span class="vv-uploaded">' + (d.uploadedDelta == null ? '—' : d.uploadedDelta) + '</span></span>' +
+        '<span class="vv-trend-v" style="font-size:10px;white-space:nowrap"><span class="vv-produced">' + (d.producedCount || 0) + '</span>/<span class="vv-uploaded">' + (d.uploadedDelta == null ? '—' : d.uploadedDelta) + '</span></span>' +
         '<span class="vv-trend-track" style="border-bottom:2px solid currentColor"><i class="vv-trend-produced" style="height:' + ph + '%"></i>' +
         (d.uploadedDelta == null ? '' : '<i class="vv-trend-uploaded" style="height:' + uh + '%"></i>') + '</span>' +
-        '<span class="vv-trend-d">' + d.date.slice(5).replace('-', '/') + '</span></button>';
+        '<span class="vv-trend-d" style="font-size:10px;white-space:nowrap">' + d.date.slice(8) + '日</span></button>';
     }).join('');
     const allZero = src.every(d => !(d.producedCount || 0));
     return '<div class="vv-trend-chart"><h4>產出趨勢圖（近 ' + days + ' 天）</h4>' +
