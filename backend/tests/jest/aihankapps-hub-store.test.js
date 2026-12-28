@@ -375,8 +375,10 @@ describe('admin hub store: Railway service resources', () => {
     test('rows are checked whole: service ids, catalog apps, known deployment states, numbers only, nothing after the collection day', () => {
         const clean = store.validateEnvelope(envelope({ infra: [row()] }), APPS);
         expect(clean.infra).toEqual([row()]);
+        const gone = { status: 'MISSING', at: NOW - 3600000, note: '原因不明' };             // not running, with the reason found where it runs
+        expect(store.validateEnvelope(envelope({ infra: [row({ deploy: gone })] }), APPS).infra[0].deploy).toEqual(gone);
         expect(store.validateEnvelope(envelope(), APPS).infra).toBeUndefined();            // collectors without resources leave them alone
-        const refused = [{ id: 'not-a-uuid' }, { apps: ['ghost'] }, { apps: ['weesh', 'weesh', 'weesh', 'weesh', 'weesh'] }, { deploy: { status: 'HACKED', at: 1 } },
+        const refused = [{ id: 'not-a-uuid' }, { apps: ['ghost'] }, { apps: ['weesh', 'weesh', 'weesh', 'weesh', 'weesh'] }, { deploy: { status: 'HACKED', at: 1 } }, { deploy: { status: 'EXITED', at: 1, note: 'x'.repeat(601) } }, { deploy: { status: 'EXITED', at: 1, note: 7 } },
             { volume: { usedMb: 1, sizeMb: 0 } }, { name: '' }, { project: 'x'.repeat(81) }, { hourly: { ...row().hourly, step: 60000 } },
             { hourly: { ...row().hourly, cpu: [0.1] } }, { daily: { ...row().daily, netOutMb: [1, -1, 2] } }, { daily: { ...row().daily, start: '2026-11-09' } },
             { daily: { ...row().daily, memMb: ['900', 1, 2] } }];
@@ -449,7 +451,7 @@ describe('admin hub store: Railway service resources', () => {
         fs.writeFileSync(file, JSON.stringify({ ssh: ['somewhere'], services: {} }));
         expect(railway.hostClient({ spawn, now, file })).toBeNull();
         expect(spawn).not.toHaveBeenCalled();
-        const usage = (id, name, value) => ({ structure: { project: { environments: { edges: [{ node: { id: 'e', name: 'production', serviceInstances: { edges: [{ node: { serviceId: id, serviceName: name, latestDeployment: null } }] } } }] }, volumes: { edges: [] } } },
+        const usage = (id, name, value) => ({ structure: { project: { environments: { edges: [{ node: { id: 'e', name: 'production', serviceInstances: { edges: [{ node: { serviceId: id, serviceName: name, latestDeployment: name === 'wishlist' ? { status: 'EXITED', createdAt: '2026-11-10T01:00:00Z', note: '結束碼 0' } : null } }] } } }] }, volumes: { edges: [] } } },
             metrics: { metrics: [{ measurement: 'NETWORK_TX_GB', tags: { serviceId: id }, values: [{ ts: Date.UTC(2026, 10, 8, 16) / 1000, value }] }] } });
         const answer = { at: now / 1000 - 60, ...usage('99999999-2222-3333-4444-555555555555', 'wishlist', 1) }, first = usage(SID, 'wishlist-app', 0.5);
         const gql = async (query, variables) => {
@@ -461,6 +463,7 @@ describe('admin hub store: Railway service resources', () => {
         const both = await railway.collectAll({ now, gql, host: railway.hostClient({ spawn, now, file }) });
         expect(spawn).toHaveBeenCalledTimes(1);
         expect(both.infra.map(row => [row.name, row.project])).toEqual([['wishlist-app', 'Wishlist.ai'], ['wishlist', '主機']]);
+        expect(both.infra.map(row => row.deploy)).toEqual([null, { status: 'EXITED', at: Date.UTC(2026, 10, 10, 1), note: '結束碼 0' }]);
         expect(both.series).toHaveLength(1);
         expect(both.series[0]).toMatchObject({ app: 'weesh', metric: 'netOutMb' });
         expect(both.series[0].values[29]).toBe(1536);

@@ -283,10 +283,11 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             return human('拾光新網址沒有回應', '拾光新網址從 ' + taipeiClock(since) + ' 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。請把這則 ID 貼給 Claude。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。', '新網址沒有回應，伺服器自己的網址正常（' + at + '）。');
         }
         if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
-        return human('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，請到 Railway 看部署與日誌。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
+        return human('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，請把這則 ID 貼給 Claude 查那段時間的紀錄。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
     }
     if (/^deploy-/.test(type)) {
-        return human('部署失敗', '有服務部署失敗，請到 Railway 看是哪個服務、什麼狀態。', type + ' 部署失敗（' + at + '），詳情在中樞這則警示。');
+        const title = String(alert.title || '').slice(0, 80), why = String(alert.detail || '').slice(0, 600);
+        return human('服務沒有在跑', (title || '有服務沒有在跑') + '。' + (why || '查不到：這則警示沒有附原因。'), type + '（' + at + '）' + (title ? '：' + title : '') + '。');
     }
     if (/^space-/.test(type)) {
         const pct = typeof basis.percent === 'number' ? basis.percent

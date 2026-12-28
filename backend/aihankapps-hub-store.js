@@ -41,7 +41,8 @@ const STRAY_TYPES = new Set(('cat dog bird rabbit hamster guinea_pig mouse rat f
 const STRAY_STATUSES = new Set(['recently_seen', 'not_seen_recently', 'cared_for', 'adopted', 'hospitalized', 'deceased', 'unknown']);
 // Per-service resources from the Railway collector (2026-11-11): traffic, CPU, memory, space, latest deployment.
 const MAX_INFRA = 80, INFRA_FIELDS = ['netInMb', 'netOutMb', 'cpu', 'memMb'];
-const DEPLOY_STATES = ['SUCCESS', 'FAILED', 'CRASHED', 'BUILDING', 'DEPLOYING', 'INITIALIZING', 'QUEUED', 'WAITING', 'REMOVED', 'REMOVING', 'SLEEPING', 'SKIPPED'];
+const DEPLOY_STATES = ['SUCCESS', 'FAILED', 'CRASHED', 'BUILDING', 'DEPLOYING', 'INITIALIZING', 'QUEUED', 'WAITING', 'REMOVED', 'REMOVING', 'SLEEPING', 'SKIPPED',
+    'EXITED', 'MISSING'];    // a service that should be running and is not: it ended by itself or was stopped / nothing says why
 const SERVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const isOk = body => !!body && body.ok === true;
@@ -382,7 +383,9 @@ function validateInfra(list, known, lastDay) {
             if (typeof row.deploy !== 'object' || !DEPLOY_STATES.includes(row.deploy.status)) fail('IMPORT_INFRA');
             const at = row.deploy.at;
             if (at !== null && (!Number.isSafeInteger(at) || at < 0)) fail('IMPORT_INFRA');
-            deploy = { status: row.deploy.status, at };
+            // Why it is not running (who started it, exit code, last lines), written and masked where it runs.
+            const note = row.deploy.note === undefined ? null : text(row.deploy.note, 600);
+            deploy = { status: row.deploy.status, at, ...(note ? { note } : {}) };
         }
         let volume = null;
         if (row.volume !== null && row.volume !== undefined) {

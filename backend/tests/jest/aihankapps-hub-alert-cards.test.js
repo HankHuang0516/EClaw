@@ -93,7 +93,9 @@ describe('decide: mechanical rules judge without a model', () => {
         const pub = alert('svc-down-timehut-public', { since: NOW - 5000 });
         expect(rule(pub, 'new', [pub, alert('svc-down-timehut', { since: NOW - 5000 })]).state).toBe('auto');
         expect(rule(pub, 'recheck-auto').ask).toContain('Cloudflare');
-        expect(rule(alert('deploy-api')).state).toBe('human');
+        const down = rule(alert('deploy-api', { title: 'api 停了（不是當掉）', detail: '結束碼 0；誰啟動：排程' }));
+        expect([down.state, down.ask]).toEqual(['human', 'api 停了（不是當掉）。結束碼 0；誰啟動：排程']);
+        expect(rule(alert('deploy-api', { title: '', detail: '' })).ask).toContain('查不到');
         expect(rule(alert('space-db', { basis: { percent: 80 } })).state).toBe('auto');
         expect(rule(alert('space-db', { basis: { percent: 95 } })).state).toBe('human');
         expect(rule(alert('listing-rate')).state).toBe('auto');

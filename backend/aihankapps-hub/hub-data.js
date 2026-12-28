@@ -420,7 +420,7 @@
     ['後台服務沒有回應', '每一個後台服務', '健康檢查連續失敗 90 秒以上；每幾小時才檢查一次的後台，最近一次失敗就算', 'crit'],
     ['後台數據超過一天沒更新', '遊戲伺服器、Wishlist 後台、Railway 後台資源', '上一次匯入距今超過 36 小時', 'warn'],
     ['後台空間快滿', '每一個有空間的後台服務', '用量超過 80%（95% 以上算嚴重）', 'warn'],
-    ['後台部署失敗', '每一個後台服務', '最新一次部署失敗或執行中當掉', 'crit'],
+    ['後台部署失敗', '每一個後台服務', '最新一次部署失敗、執行中當掉，或應該在跑卻不在', 'crit'],
     ['需要人為介入', 'Wishlist.ai 上架排程', '排程回報它自己解不了的問題（要重新登入、手動通過驗證、金鑰失效、需要決定）', 'crit'],
     ['新的問題回饋', '每一款 APP 的問題回饋（APP 內、LINE、作品集內測回饋、兒童 App 家長頁意見回饋）', '近 30 天收到、排程還沒結案的回報；兒童 App 家長頁意見回饋一送出就是急件（crit），值班開始處理（alert.working）後降警告、看過降資訊、結案消失；其他回報排程看過後會寫下判斷', 'warn'],
     ['排程請你處理', '警示處理排程（每 15 分鐘看一次所有警示）', '排程判斷這件事只有你能處理，會寫明要你做什麼', 'crit'],
@@ -699,9 +699,11 @@
         add('space-' + row.id, pct >= 95 ? 'crit' : 'warn', label + ' 的空間用了 ' + Math.round(pct) + '%', '已用 ' + mbText(v.usedMb) + '，上限 ' + mbText(v.sizeMb) + '；滿了之後這個服務會寫不進去，要清理資料或在 Railway 加大空間。',
           { rule: RULES[10][0], apps: row.apps, go: 'live', source: 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, usedMb: v.usedMb, sizeMb: v.sizeMb, percent: Math.round(pct * 10) / 10 } });
       }
-      if (st === 'FAILED' || st === 'CRASHED') add('deploy-' + row.id, 'crit', label + (st === 'CRASHED' ? ' 執行中當掉' : ' 部署失敗'),
-        '這個服務最新一次部署的狀態是 ' + st + '，可能沒有在提供服務；到 Railway 看部署紀錄。', { rule: RULES[11][0], apps: row.apps, since: row.deploy.at, go: 'live', start: row.deploy.at || null,
-          source: 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, deployStatus: st, deployAt: row.deploy.at || null } });
+      // 「不在跑」分三種說：有出錯的結束碼才叫當掉；自己結束或被停掉、原因不明的照實寫。note 是主機那邊查好的原因。
+      const down = { FAILED: ' 部署失敗', CRASHED: ' 執行中當掉', EXITED: ' 停了（不是當掉）', MISSING: ' 不見了，原因不明' }[st], onHost = row.project === '主機';
+      if (down) add('deploy-' + row.id, 'crit', label + down,
+        row.deploy.note || (onHost ? '這個服務現在沒有在跑。原因查不到：主機沒有附上說明。' : '這個服務最新一次部署的狀態是 ' + st + '，可能沒有在提供服務；到 Railway 看部署紀錄。'), { rule: RULES[11][0], apps: row.apps, since: row.deploy.at, go: 'live', start: row.deploy.at || null,
+          source: onHost ? '主機後台資源（railway 收集來源）' : 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, deployStatus: st, deployAt: row.deploy.at || null } });
     });
     const collectors = (D.sources.imports && D.sources.imports.collectors) || {};
     Object.keys(collectors).forEach(id => {

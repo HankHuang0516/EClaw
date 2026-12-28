@@ -1074,6 +1074,18 @@ describe('admin hub: the page reads the answer correctly', () => {
         const raised = D.ALERTS.filter(a => /^(space|deploy)-/.test(a.id));
         expect(raised.map(a => [a.id.split('-')[0], a.sev, a.title, a.apps])).toEqual([['space', 'warn', 'Alpha api 的空間用了 86%', ['alpha']], ['deploy', 'crit', 'Alpha api 部署失敗', ['alpha']]]);
         expect(raised[0].detail).toBe('已用 430 MB，上限 500 MB；滿了之後這個服務會寫不進去，要清理資料或在 Railway 加大空間。');
+        // Not running is not always a crash: the title says which, and the reason found on the host is the detail.
+        for (const [status, note, title, detail] of [['CRASHED', '結束碼 1；誰啟動：排程', '主機 api 執行中當掉', '結束碼 1；誰啟動：排程'], ['EXITED', '結束碼 0', '主機 api 停了（不是當掉）', '結束碼 0'],
+            ['MISSING', undefined, '主機 api 不見了，原因不明', '這個服務現在沒有在跑。原因查不到：主機沒有附上說明。']]) {
+            Object.assign(D.infra[0], { project: '主機', deploy: { status, at: NOW - 600000, ...(note ? { note } : {}) } });
+            D.computeAlerts(before);
+            const down = D.ALERTS.find(a => a.id.startsWith('deploy-'));
+            expect([down.sev, down.title, down.detail]).toEqual(['crit', title, detail]);
+            expect(JSON.stringify(down)).not.toContain('Railway');
+        }
+        Object.assign(D.infra[0], { project: 'Alpha', deploy: { status: 'SUCCESS', at: NOW - 600000 } });
+        D.computeAlerts(before);
+        expect(D.ALERTS.filter(a => a.id.startsWith('deploy-'))).toEqual([]);              // running again: the alert goes away
         D.infra[0].volume = { usedMb: 4900, sizeMb: 5000 };
         D.computeAlerts(before);
         expect(D.ALERTS.find(a => a.id.startsWith('space-'))).toMatchObject({ sev: 'crit', title: 'Alpha api 的空間用了 98%' });
