@@ -160,7 +160,13 @@
   .agt-m,.agt-more,.agt-every{padding:0 7px}
 }
 .agt-m.is-fixed{border-color:var(--ag-ok);color:var(--ag-ok)}.agt-m.is-fixed::before{content:'↻'}
-.agt-why{grid-column:1/-1;display:grid;gap:4px;margin:6px 0 2px;padding:9px 12px;border-left:4px solid var(--so-badf);border-radius:8px;background:var(--so-bg2);color:var(--ag-hi)}.agt-why.is-fixed{border-left-color:var(--ag-ok)}
+/* #1322：之前那次失敗還在處理、等下一輪驗證，跟「現在失敗」分開 */
+.ags .is-warn{color:var(--so-warn)}
+.ags .agt-m.is-wait{border:1px dashed var(--so-warnf);color:var(--so-warn);background:none}.agt-m.is-wait::before{content:'⋯'}
+.ags .agt-m.is-old{border:1px dashed var(--ag-ink-2);color:var(--ag-ink-2);background:none}
+.agt.is-wait{border-color:var(--so-warnf)}
+.agt-fail.is-wait{border-color:var(--so-warnf)}.agt-fail.is-wait b,.agt-fail.is-wait button small{color:var(--so-warn)}
+.agt-why{grid-column:1/-1;display:grid;gap:4px;margin:6px 0 2px;padding:9px 12px;border-left:4px solid var(--so-badf);border-radius:8px;background:var(--so-bg2);color:var(--ag-hi)}.agt-why.is-fixed{border-left-color:var(--ag-ok)}.agt-why.is-wait{border-left-color:var(--so-warnf)}.agt-why.is-old{border-left-color:var(--ag-ink-2)}
 .agt-why p{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;margin:0}.ags .agt-why b{color:var(--ag-ink-2);font-weight:500}
 .so-big small{white-space:nowrap}
 

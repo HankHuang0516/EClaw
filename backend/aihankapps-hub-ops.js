@@ -13,7 +13,8 @@
 //   schedules    { schedules: [{ muse, name, enabled, lastRunAt }] }
 //   muse-schedules (#1151) { at, muses: { 'muse-N': { readAt, why, items: [{ name, what, platforms, social, kind,
 //                  card, rule, once, on, nextAt, lastAt, last }] } } }   (≤128KB; only the latest row is kept)
-//                  items may carry fail: { id, at, why, doneAt, doneBy: 'card'|'next'|null, result, closed } (#1205):
+//                  items may carry fail: { id, at, why, doneAt, doneBy: 'card'|'next'|null, result, closed } (#1205),
+//                  plus { alert, closedAt, waitAt, prevClosedAt } (#1322):
 //                  why that last run failed and whether it was made up for.
 //                  What the work console read from each muse's own "排定任務" list. Shown in the signed-in hub only:
 //                  GET /ops/muse-schedules (any hub identity), never part of /ops/summary or a public endpoint.
@@ -106,7 +107,9 @@ const optional = (value, max) => (value === null || value === undefined ? null :
 function cleanRunFail(value) {
     plainObject(value);
     return { id: optional(value.id, 20), at: cleanTime(value.at), why: optional(value.why, 200), doneAt: cleanTime(value.doneAt),
-        doneBy: ['card', 'next'].includes(value.doneBy) ? value.doneBy : null, result: optional(value.result, 160), closed: value.closed === undefined ? false : bool(value.closed) };
+        doneBy: ['card', 'next'].includes(value.doneBy) ? value.doneBy : null, result: optional(value.result, 160), closed: value.closed === undefined ? false : bool(value.closed),
+        // #1322: the alert this failure belongs to: has one, when it was closed, which run it is waiting for, and an earlier close it came back after
+        alert: value.alert === undefined ? null : bool(value.alert), closedAt: cleanTime(value.closedAt), waitAt: cleanTime(value.waitAt), prevClosedAt: cleanTime(value.prevClosedAt) };
 }
 function cleanMuseSchedules(body) {
     const muses = {};

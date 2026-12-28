@@ -35,7 +35,7 @@
   const failed = last => !!last && !/成功/.test(last) && last !== '尚未執行';
 
   // 同一件事、同平台、同一張卡的合成一列（九個時間的海巡 → 一列九個時間）
-  function groupItems(items) {
+  function groupItems(items, now = Date.now()) {
     const by = new Map();
     for (const i of items) {
       const how = i.once ? 'once' : clockOf(i.rule) ? 'daily' : 'rule';
@@ -51,8 +51,8 @@
         clocks: g.how === 'daily' ? [...new Set(all.map(i => clockOf(i.rule)))].sort() : [], dates: g.how === 'once' ? next : [], nexts: next,
         nextAt: next[0] || null, lastAt: ran[0] ? ran[0].lastAt : null,
         last: ran[0] ? ran[0].last : all.some(i => i.last === null) ? null : '尚未執行',
-        ...(ran[0] && mended(ran[0]) ? { mended: true } : {}),
-        bad: ran.slice(1).filter(i => failed(i.last) && !mended(i)).map(i => ({ at: i.lastAt, last: i.last })) };
+        ...(ran[0] && stateOf(ran[0], now) !== 'ok' ? { state: stateOf(ran[0], now) } : {}), ...(ran[0] && mended(ran[0]) ? { mended: true } : {}),
+        bad: ran.slice(1).filter(i => stateOf(i, now) === 'bad').map(i => ({ at: i.lastAt, last: i.last })) };
     }).sort((a, z) => (a.nextAt || 9e15) - (z.nextAt || 9e15));
   }
   function ruleText(g) {
@@ -91,9 +91,9 @@
       const later = i => i.on && i.once && i.nextAt && i.nextAt > now + LATER_MS;
       const social = m.items.filter(i => i.on && i.social);
       if (!social.length) { out.none.push({ id, read, stale, readAt: m.readAt }); continue; }
-      out.social.push({ id, read, stale, rows: groupItems(social.filter(i => !later(i))),
+      out.social.push({ id, read, stale, rows: groupItems(social.filter(i => !later(i)), now),
         more: [['later', '之後要跑的', m.items.filter(later)], ['other', '其他排程', m.items.filter(i => i.on && !i.social && !later(i))], ['off', '停用的', m.items.filter(i => !i.on)]]
-          .filter(x => x[2].length).map(([key, label, items]) => ({ key, label: label + ' ' + items.length + ' 個', rows: groupItems(items) })) });
+          .filter(x => x[2].length).map(([key, label, items]) => ({ key, label: label + ' ' + items.length + ' 個', rows: groupItems(items, now) })) });
     }
     return out;
   }
@@ -115,7 +115,7 @@
     const chips = (g.platforms.length >= 5 ? ['五個平台'] : g.platforms.length ? g.platforms : ['其他']).map(p => h('span', 'ags-chip', p));
     const lastKids = g.last === null ? [h('span', 'is-warn', '讀不到')]
       : !g.lastAt ? [h('span', 'is-dim', g.last === '尚未執行' ? '還沒跑過' : g.last)]
-        : [dayHm(g.lastAt, now) + ' ', h('b', failed(g.last) && !g.mended ? 'is-bad' : 'is-ok', g.last + (g.mended ? '，已補好' : ''))];
+        : [dayHm(g.lastAt, now) + ' ', h('b', TONE[g.state || 'ok'], g.last + ({ fixed: '，已補好', wait: '，處理中', old: '（停用前）' }[g.state] || ''))];
     if (g.bad.length) lastKids.push(h('small', 'is-bad', g.bad.slice(0, 3).map(b => dayHm(b.at, now) + ' ' + b.last).join('、') + (g.bad.length > 3 ? ' 等 ' + g.bad.length + ' 次' : '')));
     let card = h('span', 'is-dim', '沒有卡');
     if (g.card) { card = h('a', '', '#' + g.card); card.href = '#tasks-' + g.card; card.setAttribute('aria-label', '看板 #' + g.card); }
@@ -195,16 +195,31 @@
   }
   // 失敗的那一輪後來有沒有補好（工作總站查到的）。要是同一輪才算，舊的紀錄不能蓋掉新的失敗。
   const failOf = i => (i.fail && failed(i.last) && i.lastAt && i.fail.at && Math.abs(i.fail.at - i.lastAt) < 30 * MIN ? i.fail : null);
-  const mended = i => { const f = failOf(i); return !!f && (f.doneAt !== null || f.closed); };
+  // 這一次失敗現在算什麼（看板 #1322，Hank「警示結案 中樞上的失敗也要結案關閉」）：
+  //   fixed 警示結案了或補好了、wait 還在處理或等下一輪驗證（不是今天又壞）、old 排程停用了、bad 現在真的失敗
+  const mended = i => { const f = failOf(i); return !!f && (f.closed || (f.doneAt !== null && !f.waitAt)); };
+  function stateOf(i, now) {
+    if (!failed(i.last)) return 'ok';
+    const f = failOf(i);
+    if (mended(i)) return 'fixed';
+    if (!i.on) return 'old';
+    return f && (f.waitAt || (f.alert !== false && i.lastAt && dayNo(i.lastAt) < dayNo(now))) ? 'wait' : 'bad';
+  }
+  const TONE = { ok: 'is-ok', fixed: 'is-ok', wait: 'is-warn', old: 'is-dim', bad: 'is-bad' };
+  const nextRun = i => { const f = failOf(i); return (f && f.waitAt) || (i.on && i.nextAt) || null; };
+  const waitText = (i, now) => { const f = failOf(i), t = nextRun(i); return (f && f.doneAt !== null ? '事情已做完' : '處理中') + (t ? '，等' + dayHm(t, now) + ' 驗證' : ''); };
+  const againText = (i, now) => { const f = failOf(i); return f && f.prevClosedAt && !f.closed ? dayHm(f.prevClosedAt, now) + ' 結案，' + dayHm(i.lastAt, now) + ' 又發生' : ''; };
   function failText(i, now) {
     const f = failOf(i);
-    const how = !f ? '還沒查到有沒有補做' : f.doneAt !== null ? dayHm(f.doneAt, now) + ({ next: ' 那一輪已經正常', card: ' 看板上有做完的紀錄' }[f.doneBy] || ' 已經恢復') : f.closed ? '已經結案' : '還沒補做';
-    return { why: (f && f.why) || '還沒查到原因', how: how + (f && f.result ? '：' + f.result : ''), ok: mended(i) };
+    const how = !f ? '還沒查到有沒有補做' : f.doneAt !== null ? dayHm(f.doneAt, now) + ({ next: ' 那一輪已經正常', card: ' 看板上有做完的紀錄' }[f.doneBy] || ' 已經恢復') : f.closed ? (f.closedAt ? dayHm(f.closedAt, now) + ' ' : '') + '已經結案' : '還沒補做';
+    const state = stateOf(i, now), again = againText(i, now), wait = state === 'wait' && nextRun(i) ? '。等' + dayHm(nextRun(i), now) + ' 那一輪正常就結案' : '';
+    return { why: (f && f.why) || '還沒查到原因', how: how + (f && f.result ? '：' + f.result : '') + wait, state, again };
   }
   // 一條排程今天的時間：做完的（好／壞）、還沒到的。昨天失敗、今天還沒重跑的也列出來。
   function marksOf(i, now) {
-    const out = [], today = t => t && dayNo(t) === dayNo(now), bad = failed(i.last), clock = clockOf(i.rule);
-    if (i.lastAt && (today(i.lastAt) || (bad && now - i.lastAt < 1.5 * DAY))) out.push({ at: i.lastAt, text: (today(i.lastAt) ? '' : '昨 ') + (clock || hm(i.lastAt)), state: bad ? (mended(i) ? 'fixed' : 'bad') : 'ok', last: i.last });
+    const out = [], today = t => t && dayNo(t) === dayNo(now), state = stateOf(i, now), open = state === 'bad' || state === 'wait', clock = clockOf(i.rule);
+    if (i.lastAt && (today(i.lastAt) || (open && now - i.lastAt < 7 * DAY))) out.push({ at: i.lastAt, text: (today(i.lastAt) ? '' : dayNo(i.lastAt) === dayNo(now) - 1 ? '昨 ' : md(i.lastAt) + ' ') + (clock || hm(i.lastAt)), state, last: i.last,
+      ...(state === 'wait' ? { note: waitText(i, now) } : {}), ...(state === 'bad' && againText(i, now) ? { note: againText(i, now) } : {}) });
     if (i.on && today(i.nextAt)) out.push({ at: i.nextAt, text: hm(i.nextAt), state: i.nextAt < now - 2 * MIN ? 'past' : 'next' });
     return out;
   }
@@ -224,30 +239,31 @@
       const later = next.filter(x => dayNo(x) > dayNo(now)), tomorrow = later.filter(x => dayNo(x) === dayNo(now) + 1).length;
       const every = [...new Set(t.items.filter(i => i.on && everyMs(i.rule) && everyMs(i.rule) < DAY).map(i => ruleText({ how: 'rule', rule: i.rule })))];
       t.marks.sort((a, z) => a.at - z.at);
-      return { ...t, every, nextAt: next[0] || null, tomorrow, laterN: later.length - tomorrow, lastDay: later.length ? later[later.length - 1] : null, bad: t.marks.filter(m => m.state === 'bad') };
+      return { ...t, every, nextAt: next[0] || null, tomorrow, laterN: later.length - tomorrow, lastDay: later.length ? later[later.length - 1] : null, bad: t.marks.filter(m => m.state === 'bad'), wait: t.marks.filter(m => m.state === 'wait') };
     });
     const rank = Object.fromEntries(GROUPS.map((g, i) => [g[0], i]));
     // 有失敗的排前面，再照下一次
     list.sort((a, z) => rank[a.group] - rank[z.group] || (z.bad.length > 0) - (a.bad.length > 0) || (a.nextAt || 9e15) - (z.nextAt || 9e15));
     const byGroup = {};
     for (const t of list) { const g = byGroup[t.group] = byGroup[t.group] || { nextAt: null, today: 0, bad: 0 }; g.today += t.marks.filter(m => m.state === 'ok').length; g.bad += t.bad.length; if (t.nextAt && (!g.nextAt || t.nextAt < g.nextAt)) g.nextAt = t.nextAt; }
-    return { list, byGroup, fails: list.filter(t => t.bad.length).map(t => ({ key: t.key, icon: t.icon, title: t.title, text: t.bad.map(b => b.text + ' ' + b.last).join('、') })) };
+    return { list, byGroup, fails: list.filter(t => t.bad.length).map(t => ({ key: t.key, icon: t.icon, title: t.title, text: t.bad.map(b => b.text + ' ' + b.last + (b.note ? '（' + b.note + '）' : '')).join('、') })),
+      waits: list.filter(t => t.wait.length).map(t => ({ key: t.key, icon: t.icon, title: t.title, text: t.wait.map(b => dayHm(b.at, now) + ' 那次，' + b.note).join('、') })) };
   }
   function failNode(i, now) {
     const f = failText(i, now);
-    return h('div', 'agt-why' + (f.ok ? ' is-fixed' : ''), h('p', '', h('b', '', '為什麼失敗'), f.why), h('p', '', h('b', '', '有沒有補做'), f.how));
+    return h('div', 'agt-why' + ({ fixed: ' is-fixed', wait: ' is-wait', old: ' is-old' }[f.state] || ''), f.again ? h('p', '', h('b', '', '又發生'), f.again) : null, h('p', '', h('b', '', '為什麼失敗'), f.why), h('p', '', h('b', '', '有沒有補做'), f.how));
   }
   function topicNode(t, now) {
-    const S = window.HubSocial, node = h('details', 'agt' + (t.bad.length ? ' is-bad' : '')), sum = h('summary', '');
-    const pills = t.marks.map(m => { const p = h('span', 'agt-m is-' + m.state, m.text); p.setAttribute('aria-label', m.text + ' ' + ({ ok: '做完', bad: m.last || '失敗', fixed: '失敗過，已經補好', next: '還沒到', past: '時間過了，等下次讀取' })[m.state]); p.title = p.getAttribute('aria-label'); return p; });
+    const S = window.HubSocial, node = h('details', 'agt' + (t.bad.length ? ' is-bad' : t.wait.length ? ' is-wait' : '')), sum = h('summary', '');
+    const pills = t.marks.map(m => { const p = h('span', 'agt-m is-' + m.state, m.text); p.setAttribute('aria-label', m.text + ' ' + ({ ok: '做完', bad: m.last || '失敗', fixed: '失敗過，已經補好', wait: '失敗，' + (m.note || '處理中'), old: '停用前失敗', next: '還沒到', past: '時間過了，等下次讀取' })[m.state]); p.title = p.getAttribute('aria-label'); return p; });
     sum.append(h('span', 'agt-h', t.platforms.length === 1 ? S.badge(t.platforms[0]) : h('span', 'so-pf so-pf-all', S.svg(t.icon)), h('b', '', t.title), h('span', 'agt-who', t.muses.map(x => x.replace('muse-', 'M')).join(' '))),
       h('span', 'agt-ms', ...t.every.map(x => h('span', 'agt-every', x)), ...pills, t.tomorrow ? h('span', 'agt-more', '明天 ' + t.tomorrow) : null, t.laterN ? h('span', 'agt-more', '之後 ' + t.laterN + '，到 ' + md(t.lastDay)) : null, !pills.length && !t.every.length && !t.tomorrow && !t.laterN ? h('span', 'agt-more', '今天沒有') : null));
     const key = 'topic:' + t.key; sum.dataset.key = key;
     node.append(sum); node.open = opened.has(key);
     const fill = () => { if (node.open && !node.querySelector('.agt-d')) node.append(h('div', 'agt-d', t.items.slice().sort((a, z) => (a.nextAt || 9e15) - (z.nextAt || 9e15)).map(i => {
-      const g = groupItems([i])[0], next = nextText(g, now); let card = null;
+      const g = groupItems([i], now)[0], next = nextText(g, now); let card = null;
       if (i.card) { card = h('a', '', '#' + i.card); card.href = '#tasks-' + i.card; card.setAttribute('aria-label', '看板 #' + i.card); }
-      return h('div', 'agt-i', h('b', '', i.name.replace(/^(看板\s*)?#\d+\s*/, '') || i.name), h('span', '', i.muse + '・' + ruleText(g)), h('span', '', '下一次 ' + next.text + '・上一次 ', i.lastAt ? h('i', failed(i.last) && !mended(i) ? 'is-bad' : 'is-ok', dayHm(i.lastAt, now) + ' ' + i.last) : h('i', 'is-dim', i.last === null ? '讀不到' : '還沒跑過')), card, failed(i.last) && i.lastAt ? failNode(i, now) : null);
+      return h('div', 'agt-i', h('b', '', i.name.replace(/^(看板\s*)?#\d+\s*/, '') || i.name), h('span', '', i.muse + '・' + ruleText(g)), h('span', '', '下一次 ' + next.text + '・上一次 ', i.lastAt ? h('i', TONE[stateOf(i, now)], dayHm(i.lastAt, now) + ' ' + i.last) : h('i', 'is-dim', i.last === null ? '讀不到' : '還沒跑過')), card, failed(i.last) && i.lastAt ? failNode(i, now) : null);
     }))); };
     fill();
     node.addEventListener('toggle', () => { if (node.open) opened.add(key); else opened.delete(key); fill(); });
@@ -255,8 +271,10 @@
   }
   function topicsNode(data, now) {
     const t = topics(data, now), S = window.HubSocial, box = h('div', 'agt-all');
-    box.append(h('p', 'agt-key', ...[['ok', '做完'], ['bad', '失敗'], ['fixed', '失敗後補好'], ['next', '還沒到'], ['past', '時間過了，等下次讀取']].map(([k, text]) => h('span', '', h('i', 'agt-m is-' + k), text)), h('span', '', 'M1＝muse-1')));
-    if (t.fails.length) box.append(h('div', 'agt-fail', h('b', '', S.svg('bad'), t.fails.length + ' 件失敗'), ...t.fails.map(f => { const b = h('button', '', S.svg(f.icon), f.title, h('small', '', f.text)); b.type = 'button'; b.addEventListener('click', () => { const s = [...box.querySelectorAll('summary')].find(x => x.dataset.key === 'topic:' + f.key); if (s) { s.parentNode.open = true; s.scrollIntoView({ block: 'center' }); s.focus({ preventScroll: true }); } }); return b; })));
+    box.append(h('p', 'agt-key', ...[['ok', '做完'], ['bad', '失敗'], ['wait', '之前失敗，處理中'], ['fixed', '失敗後補好'], ['next', '還沒到'], ['past', '時間過了，等下次讀取']].map(([k, text]) => h('span', '', h('i', 'agt-m is-' + k), text)), h('span', '', 'M1＝muse-1')));
+    const strip = (rows, cls, icon, label) => { if (rows.length) box.append(h('div', 'agt-fail' + cls, h('b', '', S.svg(icon), rows.length + label), ...rows.map(f => { const b = h('button', '', S.svg(f.icon), f.title, h('small', '', f.text)); b.type = 'button'; b.addEventListener('click', () => { const s = [...box.querySelectorAll('summary')].find(x => x.dataset.key === 'topic:' + f.key); if (s) { s.parentNode.open = true; s.scrollIntoView({ block: 'center' }); s.focus({ preventScroll: true }); } }); return b; }))); };
+    strip(t.fails, '', 'bad', ' 件失敗');
+    strip(t.waits, ' is-wait', 'wait', ' 件之前失敗，處理中');
     for (const [key, name, icon] of GROUPS) {
       const list = t.list.filter(x => x.group === key); if (!list.length) continue;
       box.append(h('section', 'agt-g', h('h3', '', S.svg(icon), name, h('small', '', list.length + ' 件')), h('div', 'agt-grid', list.map(x => topicNode(x, now)))));
