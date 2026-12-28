@@ -747,11 +747,16 @@
     const days = S.vvTrendDays === 7 ? 7 : 14;
     const src = (v.trend14 && v.trend14.length ? v.trend14 : v.daily).slice(-days);
     if (!src.length) return '';
-    const W = 720, H = 260, L = 34, R = 14, T = 26, B = 34;
-    const max = Math.max(5, Math.ceil(Math.max(1, ...src.map(d => Math.max(d.producedCount || 0, d.uploadedDelta || 0))) / 5) * 5);
+    // 畫布寬度照實際寬度（1 單位＝1px）：固定 720 再縮進手機，12px 的字會剩 5px。
+    const box = document.querySelector('.vv-line-chart');
+    const W = Math.round(Math.max(280, Math.min(1180, (box && box.clientWidth) || window.innerWidth - 64)));
+    const H = 270, L = 28, R = 14, T = 28, B = 46;
+    const top = Math.max(5, ...src.map(d => Math.max(d.producedCount || 0, d.uploadedDelta || 0)));
+    const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(n => top / n <= 5) || Math.ceil(top / 5);
+    const max = Math.ceil(top / step) * step;
     const x = i => L + (src.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (src.length - 1));
     const y = n => T + (H - T - B) * (1 - n / max);
-    const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
+    const grid = Array.from({ length: max / step + 1 }, (_, i) => i * step / max).map(f => {
       const gy = y(max * f);
       return '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy + '" class="vv-grid' + (f === 0 ? ' vv-base' : '') + '"/>' +
         '<text x="' + (L - 5) + '" y="' + (gy + 4) + '" class="vv-axis" text-anchor="end">' + Math.round(max * f) + '</text>';
@@ -764,9 +769,10 @@
       return segs.map(seg => seg.length > 1
         ? '<polyline class="vv-line ' + cls + '" points="' + seg.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') + '"/>' : '').join('');
     };
-    const dots = (key, cls, dy, dx) => src.map((d, i) => d[key] == null ? '' :
+    // 產出的數字一律在點上面、上線一律在點下面，兩條線都是 0 也不會疊
+    const dots = (key, cls, dy) => src.map((d, i) => d[key] == null ? '' :
       '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(d[key]).toFixed(1) + '" r="4" class="vv-dot ' + cls + '"/>' +
-      '<text x="' + (x(i) + (d[key] === 0 ? dx : 0)).toFixed(1) + '" y="' + (y(d[key]) + (d[key] === 0 ? -10 : dy)).toFixed(1) + '" class="vv-pt ' + cls + '" text-anchor="middle">' + d[key] + '</text>').join('');
+      '<text x="' + x(i).toFixed(1) + '" y="' + (y(d[key]) + dy).toFixed(1) + '" class="vv-pt ' + cls + '" text-anchor="middle">' + d[key] + '</text>').join('');
     const dates = src.map((d, i) => '<text x="' + x(i).toFixed(1) + '" y="' + (H - 12) + '" class="vv-axis" text-anchor="middle">' +
       Number(d.date.slice(8)) + '</text>').join('');
     const hits = src.map((d, i) => '<rect x="' + (x(i) - (W - L - R) / Math.max(1, src.length - 1) / 2).toFixed(1) + '" y="0" width="' +
@@ -783,7 +789,7 @@
       '<svg class="vv-line-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="產出趨勢圖：產出與上線兩條折線，近 ' + days + ' 天">' +
       grid + (sel >= 0 ? '<line x1="' + x(sel) + '" y1="' + T + '" x2="' + x(sel) + '" y2="' + (H - B) + '" class="vv-sel"/>' : '') +
       line('producedCount', 'is-produced') + line('uploadedDelta', 'is-uploaded') +
-      dots('producedCount', 'is-produced', -10, -9) + dots('uploadedDelta', 'is-uploaded', 18, 9) + dates + hits + '</svg>' +
+      dots('producedCount', 'is-produced', -10) + dots('uploadedDelta', 'is-uploaded', 18) + dates + hits + '</svg>' +
       '<div class="vv-week-filter"><button type="button" class="btn-ghost vv-chip" data-act="vv-trend" data-v="7" style="min-height:56px" aria-pressed="' + (days === 7) + '">近7天</button>' +
       '<button type="button" class="btn-ghost vv-chip" data-act="vv-trend" data-v="14" style="min-height:56px" aria-pressed="' + (days === 14) + '">近14天</button>' +
       '<button type="button" class="btn-ghost vv-chip" data-act="vv-day" data-v="" style="min-height:56px">全部日期</button>' +
@@ -829,7 +835,7 @@
       (v.videos.length > 10 ? '<button type="button" class="btn-ghost more vv-more" data-act="vv-all">' + (S.vvAll ? '只看前 10 名' : '顯示全部 ' + v.videos.length + ' 支') + '</button>' : '') +
       missing + unaccounted +
       '<p class="kids-note">最後更新：' + (v.updatedAt ? V.fStamp(v.updatedAt) + '（台北時間）' : '—') +
-      '・逐日統計由 muse-1 送入，缺日標缺資料、不補 0；待補傳的影片還沒上線，不計觀看。</p></section>';
+      '・逐日統計由 muse-4 送入，缺日標缺資料、不補 0；待補傳的影片還沒上線，不計觀看。</p></section>';
   }
   function viewOverview(el) {
     const apps = selApps(), keys = Object.keys(M).filter(D.anyData);

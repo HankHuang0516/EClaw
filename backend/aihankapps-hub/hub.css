@@ -919,13 +919,13 @@ th[data-tip]{cursor:help}
 .vv-line-chart{display:block;width:100%;height:auto}
 .vv-line-chart .vv-grid{stroke:var(--line);stroke-width:1}
 .vv-line-chart .vv-base{stroke:var(--ink-3);stroke-width:1.5}
-.vv-line-chart .vv-axis{fill:var(--ink-3);font-size:11px}
+.vv-line-chart .vv-axis{fill:var(--ink-3);font-size:12px}
 .vv-line-chart .vv-line{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
 .vv-line-chart .vv-line.is-produced{stroke:#f59e0b}
 .vv-line-chart .vv-line.is-uploaded{stroke:#3b82f6}
 .vv-line-chart .vv-dot.is-produced{fill:#f59e0b}
 .vv-line-chart .vv-dot.is-uploaded{fill:#3b82f6}
-.vv-line-chart .vv-pt{font-size:12px;font-weight:700}
+.vv-line-chart .vv-pt{font-size:12px;font-weight:700;paint-order:stroke;stroke:var(--panel);stroke-width:3px;stroke-linejoin:round}
 .vv-line-chart .vv-pt.is-produced{fill:#d97706}
 .vv-line-chart .vv-pt.is-uploaded{fill:#2563eb}
 .vv-line-chart .vv-sel{stroke:#f59e0b;stroke-width:2;stroke-dasharray:4 3}
