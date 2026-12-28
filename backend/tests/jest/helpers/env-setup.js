@@ -22,12 +22,12 @@ if (!Server.localInTests) {
 
 // Unit tests never reach the outside. A made-up webhook such as https://old.com/hook is a real site:
 // binding a bot pushed to it, and main went red whenever that site was slow (2026-12-28).
-// Local addresses still work, and a test that sets its own global.fetch replaces this.
+// Local addresses and data: URLs still work, and a test that sets its own global.fetch replaces this.
 const realFetch = global.fetch;
 if (typeof realFetch === 'function') {
     global.fetch = async (input, init) => {
-        const { hostname } = new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url);
-        if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
+        const { protocol, hostname } = new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url);
+        if (/^https?:$/.test(protocol) && !['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
             throw new TypeError('fetch failed', { cause: new Error(`Unit tests cannot reach ${hostname}`) });
         }
         return realFetch(input, init);
