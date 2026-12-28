@@ -123,6 +123,21 @@ describe('writeDay/readRows with a fake pool (#712)', () => {
         const missing = async () => { throw new Error('relation "aihankapps_hub_video_views" does not exist'); };
         await expect(vv.readRows(missing, '2026-12-08')).resolves.toMatchObject({ rows: [], meta: [] });
     });
+    test('#1284: one source failing inside the read-only transaction does not null the whole section', async () => {
+        // Simulate Postgres: after an error the transaction is aborted until ROLLBACK TO SAVEPOINT.
+        let aborted = false;
+        const query = async sql => {
+            if (/^ROLLBACK TO SAVEPOINT/.test(sql)) { aborted = false; return { rows: [] }; }
+            if (/^(SAVEPOINT|RELEASE)/.test(sql)) return { rows: [] };
+            if (aborted) throw new Error('current transaction is aborted, commands ignored until end of transaction block');
+            if (/aihankapps_hub_ops_ingest/.test(sql)) { aborted = true; throw new Error('relation "aihankapps_hub_ops_ingest" does not exist'); }
+            if (/aihankapps_hub_task_attachments/.test(sql)) return { rows: [{ id: 1, filename: 'a.mp4', uploadedBy: 'muse-6', createdAt: '1798450000000', url: '/x' }] };
+            return { rows: [] };
+        };
+        const out = await vv.readRows(query, '2026-12-15');
+        expect(out.deliveries).toHaveLength(1);
+        expect(out.producers.length).toBeGreaterThan(0); // seed fills when the table read is empty
+    });
 });
 
 describe('誰可以送逐日觀看數（看板 #508 改派）', () => {
