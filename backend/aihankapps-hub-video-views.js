@@ -184,6 +184,16 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
             daily[i].uploadedDelta = Number(cur.uploadedCount) - Number(prev.uploadedCount);
         }
     }
+    // #1285 趨勢圖近 14 天 (與 daily 同源: 產出者表 + #990/videoLine 交片)
+    const trend14 = [];
+    for (let i = 13; i >= 0; i--) {
+        const date = isoDay(dayIndex(endIso) - i);
+        const cur = metaByDay.get(date), prev = metaByDay.get(isoDay(dayIndex(date) - 1));
+        trend14.push({ date,
+            producedCount: [...producerByCode.values()].filter(pr => pr.producedDate === date).length + deliveredOn(date),
+            uploadedDelta: cur && prev && cur.uploadedCount != null && prev.uploadedCount != null
+                ? Number(cur.uploadedCount) - Number(prev.uploadedCount) : null });
+    }
     const latestMap = latestDate ? byDay.get(latestDate) : new Map();
     const prevDate = latestDate ? isoDay(dayIndex(latestDate) - 1) : null;
     const prevMap = prevDate ? byDay.get(prevDate) : null;
@@ -270,7 +280,7 @@ function buildVideoViews({ rows, meta, producers, deliveries, today, generatedAt
         uploadedCount, unaccountedCount,
         pendingCount: latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null,
         subscribers: latestMeta && latestMeta.subscribers != null ? Number(latestMeta.subscribers) : null,
-        latestTotal, latestDelta, weekDelta, daily, videos, missing,
+        latestTotal, latestDelta, weekDelta, daily, trend14, videos, missing,
         weekDetail, weekDetailOther, producerUnrecorded, pipeline,
     };
 }

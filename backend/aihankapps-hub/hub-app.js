@@ -748,6 +748,28 @@
       (v.producerUnrecorded > 0 ? '<p class="vv-missing">產出者／交片日未記錄 ' + V.fmtInt(v.producerUnrecorded) + ' 支：交片紀錄查不到才寫未記錄，未計入產出趨勢；新片交片時自動帶入。</p>' : '') +
       '</div>';
   }
+  // #1285 產出趨勢圖第一屏: 標題/日期軸/支數/兩色圖例直接看得到, 預設近14天可切近7天, 零日基線
+  function vvTrendChartHtml(v) {
+    const days = S.vvTrendDays === 7 ? 7 : 14;
+    const src = (v.trend14 && v.trend14.length ? v.trend14 : v.daily).slice(-days);
+    const max = Math.max(1, ...src.map(d => Math.max(d.producedCount || 0, d.uploadedDelta || 0)));
+    const bars = src.map(d => {
+      const ph = Math.round((d.producedCount || 0) / max * 100), uh = d.uploadedDelta == null ? 0 : Math.round(d.uploadedDelta / max * 100);
+      return '<button type="button" class="vv-trend-day' + (S.vvDay === d.date ? ' is-sel' : '') + '" data-act="vv-day" data-v="' + d.date + '" style="min-height:56px" aria-label="' + d.date + ' 產出 ' + (d.producedCount || 0) + ' 支、上線 ' + (d.uploadedDelta == null ? '缺資料' : d.uploadedDelta + ' 支') + '">' +
+        '<span class="vv-trend-v"><span class="vv-produced">' + (d.producedCount || 0) + '</span>/<span class="vv-uploaded">' + (d.uploadedDelta == null ? '—' : d.uploadedDelta) + '</span></span>' +
+        '<span class="vv-trend-track" style="border-bottom:2px solid currentColor"><i class="vv-trend-produced" style="height:' + ph + '%"></i>' +
+        (d.uploadedDelta == null ? '' : '<i class="vv-trend-uploaded" style="height:' + uh + '%"></i>') + '</span>' +
+        '<span class="vv-trend-d">' + d.date.slice(5).replace('-', '/') + '</span></button>';
+    }).join('');
+    const allZero = src.every(d => !(d.producedCount || 0));
+    return '<div class="vv-trend-chart"><h4>產出趨勢圖（近 ' + days + ' 天）</h4>' +
+      '<p class="vv-trend-legend"><span class="vv-produced">■ 產出（依交片日）</span>　<span class="vv-uploaded">■ 上線（依上線日）</span>　支數標在每根上方，日期在下方，點某天看明細</p>' +
+      (allZero ? '<p class="vv-missing">這段期間沒有新交片，基線為 0。</p>' : '') +
+      '<div class="vv-trend" role="group" aria-label="產出趨勢圖">' + bars + '</div>' +
+      '<div class="vv-week-filter"><button type="button" class="btn-ghost vv-chip" data-act="vv-trend" data-v="7" style="min-height:56px" aria-pressed="' + (days === 7) + '">近7天</button>' +
+      '<button type="button" class="btn-ghost vv-chip" data-act="vv-trend" data-v="14" style="min-height:56px" aria-pressed="' + (days === 14) + '">近14天</button>' +
+      '<button type="button" class="btn-ghost vv-chip" data-act="vv-day" data-v="" style="min-height:56px">全部日期</button></div></div>';
+  }
   function videoViewsCardHtml(cls) {
     const v = D.videoViews;
     const head = cardHead('兒童爆款影片觀看數', 'YouTube Shorts 逐日統計（muse-1 每日約 21:00 更新・台北時間）');
@@ -782,7 +804,7 @@
       '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + (v.unaccountedCount > 0 ? '（未含待統計 ' + V.fmtInt(v.unaccountedCount) + ' 支）' : '') + '</em></div>' +
       '<button type="button" class="vv-stat vv-week-btn" data-act="vv-week" aria-expanded="' + !!S.vvWeekOpen + '"><span>近 7 天新增' + (S.vvWeekOpen ? ' ▾ 收合明細' : ' ▸ 點開明細') + '</span><b>' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</b></button>' +
       (v.subscribers != null ? '<div class="vv-stat"><span>頻道訂閱</span><b>' + V.fmtInt(v.subscribers) + '</b></div>' : '') +
-      '</div>' + stale + vvWeekPanelHtml(v) +
+      '</div>' + vvTrendChartHtml(v) + stale + vvWeekPanelHtml(v) +
       '<div class="vv-bars" role="img" aria-label="近 7 天逐日總觀看數">' + bars + '</div>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>編號</th><th>影片</th><th class="num">最新觀看</th><th class="num">與前日增減</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       (v.videos.length > 10 ? '<button type="button" class="btn-ghost more vv-more" data-act="vv-all">' + (S.vvAll ? '只看前 10 名' : '顯示全部 ' + v.videos.length + ' 支') + '</button>' : '') +
@@ -1641,7 +1663,8 @@
     'rank-all': soft(() => { S.rankAll = !S.rankAll; }),
     'vv-all': soft(() => { S.vvAll = !S.vvAll; }),
     'vv-week': soft(() => { S.vvWeekOpen = !S.vvWeekOpen; if (!S.vvWeekOpen) S.vvDay = null; }),
-    'vv-day': soft(v => { S.vvDay = v || null; }),
+    'vv-day': soft(v => { S.vvDay = v || null; if (v) S.vvWeekOpen = true; }),
+    'vv-trend': soft(v => { S.vvTrendDays = Number(v) === 7 ? 7 : 14; }),
     'sm-scale': soft(v => { S.smScale = v; }),
     'copy-csv': v => { const c = CH[v]; if (c) copyText(c.csv ? c.csv() : V.csv(c.cfg), '已複製 CSV，可以直接貼到試算表'); else toast('這張圖目前沒有資料可以複製'); },
     'win': v => { S.win = v; store.set('win', v); render(); },
