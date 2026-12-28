@@ -901,3 +901,4 @@ th[data-tip]{cursor:help}
 }
 /* #1284 A 補驗: 警示頁按鈕最小 56px (分頁/確認/複製) */
 #alerts button,.alert-card button,.alerts-card button{min-height:56px}
+.al-list button,[data-act="al-filter"]{min-height:56px}
