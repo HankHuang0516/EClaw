@@ -63,6 +63,8 @@ function fakePool(overrides = {}) {
         vvRows: [{ day: '2026-11-09', code: 'B-07', title: '律動', url: 'https://www.youtube.com/shorts/abc123XYZ-_', views: 100, likes: 3, comments: 0, updatedAt: new Date(NOW - 86400000) },
             { day: '2026-11-10', code: 'B-07', title: '律動', url: 'https://www.youtube.com/shorts/abc123XYZ-_', views: 130, likes: 4, comments: 1, updatedAt: new Date(NOW) }],
         vvMeta: [{ day: '2026-11-10', subscribers: 42, uploadedCount: 101, pendingCount: 44, updatedAt: new Date(NOW) }],
+        // #1282 產出者／交片日對照表
+        vvProducers: [{ code: 'B-07', producer: 'muse-3', producedDate: '2026-11-09' }],
         hubDaily: [{ app_id: 'alpha', metric: 'activeUsers', day: '2026-11-08', value: 4 }, { app_id: 'alpha', metric: 'activeUsers', day: '2026-11-09', value: 6 },
             { app_id: 'alpha', metric: 'bogus', day: '2026-11-09', value: 9 }, { app_id: 'ghost', metric: 'plays', day: '2026-11-09', value: 9 }],
         hubFacts: [{ app_id: 'alpha', key: 'playersTotal', value: { label: '玩家總數', value: 12, unit: '人', order: 10 }, source: 'rebound', observed_at: new Date(NOW - 3600000) },
@@ -86,7 +88,7 @@ function fakePool(overrides = {}) {
         if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ')) return { rows: [] };
         const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_alert_images') ? 'alertImages' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
             : sql.includes('FROM feedback') ? 'eclawFeedback' : sql.includes("comment <> ''") ? 'betaItems' : sql.includes('description, app_version') ? 'fraudItems'
-            : sql.includes('FROM aihankapps_hub_video_views_meta') ? 'vvMeta' : sql.includes('FROM aihankapps_hub_video_views') ? 'vvRows'
+            : sql.includes('FROM aihankapps_hub_video_producers') ? 'vvProducers' : sql.includes('FROM aihankapps_hub_video_views_meta') ? 'vvMeta' : sql.includes('FROM aihankapps_hub_video_views') ? 'vvRows'
             : sql.includes('FROM kids_event_daily') ? (sql.includes('GROUP BY day') ? 'kidsRows' : 'kidsFirst')
             : sql.includes('MIN(day)') ? 'trafficFirst' : sql.includes('FROM app_portfolio_traffic_daily') ? 'trafficRows'
             : sql.includes('FROM app_portfolio_likes') ? 'likes' : sql.includes('FROM app_portfolio_comments') ? 'comments' : sql.includes('FROM app_portfolio_beta_feedback') ? 'beta'
@@ -502,7 +504,11 @@ describe('admin hub: kids events section (#431)', () => {
         // #712 影片觀看數 ride the same answer
         expect(res.body.sources.videoViews).toMatchObject({ ok: true, latestDate: TODAY });
         expect(res.body.videoViews).toMatchObject({ hasData: true, latestDate: TODAY, latestTotal: 130, latestDelta: 30, uploadedCount: 101, pendingCount: 44 });
-        expect(res.body.videoViews.videos).toEqual([expect.objectContaining({ code: 'B-07', views: 130, delta: 30 })]);
+        expect(res.body.videoViews.videos).toEqual([expect.objectContaining({ code: 'B-07', views: 130, delta: 30, producer: 'muse-3', producedDate: '2026-11-09' })]);
+        // #1282 近7天明細與趨勢雙數跟著總覽資料一起到
+        expect(res.body.videoViews.weekDetail).toEqual([expect.objectContaining({ code: 'B-07', weekDelta: 30, producer: 'muse-3', producedDate: '2026-11-09' })]);
+        expect(res.body.videoViews.daily.at(-1)).toMatchObject({ date: TODAY, producedCount: 0, uploadedDelta: null });
+        expect(res.body.videoViews.daily.at(-2)).toMatchObject({ producedCount: 1 });
     });
 
     test('buildKidsEvents ignores other apps and other events, and sums a window only over known days', () => {
