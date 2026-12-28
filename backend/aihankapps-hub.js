@@ -60,6 +60,7 @@ const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
 const hubAlertImages = require('./aihankapps-hub-alert-images');
+const hubDrops = require('./aihankapps-hub-drops');
 const hubPrefs = require('./aihankapps-hub-prefs');
 const coopAdmin949 = require('./aihankapps-coop-admin949');
 const hubVideoViews = require('./aihankapps-hub-video-views');
@@ -979,6 +980,9 @@ function createRouters(options) {
     // 警示直接掛圖 (12/21 Hank #350): agents attach before/after images to the alert itself; same login as the board.
     hubAlertImages.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
+    // 交件暫存 (2026-12-28): pictures an agent hands to the Mac side; listed agents send, the Mac identities read and
+    // remove, 24 hours at most. The passcode is the only credential; see aihankapps-hub-drops.js.
+    hubDrops.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret });
     // 待 Hank 裁決警示 (看板 #119, Hank #94): passcode creates, admin (Hank) alone replies.
     hubDecisions.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin });
