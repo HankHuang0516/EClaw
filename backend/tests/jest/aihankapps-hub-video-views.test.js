@@ -121,7 +121,7 @@ describe('writeDay/readRows with a fake pool (#712)', () => {
         expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views \(/.test(sql))).toHaveLength(2);
         expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views_meta/.test(sql))).toHaveLength(1);
         const missing = async () => { throw new Error('relation "aihankapps_hub_video_views" does not exist'); };
-        await expect(vv.readRows(missing, '2026-12-08')).resolves.toEqual({ rows: [], meta: [] });
+        await expect(vv.readRows(missing, '2026-12-08')).resolves.toMatchObject({ rows: [], meta: [] });
     });
 });
 
@@ -159,5 +159,68 @@ describe('誰可以送逐日觀看數（看板 #508 改派）', () => {
         const { client, inserts } = await setup();
         await client.post('/video-views').send(good).expect(401);
         expect(inserts()).toBe(0);
+    });
+});
+
+describe('#1282 近7天明細／產出者／趨勢雙數', () => {
+    const rows = [
+        { day: '2026-12-20', code: 'B-07', title: 'b', url: 'u1', views: 100 },
+        { day: '2026-12-20', code: 'J-10', title: 'j', url: 'u2', views: 10 },
+        { day: '2026-12-21', code: 'B-07', title: 'b', url: 'u1', views: 130 },
+        { day: '2026-12-21', code: 'J-10', title: 'j', url: 'u2', views: 12 },
+        { day: '2026-12-21', code: 'K-09', title: 'k', url: 'u3', views: 5 },
+    ];
+    const meta = [
+        { day: '2026-12-20', uploadedCount: 2 },
+        { day: '2026-12-21', uploadedCount: 3 },
+    ];
+    const producers = [
+        { code: 'B-07', producer: 'muse-3', producedDate: '2026-12-20' },
+        { code: 'K-09', producer: 'muse-5', producedDate: '2026-12-21' },
+    ];
+    const out = vv.buildVideoViews({ rows, meta, producers, today: '2026-12-21', generatedAt: 1 });
+
+    test('明細逐支近7天新增、合計＋差額與 weekDelta 對帳', () => {
+        expect(out.weekDelta).toBe(37); // 總計 110 -> 147
+        const b = out.weekDetail.find(v => v.code === 'B-07');
+        const j = out.weekDetail.find(v => v.code === 'J-10');
+        expect(b).toMatchObject({ weekDelta: 30, producer: 'muse-3', producedDate: '2026-12-20' });
+        expect(j.weekDelta).toBe(2);
+        expect(j.producer).toBeUndefined(); // 未記錄不送欄位，畫面寫未記錄
+        const sum = out.weekDetail.reduce((t, v) => t + v.weekDelta, 0);
+        expect(sum + out.weekDetailOther).toBe(out.weekDelta);
+        expect(out.weekDetailOther).toBe(5); // K-09 新進表內
+    });
+    test('趨勢逐日產出（交片日）與上線（uploaded_count 差）分開算', () => {
+        const d20 = out.daily.find(d => d.date === '2026-12-20');
+        const d21 = out.daily.find(d => d.date === '2026-12-21');
+        expect(d20.producedCount).toBe(1);
+        expect(d21.producedCount).toBe(1);
+        expect(d21.uploadedDelta).toBe(1);
+        expect(d20.uploadedDelta).toBeNull(); // 前一日沒 meta，不補 0
+        expect(out.producerUnrecorded).toBe(1); // J-10
+        expect(out.videos.find(v => v.code === 'K-09')).toMatchObject({ producer: 'muse-5', producedDate: '2026-12-21' });
+    });
+    test('payload 帶 producer/producedDate 通過、格式錯整批擋、舊 payload 照舊', () => {
+        const p = vv.cleanPayload({ date: '2026-12-21', videos: [{ code: 'B-07', views: 1, producer: 'muse-3', producedDate: '2026-12-20' }] }, '2026-12-21');
+        expect(p.videos[0]).toMatchObject({ producer: 'muse-3', producedDate: '2026-12-20' });
+        expect(() => vv.cleanPayload({ date: '2026-12-21', videos: [{ code: 'B-07', views: 1, producer: 'bad name!' }] }, '2026-12-21')).toThrow('VIDEO_VIEWS_SHAPE');
+        expect(() => vv.cleanPayload({ date: '2026-12-21', videos: [{ code: 'B-07', views: 1, producedDate: '2026-12-22' }] }, '2026-12-21')).toThrow('VIDEO_VIEWS_SHAPE');
+        const old = vv.cleanPayload(good, '2026-12-21');
+        expect(old.videos[0].producer).toBeNull();
+    });
+    test('writeDay 有 producer 才寫產出者表', async () => {
+        const calls = [];
+        const pool = { query: async (sql, values) => { calls.push([sql, values]); return { rows: [] }; } };
+        await vv.writeDay(pool, vv.cleanPayload({
+            date: '2026-12-21',
+            videos: [
+                { code: 'B-07', views: 1, producer: 'muse-3', producedDate: '2026-12-20' },
+                { code: 'J-10', views: 2 },
+            ],
+        }, '2026-12-21'));
+        const prod = calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_producers/.test(sql));
+        expect(prod).toHaveLength(1);
+        expect(prod[0][1]).toEqual(['B-07', 'muse-3', '2026-12-20']);
     });
 });

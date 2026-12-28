@@ -857,3 +857,34 @@ th[data-tip]{cursor:help}
   .vv-tbl th:nth-child(3),.vv-tbl td:nth-child(3){width:60px}
   .vv-tbl th:nth-child(4),.vv-tbl td:nth-child(4){width:64px}
 }
+
+/* #1282 近 7 天新增明細＋產出趨勢圖 */
+.vv-week-btn{text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:56px}
+.vv-week-btn:hover{border-color:var(--accent)}
+.vv-week-panel{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel-2)}
+.vv-week-panel h4{margin:0 0 6px;font-size:15px}
+.vv-trend-legend{margin:0 0 8px;font-size:13px}
+.vv-produced{color:#d97706;font-weight:700}
+.vv-uploaded{color:#2563eb;font-weight:700}
+.vv-trend{display:flex;gap:8px;align-items:stretch}
+.vv-trend-day{flex:1;min-width:0;min-height:56px;background:none;border:0;padding:4px 2px;font:inherit;cursor:pointer;text-align:center;border-radius:8px}
+.vv-trend-v{display:block;font-size:12px;white-space:nowrap}
+.vv-trend-track{display:flex;align-items:flex-end;justify-content:center;gap:3px;height:84px;margin-top:6px;padding:2px}
+.vv-trend-track i{display:block;width:min(18px,42%);border-radius:4px 4px 0 0}
+.vv-trend-produced{background:#f59e0b}
+.vv-trend-uploaded{background:#3b82f6}
+.vv-trend-day.is-sel .vv-trend-track{outline:3px solid #f59e0b;outline-offset:2px;border-radius:6px}
+.vv-trend-d{display:block;margin-top:8px;font-size:12px;color:var(--ink-3)}
+.vv-trend-day.is-sel .vv-trend-d{font-weight:700;color:var(--ink)}
+.vv-week-filter{display:flex;align-items:center;gap:10px;margin:10px 0 4px;flex-wrap:wrap}
+.vv-chip{min-height:56px;padding:0 16px}
+.vv-week-tbl th:nth-child(3),.vv-week-tbl td:nth-child(3){width:84px;white-space:nowrap}
+.vv-week-tbl th:nth-child(4),.vv-week-tbl td:nth-child(4){width:64px;white-space:nowrap}
+.vv-week-tbl th:nth-child(5),.vv-week-tbl td:nth-child(5){width:84px}
+@media (max-width:560px){
+  .vv-trend{gap:4px}
+  .vv-trend-track{height:64px}
+  .vv-week-tbl th:nth-child(3),.vv-week-tbl td:nth-child(3){width:64px}
+  .vv-week-tbl th:nth-child(4),.vv-week-tbl td:nth-child(4){width:52px}
+  .vv-week-tbl th:nth-child(5),.vv-week-tbl td:nth-child(5){width:64px}
+}
