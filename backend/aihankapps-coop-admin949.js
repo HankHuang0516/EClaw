@@ -8,9 +8,9 @@
 // Hank 2026-12-24 15:01：投稿 muse-1 看過（記時間理由）即可刊出扣 10，
 // 不再等三位回饋；總表顯示 muse-1 看過時間與理由，不顯示三位進度。
 // 邊界：不建社團/不加入/不收費/不註冊金流/不對外發文/不新增憑證；測試假資料。
-// 規章 v13（2026-12-25）：回饋要給點，一定要附核對憑據（muse-coop/accounts.js）——作品底下的帳號、
-// 留言原文、截圖指紋。三條會給回饋點數的路（POST /feedback、/feedback/:id/approve、/backfill）走同一套核對。
-// 平台帳號、留言原文、截圖指紋只有 muse-1、值班、Mac、Hank 看得到，不進公開總榜。
+// 規章 v24（2026-12-30，看板卡 1374）：回饋不用截圖，貼那篇連結，核對者點進去看留言，
+// 看不到不給點（muse-coop/accounts.js）。三條給點的路走同一套核對。
+// 平台帳號、留言原文只有 muse-1、值班、Mac、Hank 看得到，不進公開總榜。
 
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
@@ -91,6 +91,8 @@ function leaderboardRows(coop, memberMeta = {}, opts = {}) {
   return rows.map(r => ({
     memberId: r.rawId, displayName: r.displayName, points: r.balance,
     earned: r.feedbackPoints, monthFeedback: r.monthlyFeedbackCount,
+    questions: coop.questionsStatus ? coop.questionsStatus(r.rawId) : null,
+    frozen: coop.isFrozen ? coop.isFrozen(r.rawId) : false,
   }));
 }
 function publicRows(coop, memberMeta = {}, opts = {}) {
@@ -115,7 +117,10 @@ function publicRows(coop, memberMeta = {}, opts = {}) {
     e.code = 'COOP_RECONCILE_INCONSISTENT'; e.inconsistencies = inconsistencies;
     throw e;
   }
-  return rows; // 白名單：rank/displayName/feedbackPoints/monthlyFeedbackCount/balance
+  // 看板卡 1374：凍結狀態要在排行榜看得懂（只加 frozen 布林，不加身分欄位）。
+  const frozenNames = new Set(members.filter(m => coop.isFrozen && coop.isFrozen(m.id))
+    .map(m => m.displayName));
+  return rows.map(r => ({ ...r, frozen: frozenNames.has(r.displayName) }));
 }
 
 function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async () => DEFAULT_HOLDER } = {}) {
@@ -176,8 +181,10 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         earned: board.get(memberId) ? board.get(memberId).earned : 0,
         monthFeedback: board.get(memberId) ? board.get(memberId).monthFeedback : 0,
         queued, appeals, left: !!v.left, leftAt: meta.leftAt || null, leftKind: meta.leftKind || null,
-        needsAttention: appeals > 0 || queued > 0 || v.available < 0,
-        attentionReason: [appeals && '有申訴待處理', v.available < 0 && '點數異常', queued && '投稿等 muse-1 看過'].filter(Boolean).join('、') || null,
+        questions: v.questions || null, frozen: !!(v.questions && v.questions.frozen),
+        needsAttention: appeals > 0 || queued > 0 || v.available < 0 || !!(v.questions && v.questions.frozen),
+        attentionReason: [appeals && '有申訴待處理', v.available < 0 && '點數異常', queued && '投稿等 muse-1 看過',
+          v.questions && v.questions.frozen && '三題逾期未補，點數凍結'].filter(Boolean).join('、') || null,
       };
     }).sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention) || Number(a.left) - Number(b.left));
   }
@@ -270,7 +277,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
     return {
       load: async (client, env) => ({
         accounts: await accounts.loadAccounts(client, env, evidence.platform, [evidence.account, evidence.previousAccount]),
-        checks: await accounts.loadChecks(client, env, { ...key, screenshot: evidence.screenshot }),
+        checks: await accounts.loadChecks(client, env, { ...key }),
       }),
       check: (coop, loaded, world) => {
         // 同一個連結再投一次會有新的投稿編號；同一個人留過言的，不再給點
@@ -411,6 +418,20 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
             updatedAt: new Date(now()).toISOString(), updatedBy: identity.id };
           return ok({ category: cat.key, length: len });
         });
+    }
+    if (seg[0] === 'members' && seg[1] && (seg[2] === 'questions-complete' || seg[2] === 'questions-deadline')) {
+      if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role))
+        return deny(identity, 'questions', 'forbidden');
+      const reason = body && typeof body.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 200) : null;
+      if (!reason) return err(400, 'reason_required');
+      return mutate(identity, seg[2], { reason, sourceId: seg[1] }, (coop) => {
+        const res = seg[2] === 'questions-complete'
+          ? coop.completeQuestions(seg[1], { at: body && isId(body.at) ? body.at : undefined })
+          : coop.setQuestionsDeadline(seg[1], body && body.dueAt, { reason, reviewer: identity.id });
+        if (!res.ok) return err(409, res.reason);
+        return ok({ memberId: seg[1], ...res, questions: coop.questionsStatus(seg[1]) });
+      });
     }
     if (seg[0] === 'feedback' && seg[2] === 'approve') {
       if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role)) return deny(identity, 'approve', 'forbidden');
@@ -784,7 +805,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
                 displayName: joinName.value,
                 memberCode: isId(b.memberCode) ? b.memberCode : prevMeta.memberCode };
             // 歷史入會按原始時間歸月、保留寫入時間（必修3）
-            const r = coop.addMember(b.memberId, { at, recordedAt });
+            const r = coop.addMember(b.memberId, { at, recordedAt, questionsPending: b.questionsPending === true /* 補登歷史入會預設已補齊；新放行要明寫 true */ });
             return ok({ duplicate: !r.ok });
           }
           if (isHost) {
@@ -812,7 +833,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
             if (s.status === 'rejected_duplicate_work' || s.status === 'rejected_not_author')
               return err(409, 'source_conflict');
             // 沒收的一律回 409 說原因，整筆退回：不留來源、不佔編號，之後同一個編號照樣能送
-            const refused = { rejected_insufficient: 'insufficient_points', rejected_left: 'not_active_member', rejected_reconcile: 'reconcile_halt' }[s.status];
+            const refused = { rejected_insufficient: 'insufficient_points', rejected_left: 'not_active_member', rejected_reconcile: 'reconcile_halt', rejected_frozen: 'points_frozen' }[s.status];
             if (refused) return err(409, refused, refused === 'insufficient_points'
               ? `他現在有 ${coop.balance(b.memberId).available} 點，投稿要 ${coop.config.submissionCost} 點。` : '');
             if (prevStatus && b.approved && prevStatus !== 'approved')

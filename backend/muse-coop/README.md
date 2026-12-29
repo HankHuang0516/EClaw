@@ -25,13 +25,14 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 - `links.js` — comparable form of a post link, to spot the same post sent twice.
 - `store.js` — one action = one PostgreSQL transaction (tables `muse_coop_*`).
 - `accounts.js` — member ↔ platform account registry and the verification
-  record behind every feedback award (rules v13, 2026-12-25). Tests:
+  record behind every feedback award (rules v24, 2026-12-30, board 1374). Tests:
   `tests/jest/aihankapps-coop-accounts.test.js`, also run on real PostgreSQL in
   `.github/workflows/muse-coop-postgres-ci.yml`.
 
-## 回饋給點（規章 v13）：給 muse-1 的 API
+## 回饋給點（規章 v24，看板卡 1374）：給 muse-1 的 API
 
-一則合格回饋 +3 點＝作品底下留言，加上回社團附截圖回報。留言寫得好不好不是條件。
+一則合格回饋 +3 點＝作品底下真的留言，加上把那篇連結貼回社團回報，不用截圖。核對者點進作品親眼看留言，看不到就不給點。留言寫得好不好不是條件。
+新人放行就先給 30 點（`kind=join` 明寫 `questionsPending:true`），三題一週內補完；逾期未補點數凍結（投稿回 `points_frozen`、回饋不給點），補齊打 `POST /members/<id>/questions-complete`（`reason` 必填）自動恢復，不踢人。既有未補者重設期限打 `POST /members/<id>/questions-deadline`（`dueAt`＋`reason`）。
 網址前面都是 `https://eclawbot.com/api/aihankapps/hub/coop-admin`，帶中樞通行碼（`Authorization: Bearer …`）。
 
 `POST /feedback`（只有 muse-1）：核對完就送，一次做完「登記帳號、記核對紀錄、+3」。
@@ -43,20 +44,18 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 | `platform` `account` | 回報寫的平台（threads／ig／fb／youtube／tiktok／other）和帳號名稱，不要貼連結 |
 | `previousAccount` | 回報寫「舊帳號 → 新帳號」時才填舊的那個 |
 | `commentText` | 回報貼的留言原文 |
-| `screenshotSha256` | 截圖檔案的 sha256 |
-| `method` | `link`＝點進作品連結看到；`screenshot`＝看截圖替代 |
-| `exception` | 只有看截圖替代才填：`comment_hidden` 留言被平台藏起來、`comments_closed` 作品不能留言 |
-| `seenAccount` `seenText` | 自己親眼看到的帳號和留言，伺服器會跟回報比對（`comments_closed` 不用填） |
+| `method` | 不用填，固定 `link`＝點進作品連結看到；填別的會被擋 |
+| `seenAccount` `seenText` | 自己點進作品親眼看到的帳號和留言，必填，伺服器會跟回報比對；看不到就不要送，不給點 |
 | `reason` | 給點理由 |
 
 不給點時回 `error` 代碼和 `message` 白話原因，點數不動。常見的：`evidence_incomplete` 少東西、
 `account_mismatch`／`text_mismatch` 對不上、`account_belongs_to_other` 帳號是別人的、`account_renamed` 要用新名字、
-`screenshot_reused` 截圖用過、`already_reviewed` 同一篇算過、`self_review` 自己的作品、`daily_limit` 今天滿 10 則。
+`comment_not_seen` 點進去看不到留言、`already_reviewed` 同一篇算過、`self_review` 自己的作品、`daily_limit` 今天滿 10 則。
 
 `GET /accounts?memberId=&platform=&account=`、`GET /feedback-checks?memberId=&workId=`：查登記和核對紀錄。
 `POST /accounts/rename`（`memberId platform from to reason`）、`POST /accounts/status`（`platform account status reason`，
 `active` 使用中／`disabled` 停用）。這四個 muse-1、值班、Mac 都能用。舊名會留著，別人不能拿去登記。
-帳號、留言原文、截圖指紋不進公開總榜。
+帳號、留言原文不進公開總榜。
 
 ## 改社員名稱：給 muse-1 的 API
 

@@ -12,7 +12,7 @@
 // Hank 2026-12-24 point values (config, not hard-coded in logic):
 // join 30, monthly +30, submission cost 10, approved feedback +3. Name: Muse 共好圈 (unofficial).
 // Whether unused points accumulate: pending Hank decision.
-const DEFAULT_CONFIG = { joinPoints: 30, monthlyPoints: 30, submissionCost: 10, feedbackPoints: 3, accumulate: null };
+const DEFAULT_CONFIG = { joinPoints: 30, monthlyPoints: 30, submissionCost: 10, feedbackPoints: 3, accumulate: null, questionsGraceDays: 7 };
 const REVIEWERS = 3, MUTUAL_LIMIT = 3;
 const HOST_ID = 'host'; // 主辦人投稿的作者：不是社員，沒有點數、不上總榜；社員編號不能用這個字
 
@@ -47,6 +47,20 @@ function createCoop(saved, config = {}) {
     flagList.push(f); return f;
   };
   const active = id => members.has(id) && !members.get(id).left;
+  // 看板卡 1374（Hank 定案 A）：放行先給 30 點，三題一週內補完；逾期未補點數凍結
+  // （不可投稿扣點、回饋不給點），補齊自動恢復，不踢人。舊會員無此欄位＝已補齊，不凍結。
+  const DAY_MS = 24 * 3600 * 1000;
+  const questionsOf = m => ({
+    pending: !!(m && m.questionsDueAt && !m.questionsCompletedAt),
+    dueAt: (m && m.questionsDueAt) || null,
+    completedAt: (m && m.questionsCompletedAt) || null,
+  });
+  const isFrozen = (id, at) => {
+    const m = members.get(id); if (!m || m.left) return false;
+    const q = questionsOf(m); if (!q.pending) return false;
+    const t = at ? Date.parse(at) : Date.now();
+    return Number.isFinite(t) && t > Date.parse(q.dueAt);
+  };
   // 退出：剩下的點數作廢，寫成一筆流水；舊的流水留著
   const forfeit = (memberId, { reason, reviewer } = {}) => {
     const { available } = balance(memberId);
@@ -76,13 +90,40 @@ function createCoop(saved, config = {}) {
   }
   const api = {
     config: Object.freeze({ ...cfg }),
-    addMember(id, { at, recordedAt } = {}) {
+    addMember(id, { at, recordedAt, questionsPending = true } = {}) {
       if (id === HOST_ID) return { ok: false, reason: 'reserved_id' };
       if (members.has(id)) return { ok: false, reason: 'exists' };
-      members.set(id, { left: false, grants: [], joinedAt: at || null });
+      const joinedAt = at || recordedAt || new Date().toISOString();
+      const due = new Date(Date.parse(joinedAt) + cfg.questionsGraceDays * DAY_MS).toISOString();
+      members.set(id, { left: false, grants: [], joinedAt,
+        questionsDueAt: questionsPending ? due : null,
+        questionsCompletedAt: questionsPending ? null : joinedAt });
+      // 放行當下先給點，不等三題（看板卡 1374）。
       append({ type: 'grant', memberId: id, delta: cfg.joinPoints, reason: 'join', at, recordedAt });
-      return { ok: true };
+      return { ok: true, questionsDueAt: questionsPending ? due : null };
     },
+    // 三題補齊：凍結自動恢復（不補發、不扣回，點數一直在帳上）。
+    completeQuestions(memberId, { at } = {}) {
+      const m = members.get(memberId);
+      if (!m || m.left) return { ok: false, reason: 'not_active_member' };
+      if (m.questionsCompletedAt) return { ok: true, duplicate: true, completedAt: m.questionsCompletedAt };
+      m.questionsCompletedAt = at || new Date().toISOString();
+      return { ok: true, completedAt: m.questionsCompletedAt, frozen: false };
+    },
+    // 套用到既有未補三題者：重設一週期限（寫明理由與操作者，稽核在呼叫端）。
+    setQuestionsDeadline(memberId, dueAt, { reason, reviewer } = {}) {
+      const m = members.get(memberId);
+      if (!m || m.left) return { ok: false, reason: 'not_active_member' };
+      if (!reviewer || !String(reason || '').trim()) return { ok: false, reason: 'reason_required' };
+      if (!Number.isFinite(Date.parse(dueAt))) return { ok: false, reason: 'invalid_due_at' };
+      m.questionsDueAt = new Date(dueAt).toISOString(); m.questionsCompletedAt = null;
+      return { ok: true, questionsDueAt: m.questionsDueAt };
+    },
+    questionsStatus(memberId, at) {
+      const m = members.get(memberId); if (!m) return null;
+      return { ...questionsOf(m), frozen: isFrozen(memberId, at) };
+    },
+    isFrozen,
     grantMonthly(memberId, period) {
       const m = members.get(memberId);
       if (!m || m.left) return { ok: false, reason: 'not_active_member' };
@@ -173,6 +214,7 @@ function createCoop(saved, config = {}) {
       if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
       if (!active(f.memberId)) return { ok: false, reason: 'member_left' };
+      if (isFrozen(f.memberId, at)) return { ok: false, reason: 'points_frozen' };
       f.status = 'approved'; f.reviewer = reviewer; f.reason = reason || null; f.approvedAt = at || new Date().toISOString();
       append({ type: 'feedback', memberId: f.memberId, workId: f.workId, commentId, authorId: f.authorId, delta: cfg.feedbackPoints, reviewer, reason: reason || null, at, recordedAt });
       const ab = entries.filter(e => e.type === 'feedback' && e.memberId === f.memberId && e.authorId === f.authorId).length;
@@ -189,6 +231,7 @@ function createCoop(saved, config = {}) {
     },
     submit({ memberId, workId, at, recordedAt }) {
       if (!active(memberId)) return { status: 'rejected_left' };
+      if (isFrozen(memberId, at)) return { status: 'rejected_frozen' };
       const existing = submissions.get(workId);
       if (existing) return existing.memberId === memberId
         ? { status: existing.status, idempotent: true }
@@ -270,12 +313,15 @@ function createCoop(saved, config = {}) {
     },
     forfeit,
     // 退出後再加入：原本的編號，點數從 0 開始，不再送入會點；through（YYYY-MM）那個月以前的每月點數都不補。
-    rejoin(memberId, { through, reason, reviewer } = {}) {
+    rejoin(memberId, { through, reason, reviewer, at } = {}) {
       const m = members.get(memberId);
       if (!m || !m.left) return { ok: false, reason: 'not_left' };
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(through || '')) return { ok: false, reason: 'invalid_period' };
       forfeit(memberId, { reason, reviewer });
       m.left = false; m.noGrantThrough = through;
+      const rejoinedAt = at || new Date().toISOString();
+      m.questionsDueAt = new Date(Date.parse(rejoinedAt) + cfg.questionsGraceDays * DAY_MS).toISOString();
+      m.questionsCompletedAt = null;
       return { ok: true };
     },
     reconcile() {
@@ -323,6 +369,7 @@ function createCoop(saved, config = {}) {
     memberView(memberId) {
       if (!members.has(memberId)) return null;
       return { memberId, left: members.get(memberId).left, ...balance(memberId),
+        questions: { ...questionsOf(members.get(memberId)), frozen: isFrozen(memberId) },
         queue: [...submissions].filter(([, s]) => s.memberId === memberId)
           .map(([workId, s]) => ({ workId, status: s.status, reviewers: s.tasks.filter(t => t.status === 'assigned' && active(t.reviewerId)).length })),
         pendingFeedback: [...feedback.values()].filter(f => f.memberId === memberId)
