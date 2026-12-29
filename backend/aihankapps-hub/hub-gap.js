@@ -13,13 +13,15 @@
     if (scan.summary && scan.summary.doing !== undefined) return scan.summary;
     const sum = k => (scan['類別'] || []).reduce((n, c) => n + (c[k] || 0), 0);
     // 「缺」已含「在等」：過＝查了－缺－已派工，正在做＝已派工＋在等，沒過＋沒跑＝缺－在等，五數相加＝總數
-    const total = sum('查了'), doing = sum('已派工') + sum('在等');
+    const total = sum('查了');
     const rows = scan.rows || [], count = st => rows.filter(r => r['狀態'] === st).length;
+    // 保守列紅：分類漏計時逐列狀態作下限，矛盾不算過（同後端 gapSummary）
+    const doing = Math.max(sum('已派工') + sum('在等'), count('正在做'));
     const redTotal = Math.max(0, sum('缺') - sum('在等'));
-    const notRun = Math.min(count('沒跑'), redTotal);
-    const failedN = redTotal - notRun;
-    const passed = Math.max(0, total - sum('缺') - sum('已派工'));
-    return { total, passed, failed: failedN, notRun, doing, red: failedN + notRun };
+    const notRun = count('沒跑');
+    const failedN = Math.max(redTotal - notRun, count('沒過') + count('讀不到'));
+    const passed = Math.max(0, total - failedN - notRun - doing);
+    return { total: Math.max(total, passed + failedN + notRun + doing), passed, failed: failedN, notRun, doing, red: failedN + notRun };
   }
   const order = { '沒跑': 0, '讀不到': 1, '沒過': 2, '正在做': 3, '過': 4 }; // 正在做（黃）排沒過後
   function split(scan) {
@@ -33,21 +35,19 @@
     if (r['差']) meta.push('差在哪：' + r['差']);
     else if (r['應該是'] || r['實際是']) meta.push('應該是 ' + (r['應該是'] || '—') + '，實際是 ' + (r['實際是'] || '—'));
     const owner = String(r['負責人'] || '').trim(), cardOnly = !owner || /^#?\d+$/.test(owner);
-    meta.push(cardOnly ? (r['卡號'] || owner ? '看板卡 ' + String(r['卡號'] || owner).replace(/^#/, '') : '缺負責人')
-      : '誰在修：' + owner + (r['卡號'] ? '（看板卡 ' + r['卡號'] + '）' : ''));
-    if (r['時間']) meta.push('最近跑：' + fmtTime(r['時間']));
+    const ev = String(r['證據'] || ''), m = ev.match(/^#(?:tasks-)?(\d+)$/);
+    const sameCard = m && String(r['卡號'] || '') === m[1]; // 卡號和證據同一張，只留可點的那個
+    meta.push(cardOnly ? (sameCard ? '負責人：缺' : (r['卡號'] || owner ? '看板卡 ' + String(r['卡號'] || owner).replace(/^#/, '') : '缺負責人'))
+      : '誰在修：' + owner + (r['卡號'] && !sameCard ? '（看板卡 ' + r['卡號'] + '）' : ''));
+    meta.push(r['時間'] ? clock(r['時間']) + ' 查的' : '查的時間：缺');
     const kids = [meta.join('｜')];
-    if (r['證據']) {
-      const m = String(r['證據']).match(/^#(?:tasks-)?(\d+)$/);
-      if (m) { const a = h('a', 'gap-evidence', '看板卡 ' + m[1]); a.href = '#tasks-' + m[1]; a.setAttribute('href', a.href); kids.push((meta.length ? '｜' : '') + '證據：', a); }
-      else kids.push((meta.length ? '｜' : '') + '證據：' + r['證據']);
-    }
+    if (m) { const a = h('a', 'gap-evidence', '看板卡 ' + m[1]); a.href = '#tasks-' + m[1]; a.setAttribute('href', a.href); kids.push('｜證據：', a); }
+    else kids.push('｜證據：' + (ev || '缺'));
     return h('div', 'gap-row is-' + r['狀態'],
       h('span', 'gap-tag', r['狀態']), h('b', '', r['名稱'] || r.id), h('small', '', r['類別'] || ''),
       h('div', 'gap-meta', kids));
   }
   const clock = t => { const m = String(t || '').match(/T(\d{2}:\d{2})/); return m ? m[1] : String(t || ''); };
-  const fmtTime = t => { const m = String(t || '').match(/^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/); return m ? Number(m[1]) + '/' + Number(m[2]) + ' ' + m[3] : String(t || ''); };
   function paint(host) {
     if (data) host.style.minHeight = ''; // 有內容就不用佔位高度，免得收合後留空
     const json = JSON.stringify(data) + '|' + failed;

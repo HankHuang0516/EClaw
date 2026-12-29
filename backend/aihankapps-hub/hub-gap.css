@@ -16,7 +16,8 @@
 .gap-report[hidden]{display:none}
 .gap-all,.gap-green{margin-top:12px}
 .gap-all>summary,.gap-green>summary{min-height:56px;display:flex;align-items:center;gap:6px;cursor:pointer}
-.gap-all summary,.gap-arrow{display:inline-block;transition:transform .15s}
+.gap-arrow{display:inline-block;transition:transform .15s}
+.gap-evidence{display:inline-flex;align-items:center;min-height:44px;padding:0 6px}
 details[open]>summary .gap-arrow{transform:rotate(90deg)}
 .gap-rest{margin-top:10px}
 .gap-green .gap-row{margin-top:8px}

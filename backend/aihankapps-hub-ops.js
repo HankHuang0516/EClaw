@@ -167,12 +167,15 @@ function gapSummary(scan) {
     // 「缺」已經包含「在等」（#1338 Mac 16:37）：過＝查了－缺－已派工（145－7－2＝136），
     // 正在做＝已派工＋在等（8），沒過＋沒跑＝缺－在等（1）；五數相加＝總數。
     // 清單每列狀態跟著送（在等的列「正在做」），標題數字＝清單各狀態件數；過的 rows 只列平台×動作，不在此列。
-    const doing = dispatched + waiting;
+    // 保守列紅（Dot 複核）：分類計數漏計時，逐列狀態作下限，矛盾不算過；
+    // 標題數字＝清單各狀態件數（過的 rows 只列平台×動作，過看類別推算）。
+    const doing = Math.max(dispatched + waiting, count('正在做'));
     const redTotal = Math.max(0, missing - waiting);
-    const notRun = Math.min(count('沒跑'), redTotal);
-    const failed = redTotal - notRun;
-    const passed = Math.max(0, total - missing - dispatched);
-    return { total, passed, failed, notRun, doing, unread, waiting, dispatched, missing, red: failed + notRun };
+    const notRun = count('沒跑');
+    const failed = Math.max(redTotal - notRun, count('沒過') + count('讀不到'));
+    const passed = Math.max(0, total - failed - notRun - doing);
+    const totalOut = Math.max(total, passed + failed + notRun + doing);
+    return { total: totalOut, passed, failed, notRun, doing, unread, waiting, dispatched, missing, red: failed + notRun };
 }
 async function gapScan(pool) {
     await prepare(pool);
