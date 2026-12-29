@@ -663,6 +663,7 @@ async function covering(pool, desk, usageOf) {
 // { own } = may only be a first look that the holder repeats; null = not theirs to check.
 async function mayCheck(client, desk, actor, task, cover) {
     if (!social.isSocial(task)) return null;
+    if (social.rank(task) === social.PEOPLE) return actor === desk.communityBackup ? { own: false } : null;
     const own = !await outsider(client, actor, task) || social.namedIn(task.title, actor);
     if (actor !== desk.communityBackup) return own ? null : { own: false };
     if (cover) return { own };
@@ -670,6 +671,8 @@ async function mayCheck(client, desk, actor, task, cover) {
 }
 async function nextCheck(pool, desk, actor, { usageOf } = {}) {
     if (usageOf && spentOut(await usageOf(pool, actor, desk.now))) return nothing(pool, desk, actor, '每週用量用完、額外額度也不到 10 億，先不核對，由替補接手。');
+    const wait = social.waitMinutes(actor, desk.now());
+    if (wait) return nothing(pool, desk, actor, '現在是另一位的臉書時段，' + wait + ' 分鐘後再來拿。');
     const cover = await covering(pool, desk, usageOf);
     const picked = await transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(29424734)');

@@ -62,6 +62,14 @@ describe('每位副手做了幾件', () => {
     });
 });
 
+test('臉書時段：muse-1 每小時 :10～:29、muse-7 :30～:09，剩不到 5 分鐘就等下一段；其他人不受限', () => {
+    const { waitMinutes } = require('../../aihankapps-hub-desk-social');
+    const at = (who, ...list) => list.map(minute => waitMinutes(who, minute * M));
+    expect(at('muse-1', 9, 10, 20, 25, 26, 45)).toEqual([1, 0, 0, 0, 44, 25]);
+    expect(at('muse-7', 22, 30, 55, 5, 6, 15)).toEqual([8, 0, 0, 0, 24, 15]);
+    expect(at('muse-11', 0, 20, 40)).toEqual([0, 0, 0]);
+});
+
 describe('停止條件', () => {
     const day = ({ clash = 0, checked = 10, wrongPct = 0, freed = 5, blocked = 40, wait = 4 } = {}) => ({ doneTwice: clash, contradictions: 0,
         audits: { checked, wrongPct }, blocked: { count: freed, medianMin: blocked }, waitingAcceptance: { medianMin: wait } });
@@ -543,7 +551,9 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect((await post(HOLDER, '/desk/snooze', { cards: [waiting], until: now() + 60 * M, reason: '晚點再看' })).body.detail.reason).toBe('awaiting_acceptance');
     });
 
-    test('社群副指揮：只拿得到社群的卡，先人數再點數再回覆，一天 3 張；別的卡和派工都被擋', async () => {
+    const toMinute = minute => { offset += ((minute - new Date(now()).getUTCMinutes() + 60) % 60) * M; }; // whose Facebook time it is
+
+    test('社群副指揮：只拿得到社群的卡，先點數再回覆，一天 3 張，人數不給自己數的人；別的卡和派工都被擋', async () => {
         const reply = await routine('【Muse共好圈】海巡與私訊邀請', 'muse-1', 'muse-17'), points = await routine('【Muse共好圈】留言賺點數', 'muse-1'), people = await routine('【Muse共好圈⑨】muse-1 每日：入社／投稿', 'muse-1'), last = await routine('【Muse共好圈】每日短片貼文', 'muse-1');
         const mine = await routine('兩隻小豬 FB 社團維護', 'muse-7'), relay = await routine('【社群留言巡查】muse-7／muse-1 接力', 'muse-7');
         await routine('Wishlist 每小時臉書上架', 'muse-1');
@@ -556,10 +566,13 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect((await send('muse-7', people)).status).toBe(403);
         expect((await post('muse-7', '/tasks', { title: '社群', requirements: 'r', acceptance: 'a', kind: 'ops', reason: '開一張新的' })).status).toBe(403);
         expect((await post('muse-7', '/desk/snooze', { cards: [people], until: now() + 60 * M, reason: '晚點再看' })).status).toBe(403);
-        for (const [id, why] of [[code, 'not_social'], [mine, 'own_card'], [relay, 'own_card']]) {
+        for (const [id, why] of [[code, 'not_social'], [mine, 'own_card'], [relay, 'own_card'], [people, 'own_card']]) {
             await read('muse-7', id);
             expect((await post('muse-7', '/desk/cards/' + id + '/check', { passed: true, reason: '看過都對' })).body.detail.reason).toBe(why);
         }
+        toMinute(15);
+        expect((await post('muse-7', '/desk/next')).body).toMatchObject({ card: null, hint: expect.stringContaining('臉書時段，15 分鐘後') });
+        toMinute(55);
         const got = [];
         for (let i = 0; i < 3; i += 1) {
             const card = (await post('muse-7', '/desk/next')).body.card;
@@ -567,23 +580,31 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
             await read('muse-7', card.id);
             expect((await post('muse-7', '/desk/cards/' + card.id + '/check', { passed: i > 0, reason: '社團 9 位、名單 7 位' })).status).toBe(200);
         }
-        expect(got).toEqual([people, points, reply]);
+        expect(got).toEqual([points, reply, last]);
         expect((await post('muse-7', '/desk/next')).body.hint).toContain('今天已經核對 3 張');
-        await read('muse-7', last);
-        expect((await post('muse-7', '/desk/cards/' + last + '/check', { passed: true, reason: '看過都對' })).body.detail.reason).toBe('daily_limit');
-        const note = (await read(HOLDER, people)).body.events.at(-1);
+        const extra = await routine('【Muse共好圈】回覆留言', 'muse-1');
+        await read('muse-7', extra);
+        expect((await post('muse-7', '/desk/cards/' + extra + '/check', { passed: true, reason: '看過都對' })).body.detail.reason).toBe('daily_limit');
+        const note = (await read(HOLDER, points)).body.events.at(-1);
         expect(note).toMatchObject({ actor: 'muse-7', note: '【社群核對】對不上：社團 9 位、名單 7 位' });
-        expect((await q("SELECT body FROM aihankapps_hub_messages WHERE from_id = 'muse-7' AND to_id = $1", [HOLDER])).map(m => m.body)).toEqual(['社群核對：看板 #' + people + ' 對不上，請處理：社團 9 位、名單 7 位']);
+        expect((await q("SELECT body FROM aihankapps_hub_messages WHERE from_id = 'muse-7' AND to_id = $1", [HOLDER])).map(m => m.body)).toEqual(['社群核對：看板 #' + points + ' 對不上，請處理：社團 9 位、名單 7 位']);
         expect((await get(HOLDER, '/desk/daily')).body.helpers.find(h => h.who === 'muse-7')).toMatchObject({ scope: 'community', count: 3 });
+        toMinute(20);
+        expect((await post('muse-1', '/desk/next')).body.card.id).toBe(people);
+        await read('muse-1', people);
+        expect((await post('muse-1', '/desk/cards/' + people + '/check', { passed: true, reason: '社團 9 位、名單 9 位' })).status).toBe(200);
+        expect((await read(HOLDER, people)).body.events.at(-1).note).toBe('【社群核對】對得上：社團 9 位、名單 9 位');
     });
 
     test('社群副指揮用量用完就停，替補接手、總指揮再看一次；手上兩件以上也不給；平常替補只看社群副指揮做的', async () => {
         await q("UPDATE aihankapps_hub_tasks SET status = 'cancelled' WHERE kind = 'ops'");
         offset = 24 * 60 * M; // a new day: yesterday's three checks are not today's
-        const [byOne, bySeven] = [await routine('【Muse共好圈】每日名單', 'muse-1'), await routine('兩隻小豬 FB 社團維護', 'muse-7')];
+        const [byOne, bySeven] = [await routine('【Muse共好圈】每日短片', 'muse-1'), await routine('兩隻小豬 FB 社團維護', 'muse-7')];
         await start();
+        toMinute(20);
         expect((await post('muse-1', '/desk/next')).body.card.id).toBe(bySeven);
         await post('muse-1', '/desk/cards/' + bySeven + '/pass', { choice: 'skip', reason: '等一下再看' });
+        toMinute(55);
         await q("UPDATE aihankapps_hub_tasks SET routine = FALSE, status = 'claimed' WHERE id IN (SELECT id FROM aihankapps_hub_tasks WHERE title LIKE '測試卡%' ORDER BY id LIMIT 2)");
         await q("UPDATE aihankapps_hub_tasks SET claimed_by = 'muse-7' WHERE status = 'claimed' AND NOT routine");
         expect((await post('muse-7', '/desk/next')).body).toMatchObject({ card: null, hint: expect.stringContaining('你手上有 2 件') });
