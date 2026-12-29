@@ -60,6 +60,7 @@ const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
 const hubAlertImages = require('./aihankapps-hub-alert-images');
+const hubAlertVideos = require('./aihankapps-hub-alert-videos');
 const hubDrops = require('./aihankapps-hub-drops');
 const hubPrefs = require('./aihankapps-hub-prefs');
 const coopAdmin949 = require('./aihankapps-coop-admin949');
@@ -557,7 +558,7 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
             });
             // 12/21 Hank #350：警示自己的圖也要帶出去（漏帶的話警示頁、alert.list 都看不到圖）
             inbox = { feedback: read.feedback, notes: read.notes, mutes: read.mutes, acks: read.acks || [], days: read.days,
-                decisions: read.decisions || [], alertImages: read.alertImages || {} };
+                decisions: read.decisions || [], alertImages: read.alertImages || {}, alertVideos: read.alertVideos || {} };
             return { partial: read.partial };
         });
 
@@ -674,7 +675,8 @@ function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now
                 // Hank pressed 確認 on the page (null = he has not): when, and the countermeasure he wrote with it, if any.
                 ack: a.ack ? { at: a.ack.at, atTaipei: taipeiTime(a.ack.at), plan: a.ack.plan || null, planAt: a.ack.planAt || null, ask: a.ack.ask || null, choice: a.ack.choice || null } : null,
                 // 警示直接掛圖 (12/21 Hank #350): the images on this alert, each fetchable as the original at its url.
-                images: (a.images || []).map(i => ({ id: i.id, filename: i.filename, size: i.size, url: i.url })) };
+                images: (a.images || []).map(i => ({ id: i.id, filename: i.filename, size: i.size, url: i.url })),
+                videos: (a.videos || []).map(v => ({ id: v.id, filename: v.filename, size: v.size, seconds: v.seconds, url: v.url })) };
         });
         // Every recent confirmation, including those whose alert has cleared since: a countermeasure is an instruction to
         // the schedule, and it is `answered` once the schedule has written a note on that ID after it.
@@ -982,6 +984,9 @@ function createRouters(options) {
     // 警示直接掛圖 (12/21 Hank #350): agents attach before/after images to the alert itself; same login as the board.
     hubAlertImages.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
+    // 警示直接播影片（看板 #1333）：一則一支，登入規則跟警示圖一樣。
+    hubAlertVideos.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), onChange: () => { data.invalidate(); alerts.invalidate(); } });
     // 交件暫存 (2026-12-28): pictures an agent hands to the Mac side; listed agents send, the Mac identities read and
     // remove, 24 hours at most. The passcode is the only credential; see aihankapps-hub-drops.js.
     hubDrops.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret });

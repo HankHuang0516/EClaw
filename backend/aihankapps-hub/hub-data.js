@@ -779,10 +779,11 @@
     });
     applyInbox(out);
     // 警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖；連到急件 note 的待裁決警示也帶那則 note 的圖
-    const images = (D.inbox && D.inbox.alertImages) || {};
+    const images = (D.inbox && D.inbox.alertImages) || {}, videos = (D.inbox && D.inbox.alertVideos) || {};
     out.forEach(a => {
       const esc = a.decision && a.decision.meta && a.decision.meta.escalationRef;
       a.images = (images[a.ref] || []).concat(esc && esc !== a.ref ? images[esc] || [] : []);
+      a.videos = videos[a.ref] || [];
     });
     D.ALERTS = foldMuted(out);
     // 確認（Hank 2026-11-13）：存在伺服器，依通知 ID；附上他寫的對策。確認過的不再算觸發中，側邊欄的點也跟著消失
@@ -874,7 +875,7 @@
   };
   const notHank = n => workingOf(n) || !!dutyOf(n);
   const humanTitle = (n, fallback) => { const t = n.title || fallback, duty = dutyOf(n); return duty ? (/^\s*(?:值班|Mac)\s*處理\s*[：:｜|]/.test(t) ? String(t).trim() : duty + '：' + bareTitle(t)) : workingOf(n) ? '正在處理中：' + bareTitle(t) : withNeed(t); };
-  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : dutyOf(n) || D.TRIAGE[n.state], working: notHank(n), note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
+  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : dutyOf(n) || D.TRIAGE[n.state], working: notHank(n), note: n.note, ask: n.ask || null, ...(n.options ? { options: n.options } : {}), by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
     // 看板 #119: 待 Hank 裁決事項一律上警示，附卡號連結與等待時間；已裁決的不再觸發。

@@ -292,8 +292,17 @@ describe('沒改版的時候，背景重畫也不可以弄丟照片', () => {
     function mayRedraw(page) {
         const lines = app.slice(app.indexOf('  const isTyping = () =>'), app.indexOf('  const alertSig = '));
         return vm.runInNewContext(`(() => { ${lines}\n return canRedrawInBackground(false); })()`,
-            { window: page.window, document: { activeElement: null }, $: () => null, idle: () => true });
+            { window: page.window, document: { activeElement: null }, $: () => null, idle: () => true, filmPlaying: () => film.playing });
     }
+
+    const film = { playing: false };
+    test('警示裡的影片播放中：不重畫；停下來恢復重畫（看板 #1333）', () => {
+        const page = browserTab().load('v1');
+        film.playing = true;
+        expect(mayRedraw(page)).toBe(false);
+        film.playing = false;
+        expect(mayRedraw(page)).toBe(true);
+    });
 
     test('選好照片放著：不重畫；移除後恢復重畫', async () => {
         const page = browserTab().load('v1');

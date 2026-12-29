@@ -32,7 +32,7 @@ function page() {
     const block = app.slice(app.indexOf('  // ---- 警示的回覆（對策、裁決）'), app.indexOf('  // ---- 警示的回覆到這裡'));
     const label = app.slice(app.indexOf('  const ACK_LABEL = '), app.indexOf('\n', app.indexOf('  const ACK_LABEL = ')));
     const api = vm.runInNewContext(`(() => { ${label}\n${block}\n return { sendAck, sendDecision, replyTyped, hasUnsentReplies }; })()`,
-        { S, D, window, document, isAcked: a => !!a.acked, toast: () => {}, refreshData: () => Promise.resolve() });
+        { S, D, window, document, isAcked: a => !!a.acked, filmStarted: () => !!D.watching, filmOf: () => null, pickOf: () => '', setPick: () => {}, toast: () => {}, refreshData: () => Promise.resolve() });
     document.addEventListener('input', event => api.replyTyped(event.target)); // hub-app.js 的 onBind
     const storage = new Map();
     vm.runInNewContext(read('hub-drafts.js'), { window, sessionStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k),
@@ -97,6 +97,8 @@ describe('警示的回覆：重新整理後按送出，伺服器收到完整的�
         expect(p.app.hasUnsentReplies()).toBe(true);
         await p.api.sendAck('svc-1', p.plan.button);
         expect(p.app.hasUnsentReplies()).toBe(false);
+        p.D.watching = true;   // 警示裡的影片看到一半（看板 #1333）
+        expect(p.app.hasUnsentReplies()).toBe(true);
     });
 
     test('同一張卡有兩則裁決：草稿各存各的，不會把甲的回答填進乙的框', () => {

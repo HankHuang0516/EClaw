@@ -34,7 +34,7 @@
  */
 
 'use strict';
-const { choiceOf } = require('./aihankapps-hub-answer');
+const { choiceOf, options } = require('./aihankapps-hub-answer');
 
 const DAY_MS = 86400000;
 const FEEDBACK_DAYS = 30;
@@ -177,7 +177,12 @@ async function readInbox(query, { now = Date.now(), appIds = null } = {}) {
     let alertImages = {};
     try { alertImages = await require('./aihankapps-hub-alert-images').imagesByRef(query, notes.map(n => n.ref)); }
     catch (_) { partial.push('aihankapps_hub_alert_images'); }
-    return { feedback, notes, mutes, acks, alertImages, partial, days: FEEDBACK_DAYS };
+    // 警示直接播影片（看板 #1333）：有影片的警示另外帶題目的選項，頁面做成按鈕；解析跟「他選了哪個」用同一套，不會對不上。
+    let alertVideos = {};
+    try { alertVideos = await require('./aihankapps-hub-alert-videos').videosByRef(query, notes.map(n => n.ref)); }
+    catch (_) { partial.push('aihankapps_hub_alert_videos'); }
+    for (const n of notes) if (alertVideos[n.ref]) n.options = Object.entries(options(n.ask, 'ABCDEFGH')).map(([key, text]) => ({ key, text }));
+    return { feedback, notes, mutes, acks, alertImages, alertVideos, partial, days: FEEDBACK_DAYS };
 }
 
 // ---- confirmations and countermeasures (the page's own admin-only write) ---------------------------------------------
