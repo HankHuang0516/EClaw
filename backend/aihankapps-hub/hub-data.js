@@ -799,8 +799,9 @@
   // 真的在等 Hank 回的：要他處理、他還沒回、也不是值班或 Mac 在做的
   D.doing = a => !!(a && a.ack && a.triage && a.triage.state === 'human' && !D.needsHank(a));   // 他回過或看過、還沒結案：有人在做，不是在等他
   D.bareTitle = t => bareTitle(t);
-  // 警示頁兩區：要他回的、其他還開著的。按過確認不算結案，照樣列；兩區加起來一定等於開著的件數
-  D.alertZones = list => ({ yours: list.filter(D.needsHank), rest: list.filter(a => !D.needsHank(a)) });
+  // 警示頁兩區：要他回的、其他還開著的。按過確認不算結案，照樣列；加上已略過的，一定等於開著的件數
+  //   已略過的提醒沒有人在做，自己一行，不算進「Mac 在處理」
+  D.alertZones = list => ({ yours: list.filter(D.needsHank), rest: list.filter(a => !D.needsHank(a) && !a.muted), muted: list.filter(a => !D.needsHank(a) && !!a.muted) });
   //   要他選的題目，只按「確認」沒寫答案＝還沒選，留在他那一區，不然那題就沒人追了
   D.unpicked = a => !!(a && a.ack && !a.ack.plan && ASKS_RE.test(a.ask || ''));
   D.needsHank = a => !!a && !!a.triage && a.triage.state === 'human' && !a.triage.working && (!a.ack || D.unpicked(a));
