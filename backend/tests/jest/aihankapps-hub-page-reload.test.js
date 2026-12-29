@@ -82,7 +82,7 @@ function browserTab() {
         // 點「任務看板」／切到別的分頁
         page.openBoard = async () => { page.root = new El('div'); page.leave = sandbox.window.HubCommander.mount(page.root); await page.flush(); };
         page.tick = async (times = 1) => { for (let i = 0; i < times; i++) { tab.clock += 10000; pollFn(); await page.flush(); } };
-        page.input = () => page.root.find('commander-chat-form').children[0];
+        page.input = () => page.root.find('commander-chat-form').children.find(c => c.tagName === 'TEXTAREA') || page.root.find('commander-chat-input');
         return page;
     };
     return tab;

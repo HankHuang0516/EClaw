@@ -326,7 +326,7 @@
     let chatFilter = 'all'; let chatSearchText = '';
     const filterBtns = [['all','全部'],['decision','待我裁決'],['task','派工紀錄'],['attachment','附件']].map(([v,label]) => {
       const b = node('button', 'commander-chat-filter' + (v === 'all' ? ' is-active' : ''), label);
-      b.type = 'button'; b.setAttribute('data-filter', v);
+      b.type = 'button'; b.setAttribute('data-filter', v); if (v === 'decision') b.setAttribute('title', '以關鍵字（裁決／待我／請決定／要問）找的，可能漏或多');
       b.addEventListener('click', () => { chatFilter = v;
         filterBtns.forEach(x => x.className = 'commander-chat-filter' + (x === b ? ' is-active' : ''));
         renderChat(); });
@@ -722,7 +722,7 @@
           chatApi('/tasks/' + refs[0].id).then(d => (d && d.task) || null).catch(() => null));
         taskCardCache.get(refs[0].id).then(t => {
           if (!t) { cardHead.children[1].textContent = '狀態讀不到'; return; }
-          cardHead.children[1].textContent = t.status || '狀態未確認';
+          cardHead.children[1].textContent = ({claimed:'已接手',coding:'寫程式中',reviewing:'審查中',verifying:'驗證中',awaiting_acceptance:'等驗收',accepted:'已結案',blocked:'卡住',queued:'排隊中',open:'待接手'})[t.status] || '狀態未確認';
           if (t.title) cardName.textContent = t.title;
           cardMeta.textContent = '看板卡 ' + refs[0].id + '｜執行　' + (t.coder || '未派') +
             '｜核對　' + (t.reviewer || '未派') + '｜送出　' + stamp(message.createdAt);

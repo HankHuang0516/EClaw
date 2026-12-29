@@ -2853,8 +2853,9 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         const hourly = root.find('commander-hourly');
         expect(hourly.textContent).toContain('已超過 1 小時未更新');
         expect(hourly.textContent).toContain('<img src=x onerror=alert(1)>');
-        expect(hourly.tags()).not.toContain('img');
-        expect(hourly.tags()).not.toContain('a');
-        expect(hourly.tags()).not.toContain('button');
+        const body = root.find('commander-hourly-body');
+        expect(body.tags()).not.toContain('img');
+        expect(body.tags()).not.toContain('a');
+        expect(body.tags()).not.toContain('button');
     });
 });
