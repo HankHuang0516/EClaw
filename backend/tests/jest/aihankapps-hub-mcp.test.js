@@ -37,7 +37,7 @@ function fakePool() {
         if (s.includes('INSERT INTO aihankapps_hub_mcp_jobs')) {
             const dup = params[4] && [...db.jobs.values()].find(j => j.owner === params[1] && j.idempotency_key === params[4]);
             if (dup) return { rows: [] };
-            const job = { id: params[0], owner: params[1], tool: params[2], args: JSON.parse(params[3]),
+            const job = { id: params[0], owner: params[1], tool: params[2], args: Object.fromEntries(Object.entries(JSON.parse(params[3])).sort((a,b)=>a[0].length-b[0].length||a[0].localeCompare(b[0]))),
                 idempotency_key: params[4], state: 'queued', result: null, error: null, created_at: new Date() };
             db.jobs.set(job.id, job); return { rows: [job] };
         }
@@ -63,7 +63,7 @@ function fakePool() {
             job.state = params[1]; job.result = params[2] && JSON.parse(params[2]); job.error = params[3];
             return { rows: [{ id: job.id }] };
         }
-        if (s.includes("error='工具已被禁用")) { const job = db.jobs.get(params[0]); if (job) job.state = 'failed'; return { rows: [] }; }
+        if (s.includes('error=$2')) { const job = db.jobs.get(params[0]); if (job) { job.state = 'failed'; job.error = params[1]; } return { rows: [] }; }
         if (s.includes('SET claim_deadline=$2')) { const job = db.jobs.get(params[0]);
             if (!job || job.state !== 'running') return { rows: [] };
             job.claim_deadline = params[1]; return { rows: [{ id: job.id }] }; }
@@ -222,4 +222,25 @@ test('Mac 補充：心跳延長、逾時後結果記下、結果只回文字、m
     expect((await mac('/mcp/jobs/' + jobId + '/complete').send({ result: '做完了，附件 123' })).status).toBe(409);
     expect(pool.db.jobs.get(jobId).state).toBe('failed');
     expect(text(await call('muse-34', 'job_status', { jobId }))).toMatch(/逾時後才收到：做完了，附件 123/);
+});
+
+test('Mac 第二次：JSONB 重排不誤擋、schema type、領時下架、查時逾時、error 上限', async () => {
+    const { pool, call, mac } = await setup();
+    const first = JSON.parse(text(await call('muse-34', 'mac_status', { mode: 'fast', level: 1 }, 'reorder')));
+    const again = JSON.parse(text(await call('muse-34', 'mac_status', { level: 1, mode: 'fast' }, 'reorder')));
+    expect(again.jobId).toBe(first.jobId);
+    const noType = { name: 'helper', description: '小幫手', inputSchema: { type: 'object', properties: { x: {} } } };
+    const noItems = { name: 'helper2', description: '小幫手', inputSchema: { type: 'object', properties: { x: { type: 'array' } } } };
+    expect((await mac('/mcp/tools').send({ tools: [STATUS, noType, noItems] })).body.refused).toEqual(['helper', 'helper2']);
+    // claim after delisting
+    await mac('/mcp/tools').send({ tools: [] });
+    expect((await mac('/mcp/jobs/claim').send({})).body.reason).toBe('工具已下架');
+    expect(pool.db.jobs.get(first.jobId).state).toBe('failed');
+    // expiry on job_status
+    await mac('/mcp/tools').send({ tools: [STATUS] });
+    const second = JSON.parse(text(await call('muse-34', 'mac_status', {}, 'exp'))).jobId;
+    await mac('/mcp/jobs/claim').send({});
+    pool.db.jobs.get(second).claim_deadline = new Date(Date.now() - 1000);
+    expect(text(await call('muse-34', 'job_status', { jobId: second }))).toMatch(/failed/);
+    expect((await mac('/mcp/jobs/' + second + '/complete').send({ error: 'x'.repeat(2001) })).status).toBe(400);
 });

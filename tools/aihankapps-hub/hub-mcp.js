@@ -7,6 +7,7 @@
  *       node hub-mcp.js want '我想看電腦狀態'
  * 金鑰檔: ~/.aihankapps-hub/passcode (600)
  */
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -25,8 +26,13 @@ async function rpc(method, params) {
 (async () => {
     const [command, arg, json] = process.argv.slice(2);
     if (command === 'list') console.log(JSON.stringify(await rpc('tools/list'), null, 2));
-    else if (command === 'call') console.log(JSON.stringify(await rpc('tools/call',
-        { name: arg, arguments: JSON.parse(json || '{}') }), null, 2));
+    else if (command === 'call') {
+        const keyAt = process.argv.indexOf('--key');
+        const idempotencyKey = keyAt >= 0 ? process.argv[keyAt + 1] : crypto.randomUUID();
+        console.error('idempotencyKey: ' + idempotencyKey + '（斷線重跑加 --key ' + idempotencyKey + ' 沿用，不會做兩次）');
+        console.log(JSON.stringify(await rpc('tools/call',
+            { name: arg, arguments: JSON.parse(json || '{}'), _meta: { idempotencyKey } }), null, 2));
+    }
     else if (command === 'want') console.log(JSON.stringify(await rpc('tools/call',
         { name: 'want', arguments: { text: arg } }), null, 2));
     else { console.error('用法: node hub-mcp.js list | call <工具> <參數JSON> | want <一句白話>'); process.exit(2); }

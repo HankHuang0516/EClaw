@@ -76,6 +76,8 @@ const isForbidden = tool => FORBIDDEN.test((tool && tool.name) || '') || FORBIDD
     || FORBIDDEN.test(schemaText(tool && tool.inputSchema));
 function schemaKnown(schema) {
     if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return false;
+    if (!['string', 'number', 'integer', 'boolean', 'array', 'object'].includes(schema.type)) return false;
+    if (schema.type === 'array' && !schema.items) return false;
     for (const [key, value] of Object.entries(schema)) {
         if (!SCHEMA_KEYWORDS.has(key)) return false;
         if (key === 'properties') { for (const sub of Object.values(value || {})) if (!schemaKnown(sub)) return false; }
@@ -118,6 +120,10 @@ function validateArgs(schema, args, path = '參數') {
         if (Object.hasOwn(args, key)) { const e = validateValue(spec, args[key], key); if (e) return e; }
     return null;
 }
+const stable = value => Array.isArray(value) ? '[' + value.map(stable).join(',') + ']'
+    : value && typeof value === 'object'
+        ? '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}'
+        : JSON.stringify(value);
 const jobView = job => ({ jobId: job.id, tool: job.tool, state: job.state, result: job.result ?? null, error: job.error ?? null,
     ...(job.lateResult ? { lateResult: '逾時後才收到：' + job.lateResult } : {}) });
 const textResult = (text, isError) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text }] });
@@ -163,6 +169,7 @@ function createCore(store, { now = () => Date.now(), waitMs = SHORT_WAIT_MS,
             return done('want_recorded', textResult('目前沒有這種工具，已記成想要的工具，不會自己亂跑。'));
         }
         if (name === 'job_status' || name === 'job_cancel') {
+            if (store.expireClaims) await store.expireClaims(now());
             const id = String((args && args.jobId) || '');
             if (name === 'job_cancel') {
                 const cancelled = await store.cancelQueued(id, actor);   // one UPDATE ... WHERE state='queued'
@@ -182,7 +189,7 @@ function createCore(store, { now = () => Date.now(), waitMs = SHORT_WAIT_MS,
         if (idempotencyKey) {                        // dedupe BEFORE rate limit; return the real state/result
             const prior = await store.findByKey(actor, idempotencyKey);
             if (prior) {
-                if (prior.tool !== name || JSON.stringify(prior.args) !== JSON.stringify(args || {}))
+                if (prior.tool !== name || stable(prior.args) !== stable(args || {}))
                     return done('key_reused', textResult('同一把 idempotencyKey 已用在別的工具或參數，拒絕', true), prior.id);
                 return done('deduped', textResult(JSON.stringify(jobView(prior))), prior.id);
             }
@@ -193,8 +200,14 @@ function createCore(store, { now = () => Date.now(), waitMs = SHORT_WAIT_MS,
             return done('mac_offline', textResult('Mac 目前沒連線，300 秒後再試', true));
         const recent = await store.countRecent(actor, name, now() - 3600000);
         if (recent >= tool.perHour) return done('rate_limited', textResult('超過每小時次數（' + tool.perHour + '），3600 秒後再試', true));
-        const job = await store.createJob({ id: 'job-' + crypto.randomUUID(), owner: actor, tool: name,
+        const newId = 'job-' + crypto.randomUUID();
+        const job = await store.createJob({ id: newId, owner: actor, tool: name,
             args: args || {}, idempotencyKey: idempotencyKey || null, createdAt: now() });
+        if (job.id !== newId) {                    // lost the unique-index race: same compare, real state
+            if (job.tool !== name || stable(job.args) !== stable(args || {}))
+                return done('key_reused', textResult('同一把 idempotencyKey 已用在別的工具或參數，拒絕', true), job.id);
+            return done('deduped', textResult(JSON.stringify(jobView(job))), job.id);
+        }
         if (!tool.queued) {
             const mine = waiters.perActor.get(actor) || 0;
             if (mine < WAIT_PER_ACTOR && waiters.total < WAIT_TOTAL) {
@@ -339,10 +352,11 @@ function mount(api, { getPool, secret, now = () => Date.now() } = {}) {
                  WHERE state='queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
              RETURNING *`, [new Date(now() + CLAIM_TTL_MS)])).rows;
         const claimed = rows[0];
-        if (claimed && isForbidden(await store.getTool(claimed.tool))) {
+        const claimedTool = claimed && await store.getTool(claimed.tool);
+        if (claimed && (!claimedTool || isForbidden(claimedTool))) {
             await pool.query(`UPDATE aihankapps_hub_mcp_jobs SET state='failed', finished_at=NOW(),
-                error='工具已被禁用，不執行' WHERE id=$1`, [claimed.id]);
-            return res.json({ success: true, job: null, reason: '工具已被禁用' });
+                error=$2 WHERE id=$1`, [claimed.id, claimedTool ? '工具已被禁用，不執行' : '工具已下架']);
+            return res.json({ success: true, job: null, reason: claimedTool ? '工具已被禁用' : '工具已下架' });
         }
         res.json({ success: true, job: claimed ? { id: claimed.id, tool: claimed.tool, args: claimed.args } : null });
     }));
@@ -358,6 +372,8 @@ function mount(api, { getPool, secret, now = () => Date.now() } = {}) {
     api.post('/mcp/jobs/:id/complete', macOnly, guard(async (req, res) => {
         const pool = getPool(); await prepare(pool);
         const { result, error } = req.body || {};
+        if (error !== undefined && error !== null && (typeof error !== 'string' || error.length > 2000))
+            return res.status(400).json({ success: false, error: 'error 必須是最長 2000 字的字串' });
         if (result !== undefined && typeof result !== 'string')
             return res.status(400).json({ success: false, error: '結果只回文字；圖片和聲音檔附到看板卡，結果裡寫附件編號' });
         if (result !== undefined && Buffer.byteLength(result) > RESULT_MAX_BYTES)
