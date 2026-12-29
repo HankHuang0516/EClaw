@@ -42,7 +42,8 @@ const HOUR = 3600000;
 const RECHECK = { auto: 6 * HOUR, human: 12 * HOUR };
 // The Wishlist listing schedules' own board already says what Hank must do; it is managed by those schedules.
 // A fold of alerts Hank chose to stop being reminded of (以後略過類似警告) needs no judgement either.
-const SKIP_TYPES = [/^attention-/, /^muted$/];
+// 「讓你知道」的是已經補好的事，滿 24 小時自己收起，不用再判斷（看板 #1337）。
+const SKIP_TYPES = [/^attention-/, /^muted$/, /^fyi$/];
 // Hank 2026-11-13: 「排程可以讀取我是否按了該狀態以及讀取對策」. A countermeasure he wrote beside 確認 is an instruction: it is
 // pending, whatever the alert's type, until the schedule has written a note on that ID after it. One that nobody answered
 // in two weeks is left alone.

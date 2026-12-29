@@ -24,6 +24,7 @@ describe('hub-linkify-all', () => {
     expect(links('看板 #292（/AiHankApps/hub/#tasks）').map(x => x.href)).toEqual(['#tasks-292', '#tasks-292']);
     expect(links('看板 #292 做完了，看板在 /AiHankApps/hub/#tasks').map(x => x.href)).toEqual(['#tasks-292', '/AiHankApps/hub/#tasks']);
     expect(links('看板 #292（/AiHankApps/hub/#tasks）要續跑嗎').map(x => x.text)).toEqual(['看板 #292', '/AiHankApps/hub/#tasks']);
+    expect(links('成果：https:' + '//eclawbot.com/AiHankApps/hub/?a=1#tasks-971。好了')).toMatchObject([{ text: '看板 #971', href: '#tasks-971' }]);   // 中樞自己的網址：同一頁打開那張卡
     expect(links('/AiHankApps/hub/#tasks-15')[0].href).toBe('/AiHankApps/hub/#tasks-15');
   });
   test('危險協定不變連結、程式碼不誤轉', () => {

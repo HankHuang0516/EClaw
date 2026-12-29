@@ -802,13 +802,15 @@
   D.bareTitle = t => bareTitle(t);
   // 警示頁兩區：要他回的、其他還開著的。按過確認不算結案，照樣列；加上已略過的，一定等於開著的件數
   //   已略過的提醒沒有人在做，自己一行，不算進「Mac 在處理」
-  D.alertZones = list => ({ yours: list.filter(D.needsHank), rest: list.filter(a => !D.needsHank(a) && !a.muted), muted: list.filter(a => !D.needsHank(a) && !!a.muted) });
+  //   「讓你知道」的（已經補好、不用回）自己一區；他寫了話就不是告知了，回到「在處理」那區，才有人接
+  D.fyi = a => !!(a && a.triage && a.triage.fyi && !(a.ack && a.ack.plan));
+  D.alertZones = list => ({ yours: list.filter(D.needsHank), fyi: list.filter(D.fyi), rest: list.filter(a => !D.needsHank(a) && !D.fyi(a) && !a.muted), muted: list.filter(a => !D.needsHank(a) && !!a.muted) });
   //   要他選的題目，只按「確認」沒寫答案＝還沒選，留在他那一區，不然那題就沒人追了
   D.unpicked = a => !!(a && a.ack && !a.ack.plan && ASKS_RE.test(a.ask || ''));
   D.needsHank = a => !!a && !!a.triage && a.triage.state === 'human' && !a.triage.working && (!a.ack || D.unpicked(a));
   // 以後略過類似警告（Hank 2026-11-13）：同一類（同一個 id）的警示合併成一則資訊；沒有成員時也留著，才能取消略過
   D.muteKey = a => a.id;
-  D.mutable = a => !!a && !/^(human|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord|stray-map-web))$/.test(a.id);
+  D.mutable = a => !!a && !/^(human|fyi|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord|stray-map-web))$/.test(a.id);
   function foldMuted(list) {
     const mutes = (D.inbox && D.inbox.mutes) || [];
     if (!mutes.length) return list;
@@ -866,16 +868,20 @@
   //   「要做的事」寫「你不用做什麼」的，不管誰開的，一律「Mac 處理中：」；真的要他選的由 Mac 另開一則
   const ESC_RE = /^human-commander-escalate-/, NO_NEED_RE = /^\s*(?:你|Hank)?\s*(?:不用|不必|不需要)\s*(?:你|Hank)?\s*(?:做|處理|管|回)/, ASKS_RE = /請(?:選|回)|回「|要不要|[？?]/;
   const macOf = n => !!(n && n.state === 'human' && (ESC_RE.test(n.ref || '') || (NO_NEED_RE.test(n.ask || '') && !ASKS_RE.test(n.ask || ''))));
+  // 「讓你知道」（2026-12-29 Hank #636「自己補上發警示讓我知道你有做」，看板 #1337）：標題開頭寫「已補上：」或「讓你知道：」＝事情做完了，
+  //   不加「需要你處理」、等級是資訊、不算要他回、滿 24 小時自動收起。內容其實在問他（請選、要不要、？）就不算，照樣列在要他回的
+  const FYI_RE = /^\s*(?:需要你處理\s*[：:｜|]\s*)?(已補上|讓你知道)\s*[：:｜|]\s*/, FYI_MS = 24 * HOUR;
+  const fyiOf = n => !!(n && n.state === 'human' && FYI_RE.test(n.title || '') && !ESC_RE.test(n.ref || '') && !workingOf(n) && !ASKS_RE.test(String(n.ask || '').replace(/https?:\/\/\S+/g, '')));
   const dutyOf = n => {
-    if (!n || n.state !== 'human') return null;
+    if (!n || n.state !== 'human' || fyiOf(n)) return null;
     if (ESC_RE.test(n.ref || '')) return 'Mac 處理中';
     if (workingOf(n)) return null;
     const m = /^\s*(值班|Mac)\s*處理\s*[：:｜|]/.exec(n.title || ''); if (m) return m[1] === 'Mac' ? 'Mac 處理' : '值班處理';
     return macOf(n) ? 'Mac 處理中' : /^\s*值班\s*[：:]/.test(n.ask || '') ? '值班處理' : null;
   };
-  const notHank = n => workingOf(n) || !!dutyOf(n);
-  const humanTitle = (n, fallback) => { const t = n.title || fallback, duty = dutyOf(n); return duty ? (/^\s*(?:值班|Mac)\s*處理\s*[：:｜|]/.test(t) ? String(t).trim() : duty + '：' + bareTitle(t)) : workingOf(n) ? '正在處理中：' + bareTitle(t) : withNeed(t); };
-  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : dutyOf(n) || D.TRIAGE[n.state], working: notHank(n), note: n.note, ask: n.ask || null, ...(n.options ? { options: n.options } : {}), by: n.by || null, at: n.updatedAt || null } : null);
+  const notHank = n => workingOf(n) || fyiOf(n) || !!dutyOf(n);
+  const humanTitle = (n, fallback) => { if (fyiOf(n)) return n.title.replace(FYI_RE, '$1：'); const t = n.title || fallback, duty = dutyOf(n); return duty ? (/^\s*(?:值班|Mac)\s*處理\s*[：:｜|]/.test(t) ? String(t).trim() : duty + '：' + bareTitle(t)) : workingOf(n) ? '正在處理中：' + bareTitle(t) : withNeed(t); };
+  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : fyiOf(n) ? '讓你知道' : dutyOf(n) || D.TRIAGE[n.state], working: notHank(n), ...(fyiOf(n) ? { fyi: true } : {}), note: n.note, ask: n.ask || null, ...(n.options ? { options: n.options } : {}), by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
     // 看板 #119: 待 Hank 裁決事項一律上警示，附卡號連結與等待時間；已裁決的不再觸發。
@@ -936,6 +942,14 @@
         return;
       }
       if (n.state !== 'human') return;
+      if (fyiOf(n)) {
+        const said = (((D.inbox || {}).acks) || []).some(k => k && k.ref === ref && k.plan);
+        if (!said && D.T0 - (n.updatedAt || n.createdAt || D.T0) >= FYI_MS) return;   // 他寫了話的留著，等人處理
+        out.push({ id: 'fyi', sev: 'info', title: humanTitle(n, ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: '讓你知道',
+          app: n.app || null, apps: null, since: n.createdAt || null, go: null, ref: ref, source: '警示處理排程',
+          basis: { ref: ref, standalone: n.standalone === true, raisedAt: n.createdAt || null, updatedAt: n.updatedAt || null } });
+        return;
+      }
       out.push({ id: 'human', sev: notHank(n) ? 'warn' : 'crit', title: humanTitle(n, ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
         app: n.app || null, apps: null, since: n.createdAt || null, go: null, ref: ref, source: '警示處理排程',
         basis: { ref: ref, standalone: n.standalone === true, raisedAt: n.createdAt || null, updatedAt: n.updatedAt || null } });
