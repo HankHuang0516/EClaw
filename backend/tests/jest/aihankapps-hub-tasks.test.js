@@ -2039,7 +2039,11 @@ describe('#103 structured 409/400 detail (409/429/COMMANDER_SHAPE說明)', () =>
         await create(client).expect(201);
         const open = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
         expect(open.body.detail).toMatchObject({ currentStatus: 'open', reason: 'transition_not_allowed' });
-        expect(open.body.detail.allowedTransitions).toEqual(['claimed', 'blocked', 'cancelled']);
+        expect(open.body.detail.allowedTransitions).toEqual(['blocked', 'cancelled']);
+        // Listing claimed here made people retry a move that is always refused; the hint names the claim route instead.
+        const claimed = await move(client, 1, HOLDER, 'claimed', {}).expect(409);
+        expect(claimed.body.detail.allowedTransitions).not.toContain('claimed');
+        expect(claimed.body.detail.hint).toContain('/tasks/1/claim');
         await move(client, 1, 'commander', 'cancelled').expect(200);
         const cancelled = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
         expect(cancelled.body.detail.allowedTransitions).toEqual([]);

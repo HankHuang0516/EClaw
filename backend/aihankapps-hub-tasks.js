@@ -161,7 +161,8 @@ const claimHint = task => ({
 const namesVerifier = task => isMuse(task.reviewer) && task.reviewer !== (task.coder || 'dot');
 function allowedTransitions(task) {
     const byStatus = {
-        open: ['claimed', 'blocked', 'cancelled'],
+        // An open card is taken with POST /tasks/:id/claim; transitioning to claimed is always refused, so it is not listed.
+        open: ['blocked', 'cancelled'],
         claimed: ['coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         coding: ['reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         reviewing: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
