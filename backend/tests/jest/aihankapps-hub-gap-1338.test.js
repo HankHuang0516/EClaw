@@ -67,6 +67,23 @@ describe('#1338 Mac 16:37 驗算', () => {
     });
 });
 
+describe('#1338 Dot 矛盾漏報', () => {
+    const one = (row, cat) => ops.gapSummary(ops.cleanGapScan({ v: 1, '時間': '2026-12-29T17:00:00+08:00',
+        '類別': [{ '類別': 'x', '查了': 1, '缺': 0, '已補': 0, '已派工': 0, '在等': 0, '讀不到': 0, ...cat }], rows: [row] }));
+    test('列標沒跑、分類缺漏計：保守列紅不算過', () => {
+        const s = one({ id: 'a', '名稱': '假', '狀態': '沒跑', '負責人': 'muse-1' }, {});
+        expect(s).toMatchObject({ total: 1, passed: 0, notRun: 1, red: 1 });
+    });
+    test('列標讀不到、分類讀不到=1但缺=0：保守列紅不算過', () => {
+        const s = one({ id: 'a', '名稱': '假', '狀態': '讀不到', '負責人': 'muse-1' }, { '讀不到': 1 });
+        expect(s).toMatchObject({ total: 1, passed: 0, failed: 1, red: 1 });
+    });
+    test('反例：分類與逐列一致時照公式，標題＝清單件數', () => {
+        const s = one({ id: 'a', '名稱': '假', '狀態': '過', '負責人': 'muse-1' }, {});
+        expect(s).toMatchObject({ total: 1, passed: 1, failed: 0, notRun: 0, red: 0 });
+    });
+});
+
 describe('#1338 page', () => {
     test('headline counts, red rows first with owner, passes collapsed', async () => {
         const tab = openTab({ ids: ['view'], now: () => NOW,
@@ -79,22 +96,31 @@ describe('#1338 page', () => {
         expect(box.querySelector('.gap-headline').textContent).toBe('今天 10 項、過 6 項、沒過 1 項、沒跑 1 項、正在做 2 項');
         const red = box.querySelector('.gap-red').querySelectorAll('.gap-row');
         expect(red.map(r => r.querySelector('.gap-tag').textContent)).toEqual(['沒跑', '沒過', '正在做']); // 總覽只露前 3 件，正在做排沒過後
-        expect(red[1].textContent).toContain('差在哪：少 2'); expect(red[1].textContent).toContain('誰在修：muse-1（#1338）');
+        expect(red[1].textContent).toContain('差在哪：少 2'); expect(red[1].textContent).toContain('誰在修：muse-1（看板卡 1338）');
+        expect(box.textContent).not.toContain('（#'); // 括號內不放裸編號
         expect(box.querySelector('.gap-all summary').textContent).toContain('看全部 5 件');
         expect(box.textContent).toContain('看板卡 1321'); expect(box.textContent).not.toContain('誰在修：#1321');
         expect(box.querySelector('.gap-all summary').textContent).toContain('▸');
         expect(box.textContent).not.toContain('收合');
         expect(box.querySelector('.gap-green summary').textContent).toContain('過的 1 項');
         // 時間寫 12/29 16:31；證據 #tasks-1321 變可點的「看板卡 1321」
-        expect(box.textContent).toContain('最近跑：12/29 16:31'); expect(box.textContent).not.toContain('2026-12-29T16:31');
+        expect(box.textContent).toContain('16:31 查的'); expect(box.textContent).not.toContain('最近跑'); expect(box.textContent).not.toContain('2026-12-29T16:31');
         const link = box.querySelector('.gap-evidence');
         expect(link.textContent).toBe('看板卡 1321'); expect(link.href).toBe('#tasks-1321');
         expect(box.textContent).not.toContain('#tasks-1321');
         // 看全部/過的按鈕至少 56 高
         expect(read('hub-gap.css')).toMatch(/\.gap-all>summary,\.gap-green>summary\{min-height:56px/);
-        // 返回捲動差 0：離開總覽只藏、返回同步佔位，捲動不被推
+        expect(read('hub-gap.css')).not.toMatch(/\.gap-all summary,/); // 蓋掉 flex 會讓字貼頂
+        expect(read('hub-gap.css')).toMatch(/\.gap-evidence\{[^}]*min-height:44px/); // 連結可點範圍加大
+        // 返回捲動差 0：藏/露報告觸發 scroll anchoring 把捲動推一個報告高度
+        // （正式站實測 390 寬 300→874），切換前後要拉回原值，總覽記住的才是 300
+        let hiddenVal = box.hidden;
+        Object.defineProperty(box, 'hidden', { configurable: true,
+            get: () => hiddenVal,
+            set: v => { if (v !== hiddenVal) { hiddenVal = v; tab.window.scrollY += 574; } } });
         tab.window.scrollY = 300;
         tab.window.location.hash = '#alerts'; expect(box.hidden).toBe(true);
+        expect(tab.window.scrollY).toBe(300); // 藏起來當下就拉回，離開時記住 300 不是 874
         root.replaceChildren(); // 總覽重畫
         tab.window.location.hash = '#overview';
         expect(box.hidden).toBe(false); expect(tab.window.scrollY).toBe(300);
