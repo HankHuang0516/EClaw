@@ -95,9 +95,9 @@ describe('看板 #1341 編號分辨', () => {
         const opener = new El('button', '#7053');
         tab.document.body.append(opener);
         tab.window.HubTasks.openTask(7053, opener);
-        for (let i = 0; i < 20; i++) await Promise.resolve();
-        await new Promise(resolve => setImmediate(resolve));
         const dialog = tab.document.querySelector('.task-drawer');
+        for (let i = 0; i < 50 && !dialog.textContent.includes('內部指令'); i++)
+            await new Promise(resolve => setImmediate(resolve));
         expect(asked.some(a => a.includes('/ref/7053'))).toBe(true);
         expect(dialog.textContent).toContain('7053 是內部指令，不是任務卡');
         expect(dialog.textContent).toContain('已處理完');
