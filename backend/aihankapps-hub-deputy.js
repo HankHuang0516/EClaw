@@ -149,7 +149,7 @@ const presentDesk = desk => ({ active: !!desk, muses: desk ? desk.deputies : [],
 
 async function setRoster(pool, actor, body, { holder = null, now = Date.now, disabled = mailbox.disabledOf(), handbook = async () => null } = {}) {
     if (!['commander', 'admin'].includes(actor)) stop('DESK_FORBIDDEN', { hint: '副指揮名單只有 Mac 總指揮和管理者能設定。' });
-    const names = ['muses', 'until', 'days', 'community', 'communityBackup', 'shift', 'note'];
+    const names = ['muses', 'until', 'days', 'firstActAt', 'community', 'communityBackup', 'shift', 'note'];
     const example = { muses: ['muse-33', 'muse-34'], community: 'muse-7', communityBackup: 'muse-1', days: 3, shift: [8, 22], note: '從副手第一次動手起算 3 天' };
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !names.includes(key))) stop('DESK_SHAPE', { allowedFields: names, example });
     const { muses } = body, community = body.community ?? null, backup = body.communityBackup ?? null, shift = body.shift ?? SHIFT, days = body.days ?? null;
@@ -162,9 +162,12 @@ async function setRoster(pool, actor, body, { holder = null, now = Date.now, dis
     if (muses.length + (community ? 1 : 0) > MAX_DEPUTIES) stop('DESK_SHAPE', { field: 'community', max: MAX_DEPUTIES, hint: '副指揮加社群副指揮最多 ' + MAX_DEPUTIES + ' 位，加上總指揮一共 ' + (MAX_DEPUTIES + 1) + ' 位。', example });
     if (!Array.isArray(shift) || shift.length !== 2 || !shift.every(Number.isInteger) || shift[0] < 0 || shift[1] > 24 || shift[0] >= shift[1]) stop('DESK_SHAPE', { field: 'shift', hint: '值勤時間寫 [開始, 結束] 兩個整點。', example });
     if (days !== null && (!Number.isInteger(days) || days < 1 || days > MAX_DAYS || body.until !== undefined)) stop('DESK_SHAPE', { field: 'days', hint: 'days 寫 1 到 ' + MAX_DAYS + '，從副手第一次動手起算；寫了 days 就不要寫 until。', example });
+    // The day the count began can be set by hand (a time that has passed), instead of waiting for the next thing a deputy does.
+    const first = body.firstActAt === undefined ? null : typeof body.firstActAt === 'number' ? body.firstActAt : Date.parse(body.firstActAt);
+    if (first !== null && (!Number.isFinite(first) || days === null || first > now() || first + days * DAY <= now())) stop('DESK_SHAPE', { field: 'firstActAt', hint: 'firstActAt 寫已經過去的起算時間，要跟 days 一起寫，而且還沒到期。', example: { ...example, firstActAt: '2026-12-29T17:33:00+08:00' } });
     const note = textOf(body.note, 'note');
     let until = null;
-    if (muses.length && days !== null) until = now() + MAX_DAYS * DAY; // nobody has done anything yet; firstAct() sets the real end
+    if (muses.length && days !== null) until = first !== null ? first + days * DAY : now() + MAX_DAYS * DAY; // nobody has done anything yet; firstAct() sets the real end
     if (muses.length) {
         if (days === null) until = typeof body.until === 'number' ? body.until : typeof body.until === 'string' ? Date.parse(body.until) : NaN;
         if (!Number.isFinite(until) || until <= now() || until > now() + MAX_DAYS * 24 * 60 * MINUTE) stop('DESK_SHAPE', { field: 'until', hint: '要寫到期時間：在現在之後、' + MAX_DAYS + ' 天以內。', example });
@@ -178,14 +181,14 @@ async function setRoster(pool, actor, body, { holder = null, now = Date.now, dis
     await transaction(pool, async client => {
         const at = new Date(now());
         await client.query(`INSERT INTO ${ROSTER_TABLE} (id, muses, started_at, expires_at, set_by, set_at, note, community, community_backup, days, shift_from, shift_to, first_act_at)
-                VALUES (1, $1, $2, $3, $4, $2, $5, $6, $7, $8, $9, $10, NULL)
+                VALUES (1, $1, $2, $3, $4, $2, $5, $6, $7, $8, $9, $10, $11)
             ON CONFLICT (id) DO UPDATE SET muses = EXCLUDED.muses, expires_at = EXCLUDED.expires_at, set_by = EXCLUDED.set_by,
                 set_at = EXCLUDED.set_at, note = EXCLUDED.note, community = EXCLUDED.community, community_backup = EXCLUDED.community_backup,
-                days = EXCLUDED.days, shift_from = EXCLUDED.shift_from, shift_to = EXCLUDED.shift_to, first_act_at = NULL, started_at = CASE WHEN cardinality(EXCLUDED.muses) > 0
+                days = EXCLUDED.days, shift_from = EXCLUDED.shift_from, shift_to = EXCLUDED.shift_to, first_act_at = EXCLUDED.first_act_at, started_at = CASE WHEN cardinality(EXCLUDED.muses) > 0
                     AND cardinality(${ROSTER_TABLE}.muses) > 0 AND ${ROSTER_TABLE}.expires_at > EXCLUDED.set_at
                     THEN ${ROSTER_TABLE}.started_at ELSE EXCLUDED.started_at END`,
-        [muses, at, until === null ? null : new Date(until), actor, note, muses.length ? community : null, muses.length ? backup : null, days, shift[0], shift[1]]);
-        await write(client, { at, actor, role: actor, action: 'roster', result: 'ok', reason: note, detail: { muses, until, community, backup, days } });
+        [muses, at, until === null ? null : new Date(until), actor, note, muses.length ? community : null, muses.length ? backup : null, days, shift[0], shift[1], first === null || !muses.length ? null : new Date(first)]);
+        await write(client, { at, actor, role: actor, action: 'roster', result: 'ok', reason: note, detail: { muses, until, community, backup, days, ...(first === null ? {} : { firstActAt: first }) } });
     });
     return presentDesk(await current(pool, holder, now));
 }
@@ -228,6 +231,15 @@ async function write(client, row) {
     [row.at, row.actor, row.role, row.action, row.taskId ?? null, row.lockId ?? null, row.seen ?? null, row.latest ?? null, row.basis ?? null,
         row.reason ?? null, row.result, row.code ?? null, detail, row.eventId ?? null, row.commandId ?? null, row.spentMs ?? null])).rows[0].id);
 }
+// What was wrong with the form, for finding a mistake that keeps coming back: names and lengths only, never what was written.
+function aboutShape(detail) {
+    const name = value => String(value).replace(/[^\w.[\]-]/g, '').slice(0, 40), out = {};
+    if (typeof detail.field === 'string') out.field = name(detail.field);
+    if (Array.isArray(detail.extraFields)) out.extraFields = detail.extraFields.slice(0, 8).map(name);
+    if (typeof detail.actualType === 'string') out.actualType = name(detail.actualType);
+    for (const key of ['length', 'maxLength', 'position']) if (Number.isFinite(detail[key])) out[key] = detail[key];
+    return out;
+}
 // Runs one supervising step and records it when it is refused; the refusal is written after the step rolled back.
 async function guarded(pool, desk, actor, meta, work) {
     const role = roleOf(desk, actor);
@@ -241,7 +253,7 @@ async function guarded(pool, desk, actor, meta, work) {
                     await write(client, { at: new Date(desk.now()), actor, role, action: meta.action, taskId, lockId: detail.lockId,
                         seen: detail.seenEvent, latest: detail.latestEvent, basis: meta.basis, reason: meta.reason, result: 'refused', code: error.code,
                         detail: { ...(detail.reason ? { reason: detail.reason } : {}), ...(detail.by ? { by: detail.by } : {}),
-                            ...(detail.missing ? { missing: detail.missing } : {}) } });
+                            ...(detail.missing ? { missing: detail.missing } : {}), ...aboutShape(detail) } });
                     // The refusal itself showed the new events: trying again with them in hand is fine.
                     if (error.code === 'DESK_STALE' && detail.shown === true) await saw(client, desk, actor, taskId, detail.latestEvent);
                 });
@@ -727,14 +739,20 @@ async function check(pool, desk, actor, taskId, body, { usageOf, sendMessage = m
     }));
 }
 // 總指揮每天抽 10 張副指揮驗過的卡重看: the same ten all day, so asking twice shows what is left.
+// One accepted within two minutes of starting on it is always looked at again, on top of the ten (2026-12-29 #1342: 7 seconds).
+const QUICK_SECONDS = 120;
 async function audits(pool, at) {
     const from = dayStart(at);
     const done = (await pool.query(`SELECT detail->>'of' AS of FROM ${ACTION_TABLE} WHERE action = 'audit' AND at >= $1`, [new Date(from)])).rows.map(row => Number(row.of));
-    const rows = (await pool.query(`SELECT a.id, a.task_id, a.actor, a.at, a.reason, t.title FROM ${ACTION_TABLE} a JOIN ${TASK_TABLE} t ON t.id = a.task_id
+    const began = `(SELECT MAX(k.at) FROM ${ACTION_TABLE} k WHERE k.task_id = a.task_id AND k.actor = a.actor AND k.action = 'take' AND k.id < a.id)`;
+    const rows = (await pool.query(`SELECT a.id, a.task_id, a.actor, a.at, a.reason, t.title, EXTRACT(EPOCH FROM a.at - ${began})::float8 AS took FROM ${ACTION_TABLE} a JOIN ${TASK_TABLE} t ON t.id = a.task_id
         WHERE a.action = 'accept' AND a.result = 'ok' AND a.role = 'deputy' AND a.at >= $1
+            AND t.title NOT LIKE '%【測試】%'
             AND NOT EXISTS (SELECT 1 FROM ${ACTION_TABLE} o WHERE o.action = 'audit' AND o.detail->>'of' = a.id::text)
-        ORDER BY md5(a.id::text || $2) LIMIT $3`, [new Date(from - DAY), String(from), Math.max(0, AUDITS_A_DAY - done.length)])).rows;
-    return { wanted: AUDITS_A_DAY, done: done.length, cards: rows.map(row => ({ id: numberOf(row.task_id), title: row.title, by: row.actor, at: msOf(row.at), reason: row.reason })) };
+        ORDER BY md5(a.id::text || $2)`, [new Date(from - DAY), String(from)])).rows.map(row => ({ ...row, quick: row.took === null || row.took < QUICK_SECONDS }));
+    const chosen = [...rows.filter(row => row.quick), ...rows.filter(row => !row.quick).slice(0, Math.max(0, AUDITS_A_DAY - done.length))];
+    return { wanted: AUDITS_A_DAY, done: done.length, cards: chosen.map(row => ({ id: numberOf(row.task_id), title: row.title, by: row.actor, at: msOf(row.at), reason: row.reason,
+        ...(row.took === null ? {} : { tookSeconds: Math.round(row.took) }), ...(row.quick ? { why: '從開始看到驗收不到 2 分鐘' } : {}) })) };
 }
 async function audit(pool, actor, role, taskId, body, at) {
     const reason = textOf(body && body.reason, 'reason');
@@ -778,6 +796,14 @@ async function stats(pool, from, to, shift = SHIFT) {
             WHERE e.at >= $1 AND e.at < $2 AND NOT COALESCE(t.routine, FALSE)) ORDER BY id`, [new Date(from), new Date(to)])).rows.map(presentEvent);
     const actions = (await pool.query(`SELECT * FROM ${ACTION_TABLE} WHERE at >= $1 AND at < $2 ORDER BY id`, [new Date(from), new Date(to)])).rows.map(presentAction);
     return { from, to, ...review.stats(events, actions, from, to, { shift }) };
+}
+
+// Every refused step, newest first: which form, which field, when. Read by the Mac side to find what keeps being refused.
+async function refusals(pool, from, to) {
+    await prepare(pool);
+    return (await pool.query(`SELECT id, at, actor, role, action, task_id, code, detail, reason FROM ${ACTION_TABLE}
+        WHERE result = 'refused' AND at >= $1 AND at < $2 ORDER BY id DESC LIMIT 1000`, [new Date(from), new Date(to)])).rows
+        .map(row => ({ id: numberOf(row.id), at: msOf(row.at), actor: row.actor, role: row.role, action: row.action, taskId: numberOf(row.task_id), code: row.code, detail: row.detail, reason: row.reason }));
 }
 
 // 每天算一次：要不要建議停。Baseline = the three whole days before the trial began, unless the caller names another stretch.
@@ -861,14 +887,15 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         res.json({ success: true, ...await release(getPool(), req.desk, req.deskActor, idOf(req.params.id), req.body) });
     }));
     api.get('/desk/cards/:id/timeline', guard(async (req, res) => { reader(req); res.json({ success: true, ...await timeline(getPool(), idOf(req.params.id)) }); }));
-    api.get('/desk/stats', guard(async (req, res) => {
-        reader(req);
+    const span = req => {
         const [from, to] = [Date.parse(req.query.from), req.query.to === undefined ? now() : Date.parse(req.query.to)];
         if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 31 * 24 * 60 * MINUTE) {
             stop('DESK_SHAPE', { hint: '給 from、to 兩個時間（最多 31 天）。', example: { from: '2026-12-25T00:00:00+08:00', to: '2026-12-28T00:00:00+08:00' } });
         }
-        res.json({ success: true, ...await stats(getPool(), from, to) });
-    }));
+        return [from, to];
+    };
+    api.get('/desk/stats', guard(async (req, res) => { reader(req); res.json({ success: true, ...await stats(getPool(), ...span(req)) }); }));
+    api.get('/desk/refusals', guard(async (req, res) => { reader(req); res.json({ success: true, refusals: await refusals(getPool(), ...span(req)) }); }));
     api.get('/desk/daily', guard(async (req, res) => {
         reader(req);
         const day = req.query.day === undefined ? dayStart(now()) : /^\d{4}-\d{2}-\d{2}$/.test(req.query.day) ? Date.parse(req.query.day + 'T00:00:00+08:00') : NaN;
