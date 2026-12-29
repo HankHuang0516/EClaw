@@ -48,12 +48,12 @@ describe('看板卡 1344 server', () => {
 
 describe('看板卡 1344 page', () => {
     test('overview lines, stale is not idle, no estimate wording, card link', async () => {
-        const tab = openTab({ ids: ['view'], now: () => NOW,
+        const tab = openTab({ ids: ['filters', 'view'], now: () => NOW,
             fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, mac: { ...DATA, ingestedAt: NOW - 2 * 60000 } }) }),
             globals: { MutationObserver: class { observe() {} } } })
             .load(read('hub-mac.js'));
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
-        const card = tab.get('view').querySelector('.mac-card');
+        const card = tab.document.body.querySelector('.mac-card') || tab.get('view').parentElement.querySelector('.mac-card');
         expect(card.textContent).toContain('Mac 正在做什麼');
         expect(card.textContent).toContain('錄音：正在做「錄一段旁白」（3／10 張），後面還排 30 件');
         expect(card.textContent).toContain('模擬器：停了'); expect(card.textContent).toContain('其他程式：讀不到');
@@ -64,5 +64,23 @@ describe('看板卡 1344 page', () => {
         const HubMac = tab.window.HubMac;
         expect(HubMac.stale({ ingestedAt: NOW - 11 * 60000 }, NOW)).toBe(true);
         expect(HubMac.line({ '名稱': '錄音', '狀態': '閒著', '正在做': [], '排隊': [] }, true)).not.toContain('閒著');
+        // Mac 退回四點：總覽捲 600 進 #mac 從最上面 0、篩選列藏起來；
+        // 瀏覽器返回與「回總覽」都回 600 差 0、篩選列再出現
+        tab.window.scrollY = 600; tab.window.location.hash = '#mac';
+        expect(tab.window.scrollY).toBe(0);
+        expect(tab.get('filters').hidden).toBe(true);
+        expect(page.hidden).toBe(false); expect(card.hidden).toBe(true);
+        tab.back(); // 瀏覽器返回
+        expect(tab.window.scrollY).toBe(600);
+        expect(tab.get('filters').hidden).toBe(false);
+        expect(card.hidden).toBe(false);
+        tab.window.location.hash = '#mac'; expect(tab.window.scrollY).toBe(0);
+        tab.window.location.hash = '#overview'; // 「回總覽」
+        expect(tab.window.scrollY).toBe(600);
+        expect(tab.get('filters').hidden).toBe(false);
+        // 列距收緊、看板卡連結可點 44 不撐高整列；報告小卡看全部下空白收掉
+        expect(read('hub-mac.css')).toContain('.mac-card-link{margin:-10px 0 -10px 10px;min-height:44px');
+        expect(read('hub-mac.css')).toContain('.mac-row{border-left:6px solid #2e86c1;background:var(--soft,#f8f9fb);border-radius:10px;padding:6px 10px;margin-top:5px}');
+        expect(read('hub-gap.css')).toContain('.gap-all,.gap-green{margin-top:4px}');
     });
 });
