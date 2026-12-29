@@ -58,6 +58,13 @@ function fakePool(initial = {}) {
             for (const task of board) if (task.priority === undefined) task.priority = 'P2';
             return empty();
         }
+        // 12/29 escalate-6762: a PR the writer or the console only wrote in a note
+        if (sql.startsWith('SELECT substring(note from $3::text) AS pr FROM aihankapps_hub_task_events')) {
+            if (!sql.includes('actor = ANY($2)')) throw new Error('Expected only the writer, holder and console');
+            const hit = events.filter(event => event.task_id === args[0] && args[1].includes(event.actor))
+                .map(event => new RegExp(args[2]).exec(event.note || '')).filter(Boolean).pop();
+            return rows(hit ? [{ pr: hit[0] }] : []);
+        }
         if (sql.startsWith('SELECT id, title, kind, status FROM aihankapps_hub_tasks')) {
             // In hand only: claimed by the Muse, or coding with the Muse as coder (Dot-coding cards wait on Dot).
             // 12/18 急件 938: routine cards hold no slot — only when the real SQL says so.
@@ -2350,6 +2357,90 @@ describe('#173 non-code claimed/coding submit and verifying without mergeSha', (
         await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '驗的人代轉' }).expect(409);
         await move(client, 1, CHECKER, 'verifying').expect(409); // code still needs mergeSha
         await move(client, 1, 'muse-3', 'verifying').expect(409);
+    });
+});
+
+describe('12/29 escalate-6762: a code card without a PR is submitted by its checker', () => {
+    const WRITER = 'muse-27', CHECKER = 'muse-22', HOLDER = 'muse-11', PR = 'https://github.com/example/demo/pull/9';
+    const CLEAN = 'Mac 直接改中樞上線；逐條核對，未解釋 0';
+    const card = { title: '#1326 重播', requirements: '寫：' + WRITER + '｜驗：' + CHECKER + '\nMac 改巡檢', acceptance: '核對通過', kind: 'code' };
+    const started = async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', card).expect(201);
+        await claim(client, 1, WRITER).expect(200);
+        return client;
+    };
+
+    test.each(['claimed', 'coding'])('from %s: the checker submits with 未解釋 0, then the seat accepts', async from => {
+        const client = await started();
+        if (from === 'coding') await move(client, 1, WRITER, 'coding').expect(200);
+        const done = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(200);
+        expect(done.body.task).toMatchObject({ status: 'awaiting_acceptance', evidence: CLEAN, waitingFor: HOLDER });
+        await move(client, 1, WRITER, 'accepted').expect(409);
+        await move(client, 1, HOLDER, 'accepted').expect(200);
+    });
+
+    test('the writer, a passer-by and an unfinished check are refused, and the 409 names who can', async () => {
+        const client = await started();
+        const own = await move(client, 1, WRITER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(own.body.detail).toMatchObject({ whoCanTransition: [CHECKER, HOLDER], hint: expect.stringContaining('由驗的人 ' + CHECKER) });
+        await move(client, 1, OTHER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        for (const evidence of ['看過了', '未解釋 1', '未解釋 0.5', '未解釋 10']) await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence }).expect(409);
+        // a card whose holder is also named as checker, or that names no checker, gets no shortcut
+        const base = { id: 1, kind: 'code', status: 'coding', claimed_by: WRITER, coder: WRITER, reviewer: CHECKER, pr_urls: [], merge_sha: null };
+        const input = { to: 'awaiting_acceptance', note: null, evidence: CLEAN, prUrl: null, mergeSha: null };
+        expect(tasks.decideTransition(base, CHECKER, input, HOLDER).next.status).toBe('awaiting_acceptance');
+        for (const over of [{ claimed_by: CHECKER }, { coder: CHECKER }, { reviewer: null }]) {
+            expect(() => tasks.decideTransition({ ...base, ...over }, CHECKER, input, HOLDER)).toThrow('TASK_TRANSITION');
+        }
+    });
+
+    test('once there is a PR or a merge the PR rules are back', async () => {
+        const base = { id: 1, kind: 'code', status: 'coding', claimed_by: WRITER, coder: WRITER, reviewer: CHECKER, pr_urls: [], merge_sha: null };
+        const input = extra => ({ to: 'awaiting_acceptance', note: null, evidence: CLEAN, prUrl: null, mergeSha: null, ...extra });
+        for (const over of [{ pr_urls: [PR] }, { merge_sha: 'abc1234' }]) expect(() => tasks.decideTransition({ ...base, ...over }, CHECKER, input(), HOLDER)).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition(base, CHECKER, input({ prUrl: PR }), HOLDER)).toThrow('TASK_TRANSITION');
+        // the writer attached one later
+        const client = await started();
+        await move(client, 1, WRITER, 'coding').expect(200);
+        await move(client, 1, WRITER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, HOLDER, 'coding', { note: '退回' }).expect(200);
+        const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(refused.body.detail.hint).toContain('這張卡有 PR');
+    });
+
+    test('a PR the writer only wrote in a note still counts', async () => {
+        const client = await started();
+        await move(client, 1, WRITER, 'blocked', { note: 'PR 在 ' + PR + ' 等 Mac' }).expect(200);
+        await move(client, 1, WRITER, 'claimed').expect(200);
+        const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(refused.body.detail).toMatchObject({ reason: 'pr_not_attached', pr: PR });
+    });
+
+    test('#1324 replay: the writer trying to submit a card in verifying is told whose move it is', async () => {
+        const client = await started();
+        await move(client, 1, WRITER, 'verifying', { mergeSha: '87deefa604f4' }).expect(200);
+        const refused = await move(client, 1, WRITER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(refused.body.detail).toMatchObject({ reason: 'checker_must_submit', whoCanTransition: [CHECKER, HOLDER] });
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(200);
+    });
+
+    test('#1162 replay: blocked on the Mac, the checker is told the two steps, and they work', async () => {
+        const client = await started();
+        await move(client, 1, WRITER, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(refused.body.detail.hint).toContain('先轉回 claimed');
+        await move(client, 1, CHECKER, 'claimed').expect(200);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(200);
+    });
+
+    test('creating a code card that names no repository gets a hint, never a refusal', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        const hint = async over => (await create(client, 'commander', { ...card, ...over }).expect(201)).body.hint;
+        expect(await hint({})).toContain('ops 或 other');
+        expect(await hint({ requirements: '寫：muse-4｜驗：muse-26\n公開 repo／對外文字不放金鑰，PR 不貼正式站數字' })).toContain('ops 或 other');
+        for (const over of [{ repo: 'EClaw' }, { requirements: '改 repo：wishlist-app 的首頁' }, { acceptance: 'EClaw#6731 合併' },
+            { requirements: '看 https://github.com/example/demo' }, { kind: 'ops', requirements: '執行：muse-4\n查核' }]) expect(await hint(over)).toBeUndefined();
     });
 });
 

@@ -331,6 +331,14 @@ function transitionInput(body) {
     return { to: body.to, note, evidence, prUrl, mergeSha, waitingOn };
 }
 
+// 12/29 escalate-6762: #1326 was a code card the Mac finished without a PR. Its checker had verified everything, yet every move
+// was a 409 (submitting from coding is the seat's, verifying wants a mergeSha), so the seat had to submit it. A code card with
+// no PR at all may be submitted by its named checker, who is neither the writer nor the person holding it, with the result in
+// the evidence (「未解釋 0」). As soon as the card has a PR or a merge SHA, the PR rules apply again.
+const CHECKED_CLEAN = /未解釋\s*(?:數|項)?\s*(?:[:：=]|為|是)?\s*0(?![\d.])/;
+const hasPr = task => (Array.isArray(task.pr_urls) && task.pr_urls.length > 0) || !!task.merge_sha;
+const namedChecker = (task, actor) => isMuse(actor) && actor === task.reviewer && actor !== (task.coder || 'dot') && actor !== task.claimed_by;
+
 // Decide without side effects; persistence below owns the concurrency and audit trail.
 // `asDeputy`: a deputy accepting or returning a finished card (transition() below decides when that applies).
 function decideTransition(task, actor, input, holder = null, asDeputy = false) {
@@ -540,7 +548,9 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         !(isReviewer || maySupervise)) {
         // #106 防自轉：有另一位驗的人時，寫的人/接手者/其他 muse 不能自己轉等驗收，
         // 只有 reviewer 或值班（maySupervise）能轉。錯誤沿用 409 TASK_TRANSITION。
-        fail('TASK_TRANSITION');
+        // 12/29 #1324: the bare 409 did not say whose move it is, so the writer tried twice and asked the seat.
+        fail('TASK_TRANSITION', transitionDetail(task, to, 'checker_must_submit', holder,
+            { whoCanTransition: [task.reviewer, holder || 'commander'], hint: '這一步由驗的人 ' + task.reviewer + ' 轉（帶 evidence），寫的人不能自己轉。留言請 ' + task.reviewer + ' 轉，不用找值班' }));
     } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence && (worker || maySupervise)) {
         next.evidence = evidence;
         submitted();
@@ -551,6 +561,11 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // before this only the executor could, so a passed check still 409'd (#172). Code
         // cards keep the anti-self-submit rules below untouched.
         next.evidence = evidence;
+        submitted();
+    } else if (['claimed', 'coding'].includes(from) && to === 'awaiting_acceptance' && task.kind === 'code' &&
+        !hasPr(task) && !prUrl && !mergeSha && namedChecker(task, actor) && CHECKED_CLEAN.test(evidence || '')) {
+        next.evidence = evidence;
+        next.checkedWithoutPr = true;   // transition() still refuses it when a PR is only mentioned in the card's notes
         submitted();
     } else if (from === 'claimed' && to === 'awaiting_acceptance' && owner && !museCoder && evidence) {
         next.evidence = evidence;
@@ -576,7 +591,8 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
             'awaiting_acceptance>reopened': 'note', 'awaiting_acceptance>coding': 'note',
             'verifying>coding': 'note',
             'coding>reviewing': isCoder || actor === 'dot' ? 'prUrl' : 'note',
-            'coding>awaiting_acceptance': task.kind !== 'code' && isReviewer && !owner && !maySupervise ? 'evidence' : 'note',
+            'coding>awaiting_acceptance': task.kind !== 'code' && isReviewer && !owner && !maySupervise ? 'evidence' :
+                task.kind === 'code' && !maySupervise && (isCoder || namedChecker(task, actor)) ? null : 'note',
         }[from + '>' + to] || (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) ? 'note' : null);
         const values = { note, evidence, prUrl, mergeSha };
         if (required && !values[required]) {
@@ -588,13 +604,20 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // card to the seat. There is nothing to move: the card is already with the executor.
         const checkerSendBack = task.kind !== 'code' && isReviewer && !owner && !maySupervise &&
             ['claimed', 'coding'].includes(from) && ['coding', 'claimed', 'reopened', 'open'].includes(to);
+        const noPrSubmit = task.kind === 'code' && ['claimed', 'coding'].includes(from) && to === 'awaiting_acceptance' && !maySupervise;
         fail('TASK_TRANSITION', transitionDetail(task, to, 'transition_not_allowed', holder,
+            noPrSubmit && !hasPr(task) && !prUrl && !mergeSha && task.reviewer
+                ? { whoCanTransition: [task.reviewer, holder || 'commander'], hint: '沒有 PR 的程式卡由驗的人 ' + task.reviewer + ' 轉等驗收，evidence 要寫核對結果和「未解釋 0」。有 PR 就照常轉審查中並帶 prUrl' } :
+            noPrSubmit && namedChecker(task, actor)
+                ? { hint: '這張卡有 PR：等合併後轉驗證中（帶 mergeSha），驗完再轉等驗收' } :
             from === 'claimed' && to === 'reviewing'
                 ? { hint: 'claimed 轉審查中限 coder、接手者或值班席位現任並帶 prUrl；驗的人與非參與者不能代轉，請通知接手者掛 PR' }
                 : from === 'blocked' && to === 'blocked'
                     ? { hint: '這張卡已經是卡住。只改在等誰：PATCH /tasks/' + task.id + ' 帶 { waitingOn: "mac"／"hank"／null, reason }；補說明用留言' }
                 : from === 'blocked' && to === 'awaiting_acceptance'
-                    ? { hint: task.claimed_by
+                    ? { hint: task.claimed_by && worker && task.waiting_on === 'mac'   // 12/27 #1162: the checker could have done it
+                        ? '卡住直接轉等驗收只限值班席位現任、總指揮和 console。這張在等 Mac：Mac 做完了，你可以自己先轉回 ' + task.blocked_from + '，再由驗的人轉等驗收，不用等值班'
+                        : task.claimed_by
                         ? '卡住直接轉等驗收只限值班席位現任、總指揮和 console，並附 evidence 或 mergeSha；其他人留言附證據，請值班轉'
                         : '這張卡還沒有人接，不能直接等驗收：先回到待接，有人接手後再交件' }
                 : checkerSendBack
@@ -722,6 +745,11 @@ async function record(client, taskId, actor, from, to, note) {
 // 2-3 seconds apart (identical title and requirements) - the client retried a create the server had
 // already done. Creating is now idempotent: the same creator, title and requirements while that card
 // is still open and under 10 minutes old returns the existing card (duplicate: true) instead of a new one.
+// 12/29 escalate-6762: a code card with no repository and no PR in sight is usually Mac or operations work, and then waits for a
+// PR that never comes. Only a hint: some PRs are opened later. General reminders (「公開 repo 不放金鑰」) name no repository.
+const NAMES_CODE = /github\.com\/|(?:repo|儲存庫|程式庫)\s*(?:[:：=]|是|為)\s*[A-Za-z0-9]|HankHuang0516\/|[A-Za-z][A-Za-z0-9_.-]*#\d+|\bPR\s*#?\d+/i;
+const kindHint = card => (card.kind !== 'code' || card.repo || NAMES_CODE.test(`${card.requirements || ''}\n${card.acceptance || ''}`) ? null
+    : '這張開成程式卡（code），但沒有寫 repo，也沒有 PR。如果是 Mac 直接改、查核或營運的工作，建議取消這張、改開 ops 或 other（第一行寫「執行：muse-N｜核對：muse-M」）。之後會開 PR 就不用改。不改也做得完：由驗的人寫「未解釋 0」轉等驗收。');
 const DUPLICATE_WINDOW = '10 minutes';
 async function create(pool, actor, body, now, holder = null, desk = null) {
     const input = newTask(actor, body, holder, desk);
@@ -918,6 +946,17 @@ async function requireScreenshots(client, task, next, holder) {
     }));
 }
 
+// A PR the writer (or the console) only wrote in a note is still this card's PR: attach it and follow the PR rules.
+const PR_IN_NOTE = 'github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+';
+async function requireNoPrInNotes(client, task, holder) {
+    const found = (await client.query(`SELECT substring(note from $3::text) AS pr FROM ${EVENT_TABLE}
+        WHERE task_id = $1 AND actor = ANY($2) AND note ~ $3::text ORDER BY id DESC LIMIT 1`,
+    [task.id, [task.claimed_by, task.coder || 'dot', 'console'].filter(Boolean), PR_IN_NOTE])).rows[0];
+    if (!found) return;
+    fail('TASK_TRANSITION', transitionDetail(task, 'awaiting_acceptance', 'pr_not_attached', holder,
+        { pr: 'https://' + found.pr, hint: '寫的人在留言貼過 PR，這張要照有 PR 的規則：先請寫的人轉審查中並帶 prUrl，合併後再驗' }));
+}
+
 // 副指揮試行 (aihankapps-hub-deputy.js): which supervising step this transition is, or null when it is somebody's own work on
 // the card (or the trial is off). A deputy supervises finished cards only: accept, or send back.
 const RETURN_TO = ['reopened', 'coding', 'claimed', 'verifying'];
@@ -954,6 +993,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         const restored = task.status === 'blocked' && task.blocked_from === 'awaiting_acceptance';
         if (next.status === 'awaiting_acceptance' && task.status !== 'awaiting_acceptance' && !restored) {
             await requireScreenshots(client, task, next, holder);
+            if (next.checkedWithoutPr) await requireNoPrInNotes(client, task, holder);
         }
         // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:
         // refusing it would strand the card. Only claiming new work checks the slot.
@@ -1674,7 +1714,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));
     api.post('/', guard(async (req, res) => {
         const { duplicate, ...task } = await onDesk(req, 'create', (holder, desk) => create(getPool(), req.taskActor, req.body, now, holder, desk));
-        if (!duplicate) return res.status(201).json({ success: true, task });
+        const tip = kindHint(task);
+        if (!duplicate) return res.status(201).json({ success: true, task, ...(tip ? { hint: tip } : {}) });
         return res.status(200).json({ success: true, task, duplicate: true,
             hint: '10 分鐘內你建過同標題、同需求、還開著的卡，沒有另建，回的是原本那張（#' + task.id + '）' });
     }));
