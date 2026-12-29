@@ -58,6 +58,10 @@ function fakePool(initial = {}) {
             for (const task of board) if (task.priority === undefined) task.priority = 'P2';
             return empty();
         }
+        // #1338: what was written on the card about 原因／修在哪／怎麼不再發生
+        if (sql.startsWith('SELECT note FROM aihankapps_hub_task_events WHERE task_id = $1 AND note ~ $2::text')) {
+            return rows(events.filter(event => event.task_id === args[0] && new RegExp(args[1]).test(event.note || '')).map(event => ({ note: event.note })));
+        }
         // 12/29 escalate-6762: a PR the writer or the console only wrote in a note
         if (sql.startsWith('SELECT substring(note from $3::text) AS pr FROM aihankapps_hub_task_events')) {
             if (!sql.includes('actor = ANY($2)')) throw new Error('Expected only the writer, holder and console');
@@ -405,6 +409,19 @@ describe('task board transition graph', () => {
     ])('%s → %s requires its evidence', (from, to, actor, missing) => {
         expect(() => tasks.decideTransition({ ...task, status: from }, actor, { ...input(to), ...Object.fromEntries(missing.split(',').map(k => [k, null])) })).toThrow('TASK_TRANSITION');
     });
+    test.each(['claimed', 'coding'])('待接的卡轉 %s：409 說清楚用 claim 接、誰能接（看板卡 1348）', to => {
+        const refused = (card, actor) => {
+            try { tasks.decideTransition({ ...task, id: 1348, status: 'open', claimed_by: null, ...card }, actor, input(to)); } catch (error) { return error; }
+        };
+        const free = refused({ coder: null }, OWN);
+        expect(free.message).toBe('TASK_TRANSITION');
+        expect(free.detail.hint).toBe('待接的卡用 POST /tasks/1348/claim 接，不是轉狀態');
+        const named = refused({ coder: OTHER }, OWN);
+        expect(named.detail.hint).toBe('待接的卡用 POST /tasks/1348/claim 接，不是轉狀態；只有 ' + OTHER + ' 能接');
+        expect(named.detail.whoCanTransition).toBe(OTHER);
+        // claim 本來就不替 dot 擋人，不能寫成「只有 dot 能接」
+        expect(refused({ coder: 'dot' }, OWN).detail.hint).not.toContain('只有');
+    });
     test.each(['ops', 'verify', 'other'])('%s tasks cannot enter coding', kind => {
         expect(() => tasks.decideTransition({ ...task, kind, status: 'claimed' }, OWN, input('coding'))).toThrow('TASK_TRANSITION');
     });
@@ -442,6 +459,57 @@ describe('task board HTTP API with synthetic identities', () => {
         expect(sent.body.task).toMatchObject({ status: 'verifying', claimedBy: 'muse-2', waitingFor: 'muse-2' });
         await move(client, id, 'muse-2', 'awaiting_acceptance', { evidence: '逐條驗過，未解釋 0' }).expect(200);
         await move(client, id, 'commander', 'accepted').expect(200);
+    });
+
+    describe('每日回歸自動開的卡：結案當下要有三行 (#1338)', () => {
+        const MARKED = { ...BODY, kind: 'ops', requirements: '修好它\n識別碼：【回歸項：demo-item】' };
+        const ALL = ['原因：排程被停掉沒有人發現', '修在哪：排程檔重新建立', '怎麼不再發生：停掉十分鐘就通知值班'];
+        const ready = async (body = MARKED, evidence = '修好了，連續兩輪過') => {
+            const { client, pool } = await setup();
+            const id = (await create(client, 'commander', body).expect(201)).body.task.id;
+            await claim(client, id).expect(200);
+            await move(client, id, OWN, 'awaiting_acceptance', { evidence }).expect(200);
+            return { client, id, pool };
+        };
+        const note = (client, id, actor, text) => client.post(`${API}/${id}/note`).set(auth(actor)).send({ note: text });
+        const refused = async (client, id, missing, actor = 'commander', extra) => {
+            const { body } = await move(client, id, actor, 'accepted', extra).expect(409);
+            expect(body.error).toBe('TASK_TRANSITION');
+            expect(body.detail).toMatchObject({ reason: 'regression_lines_missing', missingFields: missing });
+            missing.forEach(key => expect(body.detail.hint).toContain('「' + key + '：」'));
+            expect((await detail(client, id).expect(200)).body.task.status).toBe('awaiting_acceptance');
+        };
+
+        test('一行都沒有、只有一行、寫了「待補」都不給結案，並說缺哪行；補齊就能結案', async () => {
+            const { client, id } = await ready();
+            await refused(client, id, ['原因', '修在哪', '怎麼不再發生']);
+            await refused(client, id, ['原因', '修在哪', '怎麼不再發生'], 'admin');
+            await note(client, id, OWN, ALL[0] + '\n修在哪：…\n怎麼不再發生：待補').expect(200);
+            await refused(client, id, ['修在哪', '怎麼不再發生']);
+            await note(client, id, OWN, '【' + ALL[1].replace('：', '】：') + '｜' + ALL[2]).expect(200);
+            await move(client, id, 'commander', 'accepted').expect(200);
+        });
+        test('寫在交件證據、或結案備註也算', async () => {
+            const one = await ready(MARKED, ALL.join('\n'));
+            await move(one.client, one.id, 'commander', 'accepted').expect(200);
+            const two = await ready();
+            await refused(two.client, two.id, ['怎麼不再發生'], 'commander', { note: ALL[0] + '\n' + ALL[1] });
+            await move(two.client, two.id, 'commander', 'accepted', { note: ALL.join('；') }).expect(200);
+        });
+        test('總站貼的格式說明不算；別張卡寫的不算', async () => {
+            const { client, id } = await ready();
+            await note(client, id, 'commander', '【巡檢回歸｜還沒過】\n' + ALL.join('\n')).expect(200);
+            const other = (await create(client, 'commander', { ...BODY, title: '另一張', kind: 'ops' }).expect(201)).body.task.id;
+            await note(client, other, 'commander', ALL.join('\n')).expect(200);
+            await refused(client, id, ['原因', '修在哪', '怎麼不再發生']);
+        });
+        test('一般的卡不檢查；退回和取消也不檢查', async () => {
+            const plain = await ready({ ...BODY, kind: 'ops', requirements: '一般工作，標題有回歸兩個字' });
+            await move(plain.client, plain.id, 'commander', 'accepted').expect(200);
+            const back = await ready();
+            await move(back.client, back.id, 'commander', 'reopened', { note: '再看一次' }).expect(200);
+            await move(back.client, back.id, 'commander', 'cancelled').expect(200);
+        });
     });
 
     test.each([...mailbox.IDENTITIES, 'admin'])('%s can read; only authorized identities can create or claim', async actor => {

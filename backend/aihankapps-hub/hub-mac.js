@@ -5,8 +5,19 @@
 (function () {
   'use strict';
   const h = (tag, cls, ...kids) => { const el = document.createElement(tag); if (cls) el.className = cls; el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== '')); return el; };
-  let data = null, failed = false, lastJson = '', macScroll = 0;
+  let data = null, failed = false, lastJson = '', macScroll = 0, overviewScroll = 0, prevHash = '', pendingScroll = null;
   const clock = t => { const m = String(t || '').match(/T(\d{2}:\d{2})/) || String(t || '').match(/(\d{1,2}:\d{2})/); return m ? m[1] : ''; };
+  // 預計完成不是今天要寫日期，不然「11:44」看起來像今天已經過了
+  const eta = (t, now) => {
+    const m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+    if (!m) return clock(t);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now || Date.now());
+    const [y, mo, d] = today.split('-').map(Number);
+    const diff = Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(y, mo - 1, d)) / 86400000);
+    if (diff === 0) return m[4];
+    if (diff === 1) return '明天 ' + m[4];
+    return (+m[2]) + '/' + (+m[3]) + ' ' + m[4];
+  };
   const stampMs = d => { const t = d && (d.ingestedAt || Date.parse(d['時間'] || '')); return Number.isFinite(t) ? t : null; };
   const stale = (d, now) => { const t = stampMs(d); return t === null || (now || Date.now()) - t > 10 * 60 * 1000; };
   function line(g, isStale) {
@@ -17,14 +28,14 @@
     if (!doing.length) return g['名稱'] + '：' + (queue.length ? '排隊中，後面排 ' + queue.length + ' 件' : '閒著');
     const first = doing[0];
     const prog = first['共'] ? '（' + (first['做到'] || 0) + '／' + first['共'] + (first['單位'] ? ' ' + first['單位'] : '') + '）' : '';
-    return g['名稱'] + '：正在做「' + first['名稱'] + '」' + prog + '，後面還排 ' + queue.length + ' 件';
+    return g['名稱'] + '：正在做「' + first['名稱'] + '」' + prog + '，後面還排 ' + queue.length + ' 件' + (first['預計完成'] ? '，預計完成 ' + eta(first['預計完成']) : '');
   }
   function cardLink(n) { const a = h('a', 'mac-card-link', '看板卡 ' + n); a.href = '#tasks-' + n; return a; }
   function itemRow(r, kind) {
     const meta = [];
     if (kind === 'doing') {
       if (r['共']) meta.push((r['做到'] || 0) + '／' + r['共'] + (r['單位'] ? ' ' + r['單位'] : ''));
-      meta.push('預計完成：' + (r['預計完成'] ? clock(r['預計完成']) || r['預計完成'] : '還估不出來'));
+      meta.push('預計完成：' + (r['預計完成'] ? eta(r['預計完成']) || r['預計完成'] : '還估不出來'));
       if (r['說明']) meta.push(r['說明']);
     } else if (kind === 'queue') {
       if (r['數量']) meta.push(typeof r['數量'] === 'number' ? r['數量'] + ' 件' : r['數量']);
@@ -74,32 +85,58 @@
   }
   function mount() {
     const view = document.getElementById('view'); if (!view) return;
+    const filters = document.getElementById('filters');
     const card = h('section', 'mac-card'), page = h('section', 'mac-page');
-    page.hidden = true; const host = view.parentNode || view.parentElement; if (host && host.insertBefore) host.insertBefore(page, view); else if (host) host.prepend(page); else view.append(page);
+    page.hidden = true; card.hidden = true;
+    // 小卡與 #mac 頁都放在 #view 外面只藏不拆：總覽重畫不會清掉，返回時高度已在、不跑位。
+    const host = view.parentNode || view.parentElement;
+    if (host && host.insertBefore) { host.insertBefore(page, view); host.insertBefore(card, view); }
+    else if (host) { host.prepend(page); host.prepend(card); } else view.append(page, card);
     const paint = () => {
       const json = JSON.stringify(data) + '|' + failed + '|' + stale(data);
       if (json === lastJson && (card.childNodes || card.children).length) return;
       lastJson = json; paintCard(card); paintPage(page);
     };
+    const goScroll = y => { if (window.scrollTo) window.scrollTo(0, y); };
+    // 主程式在 hashchange 後還會重畫並還原它記的位置；下一幀再拉回目標值，
+    // 使用者自己捲（wheel/touch/鍵盤）就取消，不跟使用者搶。
+    const settleScroll = y => {
+      pendingScroll = y;
+      const raf = window.requestAnimationFrame || (fn => fn());
+      raf(() => { if (pendingScroll === y && (window.scrollY || 0) !== y) goScroll(y); });
+    };
+    for (const ev of ['wheel', 'touchstart', 'keydown']) window.addEventListener(ev, () => { pendingScroll = null; }, { passive: true });
     const place = () => {
       const hash = window.location.hash || '#overview';
+      const from = prevHash; prevHash = hash;
       if (hash === '#mac') {
-        if (card.parentNode || card.parentElement) card.remove();
-        view.hidden = true; page.hidden = false; load(paint);
-        if (macScroll && window.scrollTo) window.scrollTo(0, macScroll);
+        if (from === '#overview' || from === '' || from === '#') { overviewScroll = window.scrollY || 0; macScroll = 0; }
+        card.hidden = true; view.hidden = true; page.hidden = false;
+        if (filters) filters.hidden = true; // 「過去 30 天」那列跟這頁無關
+        load(paint);
+        // 從總覽進來從最上面開始；從看板卡返回才回原位
+        if (/^#tasks-/.test(from)) settleScroll(macScroll); else { goScroll(0); settleScroll(0); }
       } else {
-        if (!page.hidden) macScroll = window.scrollY || 0;
+        if (from === '#mac') macScroll = window.scrollY || 0;
         page.hidden = true; view.hidden = false;
-        if (hash === '#overview' || hash === '' || hash === '#') { if ((card.parentNode || card.parentElement) !== view) view.prepend(card); load(paint); }
-        else if (card.parentNode || card.parentElement) card.remove();
+        if (filters && hash !== '#mac') filters.hidden = false; // 主程式重畫會再照該頁決定藏不藏
+        if (hash === '#overview' || hash === '' || hash === '#') {
+          card.hidden = false; load(paint);
+          // 瀏覽器返回與「回總覽」都回進 #mac 前的位置，差 0
+          if (from === '#mac') { goScroll(overviewScroll); settleScroll(overviewScroll); }
+        } else card.hidden = true;
       }
     };
-    new MutationObserver(() => { const hash = window.location.hash || '#overview'; if ((hash === '#overview' || hash === '' || hash === '#') && (card.parentNode || card.parentElement) !== view) view.prepend(card); }).observe(view, { childList: true });
-    window.addEventListener('hashchange', place);
+    // 主程式以為 #mac 是總覽、重畫時會把篩選列打開；這頁就再藏回去
+    if (filters) new MutationObserver(() => {
+      if ((window.location.hash || '') === '#mac' && !filters.hidden) filters.hidden = true;
+    }).observe(filters, { attributes: true, childList: true });
+    window.addEventListener('hashchange', place, true);
     if (document.addEventListener) document.addEventListener('visibilitychange', () => { if (!document.hidden) load(paint); });
     (window.setInterval || setInterval)(() => { if (!document.hidden) load(paint); }, 60 * 1000);
+    prevHash = window.location.hash || '#overview';
     place();
   }
-  window.HubMac = { line, stale, paintCard, paintPage, set: v => { data = v; lastJson = ''; } };
+  window.HubMac = { line, stale, eta, paintCard, paintPage, set: v => { data = v; lastJson = ''; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();

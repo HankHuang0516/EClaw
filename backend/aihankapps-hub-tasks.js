@@ -9,7 +9,9 @@ const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
 const AVAILABILITY_TABLE = 'aihankapps_hub_muse_availability';
 const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 const video = require('./hub-task-video');
+const regression = require('./aihankapps-hub-regression');
 const deputy = require('./aihankapps-hub-deputy');
+const flow = require('./aihankapps-hub-desk-flow');
 const { isSocial } = require('./aihankapps-hub-desk-social');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
 // claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
@@ -151,6 +153,11 @@ function shape(body, names) {
             example: Object.fromEntries(names.map(name => [name, '…'])) });
     }
 }
+// 待接的卡只能由要做的 muse 自己接。寫的人已經指定（coder 是 muse）時，claim 只收那一個人。
+const claimHint = task => ({
+    ...(isMuse(task.coder) ? { whoCanTransition: task.coder } : {}),
+    hint: `待接的卡用 POST /tasks/${task.id}/claim 接，不是轉狀態` + (isMuse(task.coder) ? `；只有 ${task.coder} 能接` : ''),
+});
 const namesVerifier = task => isMuse(task.reviewer) && task.reviewer !== (task.coder || 'dot');
 function allowedTransitions(task) {
     const byStatus = {
@@ -616,6 +623,8 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
             ['claimed', 'coding'].includes(from) && ['coding', 'claimed', 'reopened', 'open'].includes(to);
         const noPrSubmit = task.kind === 'code' && ['claimed', 'coding'].includes(from) && to === 'awaiting_acceptance' && !maySupervise;
         fail('TASK_TRANSITION', transitionDetail(task, to, 'transition_not_allowed', holder,
+            // 12/29 #1348: allowedTransitions lists claimed, but an open card is taken with /claim — muse and seat tried three times.
+            from === 'open' && ['claimed', 'coding'].includes(to) ? claimHint(task) :
             noPrSubmit && !hasPr(task) && !prUrl && !mergeSha && task.reviewer
                 ? { whoCanTransition: [task.reviewer, holder || 'commander'], hint: '沒有 PR 的程式卡由驗的人 ' + task.reviewer + ' 轉等驗收，evidence 要寫核對結果和「未解釋 0」。有 PR 就照常轉審查中並帶 prUrl' } :
             noPrSubmit && namedChecker(task, actor)
@@ -700,6 +709,7 @@ function present(task, now, holder = null) {
         submittedBy: task.submitted_by ?? null, submittedCoder: task.submitted_coder ?? null,
         routine: task.routine === true,
         blockedReason: task.blocked_reason ?? null,
+        fromHank: flow.isHankCard(task),
     };
 }
 function presentEvent(row) {
@@ -981,6 +991,15 @@ async function requireNoPrInNotes(client, task, holder) {
         { pr: 'https://' + found.pr, hint: '寫的人在留言貼過 PR，這張要照有 PR 的規則：先請寫的人轉審查中並帶 prUrl，合併後再驗' }));
 }
 
+// #1338: a card the station opened for a failed daily check closes only with its three lines (aihankapps-hub-regression.js).
+async function requireRegressionLines(client, task, note, holder) {
+    const written = (await client.query(`SELECT note FROM ${EVENT_TABLE} WHERE task_id = $1 AND note ~ $2::text ORDER BY id`,
+        [task.id, regression.NOTE_FILTER])).rows.map(row => row.note);
+    const missing = regression.missingLines([...written, task.evidence, note]);
+    if (missing.length) fail('TASK_TRANSITION', transitionDetail(task, 'accepted', 'regression_lines_missing', holder,
+        { missingFields: missing, hint: regression.hint(missing) }));
+}
+
 // 副指揮試行 (aihankapps-hub-deputy.js): which supervising step this transition is, or null when it is somebody's own work on
 // the card (or the trial is off). A deputy supervises finished cards only: accept, or send back.
 // 社群副指揮: the same two things, on 社群 cards only; on any other card they are an ordinary Muse.
@@ -999,7 +1018,8 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     if (actor === 'duet-ro') fail('TASK_TRANSITION');
     await prepare(pool);
     if (sendMessage === mailbox.sendMessage) await mailbox.prepare(pool);
-    return transaction(pool, async client => {
+    let before = null;
+    const moved = await transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         const action = deskAction(desk, actor, task, input.to), asDeputy = !!action && (deputy.isDeputy(desk, actor) || deputy.isCommunity(desk, actor));
@@ -1021,6 +1041,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             await requireScreenshots(client, task, next, holder);
             if (next.checkedWithoutPr) await requireNoPrInNotes(client, task, holder);
         }
+        if (next.status === 'accepted' && regression.isRegression(task)) await requireRegressionLines(client, task, input.note, holder);
         // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:
         // refusing it would strand the card. Only claiming new work checks the slot.
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
@@ -1048,8 +1069,12 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             }
         }
         await deputy.finish(client, desk, step, { done: TERMINAL.includes(next.status), detail: checks });
+        before = task;
         return { ...present(updated, now(), holder), ...(offered ? { handling: { by: offered.to, until: offered.until, offered: true } } : {}) };
     }).catch(constraintError);
+    // After the commit: a reminder is only words in the answer, it cannot undo or delay the move.
+    const reminders = before && await flow.remind(pool, before, actor, { from: before.status, to: input.to, note: input.note, waitingOn: input.waitingOn });
+    return reminders ? { ...moved, reminders } : moved;
 }
 
 // #135/#143: a replacement or second PR opened after the card left coding could not be
@@ -1263,7 +1288,8 @@ async function setWaitingOn(pool, id, actor, body, now, holder = null) {
     const waitingOn = safeWaitingOn(body.waitingOn);
     const reason = safeText(body.reason, { required: true, field: 'reason', max: 1024 });
     await prepare(pool);
-    return transaction(pool, async client => {
+    let before = null;
+    const saved = await transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         if (!['commander', 'console', 'admin', holder, task.claimed_by, task.coder, task.blocked_by].filter(Boolean).includes(actor)) fail('TASK_FORBIDDEN');
@@ -1276,8 +1302,11 @@ async function setWaitingOn(pool, id, actor, body, now, holder = null) {
             (WAITING_ON[task.waiting_on] || task.blocked_by || '無') + '→' + (WAITING_ON[waitingOn] || task.blocked_by || '無') + ' 原因：' + reason) : task.updated_at;
         const updated = (await client.query(`UPDATE ${TASK_TABLE} t SET waiting_on = $2, updated_at = $3
             WHERE t.id = $1 RETURNING t.*, ${BLOCKED_REASON}`, [id, waitingOn, at])).rows[0];
+        if (changed) before = task;
         return present({ ...updated, last_event_at: at }, now(), holder);
     });
+    const reminders = before && waitingOn === 'mac' && await flow.remind(pool, before, actor, { from: 'blocked', to: 'blocked', note: reason, waitingOn });
+    return reminders ? { ...saved, reminders } : saved;
 }
 
 // 12/18 急件 938: the seat holder (or Mac console/admin) marks a long-running routine card so it stops

@@ -28,18 +28,50 @@
   // 裸 #N 靠前後文排除非任務卡：前面貼著英數字（如 cw#61）或 Hank/PR/訊息/留言/cw
   // 直接帶 # 時不算，後面接 % 或小數不算。有前綴的引用不受 guard 影響
   // （「Hank 看板 #83」是合法引用）。
+  // 看板卡 1341 補件：給 Hank 的文字規定寫「看板卡 N」（沒有 #），所以
+  // 「看板卡 N」「看板卡N」「看板 N」也要認，畫面文字照原樣不加 #；
+  // 規則共用 hub-linkify.js 的 HubBoardRef（帶 # 和 3 位數以上的看板卡 N 只排除張件句、%、小數；看板 N
+  // 後接量詞/日期/時間不算），不要在這裡另寫一份。
+  // 連續寫「看板卡 1338、1344」「看板卡 1338/1344」兩個都要能點。
   function taskRefs(text) {
     const source = String(text || '');
     const refs = [];
-    const pattern = /(?:看板|任務卡|任務|卡片|board)\s*#([1-9]\d{0,5})(?![\d%])(?!\.\d)|#([1-9]\d{0,5})(?![\d%])(?!\.\d)/gi;
+    const shared = window.HubBoardRef;
+    if (!shared) return refs;
+    const pattern = new RegExp(shared.source + String.raw`|#([1-9]\d{0,5})(?![\d%])(?!\.\d)`, 'gi');
     let match;
     while ((match = pattern.exec(source)) !== null) {
       if (match[2] != null) {
         const before = source.slice(Math.max(0, match.index - 16), match.index);
         if (/[A-Za-z0-9]$/.test(before)) continue;
-        if (/(?:中樞訊息|訊息|留言|Hank|PR|cw)\s*$/i.test(before)) continue;
+        if (/(?:中樞訊息|你的訊息|訊息|留言|指令編號|指令|escalate|review\.add|event|Hank|PR|cw)\s*$/i.test(before)) continue;
+        refs.push({ id: Number(match[2]), index: match.index, length: match[0].length });
+        continue;
       }
-      refs.push({ id: Number(match[1] || match[2]), index: match.index, length: match[0].length });
+      refs.push({ id: Number(match[1]), index: match.index, length: match[0].length });
+      // 連續寫法：後面接 、/／ 再一個編號（3 位數以上、同 guard），逐個收。
+      const cont = shared.cont(match[0]);
+      let at = match.index + match[0].length, next;
+      while ((next = cont.exec(source.slice(at))) !== null) {
+        const idAt = at + next[0].length - next[1].length;
+        refs.push({ id: Number(next[1]), index: idAt, length: next[1].length });
+        at += next[0].length;
+      }
+      pattern.lastIndex = at;
+    }
+    return refs;
+  }
+  // 看板 #1341: repo 名帶 #數字（如 EClaw#6760）是 GitHub 的 PR/issue，不是看板卡；
+  // 只認已知 repo，連到 GitHub。裸 PR #N 不猜 repo、不做連結。
+  const REPO_REFS = { EClaw: 'HankHuang0516/EClaw', 'chinesewords-web': 'HankHuang0516/chinesewords-web', 'qa-playbook': 'HankHuang0516/qa-playbook' };
+  function repoRefs(text) {
+    const source = String(text || '');
+    const refs = [];
+    const pattern = /\b(EClaw|chinesewords-web|qa-playbook)#([1-9]\d{0,8})(?![\d%])(?!\.\d)/g;
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+      refs.push({ repo: REPO_REFS[match[1]], id: Number(match[2]), index: match.index,
+        length: match[0].length, href: 'https://github.com/' + REPO_REFS[match[1]] + '/issues/' + match[2] });
     }
     return refs;
   }
@@ -460,8 +492,20 @@
       const source = String(text || '');
       const parts = [];
       let at = 0;
-      for (const ref of taskRefs(source)) {
+      const refs = [...taskRefs(source).map(ref => ({ ...ref, task: true })),
+        ...repoRefs(source)].sort((a, b) => a.index - b.index);
+      for (const ref of refs) {
+        if (ref.index < at) continue;
         if (ref.index > at) parts.push(node('span', '', source.slice(at, ref.index)));
+        if (!ref.task) {
+          const link = node('a', 'commander-task-ref', source.slice(ref.index, ref.index + ref.length));
+          link.href = ref.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+          link.title = '在 GitHub 開啟 ' + ref.repo + ' #' + ref.id;
+          link.setAttribute('aria-label', link.title);
+          parts.push(link);
+          at = ref.index + ref.length;
+          continue;
+        }
         const btn = node('button', 'commander-task-ref', source.slice(ref.index, ref.index + ref.length));
         btn.type = 'button';
         btn.title = '開啟看板 #' + ref.id + ' 任務卡';
@@ -907,5 +951,5 @@
     };
   }
 
-  window.HubCommander = { mount, taskRefs, hourlyReport, busy, holding };
+  window.HubCommander = { mount, taskRefs, repoRefs, hourlyReport, busy, holding };
 })();

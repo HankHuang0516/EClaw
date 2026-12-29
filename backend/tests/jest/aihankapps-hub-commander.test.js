@@ -167,7 +167,11 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         if (sql.startsWith('SELECT holder, body, updated_at FROM aihankapps_hub_commander_hourly')) {
             return rows(data.hourly ? [data.hourly] : []);
         }
-        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly')) {
+        if (sql.startsWith('SELECT n.ref, n.state, n.title')) return rows(data.alerts || []);
+        if (sql.startsWith('SELECT refused_at, passed_at FROM aihankapps_hub_commander_hourly_asks')) return rows(data.asks && data.asks.hash === args[0] ? [data.asks] : []);
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_asks')) { data.asks = { hash: args[0], refused_at: args[2], passed_at: null }; return rows([]); }
+        if (sql.startsWith('UPDATE aihankapps_hub_commander_hourly_asks')) { data.asks.passed_at = args[1]; return rows([]); }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly (')) {
             data.hourly = { holder: args[0], body: args[1], updated_at: args[2] };
             return rows([data.hourly]);
         }
@@ -1134,6 +1138,20 @@ describe('commander chat (#43)', () => {
         expect(pool.data.hourly.body).toContain('欄位事項');
     });
 
+    test('12/29 每小時回報：他答過的題目退回、欄位不動；沒代號退一次、第二次放行', async () => {
+        const { client, pool } = await seatedChat(); // holder muse-5
+        const hourly = API + '/commander/hourly', put = ask => client.post(hourly).set(auth('muse-5'))
+            .send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：' + ask });
+        pool.data.alerts = [{ ref: 'human-settings-tabs-1229', state: 'done', title: '設定頁上面的三個頁籤要不要拿掉', note: '照舊', updated_at: new Date(EPOCH), plan: 'B', plan_at: new Date(EPOCH) }];
+        const refused = await put('設定頁三頁籤要不要拿掉（human-settings-tabs-1229）').expect(400);
+        expect(refused.body.detail).toMatchObject({ reason: 'hourly_asks', questions: [{ reason: 'answered', answer: 'B' }] });
+        expect(pool.data.hourly).toBeNull();
+        expect((await put('要不要換字型？').expect(400)).body.detail.questions[0].reason).toBe('missing_alert');
+        const passed = await put('要不要換字型？').expect(200);
+        expect(passed.body.asksNote.reason).toBe('passed_without_alert');
+        expect(pool.data.hourly.body).toContain('要不要換字型');
+    });
+
     test('#929 hourly report cap: 500 chars writes whole, 501 refused with counts, stored report untouched', async () => {
         const { client, pool } = await seatedChat(); // holder muse-5
         const hourly = API + '/commander/hourly';
@@ -1760,6 +1778,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const root = new El('div');
@@ -1804,7 +1823,7 @@ describe('commander chat (#43)', () => {
                 key: i => [...store.keys()][i] ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         const load = f => vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', f), 'utf8'), sandbox);
-        load('hub-drafts.js'); load('hub-photo.js'); load('hub-commander.js');
+        load('hub-drafts.js'); load('hub-photo.js'); load('hub-linkify.js'); load('hub-commander.js');
         const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
         const root = new El('div'); sandbox.window.HubCommander.mount(root); await flush();
         const img1 = root.findAll('img')[0]; expect(img1).toBeTruthy();
@@ -1869,6 +1888,7 @@ describe('commander chat (#43)', () => {
                 fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+            vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
             const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
             const root = new El('div');
@@ -1958,6 +1978,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const root = new El('div');
@@ -2038,6 +2059,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const root = new El('div');
@@ -2096,6 +2118,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const drafts = sandbox.window.HubDrafts;
@@ -2288,6 +2311,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         expect(sandbox.window.HubCommander.taskRefs(body).map(r => r.id)).toEqual([86, 83, 93, 83]);
         // Bare #N is clickable; non-task contexts are not.
@@ -2391,6 +2415,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const opened = [];
         sandbox.window.HubTasks = { openTask: id => opened.push(id), isTaskOpen: () => false };
@@ -2523,6 +2548,7 @@ describe('commander chat (#43)', () => {
                 fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+            vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
             // Task popup opens after messages render: normal polls must not rebuild,
             // but loss must force-clear.
@@ -2611,6 +2637,37 @@ describe('指令格式錯：一次講清楚允許的欄位和完整範例（12/2
         const list = await client.get(API + '/commands?mine=1').set(auth('muse-5')).expect(200);
         expect(list.body.commands).toHaveLength(0);
     });
+    test('忘了格式用讀的：一次看到全部，照抄就能送；退回那次寫明要改哪裡（12/29）', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const { formats } = (await client.get(API + '/commands/formats').set(auth('muse-5')).expect(200)).body;
+        expect(formats.map(one => one.verb).sort()).toEqual(Object.keys(commander.VERBS).sort());
+        for (const one of formats) {
+            expect(commander.validateCommand(one.example).verb).toBe(one.verb);
+            for (const [field, max] of Object.entries(one.maxLength || {})) {
+                expect(shapeOf(one.verb, { ...one.example.args, [field]: '字'.repeat(max) })).toBeNull();
+                expect(shapeOf(one.verb, { ...one.example.args, [field]: '字'.repeat(max + 1) }).detail).toMatchObject({ field, maxLength: max, fix: expect.stringContaining('縮短 1 字') });
+            }
+        }
+        const say = async body => (await client.post(API + '/commands').set(auth('muse-5')).send(body).expect(400)).body.detail;
+        expect((await say({})).formats).toHaveLength(formats.length);
+        expect((await say({ verb: '__probe__' })).fix).toContain('/commands/formats');
+        expect((await say({ verb: 'escalate', args: { text: 'hi', card: 9 } })).fix).toBe('拿掉 card：escalate 的 args 只收 text');
+        expect((await say({ verb: 'escalate', args: {} })).fix).toBe('args 少了 text。escalate 必填：text');
+        expect(await say({ verb: 'escalate', text: 'hi' })).toMatchObject({ fix: expect.stringContaining('放進 args'), format: { verb: 'escalate' } });
+    });
+    test('card 放在 args 裡面或外面都收：意思一樣', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const row = { symptom: 'a', cause: 'b', fix: 'c', check: 'd' };
+        const outside = await client.post(API + '/commands').set(auth('muse-5')).send({ verb: 'review.add', card: 7, args: row }).expect(201);
+        expect(outside.body.command.args).toEqual({ ...row, card: 7 });
+        const inside = await client.post(API + '/commands').set(auth('muse-5')).send({ verb: 'muse.send', args: { to: 'muse-1', text: 'hi', reason: '停了' } }).expect(201);
+        expect(inside.body.command.args).toEqual({ to: 'muse-1', text: 'hi' });
+        await client.post(API + '/commands').set(auth('muse-5')).send({ verb: 'escalate', card: 7, args: { text: 'hi' } }).expect(400);
+    });
     test('每個指令都有說明；範例照抄就過得了檢查，必填少一格就被擋', () => {
         for (const verb of Object.keys(commander.VERBS)) {
             const { format } = shapeOf(verb, { bogus: 1 }).detail;
@@ -2686,6 +2743,7 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         return { sandbox, fetched };
     }

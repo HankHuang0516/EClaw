@@ -157,28 +157,39 @@ function cleanGapScan(body) {
             '證據': gapText(row['證據'], 300), '時間': gapText(row['時間'], 40) };
     });
     if (!cats.length) fail('OPS_SHAPE');
-    return { v: cleanCount(body.v ?? 1), '時間': gapText(body['時間'], 40), '類別': cats, rows };
+    // 同 ID 重複列去重（留第一列），總數不因重複列誤增
+    const seen = new Set(), unique = rows.filter(r => !r.id || (seen.has(r.id) ? false : seen.add(r.id)));
+    return { v: cleanCount(body.v ?? 1), '時間': gapText(body['時間'], 40), '類別': cats, rows: unique };
 }
 // Headline numbers: totals and passes come from the category counts, never from how many rows were listed.
-function gapSummary(scan) {
+function gapSummary(scan, nowMs = Date.now()) {
     if (!scan) return null;
     const sum = k => scan['類別'].reduce((n, c) => n + (c[k] || 0), 0);
     const total = sum('查了'), unread = sum('讀不到'), waiting = sum('在等'), dispatched = sum('已派工'), missing = sum('缺');
-    const rows = scan.rows || [], count = st => rows.filter(r => r['狀態'] === st).length;
-    // 「缺」已經包含「在等」（#1338 Mac 16:37）：過＝查了－缺－已派工（145－7－2＝136），
-    // 正在做＝已派工＋在等（8），沒過＋沒跑＝缺－在等（1）；五數相加＝總數。
-    // 清單每列狀態跟著送（在等的列「正在做」），標題數字＝清單各狀態件數；過的 rows 只列平台×動作，不在此列。
-    const doing = dispatched + waiting;
+    const seen = new Set(), rows = (scan.rows || []).filter(r => !r.id || (seen.has(r.id) ? false : seen.add(r.id)));
+    const count = st => rows.filter(r => r['狀態'] === st).length;
+    // 「缺」已經包含「在等」（#1338 Mac 16:37）：過＝查了－缺－已派工，正在做＝已派工＋在等，
+    // 沒過＋沒跑＝缺－在等；五數相加＝總數。保守列紅（Dot 複核）：逐列狀態與分類「讀不到」
+    // 都作下限，分類有讀不到/缺但 rows 沒列出來時不推算通過、寫原因。
+    const doing = Math.max(dispatched + waiting, count('正在做'));
     const redTotal = Math.max(0, missing - waiting);
-    const notRun = Math.min(count('沒跑'), redTotal);
-    const failed = redTotal - notRun;
-    const passed = Math.max(0, total - missing - dispatched);
-    return { total, passed, failed, notRun, doing, unread, waiting, dispatched, missing, red: failed + notRun };
+    let notRun = count('沒跑');
+    const failed = Math.max(redTotal - notRun, count('沒過') + count('讀不到'), unread);
+    let passed = Math.max(0, total - failed - notRun - doing);
+    const warnings = [];
+    if (unread > count('讀不到')) warnings.push('分類有讀不到 ' + unread + ' 項，但清單只列 ' + count('讀不到') + ' 項，差的保守列紅');
+    if (redTotal > count('沒過') + count('沒跑')) warnings.push('分類有缺 ' + missing + ' 項，但清單沒列出沒過或沒跑的明細，保守列紅');
+    // 資料不是今天（台北日期）：過期，昨天的通過不算今天過，改列沒跑並寫日期
+    const day = String(scan['時間'] || '').slice(0, 10), today = new Date(nowMs + 8 * 3600000).toISOString().slice(0, 10);
+    const stale = !/^\d{4}-\d{2}-\d{2}$/.test(day) || day !== today;
+    if (stale) { warnings.push(day ? '資料是 ' + day + ' 的，不是今天的，已過期' : '資料沒有時間，保守列紅'); notRun += passed; passed = 0; }
+    const totalOut = Math.max(total, passed + failed + notRun + doing);
+    return { total: totalOut, passed, failed, notRun, doing, unread, waiting, dispatched, missing, red: failed + notRun, stale, day, warnings };
 }
-async function gapScan(pool) {
+async function gapScan(pool, nowMs = Date.now()) {
     await prepare(pool);
     const row = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [GAP_SCAN])).rows[0];
-    return row ? { ...row.payload, ingestedAt: isoMs(row.at), summary: gapSummary(row.payload) } : null;
+    return row ? { ...row.payload, ingestedAt: isoMs(row.at), summary: gapSummary(row.payload, nowMs) } : null;
 }
 
 // 看板卡 1344: Mac 工作排隊。工作總站推最新一份；只留最新一份加最近 50 筆動態（每一筆推送算一筆）。
@@ -413,7 +424,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         return res.set('Cache-Control', 'no-store').json({ success: true,
             videoLine: line ? { ...line, accounting } : null, accounting });
     }));
-    api.get('/ops/' + GAP_SCAN, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, gap: await gapScan(getPool()) })));
+    api.get('/ops/' + GAP_SCAN, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, gap: await gapScan(getPool(), now()) })));
     api.post('/ops/ingest/' + GAP_SCAN, auth, jsonWith(express.json({ limit: GAP_SCAN_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, GAP_SCAN, cleanGapScan, req.body, { now })) })));
     api.get('/ops/' + MAC_QUEUE, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, mac: await macQueue(getPool()) })));

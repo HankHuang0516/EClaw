@@ -18,6 +18,7 @@ const path = require('path');
 const mailbox = require('./aihankapps-hub-mailbox');
 const inbox = require('./aihankapps-hub-inbox');
 const deputy = require('./aihankapps-hub-deputy');
+const hourlyAsks = require('./aihankapps-hub-hourly-asks');
 
 const SEAT_TABLE = 'aihankapps_hub_commander_seat';
 const COMMAND_TABLE = 'aihankapps_hub_commands';
@@ -145,6 +146,7 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${HOURLY_TABLE} (
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL, body TEXT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+    ...hourlyAsks.SCHEMA,
 ];
 
 // §1 eligibility: muse-1…50, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
@@ -559,24 +561,56 @@ const VERB_HELP = Object.assign(Object.create(null), {
 });
 function verbFormat(verb) {
     const { required = [], optional = [], example = {} } = VERB_HELP[verb] || {};
-    return { verb, requiredFields: required, optionalFields: optional, example: { verb, args: example },
+    return { verb, requiredFields: required, optionalFields: optional, ...(MAX_LENGTH[verb] ? { maxLength: MAX_LENGTH[verb] } : {}), example: { verb, args: example },
         hint: '這次沒有送出。照 example 改好 args 再送一次；不要用假內容試欄位，格式對了就會真的執行。' };
 }
+// 12/29: 176 refusals in a day, most of them an empty command (or a made-up verb) sent only to read the format out of the
+// refusal. Reading it is its own request now, and a refusal without a known verb carries every format at once.
+const MAX_LENGTH = { 'muse.send': { text: 2000 }, 'dot.send': { title: 80, text: 4000 }, 'review.add': { symptom: 600, cause: 600, fix: 600, check: 600, status: 60 },
+    escalate: { text: 500 }, 'alert.raise': { title: 80, ask: 600, note: 300 }, 'alert.working': { note: 300 }, 'alert.resolve': { note: 300 } };
+const FORMATS_AT = 'GET /api/aihankapps/hub/commands/formats';
+const allFormats = () => Object.keys(VERBS).map(verb => { const { hint: _hint, ...format } = verbFormat(verb); return format; });
+// What to change, in one sentence. Field names only, never what was written in them.
+function howToFix(verb, detail) {
+    const { required = [], optional = [] } = VERB_HELP[verb] || {}, at = detail.field || '';
+    if (detail.reason === 'extra_fields') return '拿掉 ' + detail.extraFields.join('、') + '：' + verb + ' 的 args 只收 ' + ([...required, ...optional].join('、') || '空的 {}');
+    if (detail.reason === 'text_too_long') return at + ' 有 ' + detail.length + ' 字，最多 ' + detail.maxLength + ' 字，縮短 ' + (detail.length - detail.maxLength) + ' 字以上再送';
+    if (detail.reason === 'missing_field') return 'args 少了 ' + at + '。' + verb + ' 必填：' + required.join('、');
+    return at + ' 的格式不對，照 example 寫';
+}
+// `card` goes beside `args` in muse.send and inside `args` everywhere else, which is easy to mix up. The meaning is the same
+// in both places, so it is moved to where it belongs instead of being refused.
+function placeCard(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !body.args || typeof body.args !== 'object' || Array.isArray(body.args)) return body;
+    if (body.verb === 'muse.send') {
+        const args = { ...body.args }, top = { ...body };
+        for (const key of SEND_META) if (key in args && !(key in body)) { top[key] = args[key]; delete args[key]; }
+        return { ...top, args };
+    }
+    const help = typeof body.verb === 'string' && Object.hasOwn(VERBS, body.verb) ? VERB_HELP[body.verb] : null;
+    if (!('card' in body) || 'card' in body.args || !help || !(help.optional || []).includes('card')) return body;
+    const { card, ...rest } = body;
+    return { ...rest, args: { ...body.args, card } };
+}
 function validateCommand(body) {
-    shape(body, ['verb', 'args']);
+    try { return checkCommand(body); } catch (error) {
+        if (error.code !== 'COMMANDER_SHAPE') throw error;
+        const verb = body && typeof body.verb === 'string' && Object.hasOwn(VERBS, body.verb) ? body.verb : null;
+        error.detail = verb ? { ...error.detail, fix: error.detail.top ? '最外層只放 verb 和 args，其他欄位放進 args' : howToFix(verb, error.detail), format: verbFormat(verb), formatsAt: FORMATS_AT }
+            : { ...error.detail, fix: 'verb 沒寫或寫錯。要看格式用 ' + FORMATS_AT + '（不會被記成退回），不要送空的來問', formats: allFormats(), formatsAt: FORMATS_AT };
+        delete error.detail.top;
+        throw error;
+    }
+}
+function checkCommand(body) {
+    try { shape(body, ['verb', 'args']); } catch (error) { if (error.detail) error.detail.top = true; throw error; }
     // hasOwn, not truthiness: 'constructor'/'toString' must not reach a prototype member.
     if (typeof body.verb !== 'string' || !Object.hasOwn(VERBS, body.verb)) {
         fieldFail('verb', body.verb == null ? 'missing_field' : 'invalid_value',
             { allowedValues: Object.keys(VERBS),
                 example: { verb: 'muse.send', args: { to: 'muse-1', text: '…' } } });
     }
-    const check = VERBS[body.verb];
-    try {
-        return { verb: body.verb, args: check(body.args ?? {}) };
-    } catch (error) {
-        if (error.code === 'COMMANDER_SHAPE') error.detail = { ...error.detail, format: verbFormat(body.verb) };
-        throw error;
-    }
+    return { verb: body.verb, args: VERBS[body.verb](body.args ?? {}) };
 }
 
 // ---- storage ----------------------------------------------------------------------------------------------------
@@ -777,7 +811,7 @@ function sendCards(meta, message) {
     return [...new Set([...message.matchAll(/(?:看板|任務|卡片?)\s*[#＃]\s*(\d{1,7})(?!\d)/g)].map(m => Number(m[1])))].sort((a, b) => a - b).slice(0, 10);
 }
 async function createCommand(pool, actor, raw, { now = Date.now } = {}) {
-    const { body, meta } = splitSend(raw);
+    const { body, meta } = splitSend(placeCard(raw));
     const row = await seatRow(pool);
     const desk = await deputy.current(pool, row.holder || null, now);
     if (!desk || !deputy.roleOf(desk, actor)) return queueCommand(pool, actor, validateCommand(body), row, { now });
@@ -1197,6 +1231,9 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     // console, a former holder, or any other muse (Hank #321: 值班自己更新欄位).
     if (!row.holder || actor !== row.holder) fail('COMMANDER_FORBIDDEN');
     const cleaned = hourlyBody(body.body, row.holder);
+    // 12/29：要問 Hank 的每一題都要是警示頁上他還沒回答的
+    const asks = await hourlyAsks.check(pool, row.holder, body.body, now());
+    if (asks && asks.detail) shapeFail(asks.detail);
     const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at)
         VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE
         SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at
@@ -1206,7 +1243,51 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
         report: { id: null, author: saved.holder, body: saved.body,
             createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
             source: 'field' },
+        ...(asks && asks.note ? { asksNote: asks.note } : {}),
     };
+}
+// 看板 #1341: 編號撞號唯讀查詢。看板卡、指令、Hank 訊息共用 #數字，舊訊息的裸編號
+// 點下去先當任務卡，卡不存在時前端改查這支，顯示它到底是什麼。指令只回種類、狀態、
+// 送給誰、關聯卡與時間，不回指令全文（args 只取 to/card 這類欄位，text 不外流）。
+const REF_VERB_LABEL = {
+    escalate: '請 Mac 處理（escalate）', 'review.add': '審查紀錄（review.add）',
+    'muse.send': '傳訊息給一位 Muse', 'pr.merge': '合併 PR', 'sim.run': '模擬器執行',
+    'pace.kick': '催進度', 'board.note': '看板留言',
+};
+function refRelatedCard(args) {
+    if (!args || typeof args !== 'object') return null;
+    for (const key of ['card', 'taskId', 'cardId', 'task']) {
+        const n = Number(args[key]);
+        if (Number.isSafeInteger(n) && n > 0) return n;
+    }
+    const text = typeof args.text === 'string' ? args.text : '';
+    const m = /(?:看板|任務卡)\s*#([1-9]\d{0,8})/.exec(text);
+    return m ? Number(m[1]) : null;
+}
+async function lookupRef(pool, id) {
+    const [task, command, chat] = await Promise.all([
+        pool.query('SELECT id, title, status, claimed_by, coder, reviewer, created_at, updated_at FROM aihankapps_hub_tasks WHERE id = $1', [id]),
+        pool.query(`SELECT id, verb, args, state, requested_by, created_at, completed_at FROM ${COMMAND_TABLE} WHERE id = $1`, [id]),
+        pool.query(`SELECT id, author, created_at, seen_by, seen_at FROM ${CHAT_TABLE} WHERE id = $1`, [id]),
+    ]);
+    const found = [];
+    const t = task.rows[0];
+    if (t) found.push({ kind: 'task', id: Number(t.id), label: '看板卡', title: t.title,
+        status: t.status, to: t.claimed_by || t.coder || null, reviewer: t.reviewer || null,
+        relatedCard: Number(t.id), createdAt: isoMs(t.created_at), updatedAt: isoMs(t.updated_at) });
+    const c = command.rows[0];
+    if (c) found.push({ kind: 'command', id: Number(c.id), label: '內部指令', verb: c.verb,
+        summary: REF_VERB_LABEL[c.verb] || c.verb, status: c.state,
+        to: (c.args && typeof c.args.to === 'string') ? c.args.to : null,
+        by: c.requested_by, relatedCard: refRelatedCard(c.args),
+        createdAt: isoMs(c.created_at), completedAt: isoMs(c.completed_at) });
+    const m = chat.rows[0];
+    if (m) found.push({ kind: 'message', id: Number(m.id),
+        label: m.author === 'hank' ? 'Hank 的訊息' : '總指揮訊息', author: m.author,
+        status: m.seen_at ? 'seen' : 'unseen', to: null, relatedCard: null,
+        createdAt: isoMs(m.created_at) });
+    // 看板卡優先，其次指令、訊息；同編號其他種類一併附上。
+    return { id, found: found.length > 0, ref: found[0] || null, also: found.slice(1) };
 }
 async function listChat(pool, actor, query) {
     const row = await requireChatReader(pool, actor);
@@ -1409,13 +1490,17 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         }
         return next();
     });
-    api.use(['/seat', '/commands', '/reviews', '/commander'], auth, json);
+    api.use(['/seat', '/commands', '/reviews', '/commander', '/ref'], auth, json);
     const idOf = value => {
         const id = Number(value);
         if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) fail('COMMANDER_NOT_FOUND');
         return id;
     };
     api.get('/seat', guard(async (req, res) => res.json({ success: true, seat: await presentSeat(getPool(), await seatRow(getPool()), now) })));
+    // 看板 #1341: 唯讀分辨編號種類。任何已登入的中樞身分可讀（回的欄位比對話列表還少，
+    // 不含指令全文與訊息內文）；未登入由上面的 auth 擋下。
+    api.get('/ref/:id', guard(async (req, res) => res.json({ success: true,
+        ...await lookupRef(getPool(), idOf(req.params.id)) })));
     api.post('/seat', guard(async (req, res) => res.json({ success: true,
         seat: await setSeat(getPool(), req.commanderActor, req.body, { now, disabled }) })));
     api.post('/seat/handbook', guard(async (req, res) => res.json({ success: true,
@@ -1424,6 +1509,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         seat: await setSwitch(getPool(), req.commanderActor, req.body, now) })));
     api.post('/commands', guard(async (req, res) => res.status(201).json({ success: true,
         command: await createCommand(getPool(), req.commanderActor, req.body, { now }) })));
+    api.get('/commands/formats', guard(async (req, res) => res.json({ success: true, formats: allFormats(),
+        note: '照 example 改內容再 POST /commands。card 放哪裡都收得到；maxLength 是字數上限。' })));
     api.get('/commands', guard(async (req, res) => res.json({ success: true,
         ...await listCommands(getPool(), req.commanderActor, req.query) })));
     // POST only: GET /alerts stays the administrator/reader alert list mounted later in aihankapps-hub.js.
@@ -1490,6 +1577,6 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, unreadHandbook, usageOf, eligible,
-    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount,
+    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount, lookupRef,
     hubPageFiles, hubPageVersion, APP_VERSION,
 };

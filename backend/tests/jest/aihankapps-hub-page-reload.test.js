@@ -73,7 +73,7 @@ function browserTab() {
                 setItem: (k, v) => { if (options.noStorage) throw new Error('blocked'); tab.store.set(k, v); }, removeItem: k => tab.store.delete(k) },
             fetch, console, Intl, Date: FakeDate, Blob, URLSearchParams, setInterval: () => 1, clearInterval: () => {},
         };
-        for (const file of ['hub-drafts.js', 'hub-photo.js', 'hub-commander.js']) {
+        for (const file of ['hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-commander.js']) {
             vm.runInNewContext(fs.readFileSync(path.join(HUB_DIR, file), 'utf8'), sandbox);
         }
         page.window = sandbox.window;

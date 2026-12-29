@@ -70,6 +70,7 @@ const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
 const hubDeputy = require('./aihankapps-hub-deputy');
 const hubRelay = require('./aihankapps-hub-relay');
+const hubMcp = require('./aihankapps-hub-mcp');
 const hubFeedbackInbox = require('./aihankapps-hub-feedback-inbox');
 const hubSupportMail = require('./aihankapps-hub-support-mail');
 const hubSecrets = require('./aihankapps-hub-secrets');
@@ -957,6 +958,7 @@ function createRouters(options) {
     // 中樞代寫 Wishlist (派工 #28 P1): a muse's hub passcode forwards whitelisted Wishlist admin calls, the admin
     // key added from this server's environment only; see aihankapps-hub-gateway.js. Mounted with the mailbox,
     // before sameOriginApi and adminOnly — the passcode is the only credential.
+    hubMcp.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret, now: options.now });
     hubGateway.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
     // 原價查價共用（看板 #51）：領件鎖、查價記憶、寫入紀錄歷史；同通行碼，見 aihankapps-hub-retail.js。
