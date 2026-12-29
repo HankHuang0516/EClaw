@@ -37,9 +37,23 @@
       if (match[2] != null) {
         const before = source.slice(Math.max(0, match.index - 16), match.index);
         if (/[A-Za-z0-9]$/.test(before)) continue;
-        if (/(?:中樞訊息|訊息|留言|Hank|PR|cw)\s*$/i.test(before)) continue;
+        if (/(?:中樞訊息|你的訊息|訊息|留言|指令編號|指令|escalate|review\.add|event|Hank|PR|cw)\s*$/i.test(before)) continue;
       }
       refs.push({ id: Number(match[1] || match[2]), index: match.index, length: match[0].length });
+    }
+    return refs;
+  }
+  // 看板 #1341: repo 名帶 #數字（如 EClaw#6760）是 GitHub 的 PR/issue，不是看板卡；
+  // 只認已知 repo，連到 GitHub。裸 PR #N 不猜 repo、不做連結。
+  const REPO_REFS = { EClaw: 'HankHuang0516/EClaw', 'chinesewords-web': 'HankHuang0516/chinesewords-web', 'qa-playbook': 'HankHuang0516/qa-playbook' };
+  function repoRefs(text) {
+    const source = String(text || '');
+    const refs = [];
+    const pattern = /\b(EClaw|chinesewords-web|qa-playbook)#([1-9]\d{0,8})(?![\d%])(?!\.\d)/g;
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+      refs.push({ repo: REPO_REFS[match[1]], id: Number(match[2]), index: match.index,
+        length: match[0].length, href: 'https://github.com/' + REPO_REFS[match[1]] + '/issues/' + match[2] });
     }
     return refs;
   }
@@ -460,8 +474,20 @@
       const source = String(text || '');
       const parts = [];
       let at = 0;
-      for (const ref of taskRefs(source)) {
+      const refs = [...taskRefs(source).map(ref => ({ ...ref, task: true })),
+        ...repoRefs(source)].sort((a, b) => a.index - b.index);
+      for (const ref of refs) {
+        if (ref.index < at) continue;
         if (ref.index > at) parts.push(node('span', '', source.slice(at, ref.index)));
+        if (!ref.task) {
+          const link = node('a', 'commander-task-ref', source.slice(ref.index, ref.index + ref.length));
+          link.href = ref.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+          link.title = '在 GitHub 開啟 ' + ref.repo + ' #' + ref.id;
+          link.setAttribute('aria-label', link.title);
+          parts.push(link);
+          at = ref.index + ref.length;
+          continue;
+        }
         const btn = node('button', 'commander-task-ref', source.slice(ref.index, ref.index + ref.length));
         btn.type = 'button';
         btn.title = '開啟看板 #' + ref.id + ' 任務卡';
@@ -907,5 +933,5 @@
     };
   }
 
-  window.HubCommander = { mount, taskRefs, hourlyReport, busy, holding };
+  window.HubCommander = { mount, taskRefs, repoRefs, hourlyReport, busy, holding };
 })();

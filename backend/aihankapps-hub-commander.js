@@ -1240,6 +1240,49 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
             source: 'field' },
     };
 }
+// 看板 #1341: 編號撞號唯讀查詢。看板卡、指令、Hank 訊息共用 #數字，舊訊息的裸編號
+// 點下去先當任務卡，卡不存在時前端改查這支，顯示它到底是什麼。指令只回種類、狀態、
+// 送給誰、關聯卡與時間，不回指令全文（args 只取 to/card 這類欄位，text 不外流）。
+const REF_VERB_LABEL = {
+    escalate: '請 Mac 處理（escalate）', 'review.add': '審查紀錄（review.add）',
+    'muse.send': '傳訊息給一位 Muse', 'pr.merge': '合併 PR', 'sim.run': '模擬器執行',
+    'pace.kick': '催進度', 'board.note': '看板留言',
+};
+function refRelatedCard(args) {
+    if (!args || typeof args !== 'object') return null;
+    for (const key of ['card', 'taskId', 'cardId', 'task']) {
+        const n = Number(args[key]);
+        if (Number.isSafeInteger(n) && n > 0) return n;
+    }
+    const text = typeof args.text === 'string' ? args.text : '';
+    const m = /(?:看板|任務卡)\s*#([1-9]\d{0,8})/.exec(text);
+    return m ? Number(m[1]) : null;
+}
+async function lookupRef(pool, id) {
+    const [task, command, chat] = await Promise.all([
+        pool.query('SELECT id, title, status, claimed_by, coder, reviewer, created_at, updated_at FROM aihankapps_hub_tasks WHERE id = $1', [id]),
+        pool.query(`SELECT id, verb, args, state, requested_by, created_at, completed_at FROM ${COMMAND_TABLE} WHERE id = $1`, [id]),
+        pool.query(`SELECT id, author, created_at, seen_by, seen_at FROM ${CHAT_TABLE} WHERE id = $1`, [id]),
+    ]);
+    const found = [];
+    const t = task.rows[0];
+    if (t) found.push({ kind: 'task', id: Number(t.id), label: '看板卡', title: t.title,
+        status: t.status, to: t.claimed_by || t.coder || null, reviewer: t.reviewer || null,
+        relatedCard: Number(t.id), createdAt: isoMs(t.created_at), updatedAt: isoMs(t.updated_at) });
+    const c = command.rows[0];
+    if (c) found.push({ kind: 'command', id: Number(c.id), label: '內部指令', verb: c.verb,
+        summary: REF_VERB_LABEL[c.verb] || c.verb, status: c.state,
+        to: (c.args && typeof c.args.to === 'string') ? c.args.to : null,
+        by: c.requested_by, relatedCard: refRelatedCard(c.args),
+        createdAt: isoMs(c.created_at), completedAt: isoMs(c.completed_at) });
+    const m = chat.rows[0];
+    if (m) found.push({ kind: 'message', id: Number(m.id),
+        label: m.author === 'hank' ? 'Hank 的訊息' : '總指揮訊息', author: m.author,
+        status: m.seen_at ? 'seen' : 'unseen', to: null, relatedCard: null,
+        createdAt: isoMs(m.created_at) });
+    // 看板卡優先，其次指令、訊息；同編號其他種類一併附上。
+    return { id, found: found.length > 0, ref: found[0] || null, also: found.slice(1) };
+}
 async function listChat(pool, actor, query) {
     const row = await requireChatReader(pool, actor);
     const keys = Object.keys(query);
@@ -1441,13 +1484,17 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         }
         return next();
     });
-    api.use(['/seat', '/commands', '/reviews', '/commander'], auth, json);
+    api.use(['/seat', '/commands', '/reviews', '/commander', '/ref'], auth, json);
     const idOf = value => {
         const id = Number(value);
         if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) fail('COMMANDER_NOT_FOUND');
         return id;
     };
     api.get('/seat', guard(async (req, res) => res.json({ success: true, seat: await presentSeat(getPool(), await seatRow(getPool()), now) })));
+    // 看板 #1341: 唯讀分辨編號種類。任何已登入的中樞身分可讀（回的欄位比對話列表還少，
+    // 不含指令全文與訊息內文）；未登入由上面的 auth 擋下。
+    api.get('/ref/:id', guard(async (req, res) => res.json({ success: true,
+        ...await lookupRef(getPool(), idOf(req.params.id)) })));
     api.post('/seat', guard(async (req, res) => res.json({ success: true,
         seat: await setSeat(getPool(), req.commanderActor, req.body, { now, disabled }) })));
     api.post('/seat/handbook', guard(async (req, res) => res.json({ success: true,
@@ -1524,6 +1571,6 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, unreadHandbook, usageOf, eligible,
-    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount,
+    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount, lookupRef,
     hubPageFiles, hubPageVersion, APP_VERSION,
 };
