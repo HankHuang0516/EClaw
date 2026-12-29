@@ -133,7 +133,7 @@
       } else {
         if (from === '#mac' && window.scrollY) macScroll = window.scrollY;
         page.hidden = true; view.hidden = false;
-        if (filters && hash !== '#mac') filters.hidden = false; // 主程式重畫會再照該頁決定藏不藏
+        if (filters) filters.hidden = filters.innerHTML === ''; // 主程式把內容清空的頁（看板、動態…）不打開，不然多一條 52 高的空白
         if (hash === '#overview' || hash === '' || hash === '#') {
           card.hidden = false; load(paint);
           // 瀏覽器返回與「回總覽」都回進 #mac 前的位置，差 0

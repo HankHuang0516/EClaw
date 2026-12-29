@@ -21,9 +21,9 @@ describe('hub view scroll restore (board #498)', () => {
 
     test('restores the entered view position after render instead of always scrolling to top', () => {
         const renderAt = handler.indexOf('render()');
-        const restoreAt = handler.indexOf('const y = viewScroll[viewKey()] || 0');
+        const restoreAt = handler.indexOf('const y = S.jump ? jumpY : viewScroll[viewKey()] || 0');
         expect(restoreAt).toBeGreaterThan(renderAt);
-        expect(handler).toContain('window.scrollTo(0, y)');
+        expect(handler).toContain('window.scrollTo(0, S.jump ? jumpY() : y)');
         expect(handler).not.toContain('window.scrollTo(0, 0)');
     });
 
@@ -32,12 +32,21 @@ describe('hub view scroll restore (board #498)', () => {
     test('settles the restore for a second against scroll anchoring (board 1364)', () => {
         expect(handler).toContain('settleViewScroll(y)');
         expect(app).toContain('const settleViewScroll = y => {');
-        expect(app).toContain('if (pendingViewScroll === y && window.scrollY !== y) window.scrollTo(0, y)');
+        expect(app).toContain('if (pendingViewScroll !== y) return;');
         expect(app).toContain('for (const ms of [50, 150, 300, 600, 1000])');
         expect(app).toContain('window.requestAnimationFrame(fix)');
     });
 
     test('user scrolling cancels the settle so it never fights the user', () => {
-        expect(app).toContain("for (const ev of ['wheel', 'touchstart', 'keydown']) window.addEventListener(ev, () => { pendingViewScroll = null; }, { passive: true });");
+        expect(app).toContain("for (const ev of ['wheel', 'touchstart', 'mousedown', 'keydown']) window.addEventListener(ev, () => { pendingViewScroll = null; }, { passive: true });");
+    });
+
+    // Mac 12/30：手機底部「對話」「動態」都開到總覽。每個連結都要有對應的頁
+    test('every bottom-nav link opens a real view', () => {
+        const nav = require('fs').readFileSync(require('path').join(__dirname, '../../aihankapps-hub/hub-ux293.js'), 'utf8');
+        const links = [...nav.slice(nav.indexOf('function bottomNav')).matchAll(/\['[^']+', '#([a-z]+)'\]/g)].map(m => m[1]);
+        expect(links).toEqual(['commander', 'board', 'alerts', 'agents']);
+        const views = app.slice(app.indexOf('const VIEWS'), app.indexOf('const TILE_KEYS'));
+        for (const l of links) expect(views.includes(`['${l}'`) || app.includes(`h === '${l}'`)).toBe(true);
     });
 });

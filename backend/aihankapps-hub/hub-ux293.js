@@ -354,7 +354,7 @@
   function bottomNav() {
     if (document.getElementById('hub293-nav')) return;
     var nav = el('nav'); nav.id = 'hub293-nav'; nav.setAttribute('aria-label', '手機導覽');
-    [['對話', '#commander'], ['看板', '#tasks'], ['警示', '#alerts'], ['動態', '#overview']].forEach(function (it) {
+    [['對話', '#commander'], ['看板', '#board'], ['警示', '#alerts'], ['動態', '#agents']].forEach(function (it) {
       var a = el('a', '', it[0]); a.href = it[1]; nav.appendChild(a);
     });
     var s = el('button', '', '搜尋/收件匣'); s.type = 'button'; s.onclick = panel; nav.appendChild(s);
