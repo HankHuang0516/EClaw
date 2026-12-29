@@ -26,6 +26,11 @@ describe('invariant checks (board card 1347)', () => {
     expect(r.ok).toBe(expectedOk);
     expect(typeof r.detail).toBe('string');
   });
+  test('I5 only text / only urls / urls as string', () => {
+    expect(CHECKS.I5({ text: 'see board card 1347' }).ok).toBe(true);
+    expect(CHECKS.I5({ urls: ['https://example.com/tasks/1/attachments/42'] }).ok).toBe(true);
+    expect(CHECKS.I5({ text: 'ok', urls: 'https://example.com/' }).ok).toBe(false);
+  });
   test('malformed input fails instead of throwing', () => {
     for (const fn of Object.values(CHECKS)) expect(fn().ok).toBe(false);
     expect(runAll().ok).toBe(false);

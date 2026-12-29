@@ -48,6 +48,8 @@ function checkI3({ recorded, breakdown, external, explainedDiff } = {}) {
 // I5 references must be clickable: card refs written as board-card N, no bare
 // #NNNN for Hank, attachment links without guessed suffix, URLs well-formed.
 function checkI5({ text, urls } = {}) {
+  if (typeof text !== 'string' && !Array.isArray(urls)) return result('I5', false, 'missing text/urls');
+  if (urls !== undefined && !Array.isArray(urls)) return result('I5', false, 'urls not an array');
   const problems = [];
   if (typeof text === 'string') {
     // bare internal command numbers like "#7172" without board-card wording nearby
