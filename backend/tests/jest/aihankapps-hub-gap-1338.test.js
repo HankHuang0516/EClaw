@@ -21,7 +21,7 @@ const GOOD = { ...BAD, '類別': BAD['類別'].map(c => ({ ...c, '缺': 0, '已�
 
 describe('#1338 server', () => {
     async function setup() {
-        const data = [], secret = 'fake-only-jwt-secret-for-gap-tests', pool = { query: async (sql, args = []) => {
+        const data = [], secret = 'fake-only-secret-for-gap-tests', pool = { query: async (sql, args = []) => {
             sql = sql.replace(/\s+/g, ' ').trim();
             if (/^INSERT/.test(sql)) { const r = { id: data.length + 1, kind: args[0], payload: JSON.parse(args[1]), at: args[2] }; data.push(r); return { rows: [r] }; }
             return { rows: /^SELECT/.test(sql) ? data.filter(r => r.kind === args[0]).slice(-1) : [] };
@@ -39,11 +39,12 @@ describe('#1338 server', () => {
         await put({ ...BAD, rows: [{ ...BAD.rows[0], '狀態': 'other' }] }).expect(400);
         const { gap } = (await get().expect(200)).body;
         // 總數 10 看類別（rows 只有 3 筆）；過 = 10 - 缺2 - 在等1 - 已派工1 = 6，沒跑不算過
-        expect(gap.summary).toMatchObject({ total: 10, passed: 6, failed: 1, notRun: 1, red: 2 });
+        expect(gap.summary).toMatchObject({ total: 10, passed: 6, failed: 1, notRun: 1, doing: 2, red: 2 });
+        expect(gap.summary.passed + gap.summary.failed + gap.summary.notRun + gap.summary.doing).toBe(gap.summary.total);
         expect(gap.rows[0]).toMatchObject({ '狀態': '沒過', '負責人': 'muse-1', '卡號': 1338 });
         await put(GOOD).expect(201);
         const fixed = (await get().expect(200)).body.gap;
-        expect(fixed.summary).toMatchObject({ total: 10, passed: 10, failed: 0, notRun: 0, red: 0 });
+        expect(fixed.summary).toMatchObject({ total: 10, passed: 10, failed: 0, notRun: 0, doing: 0, red: 0 });
     });
 });
 
@@ -55,10 +56,13 @@ describe('#1338 page', () => {
             .load(read('hub-gap.js'));
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         const root = tab.get('view'), box = root.querySelector('.gap-report');
-        expect(box.querySelector('.gap-headline').textContent).toBe('今天 10 項、過 6 項、沒過 1 項、沒跑 1 項');
-        const red = box.querySelector('.gap-red').querySelectorAll('.gap-row');
+        expect(box.querySelector('.gap-headline').textContent).toBe('今天 10 項、過 6 項、沒過 1 項、沒跑 1 項、正在做 2 項');
+        const red = box.querySelectorAll('.gap-red .gap-row');
         expect(red.map(r => r.querySelector('.gap-tag').textContent)).toEqual(['沒跑', '沒過']);
         expect(red[1].textContent).toContain('差在哪：少 2'); expect(red[1].textContent).toContain('誰在修：muse-1（#1338）');
+        expect(box.querySelector('.gap-all summary').textContent).toContain('看全部 3 件');
+        expect(box.querySelector('.gap-all summary').textContent).toContain('▸');
+        expect(box.textContent).not.toContain('收合');
         expect(box.querySelector('.gap-green summary').textContent).toContain('過的 1 項');
     });
 });

@@ -163,11 +163,12 @@ function gapSummary(scan) {
     if (!scan) return null;
     const sum = k => scan['類別'].reduce((n, c) => n + (c[k] || 0), 0);
     const total = sum('查了'), unread = sum('讀不到'), waiting = sum('在等'), dispatched = sum('已派工'), missing = sum('缺');
-    const passed = Math.max(0, total - missing - unread - waiting - dispatched);
     const rows = scan.rows || [];
     const notRun = rows.filter(r => r['狀態'] === '沒跑').length;
-    const failed = rows.filter(r => r['狀態'] === '沒過' || r['狀態'] === '讀不到').length;
-    return { total, passed, failed, notRun, unread, waiting, dispatched, missing, red: failed + notRun };
+    const doing = dispatched + waiting; // 正在做：已派工＋在等
+    const failed = Math.max(0, missing + unread - notRun);
+    const passed = Math.max(0, total - failed - notRun - doing); // 過＋沒過＋沒跑＋正在做＝總數
+    return { total, passed, failed, notRun, doing, unread, waiting, dispatched, missing, red: failed + notRun };
 }
 async function gapScan(pool) {
     await prepare(pool);

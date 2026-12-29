@@ -11,7 +11,9 @@
 .is-過 .gap-tag{background:#e8f6ee;color:#1e8449}
 .gap-row small{color:var(--muted,#5b6572);margin-left:8px}
 .gap-meta{margin-top:4px;color:var(--muted,#5b6572);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
-.gap-green{margin-top:12px}
-.gap-green summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
+.gap-all,.gap-green{margin-top:12px}
+.gap-all summary,.gap-arrow{display:inline-block;transition:transform .15s}
+details[open]>summary .gap-arrow{transform:rotate(90deg)}
+.gap-rest{margin-top:10px}
 .gap-green .gap-row{margin-top:8px}
 @media (max-width:480px){.gap-report{padding:14px}.gap-headline{font-size:16px}}
