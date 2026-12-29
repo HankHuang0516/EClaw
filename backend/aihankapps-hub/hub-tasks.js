@@ -138,7 +138,7 @@
     const age = elapsed(t.lastEventAt, Date.now());
     const people = node('div','task-members');
     for (const member of members) people.append(node('span','task-member',member));
-    if (t.handling && t.handling.until > Date.now()) el.append(node('p','task-handling',person(t.handling.by,'指揮') + ' 正在處理' + (open ? '' : '，' + clock.format(t.handling.until) + ' 前沒有新動作就換人')));
+    if (t.handling && t.handling.until > Date.now()) el.append(node('p','task-handling',t.handling.offered ? '配給 ' + person(t.handling.by,'指揮') + ' 驗收' + (open ? '' : '，' + clock.format(t.handling.until) + ' 前沒有動手就換總指揮') : person(t.handling.by,'指揮') + ' 正在處理' + (open ? '' : '，' + clock.format(t.handling.until) + ' 前沒有新動作就換人')));
     el.append(people,node('p','task-board-meta','上次更新：' + age + (age === '時間未確認' ? '' : '前')));
     { const b = window.HubIdle ? window.HubIdle.badge(t, Date.now()) : t.stale === true ? { text: '超過 6 小時沒動' } : null; if (b) el.append(node('span','task-board-badge' + (b.bad ? ' is-nobody' : ''),b.text)); }
     if (t.status === 'blocked') el.append(node('p','task-reason',blockedText(t) + '：' + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
@@ -477,7 +477,8 @@
       tasks=data.tasks;
       const helpers=data.deputies?.active ? data.deputies.muses : [];
       trial.hidden=!helpers.length;
-      trial.textContent=helpers.length ? '副指揮試行中：'+helpers.map(id=>person(id,'')).join('、')+' 也可以派工和驗收，到 '+time.format(data.deputies.until)+' 為止。' : '';
+      trial.textContent=helpers.length ? '副指揮試行中：'+helpers.map(id=>person(id,'')).join('、')+' 也可以派工和驗收'+(data.deputies.community?'，'+person(data.deputies.community,'')+' 只核對社群的卡':'')+
+        (data.deputies.days && !data.deputies.firstActAt ? '。從副指揮第一次動手起算 '+data.deputies.days+' 天。' : '，到 '+time.format(data.deputies.until)+' 為止。') : '';
       paint();
     }
 

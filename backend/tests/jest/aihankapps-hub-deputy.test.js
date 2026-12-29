@@ -47,6 +47,21 @@ describe('回頭看一張卡（純計算）', () => {
     });
 });
 
+describe('每位副手做了幾件', () => {
+    const at = (id, m, actor, action, extra = {}) => ({ id, taskId: 1, at: m * M, actor, role: 'deputy', action, result: 'ok', detail: null, spentMs: null, reason: null, ...extra });
+    test('0 件寫原因；被擋、跳過、來了沒卡分得出來；夜間的等驗收分開算', () => {
+        const T = Date.parse('2026-12-29T00:00:00+08:00') / M;
+        const ev = (id, card, m, actor, from, to) => ({ id, taskId: card, at: (T + m) * M, actor, from, to, note: null });
+        const events = [ev(1, 1, 600, 'muse-6', 'verifying', 'awaiting_acceptance'), ev(2, 1, 603, 'muse-33', 'awaiting_acceptance', 'accepted'), ev(3, 2, 610, 'muse-6', 'verifying', 'awaiting_acceptance'), ev(4, 2, 614, 'muse-11', 'awaiting_acceptance', 'accepted'),
+            ev(5, 3, 60, 'muse-6', 'verifying', 'awaiting_acceptance'), ev(6, 3, 80, 'muse-11', 'awaiting_acceptance', 'accepted')];
+        const day = review.stats(events, [at(1, T + 600, 'muse-33', 'offer', { detail: { event: 1 } }), at(2, T + 610, 'muse-34', 'skip', { reason: '等審查' }), at(3, T + 611, 'muse-37', 'send', { result: 'refused', code: 'DESK_FORBIDDEN' }),
+            at(4, T + 612, 'muse-7', 'ask', { taskId: null, reason: '現在沒有等處理的卡。' })], T * M, (T + 1440) * M, { shift: [8, 22] });
+        expect(day.firstTo).toMatchObject({ deputy: { count: 1, medianMin: 3, decidedByDeputy: 1 }, holder: { count: 1, medianMin: 4 }, night: { count: 1, medianMin: 20 } });
+        expect(['muse-33', 'muse-34', 'muse-37', 'muse-7', 'muse-9'].map(who => review.helper(who, day)).map(h => [h.count, h.reason])).toEqual([[1, null], [0, '拿了 1 張都跳過，最後一次的理由：等審查'],
+            [0, '被擋 1 次（DESK_FORBIDDEN 1）'], [0, '來拿 1 次沒拿到：現在沒有等處理的卡。'], [0, '一次都沒有來拿卡（排程沒跑，或沒有被叫醒）']]);
+    });
+});
+
 describe('停止條件', () => {
     const day = ({ clash = 0, checked = 10, wrongPct = 0, freed = 5, blocked = 40, wait = 4 } = {}) => ({ doneTwice: clash, contradictions: 0,
         audits: { checked, wrongPct }, blocked: { count: freed, medianMin: blocked }, waitingAcceptance: { medianMin: wait } });
@@ -126,7 +141,7 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         const common = { getPool: () => pool, secret: SECRET, version: '1', disabled: new Set(), now, isAdmin: async req => req.get('x-test-admin') === '1' };
         const getHolder = () => commander.currentHolder(pool);
         commander.mount(router, common);
-        tasks.mount(router, { ...common, getHolder, getDesk: holder => deputy.current(pool, holder, now), fetcher });
+        tasks.mount(router, { ...common, getHolder, getDesk: holder => deputy.current(pool, holder, now, async (_pool, muse) => usage[muse] || null), fetcher });
         deputy.mount(router, { ...common, getHolder, handbook: commander.unreadHandbook, usageOf: async (_pool, muse) => usage[muse] || null, fetcher });
         app.use(API, router);
         for (const module of [tasks, commander, deputy, mailbox]) await module.prepare(pool);
@@ -431,6 +446,178 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         const s = (await get(HOLDER, '/desk/stats?from=' + iso(Date.now() - 60 * M) + '&to=' + iso(Date.now() + 60 * M))).body;
         expect(s.decisions.admin.accept).toBeGreaterThan(0);
         expect(s.waitingAcceptance.count).toBeGreaterThan(0);
+    });
+
+    const start = extra => post('commander', '/seat/deputies', { muses: [A, B], community: 'muse-7', communityBackup: 'muse-1', days: 3, shift: [0, 24], ...extra });
+    // Ready to be handed in for acceptance by its checker, the way a real card gets there.
+    async function handIn(options = {}) {
+        const id = await finished(options), checker = options.reviewer || 'muse-6';
+        await q("UPDATE aihankapps_hub_tasks SET status = 'verifying', submitted_by = NULL, submitted_coder = NULL WHERE id = $1", [id]);
+        await q("INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status) VALUES ($1, $2, 'awaiting_acceptance', 'verifying')", [id, HOLDER]);
+        const answer = await post(checker, '/tasks/' + id + '/transition', { to: 'awaiting_acceptance', evidence: '三尺寸都過' });
+        expect(answer.status).toBe(200);
+        return { id, given: answer.body.task.handling || null };
+    }
+    async function routine(title, claimed, reviewer = null) {
+        const id = Number((await q(`INSERT INTO aihankapps_hub_tasks (title, requirements, acceptance, kind, status, claimed_by, reviewer, routine, created_by) VALUES ($1, 'r', 'a', 'ops', 'claimed', $2, $3, TRUE, 'commander') RETURNING id`, [title, claimed, reviewer]))[0].id);
+        await q("INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status) VALUES ($1, $2, 'open', 'claimed')", [id, claimed]);
+        return id;
+    }
+
+    test('轉等驗收當場配給一位副手：輪流、信改寄給他、總指揮 5 分鐘內先不動；他驗完就結案', async () => {
+        await start();
+        const one = await handIn(), two = await handIn();
+        expect([one.given.by, two.given.by].sort()).toEqual([A, B]);
+        expect(one.given).toMatchObject({ offered: true });
+        expect(one.given.until - now()).toBeGreaterThan(4 * M);
+        const mail = await q("SELECT to_id, body FROM aihankapps_hub_messages WHERE re = $1 AND body LIKE '%請驗收%'", ['task:' + one.id]);
+        expect(mail.filter(m => m.to_id === one.given.by)[0].body).toContain('保留 5 分鐘');
+        expect(mail.some(m => m.to_id === HOLDER)).toBe(false);
+        expect((await handIn()).given).toBeNull(); // both have one in hand: straight to the holder
+        await get(HOLDER, '/tasks');
+        expect((await accept(HOLDER, one.id)).body).toMatchObject({ error: 'DESK_BUSY', detail: { by: one.given.by } });
+        const mine = (await post(one.given.by, '/desk/next')).body;
+        expect(mine).toMatchObject({ card: { id: one.id } });
+        expect((await get(HOLDER, '/tasks/' + one.id)).body.task.handling.offered).toBeUndefined();
+        await read(one.given.by, one.id);
+        expect((await accept(one.given.by, one.id)).status).toBe(200);
+        const day = (await get(HOLDER, '/desk/daily')).body;
+        expect(day.day.firstTo.deputy).toMatchObject({ decidedByDeputy: 1 });
+        expect(day.helpers.find(h => h.who === one.given.by)).toMatchObject({ scope: 'deputy', did: { accept: expect.any(Number) }, reason: null });
+    });
+
+    test('配到的人 5 分鐘沒動手就放給總指揮，並留紀錄；留言就算接了，多給 10 分鐘', async () => {
+        await start();
+        const slow = await handIn(), noted = await handIn();
+        await post(noted.given.by, '/tasks/' + noted.id + '/note', { note: '我在看這張' });
+        offset = 5 * M + 1000;
+        await get(HOLDER, '/tasks');
+        expect((await accept(HOLDER, noted.id)).body.error).toBe('DESK_BUSY');
+        expect((await accept(HOLDER, slow.id)).status).toBe(200);
+        expect((await log(slow.id)).map(a => [a.actor, a.action, a.role])).toEqual(expect.arrayContaining([[slow.given.by, 'offer', 'system'], [slow.given.by, 'expire', 'system']]));
+        expect((await log(noted.id)).find(a => a.action === 'take').detail).toMatchObject({ offer: 'taken' });
+        expect((await get(HOLDER, '/desk/daily')).body.helpers.find(h => h.who === slow.given.by).missed).toBe(1);
+    });
+
+    test('不配給：值勤時間外、做過這張的人、用量不夠的人；總指揮剛退回的照舊給總指揮；配不成也不影響交件', async () => {
+        const hour = new Date(now() + 8 * 60 * M).getUTCHours();
+        await start({ shift: hour < 12 ? [12, 24] : [0, 12] });
+        expect((await handIn()).given).toBeNull();
+        await start();
+        expect((await handIn({ claimed: A, reviewer: B })).given).toBeNull();
+        usage = { [A]: { leftPct: 0, extraLeft: 5 }, [B]: { leftPct: 0, extraLeft: 1.7e9 } };
+        expect((await handIn()).given.by).toBe(B);
+        usage = {};
+        const back = await finished();
+        await get(HOLDER, '/tasks');
+        await post(HOLDER, '/tasks/' + back + '/transition', { to: 'verifying', note: '缺手機截圖' });
+        expect((await post('muse-6', '/tasks/' + back + '/transition', { to: 'awaiting_acceptance', evidence: '補好了' })).body.task.handling).toBeUndefined();
+        await get(HOLDER, '/tasks');
+        expect((await accept(HOLDER, back)).status).toBe(200);
+        await q('ALTER TABLE aihankapps_hub_commander_desk_locks RENAME COLUMN offered_at TO gone');
+        try { expect((await handIn()).given).toBeNull(); } finally { await q('ALTER TABLE aihankapps_hub_commander_desk_locks RENAME COLUMN gone TO offered_at'); }
+    });
+
+    test('到哪天再看：一次填好幾張，誰都拿不到；別人寫了新紀錄、到期、收回就回來；等驗收的不能放', async () => {
+        const block = async () => { const id = await finished(); await q("UPDATE aihankapps_hub_tasks SET status = 'blocked' WHERE id = $1", [id]); await q("INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status, at) VALUES ($1, 'muse-5', 'coding', 'blocked', NOW() - interval '2 hours')", [id]);
+            await q('ALTER TABLE aihankapps_hub_task_events DISABLE TRIGGER USER'); await q("UPDATE aihankapps_hub_task_events SET at = NOW() - interval '2 hours' WHERE task_id = $1", [id]); await q('ALTER TABLE aihankapps_hub_task_events ENABLE TRIGGER USER'); return id; };
+        const ids = [await block(), await block(), await block()], listed = async who => (await get(who, '/desk/queue')).body.cards.map(c => c.id);
+        expect(await listed(A)).toEqual(expect.arrayContaining(ids));
+        const until = now() + 5 * 24 * 60 * M, body = { cards: ids, until, reason: '等商店審查' };
+        expect((await post('muse-5', '/desk/snooze', body)).status).toBe(403);
+        expect((await post(HOLDER, '/desk/snooze', { ...body, cards: [...ids, 999999] })).body.detail.missing).toEqual([999999]);
+        expect((await post(HOLDER, '/desk/snooze', { ...body, until: now() - 1 })).status).toBe(400);
+        expect(await listed(A)).toEqual(expect.arrayContaining(ids)); // nothing written by the refused ones
+        expect((await post(HOLDER, '/desk/snooze', body)).status).toBe(200);
+        for (const who of [A, B, HOLDER]) expect(await listed(who)).toEqual([]);
+        expect((await get(HOLDER, '/desk/snooze')).body.cards.map(c => c.id).sort()).toEqual([...ids].sort());
+        await post(HOLDER, '/tasks/' + ids[0] + '/note', { note: '還在等' });
+        await post('muse-5', '/tasks/' + ids[1] + '/note', { note: '審查過了' });
+        await post('commander', '/desk/snooze', { cards: [ids[2]], until: null, reason: '不用等了' });
+        offset = 70 * M;
+        expect((await listed(A)).sort()).toEqual([ids[1], ids[2]].sort());
+        await start({ days: 14 });
+        offset = 6 * 24 * 60 * M;
+        expect(await listed(A)).toContain(ids[0]);
+        const waiting = await finished();
+        expect((await post(HOLDER, '/desk/snooze', { cards: [waiting], until: now() + 60 * M, reason: '晚點再看' })).body.detail.reason).toBe('awaiting_acceptance');
+    });
+
+    test('社群副指揮：只拿得到社群的卡，先人數再點數再回覆，一天 3 張；別的卡和派工都被擋', async () => {
+        const reply = await routine('【Muse共好圈】海巡與私訊邀請', 'muse-1', 'muse-17'), points = await routine('【Muse共好圈】留言賺點數', 'muse-1'), people = await routine('【Muse共好圈⑨】muse-1 每日：入社／投稿', 'muse-1'), last = await routine('【Muse共好圈】每日短片貼文', 'muse-1');
+        const mine = await routine('兩隻小豬 FB 社團維護', 'muse-7'), relay = await routine('【社群留言巡查】muse-7／muse-1 接力', 'muse-7');
+        await routine('Wishlist 每小時臉書上架', 'muse-1');
+        expect((await start({ muses: [A, B, C] })).status).toBe(400);
+        await start();
+        const code = await finished();
+        for (const id of [code, people]) await read('muse-7', id);
+        expect((await accept('muse-7', code)).status).toBe(409);
+        expect((await patch('muse-7', people, { reviewer: 'muse-20', reason: '換人驗看看' })).status).toBe(403);
+        expect((await send('muse-7', people)).status).toBe(403);
+        expect((await post('muse-7', '/tasks', { title: '社群', requirements: 'r', acceptance: 'a', kind: 'ops', reason: '開一張新的' })).status).toBe(403);
+        expect((await post('muse-7', '/desk/snooze', { cards: [people], until: now() + 60 * M, reason: '晚點再看' })).status).toBe(403);
+        for (const [id, why] of [[code, 'not_social'], [mine, 'own_card'], [relay, 'own_card']]) {
+            await read('muse-7', id);
+            expect((await post('muse-7', '/desk/cards/' + id + '/check', { passed: true, reason: '看過都對' })).body.detail.reason).toBe(why);
+        }
+        const got = [];
+        for (let i = 0; i < 3; i += 1) {
+            const card = (await post('muse-7', '/desk/next')).body.card;
+            got.push(card.id);
+            await read('muse-7', card.id);
+            expect((await post('muse-7', '/desk/cards/' + card.id + '/check', { passed: i > 0, reason: '社團 9 位、名單 7 位' })).status).toBe(200);
+        }
+        expect(got).toEqual([people, points, reply]);
+        expect((await post('muse-7', '/desk/next')).body.hint).toContain('今天已經核對 3 張');
+        await read('muse-7', last);
+        expect((await post('muse-7', '/desk/cards/' + last + '/check', { passed: true, reason: '看過都對' })).body.detail.reason).toBe('daily_limit');
+        const note = (await read(HOLDER, people)).body.events.at(-1);
+        expect(note).toMatchObject({ actor: 'muse-7', note: '【社群核對】對不上：社團 9 位、名單 7 位' });
+        expect((await q("SELECT body FROM aihankapps_hub_messages WHERE from_id = 'muse-7' AND to_id = $1", [HOLDER])).map(m => m.body)).toEqual(['社群核對：看板 #' + people + ' 對不上，請處理：社團 9 位、名單 7 位']);
+        expect((await get(HOLDER, '/desk/daily')).body.helpers.find(h => h.who === 'muse-7')).toMatchObject({ scope: 'community', count: 3 });
+    });
+
+    test('社群副指揮用量用完就停，替補接手、總指揮再看一次；手上兩件以上也不給；平常替補只看社群副指揮做的', async () => {
+        await q("UPDATE aihankapps_hub_tasks SET status = 'cancelled' WHERE kind = 'ops'");
+        offset = 24 * 60 * M; // a new day: yesterday's three checks are not today's
+        const [byOne, bySeven] = [await routine('【Muse共好圈】每日名單', 'muse-1'), await routine('兩隻小豬 FB 社團維護', 'muse-7')];
+        await start();
+        expect((await post('muse-1', '/desk/next')).body.card.id).toBe(bySeven);
+        await post('muse-1', '/desk/cards/' + bySeven + '/pass', { choice: 'skip', reason: '等一下再看' });
+        await q("UPDATE aihankapps_hub_tasks SET routine = FALSE, status = 'claimed' WHERE id IN (SELECT id FROM aihankapps_hub_tasks WHERE title LIKE '測試卡%' ORDER BY id LIMIT 2)");
+        await q("UPDATE aihankapps_hub_tasks SET claimed_by = 'muse-7' WHERE status = 'claimed' AND NOT routine");
+        expect((await post('muse-7', '/desk/next')).body).toMatchObject({ card: null, hint: expect.stringContaining('你手上有 2 件') });
+        await q('UPDATE aihankapps_hub_tasks SET routine = TRUE');
+        usage = { 'muse-7': { leftPct: 0, extraLeft: 1.6e9 } };
+        expect((await post('muse-7', '/desk/next')).body.card.id).toBe(byOne); // extra allowance is enough
+        await post('muse-7', '/desk/cards/' + byOne + '/pass', { choice: 'skip', reason: '頁面打不開' });
+        usage = { 'muse-7': { leftPct: 0, extraLeft: 9e8 } };
+        expect((await post('muse-7', '/desk/next')).body.hint).toContain('由替補接手');
+        await read('muse-1', byOne);
+        expect((await post('muse-1', '/desk/cards/' + byOne + '/check', { passed: true, reason: '9 位都對得上' })).status).toBe(200);
+        expect((await read(HOLDER, byOne)).body.events.at(-1).note).toContain('請總指揮再看一次');
+    });
+
+    test('從副手第一次動手起算 3 天：跳過、測試卡不算；還沒動手的那天寫「不算」；0 件寫原因', async () => {
+        await start();
+        const daily = async () => (await get(HOLDER, '/desk/daily')).body;
+        const own = (h, who) => h.helpers.find(one => one.who === who);
+        expect((await daily())).toMatchObject({ counted: false, suggestStop: false, summary: '副手沒動，這天不算' });
+        const testing = await finished({ title: '【測試】副指揮配卡' });
+        await read(A, testing);
+        expect((await accept(A, testing)).status).toBe(200);
+        const id = await finished();
+        await post(B, '/desk/next');
+        await post(B, '/desk/cards/' + id + '/pass', { choice: 'skip', reason: '要看手機畫面' });
+        expect((await get(HOLDER, '/seat/deputies')).body.deputies).toMatchObject({ firstActAt: null, days: 3 });
+        await read(A, id);
+        expect((await send(A, id)).status).toBe(201);
+        const on = (await get(HOLDER, '/seat/deputies')).body.deputies;
+        expect(on.until - on.firstActAt).toBe(3 * 24 * 60 * M);
+        expect((await daily()).counted).toBe(true);
+        expect(own(await daily(), 'muse-7')).toMatchObject({ count: 3 }); // earlier test, same day: counted per day, not per roster
+        await q("UPDATE aihankapps_hub_commander_deputies SET community = 'muse-40'");
+        expect(own(await daily(), 'muse-40')).toMatchObject({ count: 0, reason: '一次都沒有來拿卡（排程沒跑，或沒有被叫醒）' });
     });
 
     test('舊版程式用同一個資料庫照常跑：新欄位可以空著', async () => {

@@ -976,7 +976,7 @@ function createRouters(options) {
     // additionally holds the commander's board powers (create/assign/accept/reopen/cancel/note).
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
-        getDesk: holder => hubDeputy.current(getPool(), holder, options.now), now: options.now });
+        getDesk: holder => hubDeputy.current(getPool(), holder, options.now, hubCommander.usageOf), now: options.now });
     // 副指揮試行 (2026-12-28): deputies for the seat, one lock per card, the work list and the per-card timeline.
     hubDeputy.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
