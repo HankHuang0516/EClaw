@@ -1031,7 +1031,7 @@ th[data-tip]{cursor:help}
 .ov-sec h2{font-size:16px;margin-bottom:8px}
 .ov-empty{color:var(--ink-3);padding:6px 2px}
 .ov-rows{display:grid}
-.ov-row{display:flex;align-items:center;gap:12px;min-height:52px;padding:10px 2px;text-align:left}
+.ov-row{display:flex;align-items:center;gap:12px;min-width:0;min-height:52px;padding:10px 2px;text-align:left}
 .ov-row + .ov-row{border-top:1px solid var(--line)}
 .ov-row:hover .ov-t b{text-decoration:underline}
 .ov-ic{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--panel-2);color:var(--ink-2)}
@@ -1040,7 +1040,7 @@ th[data-tip]{cursor:help}
 .ov-t{flex:1;min-width:0}
 .ov-t b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px}
 .ov-t small{display:block;color:var(--ink-3);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ov-meta{flex:none;color:var(--ink-3);font-size:12px;white-space:nowrap}
+.ov-meta{flex:none;max-width:150px;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3);font-size:12px;white-space:nowrap}
 .ov-go{flex:none;color:var(--ink-3)}
 .ov-more{display:inline-block;margin-top:8px;color:var(--accent);font-weight:600}
 .ov-short{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
