@@ -559,24 +559,56 @@ const VERB_HELP = Object.assign(Object.create(null), {
 });
 function verbFormat(verb) {
     const { required = [], optional = [], example = {} } = VERB_HELP[verb] || {};
-    return { verb, requiredFields: required, optionalFields: optional, example: { verb, args: example },
+    return { verb, requiredFields: required, optionalFields: optional, ...(MAX_LENGTH[verb] ? { maxLength: MAX_LENGTH[verb] } : {}), example: { verb, args: example },
         hint: '這次沒有送出。照 example 改好 args 再送一次；不要用假內容試欄位，格式對了就會真的執行。' };
 }
+// 12/29: 176 refusals in a day, most of them an empty command (or a made-up verb) sent only to read the format out of the
+// refusal. Reading it is its own request now, and a refusal without a known verb carries every format at once.
+const MAX_LENGTH = { 'muse.send': { text: 2000 }, 'dot.send': { title: 80, text: 4000 }, 'review.add': { symptom: 600, cause: 600, fix: 600, check: 600, status: 60 },
+    escalate: { text: 500 }, 'alert.raise': { title: 80, ask: 600, note: 300 }, 'alert.working': { note: 300 }, 'alert.resolve': { note: 300 } };
+const FORMATS_AT = 'GET /api/aihankapps/hub/commands/formats';
+const allFormats = () => Object.keys(VERBS).map(verb => { const { hint: _hint, ...format } = verbFormat(verb); return format; });
+// What to change, in one sentence. Field names only, never what was written in them.
+function howToFix(verb, detail) {
+    const { required = [], optional = [] } = VERB_HELP[verb] || {}, at = detail.field || '';
+    if (detail.reason === 'extra_fields') return '拿掉 ' + detail.extraFields.join('、') + '：' + verb + ' 的 args 只收 ' + ([...required, ...optional].join('、') || '空的 {}');
+    if (detail.reason === 'text_too_long') return at + ' 有 ' + detail.length + ' 字，最多 ' + detail.maxLength + ' 字，縮短 ' + (detail.length - detail.maxLength) + ' 字以上再送';
+    if (detail.reason === 'missing_field') return 'args 少了 ' + at + '。' + verb + ' 必填：' + required.join('、');
+    return at + ' 的格式不對，照 example 寫';
+}
+// `card` goes beside `args` in muse.send and inside `args` everywhere else, which is easy to mix up. The meaning is the same
+// in both places, so it is moved to where it belongs instead of being refused.
+function placeCard(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !body.args || typeof body.args !== 'object' || Array.isArray(body.args)) return body;
+    if (body.verb === 'muse.send') {
+        const args = { ...body.args }, top = { ...body };
+        for (const key of SEND_META) if (key in args && !(key in body)) { top[key] = args[key]; delete args[key]; }
+        return { ...top, args };
+    }
+    const help = typeof body.verb === 'string' && Object.hasOwn(VERBS, body.verb) ? VERB_HELP[body.verb] : null;
+    if (!('card' in body) || 'card' in body.args || !help || !(help.optional || []).includes('card')) return body;
+    const { card, ...rest } = body;
+    return { ...rest, args: { ...body.args, card } };
+}
 function validateCommand(body) {
-    shape(body, ['verb', 'args']);
+    try { return checkCommand(body); } catch (error) {
+        if (error.code !== 'COMMANDER_SHAPE') throw error;
+        const verb = body && typeof body.verb === 'string' && Object.hasOwn(VERBS, body.verb) ? body.verb : null;
+        error.detail = verb ? { ...error.detail, fix: error.detail.top ? '最外層只放 verb 和 args，其他欄位放進 args' : howToFix(verb, error.detail), format: verbFormat(verb), formatsAt: FORMATS_AT }
+            : { ...error.detail, fix: 'verb 沒寫或寫錯。要看格式用 ' + FORMATS_AT + '（不會被記成退回），不要送空的來問', formats: allFormats(), formatsAt: FORMATS_AT };
+        delete error.detail.top;
+        throw error;
+    }
+}
+function checkCommand(body) {
+    try { shape(body, ['verb', 'args']); } catch (error) { if (error.detail) error.detail.top = true; throw error; }
     // hasOwn, not truthiness: 'constructor'/'toString' must not reach a prototype member.
     if (typeof body.verb !== 'string' || !Object.hasOwn(VERBS, body.verb)) {
         fieldFail('verb', body.verb == null ? 'missing_field' : 'invalid_value',
             { allowedValues: Object.keys(VERBS),
                 example: { verb: 'muse.send', args: { to: 'muse-1', text: '…' } } });
     }
-    const check = VERBS[body.verb];
-    try {
-        return { verb: body.verb, args: check(body.args ?? {}) };
-    } catch (error) {
-        if (error.code === 'COMMANDER_SHAPE') error.detail = { ...error.detail, format: verbFormat(body.verb) };
-        throw error;
-    }
+    return { verb: body.verb, args: VERBS[body.verb](body.args ?? {}) };
 }
 
 // ---- storage ----------------------------------------------------------------------------------------------------
@@ -777,7 +809,7 @@ function sendCards(meta, message) {
     return [...new Set([...message.matchAll(/(?:看板|任務|卡片?)\s*[#＃]\s*(\d{1,7})(?!\d)/g)].map(m => Number(m[1])))].sort((a, b) => a - b).slice(0, 10);
 }
 async function createCommand(pool, actor, raw, { now = Date.now } = {}) {
-    const { body, meta } = splitSend(raw);
+    const { body, meta } = splitSend(placeCard(raw));
     const row = await seatRow(pool);
     const desk = await deputy.current(pool, row.holder || null, now);
     if (!desk || !deputy.roleOf(desk, actor)) return queueCommand(pool, actor, validateCommand(body), row, { now });
@@ -1424,6 +1456,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         seat: await setSwitch(getPool(), req.commanderActor, req.body, now) })));
     api.post('/commands', guard(async (req, res) => res.status(201).json({ success: true,
         command: await createCommand(getPool(), req.commanderActor, req.body, { now }) })));
+    api.get('/commands/formats', guard(async (req, res) => res.json({ success: true, formats: allFormats(),
+        note: '照 example 改內容再 POST /commands。card 放哪裡都收得到；maxLength 是字數上限。' })));
     api.get('/commands', guard(async (req, res) => res.json({ success: true,
         ...await listCommands(getPool(), req.commanderActor, req.query) })));
     // POST only: GET /alerts stays the administrator/reader alert list mounted later in aihankapps-hub.js.
