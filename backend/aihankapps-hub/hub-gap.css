@@ -26,3 +26,12 @@ details[open]>summary .gap-arrow{transform:rotate(90deg)}
 .gap-green .gap-row{margin-top:8px}
 @media (max-width:480px){.gap-report{padding:14px}.gap-headline{font-size:16px}}
 .gap-warn{color:#b3261e;font-weight:600;margin:4px 0}
+/* 看板卡 1347 數字核對一行＋點開明細 */
+.gap-invariant{margin-top:4px}
+.gap-invariant>summary{min-height:56px;display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;overflow-wrap:anywhere}
+.gap-invariant-source{font-weight:700;margin:10px 0 6px}
+.gap-invariant-row{border-left:6px solid #c0392b;background:var(--soft,#f8f9fb);border-radius:10px;padding:10px 12px;min-height:44px;margin-top:8px;overflow-wrap:anywhere}
+.gap-invariant-row.is-對{border-left-color:#1e8449}
+.gap-invariant-row.is-沒核對{border-left-color:#d4a017}
+.is-對 .gap-tag{background:#e8f6ee;color:#1e8449}
+.is-沒核對 .gap-tag{background:#fdf6e0;color:#8a6d00}

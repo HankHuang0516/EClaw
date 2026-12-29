@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   const h = (tag, cls, ...kids) => { const el = document.createElement(tag); if (cls) el.className = cls; el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== '')); return el; };
-  let data = null, failed = false, lastJson = '', hostEl = null, inFlight = false;
+  let data = null, failed = false, lastJson = '', hostEl = null, inFlight = false, checks = null;
 
   function summary(scan) {
     if (!scan) return null;
@@ -55,9 +55,54 @@
       h('div', 'gap-meta', kids));
   }
   const clock = t => { const m = String(t || '').match(/T(\d{2}:\d{2})/); return m ? m[1] : String(t || ''); };
+
+  // 看板卡 1347：三份 invariantCheck（影片／每日回歸／社團人數）彙總成一行，點開看差在哪。
+  function findCheck(body) {
+    const seen = new Set();
+    const walk = (o, depth) => {
+      if (!o || typeof o !== 'object' || depth > 5 || seen.has(o)) return null;
+      seen.add(o);
+      if (o.invariantCheck && Array.isArray(o.invariantCheck.rows)) return o.invariantCheck;
+      for (const v of Object.values(o)) { const hit = walk(v, depth + 1); if (hit) return hit; }
+      return null;
+    };
+    return walk(body, 0);
+  }
+  function invariantSummary(sources) {
+    let checked = 0, unchecked = 0, bad = 0, missing = 0;
+    for (const src of sources || []) {
+      if (!src.check) { missing++; continue; }
+      checked += src.check.checked || 0;
+      unchecked += src.check.unchecked || 0;
+      bad += (src.check.rows || []).filter(r => r.id !== 'summary' && !r.unchecked && !r.ok).length;
+    }
+    return { checked, unchecked, bad, missing };
+  }
+  function invariantEl() {
+    if (!checks || !checks.some(src => src.check)) return null;
+    const t = invariantSummary(checks);
+    const headline = '數字核對：查了 ' + t.checked + ' 項、差 ' + t.bad + ' 項'
+      + (t.unchecked ? '、沒核對 ' + t.unchecked + ' 項' : '')
+      + (t.missing ? '、讀不到 ' + t.missing + ' 份' : '');
+    const box = h('details', 'gap-invariant', h('summary', '', h('span', 'gap-arrow', '▸'), headline));
+    for (const src of checks) {
+      box.append(h('div', 'gap-invariant-source', src.label + (src.check && src.check.at ? '（' + clock(src.check.at) + ' 查的）' : '')));
+      if (!src.check) { box.append(h('p', 'gap-warn', src.label + '的數字核對還沒有資料或讀不到')); continue; }
+      for (const r of (src.check.rows || []).filter(r => r.id !== 'summary')) {
+        const state = r.unchecked ? '沒核對' : (r.ok ? '對' : '差');
+        const num = v => (v === null || v === undefined ? '缺' : v);
+        box.append(h('div', 'gap-invariant-row is-' + state,
+          h('span', 'gap-tag', state), h('b', '', r.name || r.id),
+          h('div', 'gap-meta', '寫多少 ' + num(r.written) + '｜算出多少 ' + num(r.computed)
+            + '｜差 ' + num(r.diff) + '｜誰負責 ' + (r.owner || '未填')
+            + (r.detail ? '｜' + r.detail : ''))));
+      }
+    }
+    return box;
+  }
   function paint(host) {
     if (data) host.style.minHeight = ''; // 有內容就不用佔位高度，免得收合後留空
-    const json = JSON.stringify(data) + '|' + failed;
+    const json = JSON.stringify(data) + '|' + failed + '|' + JSON.stringify(checks);
     if (json === lastJson && (host.children || host.childNodes || []).length) return; // 資料沒變不重畫
     const openState = {};
     host.querySelectorAll('details').forEach(d => { openState[d.className] = d.open; });
@@ -68,6 +113,7 @@
     if (!s) {
       host.append(h('h2', 'gap-title', '每日回歸報告'),
         h('p', 'gap-empty', failed ? '報告讀不到，會自動再讀' : '還沒有每日回歸資料（工作總站推送後這裡會顯示）'));
+      const inv0 = invariantEl(); if (inv0) host.append(inv0);
     } else {
       const { red, green } = split(data);
       const stamp = data['時間'] ? String(data['時間']).slice(5, 10).replace('-', '/') + ' ' + clock(data['時間']) + ' 的資料' : '';
@@ -76,6 +122,7 @@
         h('p', 'gap-headline', (s.stale ? '資料已過期，共 ' : '今天 ') + s.total + ' 項、過 ' + s.passed + ' 項、沒過 ' + s.failed + ' 項、沒跑 ' + s.notRun + ' 項、正在做 ' + s.doing + ' 項'));
       if (failed || stamp) host.append(h('p', 'gap-note', (failed ? '剛才讀不到，先看上一份' + (stamp ? '（' + stamp + '）' : '') : stamp)));
       (s.warnings || []).forEach(w => host.append(h('p', 'gap-warn', w)));
+      const inv = invariantEl(); if (inv) host.append(inv);
       const top = red.slice(0, 3), rest = red.slice(3);
       if (top.length) host.append(h('div', 'gap-red', top.map(rowEl)));
       else if (s.red > 0) host.append(h('p', 'gap-warn', '有 ' + s.red + ' 項沒過或沒跑，但清單沒有列出明細（資料不一致，已保守列紅）'));
@@ -98,12 +145,27 @@
   async function load(host) {
     if (inFlight) return;
     inFlight = true;
-    try {
-      const res = await fetch('/api/aihankapps/hub/ops/gap-scan', { credentials: 'same-origin', cache: 'no-store' });
+    const get = async path => {
+      const res = await fetch('/api/aihankapps/hub/ops/' + path, { credentials: 'same-origin', cache: 'no-store' });
       const body = await res.json();
-      if (!res.ok || body.success !== true) throw new Error('gap');
+      if (!res.ok || body.success !== true) throw new Error(path);
+      return body;
+    };
+    try {
+      const body = await get('gap-scan');
       data = body.gap; failed = false;
     } catch (e) { failed = true; } // 保留上一份 data
+    // 三份數字核對一起讀；哪份讀不到就寫讀不到，不拿舊的冒充（上一份 checks 只在三份都失敗時保留）
+    const [video, social] = await Promise.all([
+      get('video-line').then(b => findCheck(b)).catch(() => null),
+      get('social').then(b => findCheck(b)).catch(() => null),
+    ]);
+    const next = [
+      { label: '影片', check: video },
+      { label: '每日回歸', check: data && data.invariantCheck ? data.invariantCheck : null },
+      { label: '社團人數', check: social },
+    ];
+    if (next.some(src => src.check) || !checks) checks = next;
     inFlight = false;
     paint(host);
   }
@@ -139,6 +201,6 @@
     (window.setInterval || setInterval)(() => { if (attached && !document.hidden) load(host); }, 5 * 60 * 1000);
     place();
   }
-  window.HubGap = { summary, split, paint, load, set: v => { data = v; lastJson = ''; } };
+  window.HubGap = { summary, split, paint, load, invariantSummary, findCheck, set: v => { data = v; lastJson = ''; }, setChecks: v => { checks = v; lastJson = ''; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();

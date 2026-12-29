@@ -170,3 +170,44 @@ describe('#1338 Dot 複核三例＋去重', () => {
         expect(box.textContent).not.toContain('今天沒有沒過或沒跑');
     });
 });
+
+describe('看板卡 1347 數字核對一行', () => {
+    const check = (checked, unchecked, rows) => ({ at: '2026-12-30T00:08:30.000Z', checked, unchecked, ok: true, rows });
+    test('三份彙總查了 N 差 M，點開逐列看差在哪；沒核對不算都對', async () => {
+        const gap = { ...BAD, summary: ops.gapSummary(BAD, NOW),
+            invariantCheck: check(1, 1, [
+                { id: 'I6', name: '沒跑的都有負責人', written: 0, computed: 0, diff: 0, owner: 'muse-35', ok: true, detail: '沒跑 0 列' },
+                { id: 'I7', name: '回歸清單逐列重算', written: null, computed: null, diff: null, owner: 'muse-35', ok: false, unchecked: true, detail: '沒有第二個來源（summary），沒核對' },
+                { id: 'summary', name: '數字核對', written: 1, computed: 1, diff: 0, owner: 'muse-17', ok: true, detail: '查了 1 項、都對、沒核對 1 項' }]) };
+        const video = check(2, 0, [
+            { id: 'I1', name: '影片產出', written: 120, computed: 120, diff: 0, owner: 'muse-30', ok: true, detail: 'diff=0' },
+            { id: 'I1', name: '影片產出 2026-12-26', written: 24, computed: 25, diff: -1, owner: 'muse-30', ok: false, detail: 'reported=24 recorded=25' },
+            { id: 'summary', name: '數字核對', written: 2, computed: 1, diff: 1, owner: 'muse-17', ok: false, detail: '查了 2 項、差 1 項' }]);
+        const social = check(1, 0, [
+            { id: 'I3', name: '社團人數', written: 8, computed: 8, diff: 0, owner: 'muse-11', ok: true, detail: '8=8' },
+            { id: 'summary', name: '數字核對', written: 1, computed: 1, diff: 0, owner: 'muse-17', ok: true, detail: '查了 1 項、都對' }]);
+        const tab = openTab({ ids: ['view'], now: () => NOW,
+            fetch: async url => ({ ok: true, status: 200, json: async () => (
+                String(url).includes('video-line') ? { success: true, videoLine: { invariantCheck: video } }
+                : String(url).includes('social') ? { success: true, social: { group: { invariantCheck: social } } }
+                : { success: true, gap }) }),
+            globals: { MutationObserver: class { observe() {} } } }).load(read('hub-gap.js'));
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        const box = tab.document.querySelector('.gap-report');
+        const inv = box.querySelector('.gap-invariant');
+        expect(inv).not.toBeNull();
+        expect(inv.querySelector('summary').textContent).toContain('數字核對：查了 4 項、差 1 項、沒核對 1 項');
+        expect(inv.textContent).toContain('影片產出 2026-12-26');
+        expect(inv.textContent).toContain('寫多少 24｜算出多少 25｜差 -1｜誰負責 muse-30');
+        expect(inv.textContent).toContain('沒核對');
+        expect(inv.textContent).toContain('社團人數');
+        expect(read('hub-gap.css')).toMatch(/\.gap-invariant>summary\{min-height:56px/);
+    });
+    test('三份都沒有 invariantCheck 時不畫假的一行', async () => {
+        const tab = openTab({ ids: ['view'], now: () => NOW,
+            fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, gap: { ...BAD, summary: ops.gapSummary(BAD, NOW) } }) }),
+            globals: { MutationObserver: class { observe() {} } } }).load(read('hub-gap.js'));
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        expect(tab.document.querySelector('.gap-invariant')).toBeNull();
+    });
+});
