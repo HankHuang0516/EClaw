@@ -150,6 +150,7 @@ function shape(body, names) {
             example: Object.fromEntries(names.map(name => [name, '…'])) });
     }
 }
+const namesVerifier = task => isMuse(task.reviewer) && task.reviewer !== (task.coder || 'dot');
 function allowedTransitions(task) {
     const byStatus = {
         open: ['claimed', 'blocked', 'cancelled'],
@@ -160,7 +161,7 @@ function allowedTransitions(task) {
         // used to list coding here, so checkers (muse-18, muse-25) kept retrying coding.
         verifying: [task.kind === 'code' ? 'coding' : 'claimed', 'awaiting_acceptance', 'blocked', 'cancelled'],
         awaiting_acceptance: ['accepted', 'coding', 'verifying', 'reopened', 'blocked', 'cancelled'],
-        blocked: [...new Set([task.blocked_from, task.claimed_by && 'verifying', task.claimed_by && 'awaiting_acceptance', 'cancelled'])].filter(Boolean),
+        blocked: [...new Set([task.blocked_from, (task.claimed_by || namesVerifier(task)) && 'verifying', task.claimed_by && 'awaiting_acceptance', 'cancelled'])].filter(Boolean),
         accepted: [], cancelled: [],
     };
     return byStatus[task.status] || [];
@@ -497,11 +498,14 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // 12/29 escalate-6878: the Mac merged the fix for #1331 while the card was blocked on the Mac, and handing it to the
         // verifier was a 409: the seat had to put it back to claimed first and leave notes about the detour. The same people
         // who may submit a blocked card may hand it over, and whoever is on the card once it only waited for the Mac.
-        : from === 'blocked' && task.claimed_by && (maySupervise || actor === 'console' || (worker && task.waiting_on === 'mac')))) {
+        // #1333: a card the Mac wrote itself was never claimed. The seat hands it over just the same when it names a verifier.
+        : from === 'blocked' && (task.claimed_by ? maySupervise || actor === 'console' || (worker && task.waiting_on === 'mac')
+            : namesVerifier(task) && (maySupervise || actor === 'console')))) {
         // 12/17 (Hank：「PR綠燈直接merge再給另一個Agent直接e2e測試驗證」): reviewing means "PR sent, waiting for the merge".
         // Once merged, the card goes straight to verifying in one step from wherever it lagged (claimed, coding or
         // reviewing — the step-by-step walk kept hitting 409), and the verifier tests it end to end.
         next.merge_sha = mergeSha;
+        if (!task.claimed_by) next.claimed_by = task.reviewer;   // from here on somebody holds it: the one who tests it
         if (prUrl) next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         if (from === 'claimed' && task.kind === 'code') next.coder = coder;
         const verifier = isMuse(reviewer) && reviewer !== coder ? reviewer : null;
@@ -587,7 +591,7 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // #103: name the missing field when the move itself is a known one, instead of a bare 409.
         const required = {
             'reviewing>coding': 'note', 'reviewing>verifying': 'mergeSha',
-            'blocked>verifying': task.claimed_by ? 'mergeSha' : null,
+            'blocked>verifying': task.claimed_by || namesVerifier(task) ? 'mergeSha' : null,
             // #173: mergeSha is a code-card requirement; non-code verifying needs none.
             'claimed>verifying': task.kind === 'code' ? 'mergeSha' : null,
             'coding>verifying': task.kind === 'code' ? 'mergeSha' : null,
@@ -620,9 +624,9 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
                 : from === 'blocked' && to === 'blocked'
                     ? { hint: '這張卡已經是卡住。只改在等誰：PATCH /tasks/' + task.id + ' 帶 { waitingOn: "mac"／"hank"／null, reason }；補說明用留言' }
                 : from === 'blocked' && to === 'verifying'
-                    ? { hint: task.claimed_by
+                    ? { hint: task.claimed_by || namesVerifier(task)
                         ? '卡住直接轉驗證中要帶 mergeSha，限值班席位現任、總指揮和 console；在等 Mac 的卡，接手、寫、驗的人也可以'
-                        : '這張卡還沒有人接，不能直接轉驗證中：先指派接手的人，再帶 mergeSha 轉' }
+                        : '這張卡還沒有人接，不能直接轉驗證中：先指派接手的人或驗的人（需求第一行「驗：muse-M」），再帶 mergeSha 轉' }
                 : from === 'blocked' && to === 'awaiting_acceptance'
                     ? { hint: task.claimed_by && worker && task.waiting_on === 'mac'   // 12/27 #1162: the checker could have done it
                         ? '卡住直接轉等驗收只限值班席位現任、總指揮和 console。這張在等 Mac：Mac 做完了，你可以自己先轉回 ' + task.blocked_from + '，再由驗的人轉等驗收，不用等值班'
@@ -1008,10 +1012,10 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         // refusing it would strand the card. Only claiming new work checks the slot.
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
             merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9,
-            submitted_by = $10, submitted_coder = $11, waiting_on = $12, updated_at = clock_timestamp()
+            submitted_by = $10, submitted_coder = $11, waiting_on = $12, claimed_by = $13, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
             next.blocked_from, next.blocked_by, next.reviewer ?? null,
-            next.submitted_by ?? null, next.submitted_coder ?? null, next.waiting_on ?? null])).rows[0];
+            next.submitted_by ?? null, next.submitted_coder ?? null, next.waiting_on ?? null, next.claimed_by ?? null])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (updated.status === 'blocked') updated.blocked_reason = input.note;
         for (const message of messages) {
