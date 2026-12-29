@@ -196,7 +196,7 @@ const REAL = ['accept', 'return', 'assign', 'send', 'create', 'check'];
 async function firstAct(client, desk, role, action, taskId) {
     if (!['deputy', 'community'].includes(role) || !REAL.includes(action) || desk.firstActAt) return;
     await client.query(`UPDATE ${ROSTER_TABLE} SET first_act_at = $1::timestamptz, expires_at = CASE WHEN days IS NULL THEN expires_at ELSE $1::timestamptz + days * interval '1 day' END
-        WHERE id = 1 AND first_act_at IS NULL AND NOT EXISTS (SELECT 1 FROM ${TASK_TABLE} WHERE id = $2 AND title LIKE '【測試】%')`, [new Date(desk.now()), taskId]);
+        WHERE id = 1 AND first_act_at IS NULL AND NOT EXISTS (SELECT 1 FROM ${TASK_TABLE} WHERE id = $2 AND title LIKE '%【測試】%')`, [new Date(desk.now()), taskId]);
 }
 
 // ---- small text checks ----------------------------------------------------------------------------------------------
