@@ -574,6 +574,9 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect((await post('muse-7', '/desk/next')).body).toMatchObject({ card: null, hint: expect.stringContaining('臉書時段，15 分鐘後') });
         toMinute(55);
         const got = [];
+        const numbers = (await post('muse-7', '/desk/next')).body.card.id;
+        await read('muse-7', numbers);
+        expect((await post('muse-7', '/desk/cards/' + numbers + '/check', { passed: true, reason: '3;0,0,30;8;4;0,0' })).body).toMatchObject({ error: 'DESK_REASON', detail: { reason: 'words_needed' } });
         for (let i = 0; i < 3; i += 1) {
             const card = (await post('muse-7', '/desk/next')).body.card;
             got.push(card.id);
