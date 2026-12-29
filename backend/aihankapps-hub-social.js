@@ -3,6 +3,7 @@
 // 不另外收資料、不加常駐程式：muse 本來就照固定格式把每一棒寫在看板卡上，這裡只是把那幾行讀成欄位。
 // 讀不懂的行直接略過；「－」是沒看，回 null，不可以當成 0。畫面要用的「幾分鐘前、哪一棒沒做」由前端照現在的時間算。
 const crypto = require('crypto');
+const invariantWiring = require('./aihankapps-invariant-wiring'); // 看板卡 1347：社團人數更新時跑 I3
 
 const EVENT_TABLE = 'aihankapps_hub_task_events';
 const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77 });
@@ -131,8 +132,18 @@ function groupLine(line, event) {
     const pick = re => { for (const f of fields) { const m = re.exec(f); if (m) return +m[1]; } return null; };
     const out = { total: pick(/^\s*(?:臉書)?總(?:人數|共)?\D{0,3}(\d+)/), points: pick(/有點數\D{0,3}(\d+)/), fill: pick(/(?:等補|待補|未補)\D{0,4}(\d+)/),
         admin: pick(/管理\D{0,8}(\d+)/), own: pick(/我們自己\D{0,5}(\d+)/) || 0, unknown: pick(/(?:不明|其他)\D{0,3}(\d+)/) || 0 };
-    if ([out.total, out.points, out.fill, out.admin].some(x => x === null)) return null;
-    return { ...out, seenTotal: out.total, seenAt: event.at, at: event.at };
+    // 格式說明（總 N｜有點數 N）一個數字都沒有，不是紀錄，不算缺欄位列。
+    if ([out.total, out.points, out.fill, out.admin].every(x => x === null)) return null;
+    if ([out.total, out.points, out.fill, out.admin].some(x => x === null)) {
+        // 看板卡 1347（Mac 2026-12-29）：缺欄位那則不蓋掉上一筆完整的數字，
+        // 只在 invariantCheck 寫最新一則缺哪幾欄；沒有上一筆完整列時才照缺欄位列回。
+        const names = [['total', '總'], ['points', '有點數'], ['fill', '等補三題'], ['admin', '管理']];
+        const missing = names.filter(([k]) => out[k] === null).map(([, n]) => n);
+        return { ...out, incomplete: true, missing, seenTotal: out.total, seenAt: event.at, at: event.at,
+            invariantCheck: invariantWiring.groupCheck({ ...out, missing }, event.actor, event.at) };
+    }
+    const full = { ...out, seenTotal: out.total, seenAt: event.at, at: event.at };
+    return { ...full, invariantCheck: invariantWiring.groupCheck(full, event.actor, event.at) };
 }
 
 // events：舊到新，{ id, card, actor, note, at }
@@ -147,12 +158,17 @@ function read(events, now) {
         for (const raw of note.split('\n')) {
             const line = raw.trim();
             const split = event.card === CARDS.relay || event.card === CARDS.coop ? groupLine(line, event) : null;
-            if (split) { group = split; continue; }
+            if (split) {
+                // 缺欄位那則保留上一筆完整人數，只換 invariantCheck 說明缺哪幾欄。
+                group = split.incomplete && group && !group.incomplete
+                    ? { ...group, invariantCheck: split.invariantCheck } : split;
+                continue;
+            }
             if (line[0] !== '【' || line.length < 6) { if (event.card === CARDS.outreach) counts(line, event, event.at >= today ? done : caps); continue; }
             const baton = event.card === CARDS.relay ? relayLine(line, event) : null;
             if (baton) {
                 const total = /｜\s*社團人數\s*(\d+)/.exec(line);
-                if (total && group) group = { ...group, seenTotal: +total[1], seenAt: event.at };
+                if (total && group) { group = { ...group, seenTotal: +total[1], seenAt: event.at }; group.invariantCheck = invariantWiring.groupCheck(group, event.actor, event.at); }
                 if (baton.slot >= today) relay.set(baton.slot, baton);
                 for (const kind of ['join', 'post']) { const s = baton.seen[kind === 'join' ? 'join' : 'pending']; if (s && s.n === 0) cleared[kind] = event.at; }
                 continue;
