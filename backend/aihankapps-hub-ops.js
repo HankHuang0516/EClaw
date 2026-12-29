@@ -19,6 +19,7 @@
 //                  What the work console read from each muse's own "排定任務" list. Shown in the signed-in hub only:
 //                  GET /ops/muse-schedules (any hub identity), never part of /ops/summary or a public endpoint.
 //   gap-scan (#1338) daily regression snapshot from the work console (gaps.json shape), see cleanGapScan below
+//   mac-queue (看板卡 1344) Mac work queue snapshot from the work console, see cleanMacQueue below
 //   video-line (#1284) the daily video line snapshot, see aihankapps-hub-video-line.js (only the latest row is kept)
 // Times are epoch milliseconds. Only the latest payload per kind is shown; rows older than 24h are
 // deleted on write. Every string is control-stripped and secret-masked before it is stored.
@@ -174,6 +175,58 @@ async function gapScan(pool) {
     await prepare(pool);
     const row = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [GAP_SCAN])).rows[0];
     return row ? { ...row.payload, ingestedAt: isoMs(row.at), summary: gapSummary(row.payload) } : null;
+}
+
+// 看板卡 1344: Mac 工作排隊。工作總站推最新一份；只留最新一份加最近 50 筆動態（每一筆推送算一筆）。
+const MAC_QUEUE = 'mac-queue', MAC_QUEUE_MAX = '128kb', MAC_GROUPS = ['錄音', '模擬器', '其他程式'],
+    MAC_STATES = ['正在做', '排隊中', '閒著', '停了', '讀不到'], MAC_BUSY = ['可以接工作', '很忙', '太滿先暫停'];
+const macText = (value, max) => {
+    if (value === null || value === undefined) return '';
+    if (typeof value !== 'string') fail('OPS_SHAPE');
+    // 不放路徑、主機名、帳號、金鑰：看起來像的直接退回，不遮罩後照收
+    if (/^\/|\/Users\/|\\|[\w.-]+\.(local|lan|home)\b|@|token|secret|passcode|password|api[_-]?key/i.test(value)) fail('OPS_SHAPE');
+    return cleanString(value, max);
+};
+const macCard = value => (value === null || value === undefined || value === '' ? null : cardId(Number(value)));
+function cleanMacQueue(body) {
+    plainObject(body); shape(body, ['v', '時間', '電腦', '組']);
+    if (body.v !== 1) fail('OPS_SHAPE');
+    const pc = plainObject(body['電腦']); shape(pc, ['忙不忙', '記憶體可用', '負載', '硬碟可用']);
+    if (!MAC_BUSY.includes(pc['忙不忙'])) fail('OPS_SHAPE');
+    const groups = cleanList(body['組'], 3, g => {
+        plainObject(g); shape(g, ['名稱', '狀態', '正在做', '排隊', '最近']);
+        if (!MAC_GROUPS.includes(g['名稱']) || !MAC_STATES.includes(g['狀態'])) fail('OPS_SHAPE');
+        return { '名稱': g['名稱'], '狀態': g['狀態'],
+            '正在做': cleanList(g['正在做'] ?? [], 20, r => { plainObject(r); shape(r, ['名稱', '做到', '共', '開始', '預計完成', '誰', '卡號', '說明']);
+                return { '名稱': macText(r['名稱'], 120), '做到': r['做到'] == null ? null : cleanCount(r['做到']), '共': r['共'] == null ? null : cleanCount(r['共']),
+                    '開始': macText(r['開始'], 40), '預計完成': macText(r['預計完成'], 40), '誰': macText(r['誰'], 40), '卡號': macCard(r['卡號']), '說明': macText(r['說明'], 200) }; }),
+            '排隊': cleanList(g['排隊'] ?? [], 100, r => { plainObject(r); shape(r, ['順位', '名稱', '數量', '誰', '卡號', '為什麼在等']);
+                return { '順位': cleanCount(r['順位']), '名稱': macText(r['名稱'], 120), '數量': r['數量'] == null ? null : cleanCount(r['數量']),
+                    '誰': macText(r['誰'], 40), '卡號': macCard(r['卡號']), '為什麼在等': macText(r['為什麼在等'], 200) }; }),
+            '最近': cleanList(g['最近'] ?? [], 50, r => { plainObject(r); shape(r, ['時間', '名稱', '結果', '誰']);
+                return { '時間': macText(r['時間'], 40), '名稱': macText(r['名稱'], 120), '結果': macText(r['結果'], 80), '誰': macText(r['誰'], 40) }; }) };
+    });
+    if (groups.length !== 3 || new Set(groups.map(g => g['名稱'])).size !== 3) fail('OPS_SHAPE');
+    return { v: 1, '時間': macText(body['時間'], 40),
+        '電腦': { '忙不忙': pc['忙不忙'], '記憶體可用': macText(pc['記憶體可用'], 40), '負載': macText(pc['負載'], 40), '硬碟可用': macText(pc['硬碟可用'], 40) },
+        '組': MAC_GROUPS.map(name => groups.find(g => g['名稱'] === name)) };
+}
+async function ingestMacQueue(pool, actor, body, { now = Date.now } = {}) {
+    if (actor !== 'console') fail('OPS_FORBIDDEN');
+    const payload = cleanMacQueue(body);
+    await prepare(pool);
+    const row = (await pool.query(`INSERT INTO ${OPS_TABLE} (kind, payload, at) VALUES ($1, $2::jsonb, $3) RETURNING *`,
+        [MAC_QUEUE, JSON.stringify(payload), new Date(now())])).rows[0];
+    await pool.query(`DELETE FROM ${OPS_TABLE} WHERE kind = $1 AND id NOT IN (SELECT id FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 50)`, [MAC_QUEUE]);
+    return { kind: MAC_QUEUE, at: isoMs(row.at) };
+}
+async function macQueue(pool) {
+    await prepare(pool);
+    const rows = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 50`, [MAC_QUEUE])).rows;
+    if (!rows.length) return null;
+    return { ...rows[0].payload, ingestedAt: isoMs(rows[0].at),
+        '動態': rows.map(r => ({ '時間': r.payload['時間'], ingestedAt: isoMs(r.at),
+            '組': (r.payload['組'] || []).map(g => ({ '名稱': g['名稱'], '狀態': g['狀態'], '正在做': (g['正在做'] || []).length, '排隊': (g['排隊'] || []).length })) })) };
 }
 
 function cleanMuseSchedules(body) {
@@ -357,6 +410,9 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/ops/' + GAP_SCAN, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, gap: await gapScan(getPool()) })));
     api.post('/ops/ingest/' + GAP_SCAN, auth, jsonWith(express.json({ limit: GAP_SCAN_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, GAP_SCAN, cleanGapScan, req.body, { now })) })));
+    api.get('/ops/' + MAC_QUEUE, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, mac: await macQueue(getPool()) })));
+    api.post('/ops/ingest/' + MAC_QUEUE, auth, jsonWith(express.json({ limit: MAC_QUEUE_MAX })), guard(async (req, res) =>
+        res.status(201).json({ success: true, ...(await ingestMacQueue(getPool(), req.opsActor, req.body, { now })) })));
     api.get('/ops/' + IDLE_CARDS, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, idle: await idleCards(getPool()) })));
     api.post('/ops/ingest/' + IDLE_CARDS, auth, json, guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, IDLE_CARDS, cleanIdleCards, req.body, { now })) })));
@@ -384,4 +440,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, cleanGapScan, gapScan, gapSummary, latestAccounting, mount };
+module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, cleanGapScan, gapScan, gapSummary, cleanMacQueue, macQueue, ingestMacQueue, latestAccounting, mount };

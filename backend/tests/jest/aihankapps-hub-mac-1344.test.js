@@ -1,0 +1,66 @@
+/* global describe, test, expect, jest */
+'use strict';
+// 看板卡 1344：Mac 工作排隊。假資料：三組都有、一組停了、一組讀不到、資料過期、排隊 0 與 30 件。
+const fs = require('fs'), path = require('path'), express = require('express');
+const request = require('./helpers/local-supertest');
+const { openTab } = require('./helpers/mini-dom');
+const ops = require('../../aihankapps-hub-ops'), mailbox = require('../../aihankapps-hub-mailbox');
+const read = f => fs.readFileSync(path.join(__dirname, '../../aihankapps-hub', f), 'utf8');
+const NOW = Date.parse('2026-12-29T17:00:00+08:00');
+const queue30 = Array.from({ length: 30 }, (_, i) => ({ '順位': i + 1, '名稱': '排隊件 ' + (i + 1), '數量': 1, '誰': 'muse-1', '卡號': 1344, '為什麼在等': '等前一件' }));
+const DATA = { v: 1, '時間': '2026-12-29T16:58:00+08:00',
+    '電腦': { '忙不忙': '很忙', '記憶體可用': '8 GB', '負載': '中', '硬碟可用': '100 GB' },
+    '組': [
+        { '名稱': '錄音', '狀態': '正在做', '正在做': [{ '名稱': '錄一段旁白', '做到': 3, '共': 10, '開始': '16:50', '預計完成': '', '誰': 'muse-1', '卡號': 1344, '說明': '' }], '排隊': queue30, '最近': [{ '時間': '16:40', '名稱': '上一段', '結果': '做完', '誰': 'muse-1' }] },
+        { '名稱': '模擬器', '狀態': '停了', '正在做': [], '排隊': [], '最近': [] },
+        { '名稱': '其他程式', '狀態': '讀不到', '正在做': [], '排隊': [], '最近': [] }] };
+
+describe('看板卡 1344 server', () => {
+    async function setup() {
+        const data = [], secret = 'fake-only-jwt-secret-for-mac-tests', pool = { query: async (sql, args = []) => {
+            sql = sql.replace(/\s+/g, ' ').trim();
+            if (/^INSERT/.test(sql)) { const r = { id: data.length + 1, kind: args[0], payload: JSON.parse(args[1]), at: args[2] }; data.push(r); return { rows: [r] }; }
+            if (/^SELECT/.test(sql)) return { rows: data.filter(r => r.kind === args[0]).slice(-50).reverse() };
+            return { rows: [] };
+        } };
+        const app = express(), router = express.Router();
+        ops.mount(router, { getPool: () => pool, secret, version: '1', isAdmin: async () => false, disabled: new Set(), now: () => NOW, log: { error: jest.fn() } });
+        app.use('/h', router); const client = await request(app), as = a => ({ Authorization: 'Bearer ' + mailbox.passcode(secret, a, '1') });
+        return { put: (b, a = 'console') => client.post('/h/ops/ingest/mac-queue').set(as(a)).send(b),
+                 get: h => client.get('/h/ops/mac-queue').set(h || as('muse-3')) };
+    }
+    test('only the console writes; three groups, stopped, unreadable, queue 0 and 30', async () => {
+        const { put, get } = await setup();
+        await get({ Authorization: 'x' }).expect(401); expect((await get().expect(200)).body.mac).toBeNull();
+        await put(DATA, 'muse-3').expect(403); await put(DATA).expect(201);
+        await put({ ...DATA, '組': DATA['組'].slice(0, 2) }).expect(400);
+        await put(JSON.parse(JSON.stringify(DATA).replace('錄一段旁白', '/Users/someone/file'))).expect(400);
+        await put({ ...DATA, extra: 1 }).expect(400);
+        const { mac } = (await get().expect(200)).body;
+        expect(mac['組'].map(g => g['名稱'])).toEqual(['錄音', '模擬器', '其他程式']);
+        expect(mac['組'][0]['排隊']).toHaveLength(30); expect(mac['組'][1]['排隊']).toHaveLength(0);
+        expect(mac['組'][1]['狀態']).toBe('停了'); expect(mac['組'][2]['狀態']).toBe('讀不到');
+        expect(mac['動態']).toHaveLength(1); expect(mac['動態'][0]['組'][0]['排隊']).toBe(30);
+    });
+});
+
+describe('看板卡 1344 page', () => {
+    test('overview lines, stale is not idle, no estimate wording, card link', async () => {
+        const tab = openTab({ ids: ['view'], now: () => NOW,
+            fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, mac: { ...DATA, ingestedAt: NOW - 2 * 60000 } }) }),
+            globals: { MutationObserver: class { observe() {} } } })
+            .load(read('hub-mac.js'));
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        const card = tab.get('view').querySelector('.mac-card');
+        expect(card.textContent).toContain('Mac 正在做什麼');
+        expect(card.textContent).toContain('錄音：正在做「錄一段旁白」（做到 3／10），後面還排 30 件');
+        expect(card.textContent).toContain('模擬器：停了'); expect(card.textContent).toContain('其他程式：讀不到');
+        const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentNode.querySelector('.mac-page');
+        expect(page.textContent).toContain('排隊 30 件'); expect(page.textContent).toContain('還估不出來');
+        expect(page.textContent).toContain('看板卡 1344');
+        // 過期：超過 10 分鐘不顯示閒著
+        const HubMac = tab.window.HubMac;
+        expect(HubMac.stale({ ingestedAt: NOW - 11 * 60000 }, NOW)).toBe(true);
+        expect(HubMac.line({ '名稱': '錄音', '狀態': '閒著', '正在做': [], '排隊': [] }, true)).not.toContain('閒著');
+    });
+});
