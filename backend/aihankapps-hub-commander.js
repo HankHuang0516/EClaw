@@ -18,6 +18,7 @@ const path = require('path');
 const mailbox = require('./aihankapps-hub-mailbox');
 const inbox = require('./aihankapps-hub-inbox');
 const deputy = require('./aihankapps-hub-deputy');
+const hourlyAsks = require('./aihankapps-hub-hourly-asks');
 
 const SEAT_TABLE = 'aihankapps_hub_commander_seat';
 const COMMAND_TABLE = 'aihankapps_hub_commands';
@@ -145,6 +146,7 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${HOURLY_TABLE} (
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL, body TEXT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+    ...hourlyAsks.SCHEMA,
 ];
 
 // §1 eligibility: muse-1…50, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
@@ -1229,6 +1231,9 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     // console, a former holder, or any other muse (Hank #321: 值班自己更新欄位).
     if (!row.holder || actor !== row.holder) fail('COMMANDER_FORBIDDEN');
     const cleaned = hourlyBody(body.body, row.holder);
+    // 12/29：要問 Hank 的每一題都要是警示頁上他還沒回答的
+    const asks = await hourlyAsks.check(pool, row.holder, body.body, now());
+    if (asks && asks.detail) shapeFail(asks.detail);
     const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at)
         VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE
         SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at
@@ -1238,6 +1243,7 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
         report: { id: null, author: saved.holder, body: saved.body,
             createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
             source: 'field' },
+        ...(asks && asks.note ? { asksNote: asks.note } : {}),
     };
 }
 // 看板 #1341: 編號撞號唯讀查詢。看板卡、指令、Hank 訊息共用 #數字，舊訊息的裸編號
