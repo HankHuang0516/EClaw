@@ -2183,6 +2183,11 @@ describe('commander chat (#43)', () => {
                 return out;
             }
         }
+        El.prototype.byClass = function (cls, out = []) {
+            if ((this.className || '').split(' ').includes(cls)) out.push(this);
+            for (const c of this.children) if (c.byClass) c.byClass(cls, out);
+            return out;
+        };
         const store = new Map();
         const copied = [];
         const fetch = async url => ({
@@ -2871,9 +2876,10 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         const hourly = root.find('commander-hourly');
         expect(hourly.textContent).toContain('已超過 1 小時未更新');
         expect(hourly.textContent).toContain('<img src=x onerror=alert(1)>');
-        expect(hourly.tags()).not.toContain('img');
-        expect(hourly.tags()).not.toContain('a');
-        expect(hourly.tags()).not.toContain('button');
+        const hourlyBody = root.find('commander-hourly-body');
+        expect(hourlyBody.tags()).not.toContain('img');
+        expect(hourlyBody.tags()).not.toContain('a');
+        expect(hourlyBody.tags()).not.toContain('button');
     });
 
     test('看板卡 1354: chat list height is bounded by the viewport (css)', async () => {

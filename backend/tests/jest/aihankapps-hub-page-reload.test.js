@@ -29,6 +29,11 @@ class El {
     click() { return Promise.all((this.listeners.click || []).map(fn => fn({}))); }
     remove() {}
     focus() {}
+    findText(text) {
+        if (this.textContent === text) return this;
+        for (const kid of this.children) { const hit = kid.findText && kid.findText(text); if (hit) return hit; }
+        return null;
+    }
     find(cls) {
         if (this.className.split(' ').includes(cls)) return this;
         for (const kid of this.children) { const hit = kid.find && kid.find(cls); if (hit) return hit; }
@@ -199,7 +204,8 @@ describe('重新整理會弄丟東西的時候先等著，好了再重新整理'
 
     test('正在引用一則訊息', async () => {
         const { tab, page } = await stalePage();
-        await page.root.find('commander-chat-quote-btn').click();
+        await page.root.find('commander-chat-menubtn').click();
+        await page.root.findText('引用訊息').click();
         tab.server = 'v2';
         await page.tick(3);
         expect(tab.reloads).toBe(0);
@@ -320,7 +326,8 @@ describe('沒改版的時候，背景重畫也不可以弄丟照片', () => {
     test('正在引用：不重畫。只是對話框有字：照舊重畫（字會自己填回去）', async () => {
         const page = browserTab().load('v1');
         await page.openBoard();
-        await page.root.find('commander-chat-quote-btn').click();
+        await page.root.find('commander-chat-menubtn').click();
+        await page.root.findText('引用訊息').click();
         expect(mayRedraw(page)).toBe(false);
         await page.root.find('commander-chat-quote-cancel').click();
         page.input().value = '打到一半';
