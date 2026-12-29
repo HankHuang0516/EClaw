@@ -21,9 +21,9 @@ describe('hub view scroll restore (board #498)', () => {
 
     test('restores the entered view position after render instead of always scrolling to top', () => {
         const renderAt = handler.indexOf('render()');
-        const restoreAt = handler.indexOf('const y = viewScroll[viewKey()] || 0');
+        const restoreAt = handler.indexOf('const y = S.jump ? jumpY : viewScroll[viewKey()] || 0');
         expect(restoreAt).toBeGreaterThan(renderAt);
-        expect(handler).toContain('window.scrollTo(0, y)');
+        expect(handler).toContain('window.scrollTo(0, S.jump ? jumpY() : y)');
         expect(handler).not.toContain('window.scrollTo(0, 0)');
     });
 
