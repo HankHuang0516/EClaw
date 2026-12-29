@@ -989,6 +989,11 @@ th[data-tip]{cursor:help}
 .alert-dot[hidden]{display:none}
 /* 手機底部固定五入口（≤900px 才出現；桌面用左欄） */
 .bottom-nav{display:none}
+/* 看板卡 1359：五分區底部導覽取代舊的 #hub293-nav（手機導覽，對話／看板／警示／動態／搜尋），
+   兩條都固定在底部會疊住、新的五顆點不到。舊導覽的功能都已進五分區
+   （對話／看板在工作、警示在監控、動態是總覽、搜尋在頂列、收件匣在工作），故整個不顯示。
+   hub-ux293.css 在 ≤760px 把它設成 display:flex 且後載入，用 !important 蓋過。 */
+#hub293-nav{display:none !important}
 @media (max-width:900px){
   .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
   .bn-i{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 0 6px;color:var(--ink-2);font-size:11px;font-weight:500}
