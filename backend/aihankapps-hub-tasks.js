@@ -11,6 +11,7 @@ const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 const video = require('./hub-task-video');
 const regression = require('./aihankapps-hub-regression');
 const deputy = require('./aihankapps-hub-deputy');
+const flow = require('./aihankapps-hub-desk-flow');
 const { isSocial } = require('./aihankapps-hub-desk-social');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
 // claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
@@ -708,6 +709,7 @@ function present(task, now, holder = null) {
         submittedBy: task.submitted_by ?? null, submittedCoder: task.submitted_coder ?? null,
         routine: task.routine === true,
         blockedReason: task.blocked_reason ?? null,
+        fromHank: flow.isHankCard(task),
     };
 }
 function presentEvent(row) {
@@ -1016,7 +1018,8 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     if (actor === 'duet-ro') fail('TASK_TRANSITION');
     await prepare(pool);
     if (sendMessage === mailbox.sendMessage) await mailbox.prepare(pool);
-    return transaction(pool, async client => {
+    let before = null;
+    const moved = await transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         const action = deskAction(desk, actor, task, input.to), asDeputy = !!action && (deputy.isDeputy(desk, actor) || deputy.isCommunity(desk, actor));
@@ -1066,8 +1069,12 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             }
         }
         await deputy.finish(client, desk, step, { done: TERMINAL.includes(next.status), detail: checks });
+        before = task;
         return { ...present(updated, now(), holder), ...(offered ? { handling: { by: offered.to, until: offered.until, offered: true } } : {}) };
     }).catch(constraintError);
+    // After the commit: a reminder is only words in the answer, it cannot undo or delay the move.
+    const reminders = before && await flow.remind(pool, before, actor, { from: before.status, to: input.to, note: input.note, waitingOn: input.waitingOn });
+    return reminders ? { ...moved, reminders } : moved;
 }
 
 // #135/#143: a replacement or second PR opened after the card left coding could not be
@@ -1281,7 +1288,8 @@ async function setWaitingOn(pool, id, actor, body, now, holder = null) {
     const waitingOn = safeWaitingOn(body.waitingOn);
     const reason = safeText(body.reason, { required: true, field: 'reason', max: 1024 });
     await prepare(pool);
-    return transaction(pool, async client => {
+    let before = null;
+    const saved = await transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         if (!['commander', 'console', 'admin', holder, task.claimed_by, task.coder, task.blocked_by].filter(Boolean).includes(actor)) fail('TASK_FORBIDDEN');
@@ -1294,8 +1302,11 @@ async function setWaitingOn(pool, id, actor, body, now, holder = null) {
             (WAITING_ON[task.waiting_on] || task.blocked_by || '無') + '→' + (WAITING_ON[waitingOn] || task.blocked_by || '無') + ' 原因：' + reason) : task.updated_at;
         const updated = (await client.query(`UPDATE ${TASK_TABLE} t SET waiting_on = $2, updated_at = $3
             WHERE t.id = $1 RETURNING t.*, ${BLOCKED_REASON}`, [id, waitingOn, at])).rows[0];
+        if (changed) before = task;
         return present({ ...updated, last_event_at: at }, now(), holder);
     });
+    const reminders = before && waitingOn === 'mac' && await flow.remind(pool, before, actor, { from: 'blocked', to: 'blocked', note: reason, waitingOn });
+    return reminders ? { ...saved, reminders } : saved;
 }
 
 // 12/18 急件 938: the seat holder (or Mac console/admin) marks a long-running routine card so it stops

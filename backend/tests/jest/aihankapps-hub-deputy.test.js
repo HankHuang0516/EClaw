@@ -98,6 +98,34 @@ describe('停止條件', () => {
     });
 });
 
+describe('Hank 的卡：提醒和每天四個數字（純計算）', () => {
+    const flow = require('../../aihankapps-hub-desk-flow');
+    test('Hank 的卡：標題有他、或需求照抄他帶編號（日期）的原話；Dot 自修、引用他的通則不算', () => {
+        const hank = (title, requirements = '') => flow.isHankCard({ title, requirements });
+        expect([hank('Hank #636 巡檢自己找缺口'), hank('【Hank】警示頁直接播影片'), hank('每日回歸', 'Hank 2026-12-28 原話：「先由我們發現」'), hank('x', '【Hank 原話】\n1. 字')]).toEqual([true, true, true, true]);
+        expect([hank('Dot 自修：fix(x)', '【Hank 原話】'), hank('修照片', 'Hank 原話：「所有 BUG 都要先重現」'), hank('修字', '照 Hank 12/20 流程'), hank('HankHuang0516/EClaw 改版')]).toEqual([false, false, false, false]);
+    });
+    test('「做完長這樣」缺哪幾項；純修錯用重現截圖代替，只寫字不算', () => {
+        expect(flow.looksLikeMissing([], true)).toEqual(['「做完長這樣」留言']);
+        expect(flow.looksLikeMissing(['重現了，見 /tasks/5/attachments/77'], false)).toEqual([]);
+        expect(flow.looksLikeMissing(['重現了'], false)).toEqual(['「做完長這樣」留言']);
+        expect(flow.looksLikeMissing(['做完長這樣：正常的會看到 3 支；沒有資料寫「還沒有」'], true)).toEqual(['最容易弄錯的例子', 'Hank 原話逐句對到哪一項']);
+        expect(flow.looksLikeMissing(['做完長這樣：正常…沒資料…最容易弄錯…原話逐句…附件 123'], false)).toEqual([]);
+    });
+    test('四個數字：時間中位數、被退（自己補件、請驗的人補證據不算）、等 Mac 多久、Dot 張數', () => {
+        const H = 60 * M, card = (id, title, hours, steps) => ({ id, title, requirements: '', coder: 'muse-5', claimedBy: 'muse-5', createdAt: 0,
+            events: [...steps.map(([at, actor, from, to, note]) => ({ at: at * H, actor, from, to, note })), { at: hours * H, actor: 'muse-11', from: 'awaiting_acceptance', to: 'accepted', note: null }] });
+        const cards = [card(1, 'Hank #1 甲', 1, [[0.5, 'muse-6', 'verifying', 'coding', '沒資料時空白']]), card(2, 'Hank #2 乙', 2, [[0.5, 'muse-5', 'claimed', 'blocked', '等 Mac 改中樞'], [1.5, 'muse-11', 'blocked', 'claimed', null]]),
+            card(3, 'Hank #3 丙', 5, [[1, 'muse-5', 'verifying', 'coding', '補第二支'], [2, 'muse-5', 'claimed', 'blocked', '還要一個東西'], [2.5, 'muse-5', 'blocked', 'claimed', null]]),
+            card(4, 'Dot 自修：fix(a)', 1, [[0.5, 'muse-11', 'awaiting_acceptance', 'verifying', '補輸出原文']]), card(5, '別的卡', 9, [])];
+        expect(flow.numbers(cards)).toEqual({ hank: { count: 3, medianHours: 2, returned: [{ id: 1, times: 1, reasons: ['沒資料時空白'] }], waitedMac: { count: 1, medianMin: 60, totalMin: 60 } },
+            dot: { count: 1, fixes: 1, medianHours: 1, returned: [] } });
+        expect(flow.numbers([card(6, 'Dot 自修批次：chinesewords-web 1/2 10:00（6 件）', 1, []), cards[3]]).dot).toMatchObject({ count: 2, fixes: 7 });
+        expect(flow.numbers(cards, { 3: [2 * H] }).hank.waitedMac).toMatchObject({ count: 2, totalMin: 90 }); // 等誰寫在欄位、沒寫在留言
+        expect(flow.numbers([]).hank).toEqual({ count: 0, medianHours: null, returned: [], waitedMac: { count: 0, medianMin: null, totalMin: 0 } });
+    });
+});
+
 const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('副指揮（真的 PostgreSQL）', () => {
     const { Pool } = require('pg');
@@ -722,6 +750,54 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect(list[1].detail).toMatchObject({ reason: 'extra_fields', extraFields: ['card'] });
         expect(JSON.stringify(list.slice(0, 2))).not.toContain('長');
         expect((await get('muse-9', '/desk/refusals?from=' + from)).status).toBe(403);
+    });
+
+    test('Hank 的程式卡送審、程式卡轉等 Mac：狀態照轉，回答裡多一句提醒，每天的數字查得到', async () => {
+        const make = async (title, status = 'coding', kind = 'code') => {
+            const id = Number((await q(`INSERT INTO aihankapps_hub_tasks (title, requirements, acceptance, kind, status, claimed_by, coder, reviewer, created_by)
+                VALUES ($1, '改畫面', '能用', $3, $2, 'muse-5', 'muse-5', 'muse-6', 'commander') RETURNING id`, [title, status, kind]))[0].id);
+            await q("INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status) VALUES ($1, 'muse-5', 'open', $2)", [id, status]);
+            return id;
+        };
+        const move = async (actor, id, body) => { const r = await post(actor, '/tasks/' + id + '/transition', body); expect(r.status).toBe(200); return r.body.task; };
+        const submit = id => move('muse-5', id, { to: 'reviewing', prUrl: 'https://github.com/example/demo/pull/' + (9000 + id) });
+        const done = async id => q("UPDATE aihankapps_hub_tasks SET status = 'cancelled' WHERE id = $1", [id]); // one card in hand at a time
+        const bare = await make('Hank #700 改標題'), told = await submit(bare);
+        expect(told).toMatchObject({ status: 'reviewing', fromHank: true, reminders: [{ code: 'looks_like', missing: ['「做完長這樣」留言'] }] });
+        await done(bare);
+        const good = await make('Hank #701 改標題');
+        await post('muse-6', '/tasks/' + good + '/note', { note: '做完長這樣：我是驗的人，不算' });
+        await post('muse-5', '/tasks/' + good + '/note', { note: '做完長這樣：草圖 附件 123。正常：3 支。沒有資料：寫還沒有。最容易弄錯：同名。原話逐句對過' });
+        expect((await submit(good)).reminders).toBeUndefined();
+        await done(good);
+        const plain = await make('改標題');
+        expect(await submit(plain)).toMatchObject({ fromHank: false });
+        expect((await read('muse-5', plain)).body.task.reminders).toBeUndefined();
+        await done(plain);
+
+        const wait = async (title, note, status = 'claimed', kind = 'code') => { const id = await make(title, status, kind), t = await move('muse-5', id, { to: 'blocked', note, waitingOn: 'mac' }); await done(id); return [id, (t.reminders || []).map(r => r.code)]; };
+        const [asked1, codes] = await wait('改中樞警示頁', '接了，等處理');
+        expect(codes).toEqual(['mac_work']);
+        expect((await wait('改中樞登入頁', '等 Mac'))[1]).toEqual([]);
+        expect((await wait('補錄音', '等 Mac 錄音'))[1]).toEqual([]);
+        expect((await wait('查數字', '等 Mac', 'claimed', 'ops'))[1]).toEqual([]);
+        const flowNow = (await get(HOLDER, '/desk/daily')).body.flow;
+        expect(flowNow.reminded).toEqual({ looksLike: [bare], macWork: [asked1] });
+        expect(flowNow.baseline.hank).toMatchObject({ count: 14, medianHours: 1.6, returned: 4 });
+    });
+
+    test('提醒算不出來也不影響轉狀態', async () => {
+        const flow = require('../../aihankapps-hub-desk-flow'), lines = [];
+        const broken = { query: async () => { throw new Error('offline'); } };
+        expect(await flow.remind(broken, { id: 1, kind: 'code', title: 'Hank #1' }, 'muse-5', { from: 'coding', to: 'reviewing' }, { error: line => lines.push(line) })).toBeNull();
+        expect(lines).toHaveLength(1);
+    });
+
+    test('結案的 Hank 卡和 Dot 自修算進當天', async () => {
+        const before = (await get(HOLDER, '/desk/daily')).body.flow;
+        for (const title of ['Hank #702 趨勢圖', 'Dot 自修：fix(a)']) { const id = await finished({ title }); await read(HOLDER, id); expect((await accept(HOLDER, id)).status).toBe(200); }
+        const after = (await get(HOLDER, '/desk/daily')).body.flow;
+        expect([after.hank.count - before.hank.count, after.dot.count - before.dot.count]).toEqual([1, 1]);
     });
 
     test('舊版程式用同一個資料庫照常跑：新欄位可以空著', async () => {

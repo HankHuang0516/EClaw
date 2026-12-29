@@ -20,6 +20,7 @@
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const review = require('./aihankapps-hub-desk-review');
+const flow = require('./aihankapps-hub-desk-flow');
 const social = require('./aihankapps-hub-desk-social');
 const { look } = require('./aihankapps-hub-desk-checks');
 
@@ -852,7 +853,7 @@ async function daily(pool, day, base) {
     const helpers = !row ? [] : [...row.muses.map(who => ({ who, scope: 'deputy' })), ...(row.community ? [{ who: row.community, scope: 'community' }] : [])]
         .map(one => ({ ...one, ...review.helper(one.who, today) }));
     const judged = review.verdict(today, before);
-    return { day: today, baseline: before, helpers, shift, firstActAt: first, counted,
+    return { day: today, baseline: before, helpers, flow: await flow.daily(pool, day, day + DAY), shift, firstActAt: first, counted,
         ...(counted ? judged : { suggestStop: false, reasons: [], notJudged: [], summary: '副手沒動，這天不算' }) };
 }
 
