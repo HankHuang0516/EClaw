@@ -1,4 +1,4 @@
-/* global document, window, fetch, MutationObserver, setInterval */
+/* global document, window, fetch, MutationObserver, setInterval, setTimeout */
 // 看板卡 1344：Mac 工作排隊。只讀工作總站推來的快照（/ops/mac-queue）。
 // 總覽小卡「Mac 正在做什麼」三組各一行，點進 #mac 看正在做／排隊／最近做完；不加分頁列。
 // 超過 10 分鐘沒新資料寫「幾點之後沒有更新」，不顯示閒著；沒預計完成寫「還估不出來」。
