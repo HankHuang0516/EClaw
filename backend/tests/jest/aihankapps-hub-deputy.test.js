@@ -119,7 +119,8 @@ describe('Hank 的卡：提醒和每天四個數字（純計算）', () => {
             card(3, 'Hank #3 丙', 5, [[1, 'muse-5', 'verifying', 'coding', '補第二支'], [2, 'muse-5', 'claimed', 'blocked', '還要一個東西'], [2.5, 'muse-5', 'blocked', 'claimed', null]]),
             card(4, 'Dot 自修：fix(a)', 1, [[0.5, 'muse-11', 'awaiting_acceptance', 'verifying', '補輸出原文']]), card(5, '別的卡', 9, [])];
         expect(flow.numbers(cards)).toEqual({ hank: { count: 3, medianHours: 2, returned: [{ id: 1, times: 1, reasons: ['沒資料時空白'] }], waitedMac: { count: 1, medianMin: 60, totalMin: 60 } },
-            dot: { count: 1, medianHours: 1, returned: [] } });
+            dot: { count: 1, fixes: 1, medianHours: 1, returned: [] } });
+        expect(flow.numbers([card(6, 'Dot 自修批次：chinesewords-web 1/2 10:00（6 件）', 1, []), cards[3]]).dot).toMatchObject({ count: 2, fixes: 7 });
         expect(flow.numbers(cards, { 3: [2 * H] }).hank.waitedMac).toMatchObject({ count: 2, totalMin: 90 }); // 等誰寫在欄位、沒寫在留言
         expect(flow.numbers([]).hank).toEqual({ count: 0, medianHours: null, returned: [], waitedMac: { count: 0, medianMin: null, totalMin: 0 } });
     });

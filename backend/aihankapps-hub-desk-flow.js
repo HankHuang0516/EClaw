@@ -98,10 +98,11 @@ function numbers(cards, waits = {}) {
         returned: list.filter(c => c.returned.length).map(c => ({ id: c.id, times: c.returned.length, reasons: c.returned })) });
     const hank = read(cards.filter(isHankCard)), waited = hank.filter(c => c.waitedMs > 0);
     return { hank: { ...group(hank), waitedMac: { count: waited.length, medianMin: waited.length ? Math.round(median(waited.map(c => c.waitedMs)) / 60000) : null, totalMin: Math.round(waited.reduce((sum, c) => sum + c.waitedMs, 0) / 60000) } },
-        dot: group(read(cards.filter(isDotFix))) };
+        // One card may carry a whole batch (「Dot 自修批次…（6 件）」): count the fixes as well as the cards.
+        dot: { ...group(read(cards.filter(isDotFix))), fixes: cards.filter(isDotFix).reduce((sum, card) => sum + (Number((/^\s*Dot 自修批次.*（(\d+) 件/.exec(card.title) || [])[1]) || 1), 0) } };
 }
 // 2026-12-28～12-29 finished cards (75), counted by numbers() above, before any of this was in place.
-const BASELINE = { label: '12/28～12/29（兩天）', hank: { count: 14, medianHours: 1.6, returned: 4, waitedMac: { count: 6, medianMin: 60, totalMin: 357 } }, dot: { count: 53, medianHours: 0.8, returned: 0 } };
+const BASELINE = { label: '12/28～12/29（兩天）', hank: { count: 14, medianHours: 1.6, returned: 4, waitedMac: { count: 6, medianMin: 60, totalMin: 357 } }, dot: { count: 53, fixes: 53, medianHours: 0.8, returned: 0 } };
 async function daily(pool, from, to) {
     await prepare(pool);
     const span = [new Date(from), new Date(to)];
