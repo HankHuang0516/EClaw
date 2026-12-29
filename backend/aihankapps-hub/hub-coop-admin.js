@@ -11,7 +11,7 @@
   var APPEAL = { appeal_pending: '等處理' };
   var APPEAL_KIND = { self: '回饋自己的作品', mutual: '兩個人固定互相回饋' };
   var plain = function (map, v) { return map[v] || '其他狀態'; };
-  var state = { data: null, showNormal: false, showLeft: false, detail: null, rename: null, unhalt: null, reviewOpen: {}, generation: 0 };
+  var state = { data: null, showNormal: false, showLeft: false, group: null, detail: null, rename: null, unhalt: null, reviewOpen: {}, generation: 0 };
 
   function api(path, opts) {
     return fetch('/api/aihankapps/hub/coop-admin' + path, Object.assign({ credentials: 'same-origin' }, opts || {}))
@@ -41,6 +41,12 @@
     var sign = (e.type === 'reserve' || e.type === 'spend' || e.type === 'forfeit') ? '-' : (e.delta >= 0 ? '+' : '');
     return sign + e.delta + ' 點';
   }
+  // 臉書幾人、為什麼跟會員數不一樣（看板 #1337）；接力還沒寫過分項就只寫會員數
+  function groupHtml(members) {
+    var S = window.HubSocial, g = state.group && S && S.groupText ? S.groupText(state.group, members) : null;
+    if (!g) return '<div class="coop-group">會員 ' + members + ' 人</div>';
+    return '<div class="coop-group">臉書 ' + g.total + ' 人：' + esc(g.parts.join('・')) + '（臉書人數 ' + esc(S.when(g.at, Date.now())) + ' 看過）</div>';
+  }
   function summaryHtml(s, mine) { // mine＝下面有幾張要 Hank 處理的社員卡
     var late = s.pendingOver24h == null ? s.pendingFeedback : s.pendingOver24h;
     // 有事的才用紅字；停著時寫得出下一步，帳本對不起來就不寫「可以恢復」
@@ -48,11 +54,11 @@
     var book = s.halted ? '給點和核可停著，' + (s.unresolvedReversals ? '還有 ' + s.unresolvedReversals + ' 筆扣不下去' : s.reconcileDiff ? '對帳差 ' + s.reconcileDiff + ' 筆' : '可以恢復了')
       : s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆';
     var busy = mine || s.appeals || late || s.halted || !s.reconcileOk;
-    if (!busy && !s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok">今天沒有要你處理的</div>';
+    if (!busy && !s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok"><div>今天沒有要你處理的</div>' + groupHtml(s.members) + '</div>';
     return '<div class="coop-summary"><div class="coop-summary-title">' + (busy ? '今天要你處理' : '今天沒有要你處理的') + '</div>'
       + '<div>' + item(s.appeals, '申訴 ' + s.appeals + ' 件') + '・' + item(s.halted || !s.reconcileOk, book) + '</div>'
       + '<div>' + item(late, (s.pendingOver24h == null ? '待審回饋 ' : '超過一天還沒審 ') + late + ' 則') + '</div>'
-      + '<div>會員 ' + s.members + ' 人・排隊投稿 ' + s.queuedSubmissions + ' 篇</div></div>';
+      + groupHtml(s.members) + '<div>排隊投稿 ' + s.queuedSubmissions + ' 篇</div></div>';
   }
   // 停核時：卡在哪幾筆、怎麼解除。按鈕只有 Hank 和 Mac 看得到（真正的權限在後端）
   var CAN_UNHALT = { hank: 1, mac_readonly: 1 };
@@ -267,6 +273,12 @@
     // 看板 #1205：上面是所有社群平台的總表，下面是共好圈原本的管理總表（欄位、按鈕、API 都沒有變）
     state.social = window.HubSocial ? window.HubSocial.mount(viewEl) : null;
     if (state.social) { const box = document.createElement('div'); box.id = 'so-coop'; box.appendChild(el); viewEl.appendChild(box); } else viewEl.appendChild(el);
+    if (state.social && state.social.onGroup) state.social.onGroup(function (g) {
+      var next = g || null; if (JSON.stringify(next) === JSON.stringify(state.group)) return;
+      state.group = next;
+      // 只換人數那一行，不整頁重畫，正在打的字和展開的地方不會不見
+      var line = el.querySelector('.coop-group'); if (line && state.data && state.data.summary) line.outerHTML = groupHtml(state.data.summary.members);
+    });
     state.generation += 1; state.data = null; state.detail = null; state.rename = null; state.unhalt = null; state.showNormal = false; state.showLeft = false; render(el); load(el);
     return function () { if (state.social) state.social.dispose(); state.social = null; };
   }

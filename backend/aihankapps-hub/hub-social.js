@@ -278,6 +278,12 @@
     if (to) node.addEventListener('click', () => { window.HubSocial.goTo = to; });
     return node;
   }
+  // 臉書人數和點數帳本的會員數本來就不一樣，寫出差在哪（看板 #1337）。會員用帳本的數字；加不起來寫差幾位
+  function groupText(g, members) {
+    if (!g) return null;
+    const m = members === null || members === undefined ? g.points : members, diff = g.seenTotal - (m + g.fill + g.admin + g.own + g.unknown);
+    return { total: g.seenTotal, at: g.seenAt, bad: !!(diff || g.unknown), parts: ['會員 ' + m, '等補三題 ' + g.fill, '管理 ' + g.admin, g.own ? '我們自己的帳號 ' + g.own : '', g.unknown ? '還沒認出是誰 ' + g.unknown : '', diff ? '差 ' + Math.abs(diff) + ' 位還沒對上' : ''].filter(Boolean) };
+  }
   function paint(host, now, state) {
     const f = facts, sched = window.HubSchedules && window.HubSchedules.topicsNow ? window.HubSchedules.topicsNow(now) : null, coop = state.coop;
     if (!f) { host.replaceChildren(h('p', 'so-note', state.error ? '讀不到社群紀錄，會自動再讀。' : facts === null ? '中樞還沒有社群紀錄。' : '讀取中…')); return; }
@@ -300,7 +306,8 @@
     const soon = key => { const x = sched && sched.byGroup[key]; return x && x.nextAt ? '下一次 ' + when(x.nextAt, now) : null; };
     const fb = f.listing && f.listing.platforms.find(p => /^FB/.test(p.platform)), th = f.listing && f.listing.platforms.find(p => /^Threads/.test(p.platform)), w = f.welfare;
     const all = f.listing ? f.listing.platforms.reduce((s, p) => s + (p.last24h || 0), 0) : null;
-    const jump = tile('group', '共好圈', coop ? [String(coop.members), h('small', '', '/50 位')] : '－', coop ? (coop.busy ? '有事要處理' : '沒有事要處理') : state.denied ? '這個身分看不到帳本' : '讀取中', soon('coop'), null, coop && coop.busy ? 'bad' : '');
+    const g = groupText(f.group, coop ? coop.members : null);
+    const jump = tile('group', '共好圈', g ? [String(g.total), h('small', '', ' 人在臉書')] : coop ? [String(coop.members), h('small', '', ' 位會員')] : '－', (g ? g.parts.join('・') + '。' : '') + (coop ? (coop.busy ? '有事要處理' : '沒有事要處理') : state.denied ? '這個身分看不到帳本' : '讀取中'), [g ? when(g.at, now) + ' 看過' : '', soon('coop') || ''].filter(Boolean).join('・') || null, null, coop && coop.busy ? 'bad' : '');
     jump.addEventListener('click', () => state.toCoop());
     const work = h('section', 'so-card', h('h3', '', svg('sum'), h('span', '', '各項工作')), h('div', 'so-tiles', jump,
       tile('shop', '兩隻小豬福利社', w && w.members !== null ? [String(w.members), h('small', '', ' 位')] : '－', w ? '待審 ' + (w.pending ?? '－') + '・申請 ' + (w.join ?? '－') + '・新貼文 ' + (w.posts ?? '－') : '這兩天沒有紀錄', w ? when(w.at, now) + ' 看過' : null, '#tasks-77', w && (w.pending || w.join) ? 'bad' : ''),
@@ -321,6 +328,7 @@
     el.append(h('header', 'so-head', h('h2', '', '社群平台管理總表'), age), jump.node, host);
     const draw = () => {
       if (dead) return;
+      if (state.onGroup) state.onGroup(facts ? facts.group : null);
       const focus = document.activeElement && host.contains(document.activeElement);
       if (!focus) paint(host, Date.now(), state);
       const last = facts && facts.relay.batons[facts.relay.batons.length - 1];
@@ -330,7 +338,7 @@
     draw(); read();
     // 開著的時候每分鐘問一次有沒有變；沒變伺服器回 304，只重算「幾分鐘前」
     timer = window.setInterval(() => { if (!document.hidden) read(); }, MIN);
-    return { setCoop(coop, denied) { state.coop = coop; state.denied = !!denied; draw(); }, dispose() { dead = true; window.clearInterval(timer); jump.dispose(); } };
+    return { onGroup(fn) { state.onGroup = fn; }, setCoop(coop, denied) { state.coop = coop; state.denied = !!denied; draw(); }, dispose() { dead = true; window.clearInterval(timer); jump.dispose(); } };
   }
-  window.HubSocial = { mount, jumpBar, relayNode, relayNow, slotsOf, load, waitingAll, svg, badge, h, hm, when, span, keyOf, facts: () => facts, goTo: null };
+  window.HubSocial = { mount, jumpBar, relayNode, relayNow, slotsOf, load, waitingAll, svg, badge, h, hm, when, span, keyOf, facts: () => facts, groupText, goTo: null };
 })();

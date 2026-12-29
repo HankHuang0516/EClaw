@@ -123,10 +123,22 @@ function welfare(line, event) {
     return { at: event.at, by: event.actor, posts: pick(/新貼文\s*(\d+)/), comments: pick(/新留言\s*(\d+)/), pending: pick(/待審貼文\s*(\d+)/), join: pick(/加入申請\s*(\d+)/), members: pick(/成員\s*(\d+)/) };
 }
 
+// 共好圈人數分項（看板 #1337，Hank 2026-12-29：臉書人數和總表會員數不一樣，看不出為什麼）
+//   【社團人數】總 N｜有點數 N｜等補三題 N｜管理 N｜我們自己的帳號 N｜不明 N。總站的缺口掃描（gap-scan.mjs groupLine）讀同一行，改格式兩邊一起改
+function groupLine(line, event) {
+    if (!/^【社團人數】|^臉書總(?:人數)?\s*\d+\s*[｜|]/.test(line) || !/^muse-\d+$/.test(event.actor)) return null;
+    const fields = line.replace(/^【社團人數】/, '').split(/[｜|]/);
+    const pick = re => { for (const f of fields) { const m = re.exec(f); if (m) return +m[1]; } return null; };
+    const out = { total: pick(/^\s*(?:臉書)?總(?:人數|共)?\D{0,3}(\d+)/), points: pick(/有點數\D{0,3}(\d+)/), fill: pick(/(?:等補|待補|未補)\D{0,4}(\d+)/),
+        admin: pick(/管理\D{0,8}(\d+)/), own: pick(/我們自己\D{0,5}(\d+)/) || 0, unknown: pick(/(?:不明|其他)\D{0,3}(\d+)/) || 0 };
+    if ([out.total, out.points, out.fill, out.admin].some(x => x === null)) return null;
+    return { ...out, seenTotal: out.total, seenAt: event.at, at: event.at };
+}
+
 // events：舊到新，{ id, card, actor, note, at }
 function read(events, now) {
     const today = dayStart(now), relay = new Map(), people = new Map(), done = {}, caps = {}, posts = {};
-    let heart = null, lastId = 0;
+    let heart = null, lastId = 0, group = null;
     const cleared = { join: 0, post: 0 };
     for (const event of events) {
         lastId = Math.max(lastId, event.id);
@@ -134,9 +146,13 @@ function read(events, now) {
         if (/^改卡面/.test(note)) continue; // 改卡面會附上作廢的舊文字和格式範例，不是紀錄
         for (const raw of note.split('\n')) {
             const line = raw.trim();
+            const split = event.card === CARDS.relay || event.card === CARDS.coop ? groupLine(line, event) : null;
+            if (split) { group = split; continue; }
             if (line[0] !== '【' || line.length < 6) { if (event.card === CARDS.outreach) counts(line, event, event.at >= today ? done : caps); continue; }
             const baton = event.card === CARDS.relay ? relayLine(line, event) : null;
             if (baton) {
+                const total = /｜\s*社團人數\s*(\d+)/.exec(line);
+                if (total && group) group = { ...group, seenTotal: +total[1], seenAt: event.at };
                 if (baton.slot >= today) relay.set(baton.slot, baton);
                 for (const kind of ['join', 'post']) { const s = baton.seen[kind === 'join' ? 'join' : 'pending']; if (s && s.n === 0) cleared[kind] = event.at; }
                 continue;
@@ -199,7 +215,7 @@ function read(events, now) {
         .map(p => ({ kind: p.kind, who: p.who, platform: p.platform, since: p.since, working: p.working, next: p.next, card: p.card, by: p.by, seenAt: p.seenAt,
             talk: p.talk || [], why: whyOf(p), overdue: overdueOf({ ...p, talk: p.talk || [] }, now), ...(p.needsHank ? { needsHank: true } : {}) }));
     const work = kind => Object.fromEntries(PLATFORMS.filter(p => done[kind + ':' + p] || caps[kind + ':' + p]).map(p => [p, done[kind + ':' + p] || { n: null, cap: caps[kind + ':' + p].cap }]));
-    return { day: today, lastId, relay: { ...RELAY, batons }, waiting, overdueNotices: overdueNotices(waiting, now), today: { patrol: work('patrol'), dm: work('dm'), posts, replied }, welfare: heart };
+    return { day: today, lastId, relay: { ...RELAY, batons }, waiting, overdueNotices: overdueNotices(waiting, now), today: { patrol: work('patrol'), dm: work('dm'), posts, replied }, welfare: heart, group };
 }
 
 // Hank #576（#1231）：等我們回覆超過 1 小時通知值班介入、超過 2 小時值班發警示通知 Mac。
@@ -243,4 +259,4 @@ async function load(pool, now, listing = async () => null) {
     return { body, tag: '"' + crypto.createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"' };
 }
 
-module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, waitingLine, clockOf, overdueOf, overdueNotices };
+module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices };
