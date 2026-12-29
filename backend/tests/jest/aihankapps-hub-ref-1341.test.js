@@ -188,4 +188,85 @@ describe('看板 #1341 編號分辨', () => {
         expect(tasks).toContain('openerScroll.scroller.scrollTop=openerScroll.top');
         expect(tasks).toContain('opener.focus({preventScroll:true})');
     });
+
+    // Mac 2026-12-29 退回：連結後面跟著來源字和兩顆複製，一句話被切成好幾行。
+    test('看板卡 1338 後面接點、分、日等字也能點；張件句%小數仍不算', () => {
+        const { taskRefs } = commanderRefs();
+        const cases = [
+            ['看板卡 1338 點不開', [1338]], ['看板卡 1338 分兩支', [1338]], ['看板卡 1338 日報', [1338]],
+            ['看板卡1338日報', [1338]], ['看板 #1338 點不開', [1338]], ['看板卡 1338、1344 分兩支', [1338, 1344]],
+            ['看板卡 1338 張', []], ['看板卡 1338 件', []], ['看板卡 1338句', []], ['看板卡 1338%', []], ['看板卡 1338.5', []],
+            ['看板 1338 點', []], ['看板 1338 日', []], ['看板 1338、1344 分', [1338]], ['看板卡 12:30', []], ['看板卡 24 日', []],
+            ['看板卡 1338、2026 年', [1338]],
+        ];
+        for (const [text, ids] of cases) {
+            expect([text, taskRefs(text).map(r => r.id)]).toEqual([text, ids]);
+            expect([text, tokenize(text).filter(t => t.type === 'link').map(t => t.href)])
+                .toEqual([text, ids.map(id => '#tasks-' + id)]);
+        }
+    });
+
+    // 兩支真的一起跑：任務卡留言裡的連結，各留幾顆複製鈕、有沒有來源字。
+    function renderNote(order) {
+        class Node2 extends El {
+            get parentNode() { return this.parentElement; }
+            get nodeValue() { return this.own; }
+            get nextSibling() { const c = this.parentElement.children; return c[c.indexOf(this) + 1] || null; }
+            getAttribute(k) { return this.attrs[k] ?? this[k] ?? null; }
+            hasAttribute(k) { return k in this.attrs; }
+            closest() { return null; }
+            get textContent() { return super.textContent; }
+            set textContent(v) { super.textContent = v; }
+            appendChild(x) { return this.insertBefore(x, null); }
+            insertBefore(x, ref) {
+                const items = x.tagName === '#FRAG' ? [...x.children] : [x];
+                items.forEach(i => { i.remove(); i.parentElement = this; });
+                const at = ref ? this.children.indexOf(ref) : this.children.length;
+                this.children.splice(at, 0, ...items); return x;
+            }
+            after(x) { this.parentElement.insertBefore(x, this.nextSibling); }
+            replaceChild(x, old) { this.insertBefore(x, old); old.remove(); }
+            querySelectorAll(sel) {
+                return sel.includes('a[href]') ? this.all().filter(e => e.tagName === 'A'
+                    && !(sel.includes(':not([data-hub293])') && e.dataset.hub293)) : [];
+            }
+        }
+        const body = new Node2('body');
+        const document = { body, documentElement: body, readyState: 'loading', addEventListener() {},
+            createElement: t => new Node2(t), createTextNode: t => new Node2('#text', t), createDocumentFragment: () => new Node2('#frag'),
+            getElementById: () => null, querySelectorAll: s => body.querySelectorAll(s), querySelector: () => null,
+            createTreeWalker: root => { const list = root.all().filter(e => e.tagName === '#TEXT' && !['A', 'BUTTON'].includes(e.parentElement.tagName));
+                let i = -1; return { currentNode: null, nextNode() { this.currentNode = list[++i]; return !!this.currentNode; } }; } };
+        const store = { getItem: () => null, setItem() {}, removeItem() {} };
+        const ready = [];
+        document.addEventListener = (type, fn) => { if (type === 'DOMContentLoaded') ready.push(fn); };
+        const sandbox = { document, URL, navigator: {}, location: { href: 'https://hub.test/AiHankApps/hub/' }, localStorage: store, sessionStorage: store,
+            setTimeout() {}, clearTimeout() {}, MutationObserver: class { observe() {} }, addEventListener() {}, fetch: async () => ({}) };
+        sandbox.window = sandbox;
+        vm.createContext(sandbox);
+        for (const f of ['hub-linkify.js', 'hub-linkify-all.js', 'hub-ux293.js']) vm.runInContext(read(f), sandbox);
+        const p = new Node2('p'); body.appendChild(p);
+        sandbox.HubLinkify.linkify(p, '見看板卡 1338、1344 分兩支，看板 1306 也是；舊寫法看板 #1277；網址 https://example.com/a 照舊');
+        const all = () => ready[0](), ux = () => sandbox.Hub293.enhanceLinks(document);
+        if (order === 'all先') { all(); ux(); } else { ux(); all(); ux(); }
+        const after = {};
+        let current = null;
+        for (const e of p.children) {
+            if (e.tagName === 'A') { current = e.textContent; after[current] = { copy: 0, meta: 0 }; }
+            else if (e.tagName === 'BUTTON') after[current].copy++;
+            else if (e.classList.contains('hub293-linkmeta')) after[current].meta++;
+        }
+        return after;
+    }
+    test.each(['all先', 'ux先'])('任務卡留言：看板卡 N 只有連結；看板 #N 與網址只有一顆複製（%s）', order => {
+        const seen = renderNote(order);
+        for (const plain of ['看板卡 1338', '1344', '看板 1306']) expect([plain, seen[plain]]).toEqual([plain, { copy: 0, meta: 0 }]);
+        for (const kept of ['看板 #1277', 'https://example.com/a']) expect([kept, seen[kept]]).toEqual([kept, { copy: 1, meta: 1 }]);
+    });
+    test('看板卡 N 一律看得出能點；回歸報告只認文字、不多出複製鈕', () => {
+        expect(read('hub.css')).toMatch(/\.hub-board-plain\{[^}]*white-space:nowrap[^}]*text-decoration:underline/);
+        const all = read('hub-linkify-all.js');
+        expect(all).toContain('if (gap) scan(gap, true);');
+        expect(all).toContain('if (!textOnly) addNativeCopy(root);');
+    });
 });

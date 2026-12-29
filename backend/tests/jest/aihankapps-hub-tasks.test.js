@@ -409,6 +409,19 @@ describe('task board transition graph', () => {
     ])('%s → %s requires its evidence', (from, to, actor, missing) => {
         expect(() => tasks.decideTransition({ ...task, status: from }, actor, { ...input(to), ...Object.fromEntries(missing.split(',').map(k => [k, null])) })).toThrow('TASK_TRANSITION');
     });
+    test.each(['claimed', 'coding'])('待接的卡轉 %s：409 說清楚用 claim 接、誰能接（看板卡 1348）', to => {
+        const refused = (card, actor) => {
+            try { tasks.decideTransition({ ...task, id: 1348, status: 'open', claimed_by: null, ...card }, actor, input(to)); } catch (error) { return error; }
+        };
+        const free = refused({ coder: null }, OWN);
+        expect(free.message).toBe('TASK_TRANSITION');
+        expect(free.detail.hint).toBe('待接的卡用 POST /tasks/1348/claim 接，不是轉狀態');
+        const named = refused({ coder: OTHER }, OWN);
+        expect(named.detail.hint).toBe('待接的卡用 POST /tasks/1348/claim 接，不是轉狀態；只有 ' + OTHER + ' 能接');
+        expect(named.detail.whoCanTransition).toBe(OTHER);
+        // claim 本來就不替 dot 擋人，不能寫成「只有 dot 能接」
+        expect(refused({ coder: 'dot' }, OWN).detail.hint).not.toContain('只有');
+    });
     test.each(['ops', 'verify', 'other'])('%s tasks cannot enter coding', kind => {
         expect(() => tasks.decideTransition({ ...task, kind, status: 'claimed' }, OWN, input('coding'))).toThrow('TASK_TRANSITION');
     });
