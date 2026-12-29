@@ -84,17 +84,17 @@
     const place = () => {
       const hash = window.location.hash || '#overview';
       if (hash === '#mac') {
-        if (card.parentNode) card.remove();
+        if (card.parentNode || card.parentElement) card.remove();
         view.hidden = true; page.hidden = false; load(paint);
         if (macScroll && window.scrollTo) window.scrollTo(0, macScroll);
       } else {
         if (!page.hidden) macScroll = window.scrollY || 0;
         page.hidden = true; view.hidden = false;
-        if (hash === '#overview' || hash === '' || hash === '#') { if (card.parentNode !== view) view.prepend(card); load(paint); }
-        else if (card.parentNode) card.remove();
+        if (hash === '#overview' || hash === '' || hash === '#') { if ((card.parentNode || card.parentElement) !== view) view.prepend(card); load(paint); }
+        else if (card.parentNode || card.parentElement) card.remove();
       }
     };
-    new MutationObserver(() => { const hash = window.location.hash || '#overview'; if ((hash === '#overview' || hash === '' || hash === '#') && card.parentNode !== view) view.prepend(card); }).observe(view, { childList: true });
+    new MutationObserver(() => { const hash = window.location.hash || '#overview'; if ((hash === '#overview' || hash === '' || hash === '#') && (card.parentNode || card.parentElement) !== view) view.prepend(card); }).observe(view, { childList: true });
     window.addEventListener('hashchange', place);
     if (document.addEventListener) document.addEventListener('visibilitychange', () => { if (!document.hidden) load(paint); });
     (window.setInterval || setInterval)(() => { if (!document.hidden) load(paint); }, 60 * 1000);

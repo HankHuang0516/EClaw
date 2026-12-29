@@ -57,7 +57,7 @@ describe('看板卡 1344 page', () => {
         expect(card.textContent).toContain('Mac 正在做什麼');
         expect(card.textContent).toContain('錄音：正在做「錄一段旁白」（3／10 張），後面還排 30 件');
         expect(card.textContent).toContain('模擬器：停了'); expect(card.textContent).toContain('其他程式：讀不到');
-        const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentNode.querySelector('.mac-page');
+        const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentElement.querySelector('.mac-page');
         expect(page.textContent).toContain('排隊 30 件'); expect(page.textContent).toContain('還估不出來');
         expect(page.textContent).toContain('看板卡 1344');
         // 過期：超過 10 分鐘不顯示閒著
