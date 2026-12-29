@@ -616,7 +616,7 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
                     ? { hint: '這張卡已經是卡住。只改在等誰：PATCH /tasks/' + task.id + ' 帶 { waitingOn: "mac"／"hank"／null, reason }；補說明用留言' }
                 : from === 'blocked' && to === 'awaiting_acceptance'
                     ? { hint: task.claimed_by && worker && task.waiting_on === 'mac'   // 12/27 #1162: the checker could have done it
-                        ? '這張在等 Mac。Mac 做完了，你可以自己先轉回 ' + task.blocked_from + '，再由驗的人轉等驗收，不用等值班'
+                        ? '卡住直接轉等驗收只限值班席位現任、總指揮和 console。這張在等 Mac：Mac 做完了，你可以自己先轉回 ' + task.blocked_from + '，再由驗的人轉等驗收，不用等值班'
                         : task.claimed_by
                         ? '卡住直接轉等驗收只限值班席位現任、總指揮和 console，並附 evidence 或 mergeSha；其他人留言附證據，請值班轉'
                         : '這張卡還沒有人接，不能直接等驗收：先回到待接，有人接手後再交件' }
