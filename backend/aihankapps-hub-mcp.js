@@ -358,11 +358,12 @@ function mount(api, { getPool, secret, now = () => Date.now() } = {}) {
                 error=$2 WHERE id=$1`, [claimed.id, claimedTool ? '工具已被禁用，不執行' : '工具已下架']);
             return res.json({ success: true, job: null, reason: claimedTool ? '工具已被禁用' : '工具已下架' });
         }
-        res.json({ success: true, job: claimed ? { id: claimed.id, tool: claimed.tool, args: claimed.args } : null });
+        res.json({ success: true, job: claimed ? { id: claimed.id, tool: claimed.tool, args: claimed.args, owner: claimed.owner } : null });
     }));
     api.post('/mcp/jobs/:id/heartbeat', macOnly, guard(async (req, res) => {
         const pool = getPool(); await prepare(pool);
         await pgStore(pool).macSeen(now());
+        await pgStore(pool).expireClaims(now());   // an overdue job is failed, a late heartbeat must not revive it
         const rows = (await pool.query(
             `UPDATE aihankapps_hub_mcp_jobs SET claim_deadline=$2 WHERE id=$1 AND state='running' RETURNING id`,
             [req.params.id, new Date(now() + CLAIM_TTL_MS)])).rows;

@@ -122,6 +122,7 @@ test('2/3/5 claim 不重複、complete 只准 running、逾時標失敗不重做
     const jobId = JSON.parse(text(await call('muse-34', 'mac_status', {}, 'k1'))).jobId;
     const claimed = await mac('/mcp/jobs/claim').send({});
     expect(claimed.body.job.id).toBe(jobId);
+    expect(claimed.body.job.owner).toBe('muse-34');               // identity from the passcode, not from args
     expect((await mac('/mcp/jobs/claim').send({})).body.job).toBeNull();
     expect((await mac('/mcp/jobs/nope/complete').send({ result: 'x' })).status).toBe(404);
     pool.db.jobs.get(jobId).claim_deadline = new Date(Date.now() - 1000);
@@ -217,7 +218,7 @@ test('Mac 補充：心跳延長、逾時後結果記下、結果只回文字、m
     expect(pool.db.jobs.get(jobId).claim_deadline >= before).toBe(true);
     expect((await mac('/mcp/jobs/' + jobId + '/complete').send({ result: { img: 'x' } })).status).toBe(400);
     pool.db.jobs.get(jobId).claim_deadline = new Date(Date.now() - 1000);
-    await mac('/mcp/jobs/claim').send({});
+    expect((await mac('/mcp/jobs/' + jobId + '/heartbeat').send({})).status).toBe(409);   // overdue: not extended
     expect(pool.db.jobs.get(jobId).state).toBe('failed');
     expect((await mac('/mcp/jobs/' + jobId + '/complete').send({ result: '做完了，附件 123' })).status).toBe(409);
     expect(pool.db.jobs.get(jobId).state).toBe('failed');
