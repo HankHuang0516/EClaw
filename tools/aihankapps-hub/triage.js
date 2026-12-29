@@ -99,8 +99,10 @@ function brief(alert, reason) {
         app: alert.app || (alert.apps || [])[0] || null, since: alert.sinceTaipei || null, rule: alert.rule, condition: alert.condition, source: alert.source,
         basis: alert.basis, triage: alert.triage || null,
         // null = Hank has not pressed 確認; otherwise when he did, and the countermeasure he wrote with it (plan), if any
-        ack: alert.ack ? { at: alert.ack.atTaipei || null, plan: alert.ack.plan || null } : null };
+        ack: alert.ack ? { at: alert.ack.atTaipei || null, plan: alert.ack.plan || null, ...answered(alert.ack) } : null };
 }
+// He may answer with one letter: the question he saw and what the letter means travel with it (2026-12-29).
+function answered(ack) { return ack.plan ? { ask: ack.ask || null, choice: ack.choice || null } : {}; }
 function pending(answer, now = Date.now()) {
     const list = [];
     for (const a of answer.alerts) { const reason = due(a, now); if (reason) list.push(brief(a, reason)); }
@@ -109,7 +111,7 @@ function pending(answer, now = Date.now()) {
         if (/^human-timehut-qa-review-/.test(k.id || '')) continue;
         if (!k.plan || k.active || k.answered || !(now - (k.planAt || 0) < PLAN_DAYS * 24 * HOUR)) continue;
         list.push({ id: k.id, reason: 'plan', cleared: true, type: String(k.id).split(/[.@]/)[0], title: k.title || null, detail: '這則警示已經解除，但 Hank 留了對策。',
-            triage: k.triage || null, ack: { at: k.atTaipei || null, plan: k.plan } });
+            triage: k.triage || null, ack: { at: k.atTaipei || null, plan: k.plan, ...answered(k) } });
     }
     list.sort((a, b) => (b.reason === 'plan') - (a.reason === 'plan'));   // his instructions first
     return { computedAt: answer.computedAtTaipei, total: answer.alerts.length, pending: list.length, alerts: list };
@@ -193,7 +195,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
     // recheck time instead of waking a model to say the same thing (評估 4.4 第 2 點).
     if (reason === 'recheck-human' && type === 'human') return null;   // confirm it is really still there: the model
     if (reason === 'recheck-human' && alert.triage && alert.triage.ask && alert.triage.note) {
-        return human(String(alert.title || '').replace(/^需要你處理：/, '') || '需要你處理', alert.triage.ask, alert.triage.note);
+        return human(String(alert.title || '').replace(/^(?:(?:需要你處理|正在處理中|Mac 處理中)\s*[：:｜|]\s*)+/, '') || '需要你處理', alert.triage.ask, alert.triage.note);
     }
     if (type.startsWith('feedback-')) {
         if (!cards) return null;

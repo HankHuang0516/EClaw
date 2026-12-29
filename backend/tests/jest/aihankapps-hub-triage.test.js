@@ -77,7 +77,7 @@ describe('alert schedule tool: what Hank confirmed, and his countermeasures', ()
         try {
             const result = await triage.main(['pending'], { run });
             expect(result.alerts.map(a => [a.id, a.reason])).toEqual([['rating-alpha', 'plan'], ['gone@20261112', 'plan'], ['worker-bad-x', 'new']]);
-            expect(result.alerts[0].ack).toEqual({ at: '2026-11-13 08:00 (Asia/Taipei)', plan: '這個評分先不管' });
+            expect(result.alerts[0].ack).toEqual({ at: '2026-11-13 08:00 (Asia/Taipei)', plan: '這個評分先不管', ask: null, choice: null });
             expect(result.alerts[1]).toMatchObject({ cleared: true, type: 'gone', title: '已解除的警示', ack: { at: '2026-11-12 20:00 (Asia/Taipei)', plan: '下次直接重啟' } });
             expect(result.alerts[2].ack).toBeNull();
             expect((await triage.main(['acks'], { run })).acks).toHaveLength(5);

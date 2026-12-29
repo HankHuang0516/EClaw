@@ -60,7 +60,7 @@ describe('alert notes: what the schedule may write', () => {
         const pool = recordingPool({ 'RETURNING ref, state, updated_at': [{ ref: ok.ref, state: 'auto', updated_at: new Date(NOW) }] });
         expect(await inbox.setNote(pool, ok, { appIds: APPS })).toEqual({ ref: ok.ref, state: 'auto', updatedAt: NOW });
         await inbox.setNote(pool, { ...ok, state: 'done', note: '已恢復' }, { appIds: APPS });
-        const creates = pool.direct.filter(q => /^CREATE/.test(q.sql.trim()));
+        const creates = pool.direct.filter(q => /^(CREATE|ALTER)/.test(q.sql.trim()));
         expect(creates).toHaveLength(inbox.SCHEMA.length);           // prepared once per pool
         const upserts = pool.direct.filter(q => q.sql.includes('INSERT INTO aihankapps_hub_notes'));
         expect(upserts).toHaveLength(2);
@@ -205,9 +205,9 @@ describe('confirmations and countermeasures (確認，我知道了／確認，�
     });
     test('confirming upserts one row per notification ID; taking it back deletes it; both only touch the hub\'s own table', async () => {
         const pool = recordingPool({ 'RETURNING acked_at, plan_at': [{ acked_at: new Date(NOW - 5000), plan_at: new Date(NOW) }] });
-        expect(await inbox.setAck(pool, { ref: 'r@1', title: 'T', plan: '先觀察' })).toEqual({ ref: 'r@1', title: 'T', plan: '先觀察', at: NOW - 5000, planAt: NOW });
+        expect(await inbox.setAck(pool, { ref: 'r@1', title: 'T', plan: '先觀察' })).toEqual({ ref: 'r@1', title: 'T', plan: '先觀察', at: NOW - 5000, planAt: NOW, closed: null });
         const insert = pool.direct.find(q => q.sql.includes('INSERT INTO aihankapps_hub_acks'));
-        expect(insert.values).toEqual(['r@1', 'T', '先觀察']);
+        expect(insert.values).toEqual(['r@1', 'T', '先觀察', null]);
         expect(insert.sql).toMatch(/ON CONFLICT \(ref\) DO UPDATE/);
         // the countermeasure's time moves only when its words change: that is what tells the schedule there is something new to answer
         expect(insert.sql).toMatch(/EXCLUDED\.plan IS DISTINCT FROM aihankapps_hub_acks\.plan THEN NOW\(\) ELSE aihankapps_hub_acks\.plan_at/);
@@ -222,7 +222,7 @@ describe('confirmations and countermeasures (確認，我知道了／確認，�
             'FROM aihankapps_hub_acks': [{ ref: 'r@1', title: 'T', plan: '先觀察', acked_at: new Date(NOW - 1000), plan_at: new Date(NOW - 500) }, { ref: 'r@2', title: null, plan: null, acked_at: new Date(NOW - 2000), plan_at: null }] });
         const client = await pool.connect();
         const read = await inbox.readInbox((sql, values) => client.query(sql, values), { now: NOW, appIds: APPS });
-        expect(read.acks).toEqual([{ ref: 'r@1', title: 'T', plan: '先觀察', at: NOW - 1000, planAt: NOW - 500 }, { ref: 'r@2', title: null, plan: null, at: NOW - 2000, planAt: null }]);
+        expect(read.acks).toEqual([{ ref: 'r@1', title: 'T', plan: '先觀察', at: NOW - 1000, planAt: NOW - 500, ask: null, choice: null }, { ref: 'r@2', title: null, plan: null, at: NOW - 2000, planAt: null }]);
         expect(pool.tx.find(q => q.sql.includes('FROM aihankapps_hub_acks')).values).toEqual([new Date(NOW - inbox.ACK_DAYS * 86400000)]);
     });
 });
