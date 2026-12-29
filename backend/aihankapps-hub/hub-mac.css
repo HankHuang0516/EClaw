@@ -1,0 +1,14 @@
+/* 看板卡 1344 Mac 工作排隊：安靜清楚，按鈕至少 56 高 */
+.mac-card,.mac-page{background:var(--card,#fff);border:1px solid var(--line,#e3e6ea);border-radius:14px;padding:16px 18px;margin:0 0 16px}
+.mac-title{margin:0 0 6px;font-size:20px}
+.mac-note{margin:6px 0;color:var(--muted,#5b6572);font-size:13px}
+.mac-stale{margin:6px 0;color:#b7791f;font-weight:700}
+.mac-line{margin:8px 0;font-size:16px}
+.mac-go{display:inline-flex;align-items:center;min-height:56px;padding:0 14px;font-weight:700}
+.mac-group{margin-top:18px}
+.mac-group h3{margin:0 0 4px;font-size:18px}
+.mac-group h4{margin:14px 0 6px;color:var(--muted,#5b6572)}
+.mac-row{border-left:6px solid #2e86c1;background:var(--soft,#f8f9fb);border-radius:10px;padding:10px 12px;margin-top:8px;min-height:44px}
+.mac-card-link{margin-left:10px;min-height:56px;display:inline-flex;align-items:center}
+.mac-meta{margin-top:4px;color:var(--muted,#5b6572);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+@media (max-width:480px){.mac-card,.mac-page{padding:14px}.mac-line{font-size:15px}}
