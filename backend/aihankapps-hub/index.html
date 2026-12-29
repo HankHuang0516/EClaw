@@ -64,21 +64,35 @@
     <symbol id="i-screen-plus" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="8.6" rx="1.2"/><path d="M8 5.2v3.8M6.1 7.1h3.8M5.5 13.8h5M8 11.4v2.4"/></symbol>
     <symbol id="i-back" viewBox="0 0 16 16"><path d="M9.5 3.5 5 8l4.5 4.5"/></symbol>
     <symbol id="i-next" viewBox="0 0 16 16"><path d="M6.5 3.5 11 8l-4.5 4.5"/></symbol>
+    <!-- 看板卡 1359：五分區導覽用的新圖示（16 格線、描邊，與既有圖示同風格） -->
+    <symbol id="i-mail" viewBox="0 0 16 16"><rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 4.5 8 9l5.5-4.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="8" rx="1.5"/><path d="M5.5 10.5v3l3-3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1.5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 2.5l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4L2.2 6.7l4-.6z"/></symbol>
+    <symbol id="i-report" viewBox="0 0 16 16"><path d="M4 2.5h5.5L13 6v7.5H4z"/><path d="M9.5 2.5V6H13M6.5 9.5h3M6.5 11.5h3"/></symbol>
+    <symbol id="i-mac" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1"/><path d="M6 13.5h4M8 11v2.5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 16 16"><path d="M10 3.5H3.5v9H10M6.5 8h7M11 5.5 13.5 8 11 10.5"/></symbol>
+    <symbol id="i-work" viewBox="0 0 16 16"><rect x="2.5" y="5" width="11" height="8" rx="1.5"/><path d="M6 5V3.5h4V5M2.5 8.5h11"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M12.4 3.6l-1.3 1.3M4.9 11.1l-1.3 1.3"/></symbol>
   </defs>
 </svg>
 
 <header class="top">
   <a class="brand" href="#overview" aria-label="AiHankApps 管理中樞，回到總覽"><span class="brand-mark">H</span><span class="brand-name">AiHankApps</span><span class="brand-sub">管理中樞</span></a>
+  <!-- 看板卡 1359：電池移到搜尋前面（品牌、電池、搜尋、警示同列） -->
+  <button type="button" class="quota" id="quota" data-act="pop-quota" data-pop aria-haspopup="dialog" hidden>
+    <svg class="q-ico" viewBox="0 0 28 14" aria-hidden="true"><rect class="q-b" x=".75" y=".75" width="22.5" height="12.5" rx="3.2"/><rect class="q-n" x="24.6" y="4.2" width="2.4" height="5.6" rx="1.1"/><rect class="q-f" id="quota-fill" x="2.5" y="2.5" width="19" height="9" rx="1.6"/></svg><span id="quota-text"></span>
+  </button>
   <button type="button" class="search-btn" id="open-palette" data-act="palette" aria-label="搜尋 APP、指標、功能">
     <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><span>搜尋 APP、指標、功能</span><kbd id="kbd-hint">⌘K</kbd>
   </button>
   <div class="top-r">
-    <button type="button" class="quota" id="quota" data-act="pop-quota" data-pop aria-haspopup="dialog" hidden>
-      <svg class="q-ico" viewBox="0 0 28 14" aria-hidden="true"><rect class="q-b" x=".75" y=".75" width="22.5" height="12.5" rx="3.2"/><rect class="q-n" x="24.6" y="4.2" width="2.4" height="5.6" rx="1.1"/><rect class="q-f" id="quota-fill" x="2.5" y="2.5" width="19" height="9" rx="1.6"/></svg><span id="quota-text"></span>
-    </button>
     <button type="button" class="live-pill" id="live-pill" data-act="live-toggle" aria-pressed="true" title="暫停或繼續自動更新（快速鍵 p）"><i class="pulse"></i><span id="live-text">自動更新</span></button>
     <button type="button" class="icon-btn" id="theme-btn" data-act="theme" aria-label="切換深色或淺色" title="切換深色或淺色（快速鍵 t）"><svg class="ico" aria-hidden="true"><use href="#i-moon" id="theme-ico"/></svg></button>
     <button type="button" class="icon-btn" id="split-btn" data-act="split-toggle" aria-pressed="false" aria-label="啟用雙頁面" title="啟用雙頁面（僅限桌面版 ≥1200px）"><svg class="ico" aria-hidden="true"><use href="#i-screen-plus"/></svg></button>
+    <!-- 看板卡 1359：頂列警示鈴鐺，紅點是真的要 Hank 回的件數 -->
+    <a class="icon-btn alert-btn" id="alert-btn" href="#alerts" aria-label="警示"><svg class="ico" aria-hidden="true"><use href="#i-alerts"/></svg><span class="alert-dot" id="alert-dot" hidden></span></a>
     <button type="button" class="icon-btn" id="help-btn" data-act="help" aria-label="鍵盤快速鍵" title="鍵盤快速鍵（?）"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg></button>
     <button type="button" class="admin" id="admin-chip" data-act="admin-info" data-pop aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg><span>管理者</span></button>
     <button type="button" class="admin" id="passcode-logout" hidden>登出</button>
@@ -96,6 +110,9 @@
     <footer class="foot">數字來自各個後台的實際紀錄。來源不知道的日子留空，不補零，也不估算。時間一律是台北時間。</footer>
   </main>
 </div>
+
+<!-- 看板卡 1359：手機底部固定五入口（內容由 hub-app.js 畫，只在 ≤900px 顯示） -->
+<nav class="bottom-nav" id="bottom-nav" aria-label="主要導覽"></nav>
 
 <div class="tip" id="tip" role="tooltip" hidden></div>
 <div class="pop" id="pop" hidden></div>
