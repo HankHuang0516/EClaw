@@ -16,6 +16,8 @@ const FIRST = [
 const rank = task => { const at = FIRST.findIndex(([test]) => test.test(task.title || '')); return at < 0 ? FIRST.length : at; };
 const todo = task => (FIRST[rank(task)] || [null, '照卡上寫的，打開真的頁面看有沒有做到'])[1] + '。';
 
+// A result somebody else can follow: at least a few words, not a row of numbers.
+const readable = reason => (String(reason || '').match(/[\u4e00-\u9fff]/g) || []).length >= 4;
 const PEOPLE = 0; // the member count is taken by the community helper, so the backup checks it, never the one who counted
 
 // 臉書時鐘 (看板 #950): two Muses share one Facebook account and must never be on it together. [from minute, how many minutes]
@@ -27,4 +29,4 @@ function waitMinutes(actor, at) {
     return into <= length - NEEDS ? 0 : 60 - into;
 }
 
-module.exports = { isSocial, namedIn, rank, todo, waitMinutes, PEOPLE };
+module.exports = { isSocial, namedIn, rank, todo, waitMinutes, readable, PEOPLE };

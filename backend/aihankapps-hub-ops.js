@@ -18,6 +18,8 @@
 //                  why that last run failed and whether it was made up for.
 //                  What the work console read from each muse's own "排定任務" list. Shown in the signed-in hub only:
 //                  GET /ops/muse-schedules (any hub identity), never part of /ops/summary or a public endpoint.
+//   gap-scan (#1338) daily regression snapshot from the work console (gaps.json shape), see cleanGapScan below
+//   mac-queue (看板卡 1344) Mac work queue snapshot from the work console, see cleanMacQueue below
 //   video-line (#1284) the daily video line snapshot, see aihankapps-hub-video-line.js (only the latest row is kept)
 // Times are epoch milliseconds. Only the latest payload per kind is shown; rows older than 24h are
 // deleted on write. Every string is control-stripped and secret-masked before it is stored.
@@ -129,6 +131,113 @@ function cleanIdleCards(body) {
         }),
         beats: cleanList(body.beats ?? [], 200, row => { plainObject(row); return { id: cardId(row.id), every: optional(row.every, 40), next: cleanTime(row.next), runner: optional(row.runner, 20) }; }) };
 }
+
+// #1338: daily regression report. The work console pushes its gap-scan snapshot (gaps.json shape):
+//   { v, 時間, 類別: [{ 類別, 查了, 缺, 已補, 已派工, 在等, 讀不到 }], rows: [{ id, 名稱, 類別, 應該是, 實際是, 差,
+//     狀態: 過|沒過|沒跑|讀不到|正在做, 負責人, 卡號, 證據, 時間 }] }
+// 沒跑 / 讀不到 / 已派工還沒成品都不算過。rows 裡「過」的只列平台×動作，總數與過幾項一律看「類別」數字，
+// 不拿 rows 筆數當總數。副手 id 是 deputy-muse-N，照樣收。
+const GAP_SCAN = 'gap-scan', GAP_SCAN_MAX = '256kb', GAP_STATES = ['過', '沒過', '沒跑', '讀不到', '正在做'];
+const gapText = (value, max) => (value === null || value === undefined ? '' : cleanString(String(value), max));
+function cleanGapScan(body) {
+    plainObject(body);
+    const cats = cleanList(body['類別'], 20, row => {
+        plainObject(row);
+        const out = { '類別': cleanString(row['類別'], 40) };
+        for (const k of ['查了', '缺', '已補', '已派工', '在等', '讀不到']) out[k] = row[k] === undefined ? 0 : cleanCount(row[k]);
+        return out;
+    });
+    const rows = cleanList(body.rows, 500, row => {
+        plainObject(row);
+        if (!GAP_STATES.includes(row['狀態'])) fail('OPS_SHAPE');
+        return { id: cleanString(String(row.id ?? ''), 60), '名稱': gapText(row['名稱'], 160), '類別': gapText(row['類別'], 40),
+            '應該是': gapText(row['應該是'], 200), '實際是': gapText(row['實際是'], 200), '差': gapText(row['差'], 200),
+            '狀態': row['狀態'], '負責人': gapText(row['負責人'], 40),
+            '卡號': row['卡號'] === null || row['卡號'] === undefined || row['卡號'] === '' ? null : cardId(Number(row['卡號'])),
+            '證據': gapText(row['證據'], 300), '時間': gapText(row['時間'], 40) };
+    });
+    if (!cats.length) fail('OPS_SHAPE');
+    return { v: cleanCount(body.v ?? 1), '時間': gapText(body['時間'], 40), '類別': cats, rows };
+}
+// Headline numbers: totals and passes come from the category counts, never from how many rows were listed.
+function gapSummary(scan) {
+    if (!scan) return null;
+    const sum = k => scan['類別'].reduce((n, c) => n + (c[k] || 0), 0);
+    const total = sum('查了'), unread = sum('讀不到'), waiting = sum('在等'), dispatched = sum('已派工'), missing = sum('缺');
+    const rows = scan.rows || [], count = st => rows.filter(r => r['狀態'] === st).length;
+    // 「缺」已經包含「在等」（#1338 Mac 16:37）：過＝查了－缺－已派工（145－7－2＝136），
+    // 正在做＝已派工＋在等（8），沒過＋沒跑＝缺－在等（1）；五數相加＝總數。
+    // 清單每列狀態跟著送（在等的列「正在做」），標題數字＝清單各狀態件數；過的 rows 只列平台×動作，不在此列。
+    // 保守列紅（Dot 複核）：分類計數漏計時，逐列狀態作下限，矛盾不算過；
+    // 標題數字＝清單各狀態件數（過的 rows 只列平台×動作，過看類別推算）。
+    const doing = Math.max(dispatched + waiting, count('正在做'));
+    const redTotal = Math.max(0, missing - waiting);
+    const notRun = count('沒跑');
+    const failed = Math.max(redTotal - notRun, count('沒過') + count('讀不到'));
+    const passed = Math.max(0, total - failed - notRun - doing);
+    const totalOut = Math.max(total, passed + failed + notRun + doing);
+    return { total: totalOut, passed, failed, notRun, doing, unread, waiting, dispatched, missing, red: failed + notRun };
+}
+async function gapScan(pool) {
+    await prepare(pool);
+    const row = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [GAP_SCAN])).rows[0];
+    return row ? { ...row.payload, ingestedAt: isoMs(row.at), summary: gapSummary(row.payload) } : null;
+}
+
+// 看板卡 1344: Mac 工作排隊。工作總站推最新一份；只留最新一份加最近 50 筆動態（每一筆推送算一筆）。
+const MAC_QUEUE = 'mac-queue', MAC_QUEUE_MAX = '128kb', MAC_GROUPS = ['錄音', '模擬器', '其他程式'],
+    MAC_STATES = ['正在做', '排隊中', '閒著', '停了', '讀不到'], MAC_BUSY = ['可以接工作', '很忙', '太滿先暫停', '讀不到'];
+const macText = (value, max) => {
+    if (value === null || value === undefined) return '';
+    if (typeof value !== 'string') fail('OPS_SHAPE');
+    // 不放路徑、主機名、帳號、金鑰：看起來像的直接退回，不遮罩後照收
+    if (/^\/|\/Users\/|\\|[\w.-]+\.(local|lan|home)\b|@|token|secret|passcode|password|api[_-]?key/i.test(value)) fail('OPS_SHAPE');
+    return cleanString(value, max);
+};
+const macCard = value => (value === null || value === undefined || value === '' ? null : cardId(Number(value)));
+function cleanMacQueue(body) {
+    plainObject(body); shape(body, ['v', '時間', '電腦', '組']);
+    if (body.v !== 1) fail('OPS_SHAPE');
+    const pc = plainObject(body['電腦']); shape(pc, ['忙不忙', '記憶體可用', '負載', '硬碟可用']);
+    if (!MAC_BUSY.includes(pc['忙不忙'])) fail('OPS_SHAPE');
+    const groups = cleanList(body['組'], 3, g => {
+        plainObject(g); shape(g, ['名稱', '狀態', '正在做', '排隊', '最近']);
+        if (!MAC_GROUPS.includes(g['名稱']) || !MAC_STATES.includes(g['狀態'])) fail('OPS_SHAPE');
+        return { '名稱': g['名稱'], '狀態': g['狀態'],
+            '正在做': cleanList(g['正在做'] ?? [], 50, r => { plainObject(r); shape(r, ['名稱', '做到', '共', '單位', '開始', '預計完成', '誰', '卡號', '說明']);
+                return { '名稱': macText(r['名稱'], 120), '做到': r['做到'] == null ? null : cleanCount(r['做到']), '共': r['共'] == null ? null : cleanCount(r['共']),
+                    '單位': macText(r['單位'], 20), '開始': macText(r['開始'], 40), '預計完成': macText(r['預計完成'], 40), '誰': macText(r['誰'], 40), '卡號': macCard(r['卡號']), '說明': macText(r['說明'], 120) }; }),
+            '排隊': cleanList(g['排隊'] ?? [], 50, r => { plainObject(r); shape(r, ['順位', '名稱', '數量', '誰', '卡號', '為什麼在等']);
+                return { '順位': cleanCount(r['順位']), '名稱': macText(r['名稱'], 120), '數量': r['數量'] == null ? '' : (typeof r['數量'] === 'number' ? cleanCount(r['數量']) : macText(r['數量'], 40)),
+                    '誰': macText(r['誰'], 40), '卡號': macCard(r['卡號']), '為什麼在等': macText(r['為什麼在等'], 120) }; }),
+            '最近': cleanList(g['最近'] ?? [], 10, r => { plainObject(r); shape(r, ['時間', '名稱', '結果', '誰']);
+                return { '時間': macText(r['時間'], 40), '名稱': macText(r['名稱'], 120), '結果': macText(r['結果'], 120), '誰': macText(r['誰'], 40) }; }) };
+    });
+    if (groups.length !== 3 || new Set(groups.map(g => g['名稱'])).size !== 3) fail('OPS_SHAPE');
+    return { v: 1, '時間': macText(body['時間'], 40),
+        '電腦': { '忙不忙': pc['忙不忙'], '記憶體可用': macText(pc['記憶體可用'], 40), '負載': pc['負載'] == null || pc['負載'] === '' ? '' : (typeof pc['負載'] === 'number' && Number.isFinite(pc['負載']) ? pc['負載'] : macText(pc['負載'], 40)), '硬碟可用': macText(pc['硬碟可用'], 40) },
+        '組': MAC_GROUPS.map(name => groups.find(g => g['名稱'] === name)) };
+}
+async function ingestMacQueue(pool, actor, body, { now = Date.now } = {}) {
+    if (actor !== 'console') fail('OPS_FORBIDDEN');
+    const payload = cleanMacQueue(body);
+    await prepare(pool);
+    const row = (await pool.query(`INSERT INTO ${OPS_TABLE} (kind, payload, at) VALUES ($1, $2::jsonb, $3) RETURNING *`,
+        [MAC_QUEUE, JSON.stringify(payload), new Date(now())])).rows[0];
+    await pool.query(`DELETE FROM ${OPS_TABLE} WHERE kind = $1 AND id NOT IN (SELECT id FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 50)`, [MAC_QUEUE]);
+    return { kind: MAC_QUEUE, at: isoMs(row.at) };
+}
+async function macQueue(pool) {
+    await prepare(pool);
+    const rows = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 50`, [MAC_QUEUE])).rows;
+    if (!rows.length) return null;
+    const seen = [];
+    for (const r of rows) { const key = JSON.stringify({ ...r.payload, '時間': '' }); if (seen[seen.length - 1] !== key) seen.push(key); else r.dup = true; }
+    return { ...rows[0].payload, ingestedAt: isoMs(rows[0].at),
+        '動態': rows.filter(r => !r.dup).map(r => ({ '時間': r.payload['時間'], ingestedAt: isoMs(r.at),
+            '組': (r.payload['組'] || []).map(g => ({ '名稱': g['名稱'], '狀態': g['狀態'], '正在做': (g['正在做'] || []).length, '排隊': (g['排隊'] || []).length })) })) };
+}
+
 function cleanMuseSchedules(body) {
     const muses = {};
     for (const [id, entry] of Object.entries(plainObject(plainObject(body).muses))) {
@@ -307,6 +416,12 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         return res.set('Cache-Control', 'no-store').json({ success: true,
             videoLine: line ? { ...line, accounting } : null, accounting });
     }));
+    api.get('/ops/' + GAP_SCAN, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, gap: await gapScan(getPool()) })));
+    api.post('/ops/ingest/' + GAP_SCAN, auth, jsonWith(express.json({ limit: GAP_SCAN_MAX })), guard(async (req, res) =>
+        res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, GAP_SCAN, cleanGapScan, req.body, { now })) })));
+    api.get('/ops/' + MAC_QUEUE, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, mac: await macQueue(getPool()) })));
+    api.post('/ops/ingest/' + MAC_QUEUE, auth, jsonWith(express.json({ limit: MAC_QUEUE_MAX })), guard(async (req, res) =>
+        res.status(201).json({ success: true, ...(await ingestMacQueue(getPool(), req.opsActor, req.body, { now })) })));
     api.get('/ops/' + IDLE_CARDS, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, idle: await idleCards(getPool()) })));
     api.post('/ops/ingest/' + IDLE_CARDS, auth, json, guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, IDLE_CARDS, cleanIdleCards, req.body, { now })) })));
@@ -334,4 +449,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, latestAccounting, mount };
+module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, cleanGapScan, gapScan, gapSummary, cleanMacQueue, macQueue, ingestMacQueue, latestAccounting, mount };

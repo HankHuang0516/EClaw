@@ -1,0 +1,135 @@
+/* global document, window, fetch, MutationObserver, setInterval */
+// 看板 #1338：每日回歸報告。只讀工作總站推來的 gap-scan 快照（/ops/gap-scan），不另外寫一套檢查。
+// 最上面一句：今天幾項、過幾項、沒過幾項、沒跑幾項、正在做幾項（五數相加＝總數）。
+// 沒過/沒跑/讀不到排最前面（沒跑算紅），總覽只露最多 3 件紅的，其餘收「看全部 N 件」；過的在裡面再收一層。
+// 每 5 分鐘重讀、回到分頁也讀；讀失敗保留上一份並寫明是幾點的資料。資料沒變不重畫；有變保留展開與捲動。
+(function () {
+  'use strict';
+  const h = (tag, cls, ...kids) => { const el = document.createElement(tag); if (cls) el.className = cls; el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== '')); return el; };
+  let data = null, failed = false, lastJson = '', hostEl = null, inFlight = false;
+
+  function summary(scan) {
+    if (!scan) return null;
+    if (scan.summary && scan.summary.doing !== undefined) return scan.summary;
+    const sum = k => (scan['類別'] || []).reduce((n, c) => n + (c[k] || 0), 0);
+    // 「缺」已含「在等」：過＝查了－缺－已派工，正在做＝已派工＋在等，沒過＋沒跑＝缺－在等，五數相加＝總數
+    const total = sum('查了');
+    const rows = scan.rows || [], count = st => rows.filter(r => r['狀態'] === st).length;
+    // 保守列紅：分類漏計時逐列狀態作下限，矛盾不算過（同後端 gapSummary）
+    const doing = Math.max(sum('已派工') + sum('在等'), count('正在做'));
+    const redTotal = Math.max(0, sum('缺') - sum('在等'));
+    const notRun = count('沒跑');
+    const failedN = Math.max(redTotal - notRun, count('沒過') + count('讀不到'));
+    const passed = Math.max(0, total - failedN - notRun - doing);
+    return { total: Math.max(total, passed + failedN + notRun + doing), passed, failed: failedN, notRun, doing, red: failedN + notRun };
+  }
+  const order = { '沒跑': 0, '讀不到': 1, '沒過': 2, '正在做': 3, '過': 4 }; // 正在做（黃）排沒過後
+  function split(scan) {
+    const rows = (scan && scan.rows) || [];
+    const red = rows.filter(r => r['狀態'] !== '過').sort((a, b) => order[a['狀態']] - order[b['狀態']]);
+    const green = rows.filter(r => r['狀態'] === '過');
+    return { red, green };
+  }
+  function rowEl(r) {
+    const meta = [];
+    if (r['差']) meta.push('差在哪：' + r['差']);
+    else if (r['應該是'] || r['實際是']) meta.push('應該是 ' + (r['應該是'] || '—') + '，實際是 ' + (r['實際是'] || '—'));
+    const owner = String(r['負責人'] || '').trim(), cardOnly = !owner || /^#?\d+$/.test(owner);
+    const ev = String(r['證據'] || ''), m = ev.match(/^#(?:tasks-)?(\d+)$/);
+    const sameCard = m && String(r['卡號'] || '') === m[1]; // 卡號和證據同一張，只留可點的那個
+    meta.push(cardOnly ? (sameCard ? '負責人：缺' : (r['卡號'] || owner ? '看板卡 ' + String(r['卡號'] || owner).replace(/^#/, '') : '缺負責人'))
+      : '誰在修：' + owner + (r['卡號'] && !sameCard ? '（看板卡 ' + r['卡號'] + '）' : ''));
+    meta.push(r['時間'] ? clock(r['時間']) + ' 查的' : '查的時間：缺');
+    const kids = [meta.join('｜')];
+    if (m) { const a = h('a', 'gap-evidence', '看板卡 ' + m[1]); a.href = '#tasks-' + m[1]; a.setAttribute('href', a.href); kids.push('｜證據：', a); }
+    else kids.push('｜證據：' + (ev || '缺'));
+    return h('div', 'gap-row is-' + r['狀態'],
+      h('span', 'gap-tag', r['狀態']), h('b', '', r['名稱'] || r.id), h('small', '', r['類別'] || ''),
+      h('div', 'gap-meta', kids));
+  }
+  const clock = t => { const m = String(t || '').match(/T(\d{2}:\d{2})/); return m ? m[1] : String(t || ''); };
+  function paint(host) {
+    if (data) host.style.minHeight = ''; // 有內容就不用佔位高度，免得收合後留空
+    const json = JSON.stringify(data) + '|' + failed;
+    if (json === lastJson && (host.children || host.childNodes || []).length) return; // 資料沒變不重畫
+    const openState = {};
+    host.querySelectorAll('details').forEach(d => { openState[d.className] = d.open; });
+    const scrollY = window.scrollY || 0;
+    lastJson = json;
+    host.replaceChildren();
+    const s = summary(data);
+    if (!s) {
+      host.append(h('h2', 'gap-title', '每日回歸報告'),
+        h('p', 'gap-empty', failed ? '報告讀不到，會自動再讀' : '還沒有每日回歸資料（工作總站推送後這裡會顯示）'));
+    } else {
+      const { red, green } = split(data);
+      const stamp = data['時間'] ? clock(data['時間']) + ' 的資料' : '';
+      host.append(
+        h('h2', 'gap-title', '每日回歸報告'),
+        h('p', 'gap-headline', '今天 ' + s.total + ' 項、過 ' + s.passed + ' 項、沒過 ' + s.failed + ' 項、沒跑 ' + s.notRun + ' 項、正在做 ' + s.doing + ' 項'));
+      if (failed || stamp) host.append(h('p', 'gap-note', (failed ? '剛才讀不到，先看上一份' + (stamp ? '（' + stamp + '）' : '') : stamp)));
+      const top = red.slice(0, 3), rest = red.slice(3);
+      if (top.length) host.append(h('div', 'gap-red', top.map(rowEl)));
+      else host.append(h('p', 'gap-ok', '今天沒有沒過或沒跑的項目'));
+      if (rest.length || green.length) {
+        const all = h('details', 'gap-all', h('summary', '', h('span', 'gap-arrow', '▸'), '看全部 ' + (red.length + green.length) + ' 件'));
+        if (rest.length) all.append(h('div', 'gap-red gap-rest', rest.map(rowEl)));
+        if (green.length) {
+          const box = h('details', 'gap-green', h('summary', '', h('span', 'gap-arrow', '▸'), '過的 ' + green.length + ' 項（平台×動作）'));
+          box.append(...green.map(rowEl));
+          all.append(box);
+        }
+        host.append(all);
+      }
+    }
+    host.querySelectorAll('details').forEach(d => { if (openState[d.className]) d.open = true; });
+    if (host.offsetHeight) { try { window.localStorage.setItem('hub-gap-height', String(host.offsetHeight)); } catch (e) { /* 存不到就算了 */ } }
+    if (scrollY && window.scrollTo) window.scrollTo(0, scrollY);
+  }
+  async function load(host) {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      const res = await fetch('/api/aihankapps/hub/ops/gap-scan', { credentials: 'same-origin', cache: 'no-store' });
+      const body = await res.json();
+      if (!res.ok || body.success !== true) throw new Error('gap');
+      data = body.gap; failed = false;
+    } catch (e) { failed = true; } // 保留上一份 data
+    inFlight = false;
+    paint(host);
+  }
+  function mount() {
+    const view = document.getElementById('view');
+    if (!view) return;
+    const host = h('section', 'gap-report');
+    hostEl = host;
+    // 報告放在 #view 外面（總覽重畫不會把它清掉），離開總覽只藏起來；返回時在 hashchange
+    // capture 階段先把位置佔好（上一份內容＋記住的高度），總覽還原捲動時高度已在，返回前後差 0。
+    const parent = view.parentElement || view;
+    if (parent !== view && parent.prepend) parent.prepend(host); else view.prepend(host);
+    try { const saved = Number(window.localStorage && window.localStorage.getItem('hub-gap-height')); if (saved > 0) host.style.minHeight = saved + 'px'; } catch (e) { /* 讀不到就不佔 */ }
+    let attached = false;
+    // 藏/露報告會觸發瀏覽器 scroll anchoring：報告在畫面上方，藏起來時捲動被往下推
+    // 一個報告高度（正式站實測 300→874），總覽記住的位置就錯了。切換前後把捲動拉回原值。
+    const setHidden = v => {
+      if (host.hidden === v) return;
+      const y = window.scrollY || 0;
+      host.hidden = v;
+      if (window.scrollTo && (window.scrollY || 0) !== y) window.scrollTo(0, y);
+    };
+    const place = () => {
+      const hash = window.location.hash || '#overview';
+      if (hash !== '#overview' && hash !== '' && hash !== '#') { setHidden(true); attached = false; return; }
+      setHidden(false);
+      paint(host); // 先用上一份同步佔位，再重讀
+      if (!attached) { attached = true; load(host); } // 回到總覽就重讀
+    };
+    new MutationObserver(place).observe(view, { childList: true });
+    window.addEventListener('hashchange', place, true);
+    if (document.addEventListener) document.addEventListener('visibilitychange', () => { if (!document.hidden && attached) load(host); });
+    (window.setInterval || setInterval)(() => { if (attached && !document.hidden) load(host); }, 5 * 60 * 1000);
+    place();
+  }
+  window.HubGap = { summary, split, paint, load, set: v => { data = v; lastJson = ''; } };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+})();

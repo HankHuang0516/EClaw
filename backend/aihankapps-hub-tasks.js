@@ -777,6 +777,7 @@ async function create(pool, actor, body, now, holder = null, desk = null) {
             AND created_at > clock_timestamp() - interval '${DUPLICATE_WINDOW}' ORDER BY id DESC LIMIT 1`,
         [actor, input.title, input.requirements])).rows[0];
         if (same) return { ...present(same, now(), holder), duplicate: true };
+        keepDeputyFree(desk, actor, input, designated(input), input.assignAnyway);
         const assigned = await checkAssignee(client, input, designated(input), { actor, holder, now, anyway: input.assignAnyway });
         const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority, coder, reviewer)
             VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9) RETURNING *`,
@@ -836,6 +837,15 @@ async function checkAssignee(client, card, who, { actor, holder = null, now, any
     }
     return { notice: status + (state.fresh ? '' : '，回報已經過期，先不擋'),
         note: '照樣指定 ' + who + (anyway ? '，原因：' + anyway : actor === 'admin' ? '（管理者指定）' : '（回報過期，先不擋）') + '｜' + status };
+}
+// 12/29 #1343: written by one deputy and checked by the other, so neither could accept it. While 副指揮試行 is on, a card
+// keeps at least one deputy off it. `before`: who was on it already; an unchanged card is never refused.
+function keepDeputyFree(desk, actor, card, who, anyway, before = null) {
+    if (!desk || !desk.deputies.length || anyway || ['commander', 'console', 'admin'].includes(actor)) return;
+    const taken = (roles, owner) => { const on = withNamedRoles(roles); return desk.deputies.every(muse => [owner, on.claimed_by, on.coder, on.reviewer].includes(muse)); };
+    if (!taken(card, who) || (before && taken(before, before.claimed_by || designated(before)))) return;
+    fail('TASK_ASSIGNEE', { reason: 'no_deputy_left', who: desk.deputies,
+        hint: desk.deputies.join('、') + ' 是副指揮，不能都排在同一張卡上，不然沒有副指揮能驗收。寫的人或驗的人換一位；一定要這樣排，就加 assignAnyway 寫原因再送一次' });
 }
 const withNotice = (task, assigned) => (assigned ? { ...task, assignNotice: assigned.notice } : task);
 
@@ -1153,6 +1163,7 @@ async function updateRoles(pool, id, actor, body, now, holder = null, desk = nul
         // is never refused over the state of whoever already has it.
         const wasOn = task.status === 'open' ? designated(task) : task.claimed_by;
         const putOn = input.assignee || (input.coder !== task.coder ? input.coder : null);
+        keepDeputyFree(desk, actor, { ...task, claimed_by: putOn && putOn !== 'dot' ? null : task.claimed_by, coder: input.coder, reviewer: input.reviewer, requirements }, putOn || wasOn, input.assignAnyway, task);
         const assigned = putOn && putOn !== wasOn
             ? await checkAssignee(client, { ...task, reviewer: input.reviewer }, putOn, { actor, holder, now, anyway: input.assignAnyway,
                 skip: [task.claimed_by, task.coder].filter(Boolean) }) : null;

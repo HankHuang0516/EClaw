@@ -526,6 +526,24 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         try { expect((await handIn()).given).toBeNull(); } finally { await q('ALTER TABLE aihankapps_hub_commander_desk_locks RENAME COLUMN gone TO offered_at'); }
     });
 
+    test('兩位副手不能都排在同一張卡上：開卡、改派都擋，寫原因就可以；Mac 總指揮不擋；試行沒開不擋', async () => {
+        await start();
+        const card = (coder, reviewer, extra = {}) => ({ title: '改按鈕 ' + coder + reviewer, requirements: `寫：${coder}｜驗：${reviewer}\n指定：${coder}\n改按鈕`, acceptance: 'a', kind: 'code', coder, reviewer, ...extra });
+        const both = await post(HOLDER, '/tasks', card(A, B));
+        expect(both.status).toBe(409);
+        expect(both.body).toMatchObject({ error: 'TASK_ASSIGNEE', detail: { reason: 'no_deputy_left' } });
+        const one = await post(HOLDER, '/tasks', card(A, 'muse-6'));
+        expect(one.status).toBe(201);
+        await get(HOLDER, '/tasks');
+        expect((await patch(HOLDER, one.body.task.id, { reviewer: B })).body.detail.reason).toBe('no_deputy_left');
+        expect((await patch(HOLDER, one.body.task.id, { reviewer: 'muse-8' })).status).toBe(200);
+        expect((await patch(HOLDER, one.body.task.id, { reviewer: B, assignAnyway: '只有他們有空' })).status).toBe(200);
+        expect((await patch(HOLDER, one.body.task.id, { coder: 'muse-5' })).status).toBe(200); // the way out is never refused
+        expect((await post('commander', '/tasks', card(A, B))).status).toBe(201);
+        await roster([]);
+        expect((await post(HOLDER, '/tasks', card(B, A))).status).toBe(201);
+    });
+
     test('到哪天再看：一次填好幾張，誰都拿不到；別人寫了新紀錄、到期、收回就回來；等驗收的不能放', async () => {
         const block = async () => { const id = await finished(); await q("UPDATE aihankapps_hub_tasks SET status = 'blocked' WHERE id = $1", [id]); await q("INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status, at) VALUES ($1, 'muse-5', 'coding', 'blocked', NOW() - interval '2 hours')", [id]);
             await q('ALTER TABLE aihankapps_hub_task_events DISABLE TRIGGER USER'); await q("UPDATE aihankapps_hub_task_events SET at = NOW() - interval '2 hours' WHERE task_id = $1", [id]); await q('ALTER TABLE aihankapps_hub_task_events ENABLE TRIGGER USER'); return id; };
@@ -574,6 +592,9 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect((await post('muse-7', '/desk/next')).body).toMatchObject({ card: null, hint: expect.stringContaining('臉書時段，15 分鐘後') });
         toMinute(55);
         const got = [];
+        const numbers = (await post('muse-7', '/desk/next')).body.card.id;
+        await read('muse-7', numbers);
+        expect((await post('muse-7', '/desk/cards/' + numbers + '/check', { passed: true, reason: '3;0,0,30;8;4;0,0' })).body).toMatchObject({ error: 'DESK_REASON', detail: { reason: 'words_needed' } });
         for (let i = 0; i < 3; i += 1) {
             const card = (await post('muse-7', '/desk/next')).body.card;
             got.push(card.id);

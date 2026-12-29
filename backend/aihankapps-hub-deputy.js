@@ -694,7 +694,7 @@ async function nextCheck(pool, desk, actor, { usageOf } = {}) {
             const id = Number(task.id), lock = await lockCard(client, desk, actor, id);
             return { card: { id, title: task.title, kind: task.kind, status: task.status, work: 'check' }, todo: social.todo(task), left: CHECKS_A_DAY - done, lock: { id: lock.id, until: lock.until },
                 ...(allowed.own ? { review: '這張是你自己做的：你先查一次，總指揮會再看一次。' } : {}), previous: await previous(client, id), read: '/tasks/' + id,
-                hint: '先 GET /tasks/' + id + ' 讀完，再打開頁面核對，然後 POST /desk/cards/' + id + '/check { passed: true 或 false, reason: 看到什麼數字 }。只核對，不用派工，也不用改東西。' };
+                hint: '先 GET /tasks/' + id + ' 讀完，再打開頁面核對，然後 POST /desk/cards/' + id + '/check { passed: true 或 false, reason: 哪一頁看到多少、卡上多少，寫成一句話 }。只核對，不用派工，也不用改東西。' };
         }
         return { hint: '現在沒有要核對的社群卡。' };
     });
@@ -705,6 +705,8 @@ async function check(pool, desk, actor, taskId, body, { usageOf, sendMessage = m
     await mailbox.prepare(pool);
     return guarded(pool, desk, actor, { taskId, action: 'check', reason }, () => transaction(pool, async client => {
         if (!body || typeof body.passed !== 'boolean') stop('DESK_SHAPE', { field: 'passed', hint: 'passed 填 true（對得上）或 false（對不上），reason 寫看到什麼。', example: { passed: false, reason: '社團顯示 9 位成員，名單只有 7 位' } });
+        // 12/29: the first check said 「3;0,0,30;0,0,30」. Numbers without words cannot be looked at again by anybody.
+        if (!social.readable(reason)) stop('DESK_REASON', { reason: 'words_needed', field: 'reason', hint: '寫成看得懂的一句話：哪一頁、看到多少、卡上多少。只有數字別人看不懂。', example: { passed: true, reason: '抽 3 位：第 1 位貼文下留言 2 則、點數表 2 點，對得上；另外 2 位都是 0' } });
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 AND status NOT IN ('accepted', 'cancelled') FOR UPDATE`, [taskId])).rows[0];
         if (!task) stop('DESK_NOT_FOUND', { hint: '找不到這張卡，或已經結案。' });
         const role = roleOf(desk, actor);
