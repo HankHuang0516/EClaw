@@ -247,7 +247,7 @@ function syncDecision(task, alert, now = Date.now()) {
     const fallback = (why) => ({
         action: 'fallback',
         state: 'human',
-        title: alert && alert.title ? String(alert.title).replace(/^需要你處理：/, '') : '警示需要處理',
+        title: alert && alert.title ? String(alert.title).replace(/^(?:(?:需要你處理|正在處理中|Mac 處理中)\s*[：:｜|]\s*)+/, '') : '警示需要處理',
         ask: '看板 #' + n + ' ' + why + '，已退回原路：請把這則通知 ID 貼給 Claude 開工。',
         note: '看板 #' + n + ' ' + why + '，警示退回原路處理。',
     });

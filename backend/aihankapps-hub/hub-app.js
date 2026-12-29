@@ -196,10 +196,10 @@
 
   // ---- 外框：導覽、篩選列 -----------------------------------------------------
   function navHtml() {
-    const n = firing().length;
+    const n = D.ALERTS.filter(D.needsHank).length;   // 只數真的要他回的；Mac 在處理的在警示頁下面那一區
     return VIEWS.map(v => {
       const on = S.view === v[0] || (S.view === 'app' && v[0] === 'apps');
-      const badge = v[0] === 'alerts' && n ? '<em class="nav-c" aria-label="' + n + ' 件觸發中">' + n + '</em>' : v[0] === 'apps' ? '<em class="nav-c is-quiet">' + D.APPS.length + '</em>' : '';
+      const badge = v[0] === 'alerts' && n ? '<em class="nav-c" aria-label="' + n + ' 件要你回">' + n + '</em>' : v[0] === 'apps' ? '<em class="nav-c is-quiet">' + D.APPS.length + '</em>' : '';
       return '<a class="nav-i' + (on ? ' is-on' : '') + '" href="#' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + ico(v[0] === 'coop-admin' ? 'kpi' : v[0]) + '<span>' + v[1] + '</span>' + badge + '</a>';
     }).join('');
   }
@@ -1342,7 +1342,7 @@
     const app = D.BYKEY[a.app || (a.apps || [])[0]] || null, acked = isAcked(a);
     // 問題回饋的原文、排程的判斷、要 Hank 做的事（Hank 2026-11-13「讓我看到需要我怎麼幫忙」）
     const tr = a.triage, quote = a.quote && a.quote !== a.detail ? '<blockquote class="al-q">' + esc(a.quote) + '</blockquote>' : '';
-    const ask = a.ask ? '<p class="al-ask' + (/^你不用/.test(a.ask) ? ' is-none' : '') + '"><b>' + (/^你不用/.test(a.ask) ? '不用你處理' : /^(?:值班|Mac) 處理$/.test((tr || {}).label || '') ? '要做的事' : '要你做的事') + '</b>' + esc(a.ask) + '</p>' : '';
+    const ask = a.ask ? '<p class="al-ask' + (/^你不用/.test(a.ask) ? ' is-none' : '') + '"><b>' + (/^你不用/.test(a.ask) ? '不用你處理' : (tr || {}).working ? '要做的事' : '要你做的事') + '</b>' + esc(a.ask) + '</p>' : '';
     // 警示直接掛圖（12/21 Hank #350）：縮圖，點開看原圖
     const imgs = (a.images || []).filter(i => i && /^\/api\/aihankapps\/hub\/alert-images\//.test(String(i.url || '')));
     const gallery = imgs.length ? '<div class="al-imgs" aria-label="警示附圖 ' + imgs.length + ' 張">' + imgs.map(i => '<a class="al-img" href="' + esc(i.url) + '" target="_blank" rel="noopener noreferrer" title="點開看原圖：' + esc(i.filename || '附圖') + '">' +
@@ -1351,10 +1351,10 @@
       : (a.rule === '新的問題回饋' ? '<p class="al-tr al-tr-new"><b>排程還沒看過</b><span>警示處理排程每 15 分鐘看一次新的警示。</span></p>' : '');
     const mu = a.muted, members = mu ? '<ul class="al-mu">' + mu.members.map(m => '<li><b>' + esc(m.title) + '</b><span>' + esc(m.detail || '') + '</span>' + (m.since ? '<span class="muted">開始於 <span data-ago="' + m.since + '"></span></span>' : '') + '<code>' + esc(m.ref) + '</code></li>').join('') + '</ul>' : '';
     const muteBtn = mu ? '<button type="button" class="btn" data-act="al-unmute" data-v="' + esc(mu.type) + '" title="這一類警示恢復個別提醒">取消略過</button>'
-      : D.mutable(a) ? '<button type="button" class="btn-ghost" data-act="al-mute" data-v="' + esc(D.muteKey(a)) + '" data-label="' + esc(String(a.title).replace(/^需要你處理：/, '').replace(/[（(]已回報 \d+ 次[）)]$/, '')) + '" data-ref="' + esc(a.ref) + '" title="以後這一類警示合併成一則資訊，不再個別提醒">以後略過類似警告</button>' : '';
+      : D.mutable(a) ? '<button type="button" class="btn-ghost" data-act="al-mute" data-v="' + esc(D.muteKey(a)) + '" data-label="' + esc(String(a.title).replace(/^(?:需要你處理|Mac 處理中)：/, '').replace(/[（(]已回報 \d+ 次[）)]$/, '')) + '" data-ref="' + esc(a.ref) + '" title="以後這一類警示合併成一則資訊，不再個別提醒">以後略過類似警告</button>' : '';
     // 確認與對策：還沒確認時是一個輸入框加按鈕（有寫字，按鈕就變成「確認，送出對策」）；確認後顯示對策與排程有沒有讀到
     const draft = S.plans[a.ref] || '', answered = acked && a.ack.plan && tr && tr.at && a.ack.planAt && tr.at >= a.ack.planAt;
-    const plan = acked && a.ack.plan ? '<p class="al-pv"><b>你的對策</b><span>' + esc(a.ack.plan) + '</span><span class="muted">' + (answered ? '排程已讀取，回覆在上面' : '排程還沒讀到；警示處理排程每 15 分鐘看一次') + '</span></p>' : '';
+    const plan = acked && a.ack.plan ? '<p class="al-pv"><b>你的對策</b><span>' + esc(a.ack.plan) + (/^Hank 選 /.test(a.ack.choice || '') ? '（' + esc(a.ack.choice.replace(/^Hank 選 /, '')) + '）' : '') + '</span><span class="muted">' + (answered ? '排程已讀取，回覆在上面' : '排程還沒讀到；警示處理排程每 15 分鐘看一次') + '</span></p>' : '';
     // 裁決框要有自己的 id：草稿照 id 存，沒有 id 就照提示文字存，同一張卡的兩則裁決會互相填錯字。
     const decisionUi = a.decision ? '<span class="al-ack"><label class="al-plan"><span class="sr-only">Hank 裁決回答</span><input type="text" id="al-decision-' + esc(a.decision.id) + '" data-bind="al-decision" data-v="' + esc(a.decision.id) + '" maxlength="2000" placeholder="直接留言裁決，回答會鏈結回看板 #' + esc(a.decision.taskId) + '" autocomplete="off" enterkeyhint="send" value="' + esc(S.plans[a.ref] || '') + '"></label>' +
       '<button type="button" class="btn is-primary" data-act="al-decision-reply" data-v="' + esc(a.decision.id) + '" data-ref="' + esc(a.ref) + '">送出裁決</button>' +
@@ -1373,8 +1373,15 @@
     const all = D.byUrgency(D.ALERTS), cnt = { all: all.length, firing: all.filter(a => !isAcked(a)).length };
     cnt.acked = cnt.all - cnt.firing;
     const list = all.filter(a => S.alertFilter === 'all' || (S.alertFilter === 'acked') === isAcked(a));
+    // 12/29 Hank 對兩則「交 Mac」的警示回了「Mac 去處理」：要他回的跟 Mac 在做的混在一起。分兩區，他只要看第一區
+    const yours = list.filter(D.needsHank), rest = list.filter(a => !D.needsHank(a)), crit = rest.filter(a => a.sev === 'crit' && !isAcked(a)).length, answered = S.alertFilter === 'acked' ? [] : D.ANSWERED || [];
+    const cards = L => '<div class="al-list">' + L.map(alertHtml).join('') + '</div>';
+    const zones = S.alertFilter === 'acked' ? '<section class="card">' + (list.length ? cards(list) : '<p class="empty">這個分類目前沒有警示。</p>') + '</section>' :
+      '<section class="card al-yours' + (yours.length ? ' has' : '') + '" id="al-yours"><header class="al-zh"><h2>要你回的</h2><b class="al-zn">' + yours.length + '</b></header>' + (yours.length ? cards(yours) : '<p class="empty">現在沒有要你回的。</p>') + '</section>' +
+      foldHtml('al-mac', 'Mac 在處理，你不用管　' + rest.length, crit ? '其中 ' + crit + ' 件嚴重' : '', rest.length ? cards(rest) : '<p class="empty">目前沒有。</p>') +
+      (answered.length ? foldHtml('al-done', '你回過、已經處理完的　' + answered.length, '近 24 小時', '<ol class="al-dn">' + answered.map(x => '<li><b>' + esc(x.title) + '</b><span>你回：' + esc(x.plan) + (/^Hank 選 /.test(x.choice || '') ? '（' + esc(x.choice.replace(/^Hank 選 /, '')) + '）' : '') + '</span><span class="al-dt">這件 ' + V.fTime(x.doneAt) + ' 已處理完</span><span>' + esc(x.note) + '</span></li>').join('') + '</ol>') : '');
     el.innerHTML = head('警示', '由目前的數字算出來：條件成立就出現，解除就消失。按「確認」代表你看過了：側邊欄的點會消失，排程也讀得到；旁邊可以寫對策，排程會照著處理。', seg('al-filter', S.alertFilter, [['all', '全部 ' + cnt.all], ['firing', '觸發中 ' + cnt.firing], ['acked', '已確認 ' + cnt.acked]])) +
-      '<section class="card"><div class="al-list">' + (list.length ? list.map(alertHtml).join('') : '<p class="empty">' + (all.length ? '這個分類目前沒有警示。' : '目前沒有任何警示，所有檢查都通過。') + '</p>') + '</div></section>' +
+      zones +
       '<section class="card">' + cardHead('檢查的規則', '這一版的規則是固定的，還不能在這裡調整') + '<div class="tbl-wrap"><table class="tbl is-wrap"><thead><tr><th>規則</th><th>範圍</th><th>條件</th><th>等級</th></tr></thead><tbody>' +
       D.RULES.map(r => '<tr><td><b>' + esc(r[0]) + '</b></td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td>' + pill(r[3], SEV[r[3]]) + '</td></tr>').join('') + '</tbody></table></div></section>';
   }
@@ -1679,7 +1686,7 @@
   function sendAck(ref, el) {
     const plan = replyText(el, ref);
     el.disabled = true;
-    return D.ack(ref, el.dataset.title || '', plan).then(() => { replySent(el, ref); toast(plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    return D.ack(ref, el.dataset.title || '', plan).then(r => { const done = r && r.ack && r.ack.closed; replySent(el, ref); toast(done ? '這件 ' + V.fTime(done.at) + ' 已處理完，不用再做什麼' : plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
   }
   function sendDecision(id, el) {
     const ref = el.dataset.ref, answer = replyText(el, ref);

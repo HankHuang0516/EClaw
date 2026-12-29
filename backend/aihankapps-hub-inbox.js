@@ -34,6 +34,7 @@
  */
 
 'use strict';
+const { choiceOf } = require('./aihankapps-hub-answer');
 
 const DAY_MS = 86400000;
 const FEEDBACK_DAYS = 30;
@@ -63,6 +64,8 @@ const SCHEMA = [
         type TEXT PRIMARY KEY, label TEXT NOT NULL, sample_ref TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS aihankapps_hub_acks (
         ref TEXT PRIMARY KEY, title TEXT, plan TEXT, acked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), plan_at TIMESTAMPTZ)`,
+    // 2026-12-29: the question as he saw it when he answered; closing the alert clears the note's own ask.
+    'ALTER TABLE aihankapps_hub_acks ADD COLUMN IF NOT EXISTS ask TEXT',
 ];
 const preparations = new WeakMap();
 function prepare(pool) {
@@ -156,8 +159,8 @@ async function readInbox(query, { now = Date.now(), appIds = null } = {}) {
 
     feedback.sort((a, b) => (b.at || 0) - (a.at || 0));
     // What the operator confirmed on the page, and the countermeasure he wrote with it.
-    const acks = (await query('SELECT ref, title, plan, acked_at, plan_at FROM aihankapps_hub_acks WHERE acked_at >= $1 ORDER BY acked_at DESC LIMIT 500', [new Date(now - ACK_DAYS * DAY_MS)])).rows
-        .map(r => ({ ref: r.ref, title: r.title || null, plan: r.plan || null, at: ms(r.acked_at), planAt: ms(r.plan_at) }));
+    const acks = (await query("SELECT ref, title, plan, acked_at, plan_at, to_jsonb(aihankapps_hub_acks)->>'ask' AS ask FROM aihankapps_hub_acks WHERE acked_at >= $1 ORDER BY acked_at DESC LIMIT 500", [new Date(now - ACK_DAYS * DAY_MS)])).rows
+        .map(r => ({ ref: r.ref, title: r.title || null, plan: r.plan || null, at: ms(r.acked_at), planAt: ms(r.plan_at), ...(r.plan ? { ask: r.ask || null, choice: choiceOf(r.ask, r.plan) } : {}) }));
     // Open notes, and closed ones recent enough to still matter (a closed report is hidden only while it is shown).
     // 2026-12-27: 450 of the 500 newest notes were closed human-* ones (escalations), so the closed note of a 7-day-old
     // report fell off the list, the report came back as 急件・新意見回饋, and marking it pushed the next one off. The rows the
@@ -188,15 +191,25 @@ function validateAck(input) {
     if (input.plan !== undefined && input.plan !== null && (typeof input.plan !== 'string' || input.plan.length > PLAN_MAX)) fail('ACK_PLAN');
     return { ref: input.ref, title: clean(input.title, 200) || null, plan: clean(input.plan, PLAN_MAX) || null };
 }
+// The question he answered: the note's ask, or, when the alert was closed a moment before, the last one it carried.
+// closed: he answered from a page that still showed an alert already dealt with; the page tells him when that was.
+async function askedFor(pool, ref) {
+    const n = (await pool.query('SELECT state, note, ask, updated_at, history FROM aihankapps_hub_notes WHERE ref = $1', [ref])).rows[0];
+    if (!n) return { ask: null, closed: null };
+    const last = (Array.isArray(n.history) ? n.history : []).filter(h => h && h.ask).pop();
+    return { ask: n.ask || (last && last.ask) || null, closed: n.state === 'done' ? { at: ms(n.updated_at), note: n.note || null } : null };
+}
 async function setAck(pool, input) {
     const a = validateAck(input);
     await prepare(pool);
+    const { ask, closed } = await askedFor(pool, a.ref);
     // Confirming again keeps the first confirmation's time; plan_at moves only when the countermeasure's words change.
-    const row = (await pool.query(`INSERT INTO aihankapps_hub_acks (ref, title, plan, plan_at) VALUES ($1, $2, $3, CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END)
+    const row = (await pool.query(`INSERT INTO aihankapps_hub_acks (ref, title, plan, ask, plan_at) VALUES ($1, $2, $3, $4, CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END)
         ON CONFLICT (ref) DO UPDATE SET title = COALESCE(EXCLUDED.title, aihankapps_hub_acks.title), plan = EXCLUDED.plan,
+            ask = CASE WHEN EXCLUDED.plan IS DISTINCT FROM aihankapps_hub_acks.plan THEN EXCLUDED.ask ELSE COALESCE(aihankapps_hub_acks.ask, EXCLUDED.ask) END,
             plan_at = CASE WHEN EXCLUDED.plan IS NULL THEN NULL WHEN EXCLUDED.plan IS DISTINCT FROM aihankapps_hub_acks.plan THEN NOW() ELSE aihankapps_hub_acks.plan_at END
-        RETURNING acked_at, plan_at`, [a.ref, a.title, a.plan])).rows[0];
-    return { ref: a.ref, title: a.title, plan: a.plan, at: row ? ms(row.acked_at) : null, planAt: row ? ms(row.plan_at) : null };
+        RETURNING acked_at, plan_at`, [a.ref, a.title, a.plan, a.plan ? ask : null])).rows[0];
+    return { ref: a.ref, title: a.title, plan: a.plan, at: row ? ms(row.acked_at) : null, planAt: row ? ms(row.plan_at) : null, closed };
 }
 async function removeAck(pool, ref) {
     if (typeof ref !== 'string' || !REF.test(ref)) fail('ACK_REF');
@@ -259,7 +272,7 @@ function validateNote(input, appIds) {
 async function setNote(pool, input, { appIds } = {}) {
     const n = validateNote(input, appIds instanceof Set ? appIds : null);
     await prepare(pool);
-    const entry = { at: new Date().toISOString(), state: n.state, note: n.note, by: n.by };
+    const entry = { at: new Date().toISOString(), state: n.state, note: n.note, by: n.by, ...(n.ask ? { ask: n.ask } : {}) };
     const row = (await pool.query(`INSERT INTO aihankapps_hub_notes (ref, app_id, state, title, note, ask, standalone, by_who, history)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, jsonb_build_array($9::jsonb))
         ON CONFLICT (ref) DO UPDATE SET app_id = COALESCE(EXCLUDED.app_id, aihankapps_hub_notes.app_id), state = EXCLUDED.state,

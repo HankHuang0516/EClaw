@@ -788,9 +788,16 @@
     // 確認（Hank 2026-11-13）：存在伺服器，依通知 ID；附上他寫的對策。確認過的不再算觸發中，側邊欄的點也跟著消失
     const acks = {};
     ((D.inbox && D.inbox.acks) || []).forEach(k => { if (k && k.ref) acks[k.ref] = k; });
-    D.ALERTS.forEach(a => { const k = acks[a.ref]; a.ack = k ? { at: k.at || null, plan: k.plan || null, planAt: k.planAt || null } : null; });
+    D.ALERTS.forEach(a => { const k = acks[a.ref]; a.ack = k ? { at: k.at || null, plan: k.plan || null, planAt: k.planAt || null, ask: k.ask || null, choice: k.choice || null } : null; });
+    // 他回過、已經處理完的（近 24 小時）：處理完警示就不見了，寫一行幾點處理完，他才不用再催一次
+    const active = {}, noteOf = {}; D.ALERTS.forEach(a => { active[a.ref] = true; }); ((D.inbox && D.inbox.notes) || []).forEach(n => { if (n && n.ref) noteOf[n.ref] = n; });
+    D.ANSWERED = Object.keys(acks).map(ref => ({ k: acks[ref], n: noteOf[ref] })).filter(x => x.k.plan && !active[x.k.ref] && x.n && x.n.state === 'done' && D.T0 - x.n.updatedAt < 24 * HOUR)
+      .map(x => ({ ref: x.k.ref, title: bareTitle(x.k.title || x.n.title || x.k.ref), plan: x.k.plan, choice: x.k.choice || null, planAt: x.k.planAt || null, doneAt: x.n.updatedAt, note: x.n.note || '' })).sort((a, b) => b.doneAt - a.doneAt);
   }
+  D.ANSWERED = [];
   D.isAcked = a => !!(a && a.ack);
+  // 真的在等 Hank 回的：要他處理、他還沒回、也不是值班或 Mac 在做的
+  D.needsHank = a => !!a && !a.ack && !!a.triage && a.triage.state === 'human' && !a.triage.working;
   // 以後略過類似警告（Hank 2026-11-13）：同一類（同一個 id）的警示合併成一則資訊；沒有成員時也留著，才能取消略過
   D.muteKey = a => a.id;
   D.mutable = a => !!a && !/^(human|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord|stray-map-web))$/.test(a.id);
@@ -844,11 +851,22 @@
   const WORKING_RE = /^\s*正在處理中/;
   const workingOf = n => !!(n && n.state !== 'done' && (WORKING_RE.test(n.title || '') || WORKING_RE.test(n.note || '')));
   // 標題自己已經寫了「需要你處理」就不再加一次（2026-12-28：警示變成「需要你處理：需要你處理：…」）
-  const withNeed = t => '需要你處理：' + String(t).replace(/^(?:\s*需要你處理\s*[：:｜|]\s*)+/, '');
+  const bareTitle = t => String(t).replace(/^(?:\s*(?:需要你處理|正在處理中|Mac 處理中)\s*[：:｜|]\s*)+/, '').replace(/^\s*正在處理中\s*/, '');
+  const withNeed = t => '需要你處理：' + bareTitle(t);
   // 標題開頭寫「值班處理：」或「Mac 處理：」＝不是 Hank 的事（2026-12-28 看板 #1284）：不加「需要你處理」、降成警告、不算要 Hank 處理
-  const dutyOf = n => { const m = n && n.state === 'human' && !workingOf(n) ? /^\s*(值班|Mac)\s*處理\s*[：:｜|]/.exec(n.title || '') : null; return m ? (m[1] === 'Mac' ? 'Mac 處理' : '值班處理') : null; };
+  // 12/29：交 Mac 的急件標題寫「需要你處理」，Hank 在手機上回了兩則「Mac 去處理」→ 急件（human-commander-escalate-N）和
+  //   「要做的事」寫「你不用做什麼」的，不管誰開的，一律「Mac 處理中：」；真的要他選的由 Mac 另開一則
+  const ESC_RE = /^human-commander-escalate-/, NO_NEED_RE = /^\s*(?:你|Hank)?\s*(?:不用|不必|不需要)\s*(?:你|Hank)?\s*(?:做|處理|管|回)/, ASKS_RE = /請(?:選|回)|回「|要不要|[？?]/;
+  const macOf = n => !!(n && n.state === 'human' && (ESC_RE.test(n.ref || '') || (NO_NEED_RE.test(n.ask || '') && !ASKS_RE.test(n.ask || ''))));
+  const dutyOf = n => {
+    if (!n || n.state !== 'human') return null;
+    if (ESC_RE.test(n.ref || '')) return 'Mac 處理中';
+    if (workingOf(n)) return null;
+    const m = /^\s*(值班|Mac)\s*處理\s*[：:｜|]/.exec(n.title || ''); if (m) return m[1] === 'Mac' ? 'Mac 處理' : '值班處理';
+    return macOf(n) ? 'Mac 處理中' : /^\s*值班\s*[：:]/.test(n.ask || '') ? '值班處理' : null;
+  };
   const notHank = n => workingOf(n) || !!dutyOf(n);
-  const humanTitle = (n, fallback) => dutyOf(n) ? String(n.title).trim() : workingOf(n) ? '正在處理中：' + String(n.title || fallback).replace(/^\s*正在處理中[｜|：:\s]*/, '') : withNeed(n.title || fallback);
+  const humanTitle = (n, fallback) => { const t = n.title || fallback, duty = dutyOf(n); return duty ? (/^\s*(?:值班|Mac)\s*處理\s*[：:｜|]/.test(t) ? String(t).trim() : duty + '：' + bareTitle(t)) : workingOf(n) ? '正在處理中：' + bareTitle(t) : withNeed(t); };
   const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : dutyOf(n) || D.TRIAGE[n.state], working: notHank(n), note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
@@ -857,9 +875,10 @@
     (inbox.decisions || []).forEach(d => {
       if (!d || d.status !== 'open') return;
       const mac = d.kind === 'mac-escalation';
-      out.push({ id: 'decision-' + d.id, sev: 'crit', title: (mac || d.kind === 'protected-pr') ? d.title : '待 Hank 裁決：' + d.title,
+      const byMac = mac || d.kind === 'protected-pr';
+      out.push({ id: 'decision-' + d.id, sev: byMac ? 'warn' : 'crit', title: byMac ? 'Mac 處理中：' + bareTitle(d.title) : '待 Hank 裁決：' + d.title,
         detail: d.question + (d.options ? ' ' + d.options : '') + (d.escalation ? ' ' + d.escalation : '') + '（看板 #' + d.taskId + '）',
-        quote: null, ask: d.question, triage: { state: 'human', label: D.TRIAGE.human, note: mac
+        quote: null, ask: d.question, triage: { state: 'human', label: byMac ? 'Mac 處理中' : D.TRIAGE.human, working: byMac, note: mac
           ? 'Mac 狀態會同步回看板 #' + d.taskId + '；Hank 在此留言會鏈結回卡，警示等 Mac 處理完自動關閉。'
           : '在這則警示直接留言回答，回答會鏈結回看板 #' + d.taskId + '。', ask: d.question, by: d.createdBy || null, at: d.updatedAt || d.createdAt || null },
         rule: mac ? '交 Mac 急件' : '待 Hank 裁決', app: null, apps: null, since: d.createdAt || null, go: 'tasks-' + d.taskId,

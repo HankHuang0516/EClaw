@@ -672,7 +672,7 @@ function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now
                 // What the alert schedule decided (null = not looked at yet); a problem report's own words; what Hank is asked to do.
                 triage: a.triage || null, quote: a.quote || null, ask: a.ask || null,
                 // Hank pressed 確認 on the page (null = he has not): when, and the countermeasure he wrote with it, if any.
-                ack: a.ack ? { at: a.ack.at, atTaipei: taipeiTime(a.ack.at), plan: a.ack.plan || null, planAt: a.ack.planAt || null } : null,
+                ack: a.ack ? { at: a.ack.at, atTaipei: taipeiTime(a.ack.at), plan: a.ack.plan || null, planAt: a.ack.planAt || null, ask: a.ack.ask || null, choice: a.ack.choice || null } : null,
                 // 警示直接掛圖 (12/21 Hank #350): the images on this alert, each fetchable as the original at its url.
                 images: (a.images || []).map(i => ({ id: i.id, filename: i.filename, size: i.size, url: i.url })) };
         });
@@ -682,7 +682,7 @@ function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now
         (inbox.notes || []).forEach(n => { if (n && n.ref) noteOf[n.ref] = n; });
         const acks = (inbox.acks || []).map(k => {
             const n = noteOf[k.ref];
-            return { id: k.ref, title: k.title || null, at: k.at, atTaipei: taipeiTime(k.at), plan: k.plan || null, planAt: k.planAt || null, active: active.has(k.ref),
+            return { id: k.ref, title: k.title || null, at: k.at, atTaipei: taipeiTime(k.at), plan: k.plan || null, planAt: k.planAt || null, ask: k.ask || null, choice: k.choice || null, active: active.has(k.ref),
                 answered: !!(k.plan && n && n.updatedAt >= k.planAt), triage: n ? { state: n.state, note: n.note, at: n.updatedAt } : null };
         });
         return { computedAt: at, computedAtTaipei: taipeiTime(at), alerts, acks };

@@ -390,7 +390,7 @@ describe('admin hub: the data answer', () => {
         expect(pool.log.join('\n')).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b/);
         // outside those transactions only the hub's own tables are prepared, once
         expect(pool.direct.map(sql => sql.split('(')[0].trim())).toEqual(['aihankapps_hub_probes', 'aihankapps_hub_daily', 'aihankapps_hub_facts', 'aihankapps_hub_sources', 'aihankapps_hub_infra'].map(t => 'CREATE TABLE IF NOT EXISTS ' + t)
-            .concat(['CREATE TABLE IF NOT EXISTS aihankapps_hub_feedback', 'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_feedback_created ON aihankapps_hub_feedback', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_notes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_mutes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_acks']));
+            .concat(['CREATE TABLE IF NOT EXISTS aihankapps_hub_feedback', 'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_feedback_created ON aihankapps_hub_feedback', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_notes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_mutes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_acks', 'ALTER TABLE aihankapps_hub_acks ADD COLUMN IF NOT EXISTS ask TEXT']));
         expect(pool.log.join('\n')).toMatch(/FROM tappay_transactions WHERE status = 'success' AND currency = 'TWD' AND tappay_response -> 'payment' ->> 'formal' = 'true'/);
         expect(pool.log.join('\n')).toMatch(/FROM topup_orders WHERE status = 'paid' AND refunded_at IS NULL AND amount_twd > 0 AND \(external_raw -> 'payment' ->> 'formal' = 'true'/);
         // nothing personal is selected: counts and days only — except the problem reports Hank asked to read as alerts
@@ -604,7 +604,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         ]};
         D.computeAlerts(NOW);
         const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
-        expect(by['human-commander-escalate-9']).toMatchObject({sev:'warn',title:'正在處理中：請 Mac 合併',triage:expect.objectContaining({label:'正在處理中',working:true})});
+        expect(by['human-commander-escalate-9']).toMatchObject({sev:'warn',title:'Mac 處理中：請 Mac 合併',triage:expect.objectContaining({label:'正在處理中',working:true})});
         expect(by['human-card9-decision']).toMatchObject({sev:'crit',title:'需要你處理：請決定 #9',triage:expect.objectContaining({label:'需要你處理',working:false})});
         const ranked=D.byUrgency(D.ALERTS);
         expect(ranked.findIndex(a=>a.ref==='human-card9-decision')).toBeLessThan(ranked.findIndex(a=>a.ref==='human-commander-escalate-9'));
@@ -624,6 +624,42 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(by['human-video-diff-1228']).toMatchObject({sev:'warn',title:'Mac 處理：總覽對不起來',triage:expect.objectContaining({label:'Mac 處理',working:true})});
         expect(by['human-video-noup-1228'].triage.label).toBe('正在處理中');
         expect(by['human-card9-decision']).toMatchObject({sev:'crit',title:'需要你處理：值班處理不了，請決定 #9',triage:expect.objectContaining({working:false})});
+    });
+
+    // 12/29：這兩則是值班交給 Mac 的，標題寫「需要你處理」，Hank 在手機上回了「Mac快去處理」「Mac去處理」
+    test('交 Mac 的急件不寫「需要你處理」、不在「要你回的」那一區；真的要他選的在', async () => {
+        const {D}=await loadPage();
+        const none='你不用做什麼。這是值班交給 Mac 處理的事，下面是工作內容，做完會自動結案。';
+        D.inbox={feedback:[],acks:[],notes:[
+            {ref:'human-commander-escalate-6729',state:'human',title:'有關：錄音剩 9 音，標記 46 小時沒更新',note:'請 Mac 更新',ask:none},
+            {ref:'human-commander-escalate-6730',state:'human',title:'正在處理中｜有關：補位 2 位請 Mac 看',note:'正在處理中（Mac 08:13）',ask:'補位 2 位請看，可以嗎？'},
+            {ref:'human-sched-fail-1',state:'human',title:'排程失敗，Mac 在修',note:'n',ask:'你不用做什麼。都補好了。'},
+            {ref:'human-stall-1',state:'human',title:'卡住了',note:'n',ask:'值班：先查為什麼'},
+            {ref:'human-pick-1',state:'human',title:'要留幾隻',note:'n',ask:'請選：A 留 2 隻／B 全部留著'},
+            {ref:'human-pick-2',state:'human',title:'要不要續用',note:'n',ask:'你不用處理現在的，請選：A 續用／B 不用'},
+        ],decisions:[{id:7,taskId:12,status:'open',kind:'protected-pr',title:'請 Mac 合併：看板 #12',question:'q',createdAt:1},{id:8,taskId:13,status:'open',kind:'decision',title:'選哪個',question:'q',createdAt:1}]};
+        D.computeAlerts(NOW);
+        const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
+        expect(by['human-commander-escalate-6729']).toMatchObject({sev:'warn',title:'Mac 處理中：有關：錄音剩 9 音，標記 46 小時沒更新'});
+        expect(by['human-commander-escalate-6730']).toMatchObject({sev:'warn',title:'Mac 處理中：有關：補位 2 位請 Mac 看'});
+        expect(by['human-sched-fail-1'].title).toBe('Mac 處理中：排程失敗，Mac 在修');
+        expect(by['human-stall-1'].title).toBe('值班處理：卡住了');
+        expect(by['decision-7']).toMatchObject({sev:'warn',title:'Mac 處理中：請 Mac 合併：看板 #12'});
+        expect(D.ALERTS.filter(D.needsHank).map(a=>a.ref).filter(r=>/^(human|decision)-/.test(r)).sort()).toEqual(['decision-8','human-pick-1','human-pick-2']);
+        // 他回了就不再算「要你回的」
+        D.inbox.acks=[{ref:'human-pick-1',at:NOW,plan:'B',planAt:NOW,choice:'Hank 選 B＝全部留著'}];
+        D.computeAlerts(NOW);
+        expect(D.needsHank(D.ALERTS.find(a=>a.ref==='human-pick-1'))).toBe(false);
+    });
+    test('他回過、已經處理完的：寫得出幾點處理完，24 小時後不再列', async () => {
+        const {D}=await loadPage(), ref='human-commander-escalate-6730';
+        D.inbox={feedback:[],notes:[{ref,state:'done',title:'正在處理中｜補位 2 位',note:'兩個都看過，可以送',ask:null,updatedAt:D.T0-60e3}],
+            acks:[{ref,at:D.T0-160e3,title:'需要你處理：補位 2 位',plan:'Mac去處理',planAt:D.T0-160e3}]};
+        D.computeAlerts(NOW);
+        expect(D.ANSWERED).toEqual([expect.objectContaining({ref,title:'補位 2 位',plan:'Mac去處理',doneAt:D.T0-60e3,note:'兩個都看過，可以送'})]);
+        expect(D.ALERTS.some(a=>a.ref===ref)).toBe(false);
+        D.inbox.notes[0].updatedAt=D.T0-25*3600e3; D.computeAlerts(NOW);
+        expect(D.ANSWERED).toEqual([]);
     });
 
     test('警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖，沒圖的舊警示是空陣列', async () => {
@@ -1262,7 +1298,8 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app).toContain("seg('al-filter', S.alertFilter, [['all', '全部 ' + cnt.all], ['firing', '觸發中 ' + cnt.firing], ['acked', '已確認 ' + cnt.acked]])");
             expect(app).toContain("'al-filter': v => { S.alertFilter = v; render(); }");
             // zero firing shows the existing empty state instead of falling back to all
-            expect(app).toContain("all.length ? '這個分類目前沒有警示。' : '目前沒有任何警示，所有檢查都通過。'");
+            expect(app).toContain('這個分類目前沒有警示。');
+            expect(app).toContain('現在沒有要你回的。');
         });
         test('#301 re-entering the alerts page resets the filter to firing, in-page redraws do not', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
@@ -1596,7 +1633,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         // what the alert schedule reads (scripts/aihankapps-hub-alerts.js prints this answer)
         const { routers } = mount({ pool });
         const answer = await routers.alerts.load({ fresh: true });
-        expect(answer.alerts.find(a => a.id === 'human-line-quota').ack).toEqual({ at: at.getTime(), atTaipei: expect.stringContaining('2026-11-09 16:00'), plan: '先不升級，月底再看', planAt: at.getTime() });
+        expect(answer.alerts.find(a => a.id === 'human-line-quota').ack).toEqual({ at: at.getTime(), atTaipei: expect.stringContaining('2026-11-09 16:00'), plan: '先不升級，月底再看', planAt: at.getTime(), ask: null, choice: null });
         expect(answer.alerts.filter(a => a.id !== 'human-line-quota').every(a => a.ack === null)).toBe(true);
         expect(answer.acks.map(k => [k.id, k.active, k.answered, k.plan])).toEqual([
             ['human-line-quota', true, false, '先不升級，月底再看'],        // the schedule's note is older than the countermeasure

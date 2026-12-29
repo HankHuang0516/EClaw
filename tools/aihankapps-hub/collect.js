@@ -438,7 +438,7 @@ function hubReportText({ now = Date.now(), alerts, alertsError, run = { ok: [], 
   } else {
     const sorted = alerts.slice().sort((a, b) => (SEV_ORDER[a.severity] ?? 3) - (SEV_ORDER[b.severity] ?? 3) || (a.since || 0) - (b.since || 0));
     const state = a => (a.triage && a.triage.state) || null;
-    const human = sorted.filter(a => state(a) === 'human');
+    const human = sorted.filter(a => state(a) === 'human' && !a.triage.working);   // 值班或 Mac 在處理的不算要他處理
     const sev = a => SEV_TEXT[a.severity] || '提醒';
     lines.push(`【需要你處理】${human.length} 則`);
     if (!human.length) lines.push('目前沒有需要你處理的警示。');
@@ -455,10 +455,10 @@ function hubReportText({ now = Date.now(), alerts, alertsError, run = { ok: [], 
       const byApp = {};
       sorted.forEach(a => { const name = (a.app && appNames[a.app]) || oneLine(a.scope, 24) || '其他'; byApp[name] = (byApp[name] || 0) + 1; });
       lines.push('依 APP：' + Object.entries(byApp).sort((x, y) => y[1] - x[1]).map(([name, n]) => `${name} ${n}`).join('、'));
-      const rest = sorted.filter(a => state(a) !== 'human' && a.severity !== 'info');
+      const rest = sorted.filter(a => !human.includes(a) && a.severity !== 'info');
       if (rest.length) {
         lines.push('其他嚴重與注意：');
-        rest.slice(0, HUB_REPORT_LIST_MAX).forEach(a => lines.push(`- [${sev(a)}] ${oneLine(a.title, 80)}` + (a.since ? `（自 ${taipeiTime(a.since)}）` : '') + (state(a) === 'auto' ? '・排程自動處理中' : state(a) === 'done' ? '・排程已處理' : '')));
+        rest.slice(0, HUB_REPORT_LIST_MAX).forEach(a => lines.push(`- [${sev(a)}] ${oneLine(a.title, 80)}` + (a.since ? `（自 ${taipeiTime(a.since)}）` : '') + (state(a) === 'human' ? '・Mac 或值班在處理' : state(a) === 'auto' ? '・排程自動處理中' : state(a) === 'done' ? '・排程已處理' : '')));
         if (rest.length > HUB_REPORT_LIST_MAX) lines.push(`（另外 ${rest.length - HUB_REPORT_LIST_MAX} 則在中樞）`);
       }
     }
