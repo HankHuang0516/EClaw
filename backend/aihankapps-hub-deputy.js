@@ -268,8 +268,16 @@ async function guarded(pool, desk, actor, meta, work) {
 async function sweep(client, desk, taskId = null) {
     const at = desk.now();
     const gone = (await client.query(`DELETE FROM ${LOCK_TABLE} WHERE ($1::bigint IS NULL OR task_id = $1::bigint)
-        AND (expires_at <= $2 OR NOT (actor = ANY($3))) RETURNING *`, [taskId, new Date(at), people(desk)])).rows;
+        AND (expires_at <= $2 OR NOT (actor = ANY($3)) OR (offered_at IS NOT NULL AND EXISTS (SELECT 1 FROM ${EVENT_TABLE} e
+            WHERE e.task_id = ${LOCK_TABLE}.task_id AND e.at > offered_at AND e.from_status = 'awaiting_acceptance' AND e.to_status <> e.from_status))) RETURNING *`, [taskId, new Date(at), people(desk)])).rows;
     for (const lock of gone) {
+        // Somebody else (Mac) decided the card while it was being kept: the deputy it was kept for missed nothing.
+        const settled = lock.offered_at && (await client.query(`SELECT 1 FROM ${EVENT_TABLE} WHERE task_id = $1 AND at > $2 AND at <= $3 AND from_status = 'awaiting_acceptance'
+            AND to_status <> from_status LIMIT 1`, [lock.task_id, lock.offered_at, lock.expires_at])).rows.length > 0;
+        if (settled) {
+            await write(client, { at: new Date(at), actor: lock.actor, role: 'system', action: 'expire', taskId: lock.task_id, lockId: lock.lock_id, result: 'ok', detail: { offer: 'settled', why: '保留期間卡已經由別人處理，不算漏接' } });
+            continue;
+        }
         const over = msOf(lock.expires_at) <= at;
         await write(client, { at: new Date(at), actor: lock.actor, role: 'system', action: 'expire', taskId: lock.task_id, lockId: lock.lock_id, result: 'ok',
             detail: { expiredAt: msOf(lock.expires_at), ...(lock.offered_at && over ? { offer: 'missed' } : {}), why: lock.offered_at && over ? '配給他驗收，5 分鐘內沒有動手，改由總指揮處理' : over ? '10 分鐘沒有動作，自動放開' : '已經不是總指揮或副指揮，自動放開' } });
@@ -447,7 +455,24 @@ async function lookOutside(pool, desk, actor, taskId, note = '', fetcher) {
     const prUrls = await mergedByConsole(pool, taskId) ? [] : task.pr_urls || [];
     return look({ prUrls, text: saidOn(task, note) }, fetcher);
 }
-async function acceptChecks(client, task, { screenshotsMissing = false, note = '', outside = null } = {}) {
+// 完成條件 asks for pictures or program output, and nothing was attached since the work last came back (or since the merge):
+// 12/29 #1342, a sentence that reads as if everything had been seen. The person accepting has to name what is not there.
+const ATTACH_WANTED = /附圖|截圖|screenshot|附?輸出/i, ATTACH_WAIVED = /(?:免|不用|不需要?|無需)附?(?:截圖|圖|輸出)/;
+const GAP_SAID = /缺[：:]\s*\S{4,}/;
+async function nothingAttached(client, task, said) {
+    const asked = String(task.acceptance || '');
+    if (!ATTACH_WANTED.test(asked) || ATTACH_WAIVED.test(asked)) return false;
+    const links = [...said.matchAll(/\/attachments\/(\d{1,12})/g)].map(m => m[1]).slice(0, 100);
+    return !(await client.query(`SELECT 1 FROM ${ATTACHMENT_TABLE} WHERE (task_id = $1 OR id = ANY($2::bigint[])) AND removed_at IS NULL AND created_at >= COALESCE(
+        (SELECT MAX(at) FROM ${EVENT_TABLE} WHERE task_id = $1 AND from_status = 'awaiting_acceptance' AND to_status <> 'awaiting_acceptance'),
+        (SELECT MAX(at) FROM ${EVENT_TABLE} WHERE task_id = $1 AND actor = 'console' AND to_status = 'verifying'), '-infinity') LIMIT 1`, [task.id, links])).rows.length;
+}
+async function acceptChecks(client, task, options = {}) {
+    const checks = await confirm(client, task, options);
+    if (!await nothingAttached(client, task, saidOn(task, options.note))) return checks;
+    return { ...checks, nothingNew: '完成條件要附圖或輸出，這次交件沒有新附件' };
+}
+async function confirm(client, task, { screenshotsMissing = false, note = '', outside = null } = {}) {
     const said = saidOn(task, note), missing = [], unsure = [], holderOnly = [];
     if (!String(task.evidence || '').trim()) missing.push('卡上沒有附證據');
     if (screenshotsMissing) missing.push('需求寫到截圖，卡上附件 0 張');
@@ -479,6 +504,11 @@ function requireChecks(step, checks) {
     if (missing.length) {
         stop('DESK_CHECKS', { reason: 'acceptance_checks', missing, seenEvent: step.seen, latestEvent: step.latest,
             hint: '程式確認沒過，還不能驗收：' + missing.join('；') + '。' + (checks.missing.length ? '請退回補齊，或補好再送。' : '請留言給總指揮來驗。') });
+    }
+    if (checks.nothingNew && !GAP_SAID.test(step.reason || '')) {
+        stop('DESK_CHECKS', { reason: 'say_what_is_missing', field: 'note', missing: [checks.nothingNew], seenEvent: step.seen, latestEvent: step.latest,
+            hint: '還沒驗收：' + checks.nothingNew + '。證據不夠就退回補；確定可以過，就在 note 加一句「缺：哪一點只有文字、為什麼還是可以過」再送。',
+            example: { to: 'accepted', note: '功能照完成條件都過。缺：360 和 1280 的畫面只有文字沒有圖，390 有另一張卡的圖可以對' } });
     }
 }
 // A deputy never decides on a card they are on, or worked on earlier (even after being taken off it).
@@ -551,6 +581,7 @@ async function next(pool, desk, actor, options = {}) {
     const outside = await lookOutside(pool, desk, actor, picked.card.id, '', fetcher);
     const task = (await pool.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1`, [picked.card.id])).rows[0];
     const checks = await acceptChecks(pool, task, { outside });
+    if (checks.nothingNew && !checks.missing.length) return { ...picked, checks, todo: picked.todo + checks.nothingNew + '：退回補，或在 note 寫「缺：哪一點」。' };
     return { ...picked, checks, ...(checks.missing.length ? { todo: '程式確認沒過：' + checks.missing.join('；') + '。退回補齊就好，不用再細看。' } : {}) };
 }
 // Coming to ask and leaving with nothing is written down too: it is the difference between 「沒來」 and 「來了，沒有卡」.

@@ -140,9 +140,11 @@ function stats(events, actions, from, to, { shift = [0, 24] } = {}) {
         refused[a.code] = (refused[a.code] || 0) + 1;
         const mine = refusedBy[a.actor] || (refusedBy[a.actor] = {}); mine[a.code] = (mine[a.code] || 0) + 1;
     }
-    // What each person did with the work list, besides decisions.
+    // What each person did with the work list, besides decisions. A card somebody else decided while it was kept is not a miss
+    // (records written before 12/29 evening say 'missed' for those too).
+    const settled = a => (cards.get(a.taskId) || []).some(e => e.from === 'awaiting_acceptance' && e.to !== e.from && e.at <= a.detail.expiredAt && e.at > a.detail.expiredAt - 5 * MINUTE);
     for (const a of actions) if (a.result === 'ok') {
-        const kind = a.action === 'expire' ? (a.detail && a.detail.offer === 'missed' ? 'missed' : null) : ['offer', 'ask', 'skip', 'help'].includes(a.action) ? a.action : null;
+        const kind = a.action === 'expire' ? (a.detail && a.detail.offer === 'missed' && !settled(a) ? 'missed' : null) : ['offer', 'ask', 'skip', 'help'].includes(a.action) ? a.action : null;
         if (!kind) continue;
         const d = desk[a.actor] || (desk[a.actor] = { offer: 0, missed: 0, ask: 0, skip: 0, help: 0, lastSkip: null, lastAsk: null });
         d[kind] += 1;
