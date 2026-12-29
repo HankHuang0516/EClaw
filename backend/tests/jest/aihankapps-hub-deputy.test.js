@@ -357,7 +357,14 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect((await get(A, '/desk/audits')).status).toBe(403);
         const list = (await get(HOLDER, '/desk/audits')).body;
         expect(list.wanted).toBe(10);
-        expect(list.cards.length).toBeLessThanOrEqual(10);
+        expect(list.cards.find(card => card.id === id)).toMatchObject({ by: A, why: '從開始看到驗收不到 2 分鐘' });
+        const slow = await finished();
+        await read(A, slow);
+        await post(A, '/desk/cards/' + slow + '/take');
+        offset += 3 * M;
+        await accept(A, slow);
+        expect((await get(HOLDER, '/desk/audits')).body.cards.find(card => card.id === slow)).not.toHaveProperty('why');
+        offset -= 3 * M;
         expect((await post(A, '/desk/cards/' + id + '/audit', { passed: true, reason: '有過' })).status).toBe(403);
         expect((await post(HOLDER, '/desk/cards/' + id + '/audit', { passed: false, reason: '手機版按鈕按不到' })).status).toBe(200);
         expect((await post(HOLDER, '/desk/cards/' + id + '/audit', { passed: true, reason: '再看一次' })).status).toBe(404);
@@ -660,6 +667,27 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect(own(await daily(), 'muse-7')).toMatchObject({ count: 3 }); // earlier test, same day: counted per day, not per roster
         await q("UPDATE aihankapps_hub_commander_deputies SET community = 'muse-40'");
         expect(own(await daily(), 'muse-40')).toMatchObject({ count: 0, reason: '一次都沒有來拿卡（排程沒跑，或沒有被叫醒）' });
+    });
+
+    test('起算時間可以直接指定：到期照它算；未來的、已經滿的、沒寫天數的都不收', async () => {
+        const at = now() - 60 * M;
+        const on = (await start({ firstActAt: at })).body.deputies;
+        expect(on).toMatchObject({ firstActAt: at, until: at + 3 * 24 * 60 * M });
+        expect((await start({ firstActAt: now() + 60 * M })).status).toBe(400);
+        expect((await start({ firstActAt: now() - 4 * 24 * 60 * M })).status).toBe(400);
+        expect((await start({ firstActAt: 'x' })).status).toBe(400);
+    });
+
+    test('被擋的動作查得到是哪一格，不留寫了什麼', async () => {
+        await start();
+        const from = encodeURIComponent(new Date(now() - 5 * M).toISOString());
+        expect((await post(HOLDER, '/commands', { verb: 'escalate', args: { text: '長'.repeat(501), card: 5 } })).status).toBe(400);
+        expect((await post(HOLDER, '/commands', { verb: 'escalate', args: { text: '長'.repeat(501) } })).status).toBe(400);
+        const list = (await get('commander', '/desk/refusals?from=' + from)).body.refusals;
+        expect(list[0]).toMatchObject({ actor: HOLDER, action: 'command:escalate', code: 'COMMANDER_SHAPE', detail: { reason: 'text_too_long', field: 'text', length: 501, maxLength: 500 } });
+        expect(list[1].detail).toMatchObject({ reason: 'extra_fields', extraFields: ['card'] });
+        expect(JSON.stringify(list.slice(0, 2))).not.toContain('長');
+        expect((await get('muse-9', '/desk/refusals?from=' + from)).status).toBe(403);
     });
 
     test('舊版程式用同一個資料庫照常跑：新欄位可以空著', async () => {
