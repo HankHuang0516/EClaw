@@ -10,6 +10,7 @@ const AVAILABILITY_TABLE = 'aihankapps_hub_muse_availability';
 const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 const video = require('./hub-task-video');
 const deputy = require('./aihankapps-hub-deputy');
+const { isSocial } = require('./aihankapps-hub-desk-social');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
 // claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
 // someone else and no longer hold the slot. Each lane (code, ops/other, verify) has one slot, checked when
@@ -972,11 +973,13 @@ async function requireNoPrInNotes(client, task, holder) {
 
 // 副指揮試行 (aihankapps-hub-deputy.js): which supervising step this transition is, or null when it is somebody's own work on
 // the card (or the trial is off). A deputy supervises finished cards only: accept, or send back.
+// 社群副指揮: the same two things, on 社群 cards only; on any other card they are an ordinary Muse.
 const RETURN_TO = ['reopened', 'coding', 'claimed', 'verifying'];
 function deskAction(desk, actor, task, to) {
     const role = deputy.roleOf(desk, actor), finished = task.status === 'awaiting_acceptance';
     const action = finished && to === 'accepted' ? 'accept' : finished && RETURN_TO.includes(to) ? 'return' : to === 'cancelled' ? 'cancel' : 'move';
-    if (!role || (role === 'deputy' && !['accept', 'return'].includes(action))) return null;
+    if (!role || (['deputy', 'community'].includes(role) && !['accept', 'return'].includes(action))) return null;
+    if (role === 'community' && (actor !== desk.community || !isSocial(task))) return null;
     const own = [task.claimed_by, task.coder, withNamedRoles(task).reviewer].includes(actor);
     return own && (action === 'move' || to === 'verifying') ? null : action;
 }
@@ -989,7 +992,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        const action = deskAction(desk, actor, task, input.to), asDeputy = !!action && deputy.isDeputy(desk, actor);
+        const action = deskAction(desk, actor, task, input.to), asDeputy = !!action && (deputy.isDeputy(desk, actor) || deputy.isCommunity(desk, actor));
         if (asDeputy) await deputy.assertOutsider(client, desk, actor, withNamedRoles(task));
         const step = action ? await deputy.begin(client, desk, actor, { taskId: Number(task.id), action, reason: input.note, reasonField: 'note', ...meta }) : null;
         let decided;
@@ -1018,7 +1021,11 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             next.submitted_by ?? null, next.submitted_coder ?? null, next.waiting_on ?? null, next.claimed_by ?? null])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (updated.status === 'blocked') updated.blocked_reason = input.note;
-        for (const message of messages) {
+        // 副指揮試行: a finished card goes to one deputy first, who then gets the holder's 「請驗收」 instead.
+        const offered = updated.status === 'awaiting_acceptance' && task.status !== 'awaiting_acceptance' ? await deputy.offer(client, desk, withNamedRoles(updated)) : null;
+        const forDeputy = m => (offered && m.to === holder && m.body.includes('請驗收')
+            ? { ...m, to: offered.to, body: m.body + '。這張配給你，保留 5 分鐘：先 POST /desk/next 接下來，再看卡和證據' } : m);
+        for (const message of messages.map(forDeputy)) {
             const { fromId, to, type, body: mailBody } = message;
             try {
                 // A single transaction commits both the state/event and its mailbox receipt. Mail only references
@@ -1031,7 +1038,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             }
         }
         await deputy.finish(client, desk, step, { done: TERMINAL.includes(next.status), detail: checks });
-        return present(updated, now(), holder);
+        return { ...present(updated, now(), holder), ...(offered ? { handling: { by: offered.to, until: offered.until, offered: true } } : {}) };
     }).catch(constraintError);
 }
 
@@ -1292,7 +1299,7 @@ const BLOCKED_REASON = `CASE WHEN t.status = 'blocked' THEN (
         AND from_status IS DISTINCT FROM to_status ORDER BY id DESC LIMIT 1
 ) END AS blocked_reason`;
 
-async function addNote(pool, id, actor, body, now, holder = null) {
+async function addNote(pool, id, actor, body, now, holder = null, desk = null) {
     // Deny identities that can never write a note without reading task data.
     if (!isMuse(actor) && !['dot', 'commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
     await prepare(pool);
@@ -1331,6 +1338,7 @@ async function addNote(pool, id, actor, body, now, holder = null) {
             return { ...present({ ...task, last_event_at: last.at }, now(), holder), duplicate: true };
         }
         const at = await record(client, id, actor, task.status, task.status, note);
+        await deputy.noted(client, desk, actor, id);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} t SET updated_at = $2
             WHERE t.id = $1 RETURNING t.*, ${BLOCKED_REASON}`, [id, at])).rows[0];
         return present({ ...updated, last_event_at: at }, now(), holder);
@@ -1780,8 +1788,10 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         return res.json({ success: true, task: await onDesk(req, run === updateRoles ? 'assign' : 'move',
             (holder, desk) => run(getPool(), taskId(req.params.id), req.taskActor, req.body, now, holder, desk)) });
     }));
-    api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
-        req.taskActor, req.body, now, await getHolder()) })));
+    api.post('/:id/note', guard(async (req, res) => {
+        const holder = await getHolder();
+        return res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id), req.taskActor, req.body, now, holder, await getDesk(holder)) });
+    }));
     api.post('/:id/pr-url', guard(async (req, res) => res.json({ success: true, task: await addPrUrl(getPool(), taskId(req.params.id),
         req.taskActor, req.body, now, await getHolder()) })));
     api.use((_req, res) => reply(res, 405, 'TASK_METHOD'));

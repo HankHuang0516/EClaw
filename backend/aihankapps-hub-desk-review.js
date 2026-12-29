@@ -8,8 +8,8 @@ const SAME_MOMENT = 10 * MINUTE; // two people doing the same thing to a card th
 const FLIP = 60 * MINUTE;
 const NEXT = { open: '等人來接', claimed: '接手的人做', coding: '寫程式的人做', reviewing: '等總指揮合併', verifying: '驗的人做', awaiting_acceptance: '等總指揮或副指揮驗收',
     blocked: '等卡住的事解決', accepted: '結束', cancelled: '結束' };
-const LABEL = { take: '開始處理', release: '放開', expire: '自動放開', send: '傳話', create: '開卡', assign: '改派', accept: '驗收', return: '退回', move: '轉狀態', cancel: '取消', skip: '跳過', help: '幫忙補一部分', audit: '抽查', roster: '改名單' };
-const STEPS = ['send', 'create', 'assign', 'accept', 'return', 'move', 'cancel'];
+const LABEL = { take: '開始處理', release: '放開', expire: '自動放開', send: '傳話', create: '開卡', assign: '改派', accept: '驗收', return: '退回', move: '轉狀態', cancel: '取消', skip: '跳過', help: '幫忙補一部分', audit: '抽查', roster: '改名單', offer: '配給他驗收', ask: '來拿卡，沒拿到', snooze: '到哪天再看', check: '社群核對' };
+const STEPS = ['send', 'create', 'assign', 'accept', 'return', 'move', 'cancel', 'check'];
 
 // What a board event was, as a decision. Role edits are logged by the board as 「欄位同步 coder: …」.
 function decisionOf(event) {
@@ -93,20 +93,34 @@ function spread(list) {
     const min = ms => Math.round(ms / 6000) / 10;
     return { count: list.length, medianMin: min(at(0.5)), p90Min: min(at(0.9)), averageMin: min(list.reduce((s, v) => s + v, 0) / list.length), longestMin: min(sorted.at(-1)) };
 }
-function stats(events, actions, from, to) {
+const HOUR = 60 * MINUTE, hourOf = at => Math.floor(at / HOUR + 8) % 24; // Taipei
+function stats(events, actions, from, to, { shift = [0, 24] } = {}) {
     const cards = new Map(), inside = at => at >= from && at < to;
     for (const e of events) { if (!cards.has(e.taskId)) cards.set(e.taskId, []); cards.get(e.taskId).push(e); }
     const acts = new Map();
     for (const a of actions) if (a.taskId) { if (!acts.has(a.taskId)) acts.set(a.taskId, []); acts.get(a.taskId).push(a); }
     const waited = { awaiting_acceptance: [], blocked: [] }, still = { awaiting_acceptance: 0, blocked: 0 };
+    // Finished cards by who they went to first: a deputy (offered), or straight to the holder; nights apart, deputies are off then.
+    const offers = new Map(actions.filter(a => a.action === 'offer' && a.detail).map(a => [a.detail.event, a])), first = { deputy: [], holder: [], night: [] };
+    let byDeputy = 0;
     let twice = 0, against = 0;
     const samples = [];
     for (const [id, list] of cards) {
         for (const status of Object.keys(waited)) {
-            let since = null;
+            let since = null, entry = null;
             for (const e of list) {
-                if (e.to === status && e.from !== status) since = e.at;
-                else if (since !== null && e.from === status && e.to !== status) { if (inside(e.at)) waited[status].push(e.at - since); since = null; }
+                if (e.to === status && e.from !== status) { since = e.at; entry = e.id; }
+                else if (since !== null && e.from === status && e.to !== status) {
+                    if (inside(e.at)) {
+                        waited[status].push(e.at - since);
+                        if (status === 'awaiting_acceptance') {
+                            const offer = offers.get(entry), hour = hourOf(since);
+                            first[offer ? 'deputy' : hour < shift[0] || hour >= shift[1] ? 'night' : 'holder'].push(e.at - since);
+                            if (offer && offer.actor === e.actor) byDeputy += 1;
+                        }
+                    }
+                    since = null;
+                }
             }
             if (since !== null) still[status] += 1;
         }
@@ -120,13 +134,41 @@ function stats(events, actions, from, to) {
     for (const [list, kindOf] of [[events, decisionOf]]) for (const e of list) { const kind = inside(e.at) && kindOf(e); if (kind) { const p = people[e.actor] || (people[e.actor] = {}); p[kind] = (p[kind] || 0) + 1; } }
     const done = actions.filter(a => a.result === 'ok' && STEPS.includes(a.action)), refused = {};
     for (const a of done) if (a.action === 'send') { const p = people[a.actor] || (people[a.actor] = {}); p.send = (p.send || 0) + 1; }
-    for (const a of actions) if (a.result === 'refused') refused[a.code] = (refused[a.code] || 0) + 1;
+    for (const a of done) if (a.action === 'check') { const p = people[a.actor] || (people[a.actor] = {}); p.check = (p.check || 0) + 1; }
+    const refusedBy = {}, desk = {};
+    for (const a of actions) if (a.result === 'refused') {
+        refused[a.code] = (refused[a.code] || 0) + 1;
+        const mine = refusedBy[a.actor] || (refusedBy[a.actor] = {}); mine[a.code] = (mine[a.code] || 0) + 1;
+    }
+    // What each person did with the work list, besides decisions.
+    for (const a of actions) if (a.result === 'ok') {
+        const kind = a.action === 'expire' ? (a.detail && a.detail.offer === 'missed' ? 'missed' : null) : ['offer', 'ask', 'skip', 'help'].includes(a.action) ? a.action : null;
+        if (!kind) continue;
+        const d = desk[a.actor] || (desk[a.actor] = { offer: 0, missed: 0, ask: 0, skip: 0, help: 0, lastSkip: null, lastAsk: null });
+        d[kind] += 1;
+        if (kind === 'skip') d.lastSkip = a.reason; else if (kind === 'ask') d.lastAsk = a.reason;
+    }
     const audited = actions.filter(a => a.action === 'audit' && a.result === 'ok' && a.detail), wrong = audited.filter(a => !a.detail.passed).length;
     const spent = {};
     for (const a of done) if (a.spentMs !== null) (spent[a.actor] || (spent[a.actor] = [])).push(a.spentMs);
     return { waitingAcceptance: { ...spread(waited.awaiting_acceptance), stillWaiting: still.awaiting_acceptance }, blocked: { ...spread(waited.blocked), stillBlocked: still.blocked },
-        doneTwice: twice, contradictions: against, samples, decisions: people, refused,
+        doneTwice: twice, contradictions: against, samples, decisions: people, refused, refusedBy, desk,
+        firstTo: { deputy: { ...spread(first.deputy), decidedByDeputy: byDeputy }, holder: spread(first.holder), night: spread(first.night) },
         audits: { checked: audited.length, wrong, wrongPct: audited.length ? Math.round(wrong / audited.length * 1000) / 10 : null }, timePerDecision: Object.fromEntries(Object.entries(spent).map(([who, list]) => [who, spread(list)])) };
+}
+
+// 一位副手今天做了幾件；0 件就說原因。Passing on a card is not counted as a piece of work, but it is said.
+const DID = ['accept', 'return', 'assign', 'send', 'check'];
+function helper(who, day) {
+    const did = day.decisions[who] || {}, desk = day.desk[who] || {}, refused = day.refusedBy[who] || {};
+    const count = DID.reduce((sum, kind) => sum + (did[kind] || 0), 0), codes = Object.entries(refused);
+    const why = [];
+    if (desk.missed) why.push('配到 ' + desk.offer + ' 張等驗收，' + desk.missed + ' 張 5 分鐘內沒有動手');
+    if (desk.skip) why.push('拿了 ' + desk.skip + ' 張都跳過，最後一次的理由：' + desk.lastSkip);
+    if (codes.length) why.push('被擋 ' + codes.reduce((sum, [, n]) => sum + n, 0) + ' 次（' + codes.map(([code, n]) => code + ' ' + n).join('、') + '）');
+    if (desk.ask) why.push('來拿 ' + desk.ask + ' 次沒拿到：' + desk.lastAsk);
+    return { count, did, skipped: desk.skip || 0, helped: desk.help || 0, offered: desk.offer || 0, missed: desk.missed || 0, asked: desk.ask || 0, refused,
+        reason: count ? null : why.join('；') || '一次都沒有來拿卡（排程沒跑，或沒有被叫醒）' };
 }
 
 // 停止條件（Hank 2026-12-28）：任何一項成立就建議停。Waiting for acceptance was already short before the trial, so it only has to
@@ -146,4 +188,4 @@ function verdict(day, base) {
         summary: (reasons.length ? '建議停：' + reasons.join('；') : '沒有碰到停止條件') + (notJudged.length ? '。' + notJudged.join('；') : '') };
 }
 
-module.exports = { verdict, timeline, stats, decisionOf, clashes };
+module.exports = { verdict, timeline, stats, helper, decisionOf, clashes };

@@ -571,7 +571,7 @@ Hank：「把警示介面優化到能直接撥放示範影片我再逐一看+給
 
 值班總指揮（席位現任）之外，最多 3 位副指揮可以一起派工、催、驗收；合併、部署、給 Mac 的急件、發警示、換值班、改規則仍只有總指揮。名單有到期時間，看伺服器時間；清空或到期就立刻回到只有一位，不用部署。名單讀不到也當作沒開。程式：`aihankapps-hub-deputy.js`（名單、鎖、紀錄）、`aihankapps-hub-desk-checks.js`（程式確認）、`aihankapps-hub-desk-review.js`（時間線、數字）。
 
-- `POST /seat/deputies`（Mac 總指揮、網站管理者）：`{ muses, until, note }`；`muses: []` 清空。要讀過目前手冊、不能是現任或停用的人、最長 14 天。`GET /seat/deputies` 看現在的名單。
+- `POST /seat/deputies`（Mac 總指揮、網站管理者）：`{ muses, until 或 days, community, communityBackup, shift, note }`；`muses: []` 清空。副指揮加社群副指揮最多 3 位。要讀過目前手冊、不能是現任或停用的人、最長 14 天。`GET /seat/deputies` 看現在的名單。
 - 副指揮能做：`POST /tasks`、`PATCH /tasks/:id`（改派）、對等驗收的卡 `transition` 到 `accepted`／`reopened`／`coding`／`claimed`／`verifying`、`POST /commands` 的 `muse.send`。自己做過或核對過的卡不行。每個動作都要一句理由（開卡、改派用 `reason`，驗收、退回用 `note`，傳話用 `reason`），沒寫回 `400 DESK_REASON`；總指揮沒寫照過，記成「沒寫理由」。
 - `muse.send` 可以多帶 `card`、`reason`、`seenEvent`、`basis`（跟 `verb` 同一層，不放進 `args`）。副指揮一定要有卡號（`card`，或內容寫「看板 #N」）。上限：副指揮每人一小時 40 則、合計 60 則，不佔總指揮的 80 則。
 - 一張卡同時只有一位：第一個動作自動佔住，別人回 `409 DESK_BUSY`（`detail` 寫誰、到幾點）。10 分鐘沒動作自動放開。Mac 總指揮和管理者不受限制，但一樣留紀錄。
@@ -579,6 +579,10 @@ Hank：「把警示介面優化到能直接撥放示範影片我再逐一看+給
 - 驗收前程式先確認：有證據、需要的截圖在、附件連結在、我們自己網站的連結打得開、有合併紀錄；合併版本是人填的就直接問 GitHub 合併了沒、檢查綠不綠。沒過回 `409 DESK_CHECKS`；查不到的副指揮不能驗，總指揮可以。真的不用合併就在理由或證據寫「免合併：原因」。
 - `POST /desk/next`：拿一張等最久、沒人在處理的卡（附前一位的決定和程式確認結果）；`POST /desk/cards/:id/pass { choice: "skip"|"help", reason }` 跳過或幫忙補一部分；`/take` 續 10 分鐘；`/release` 放開；`GET /desk/queue` 看還有哪些。每週用量剩 20% 以下不再拿到新的。
 - `GET /desk/cards/:id/timeline`：這張卡從頭到尾誰做了什麼、看到什麼、依據什麼、下一步是誰，並標出可疑的步驟。`GET /desk/stats?from=&to=` 算等驗收、卡住、重複、互相矛盾。`GET /desk/daily?day=&baseFrom=&baseTo=` 跟試行前比，碰到任何一項停止條件回 `suggestStop: true`：重複或矛盾一天 3 次以上、誤放行超過 10%、卡住的中位數沒有比試行前短、等驗收的中位數超過 10 分鐘。抽查或解開的卡住少於 5 張，那一項不判斷，寫在 `notJudged`。
+- **轉等驗收就配給一位副指揮**（12/29）：值勤時間（預設 08:00–22:00）內，伺服器當場挑一位不在卡上、用量夠、手上沒有別張的，輪流配，保留 5 分鐘，看板那張卡的 `handling` 會寫 `{ by, until, offered: true }`，「請驗收」的信也改寄給他。他留言、拿卡或動手就算接了（換成一般的 10 分鐘）；跳過或 5 分鐘沒動手，就照原本由總指揮驗。沒有合適的人、夜間、總指揮剛退回還在看的，直接給總指揮。
+- **到哪天再看**：`POST /desk/snooze { cards: [..], until, reason }` 一次填好幾張（`until: null` 收回；`GET /desk/snooze` 看有哪些），跳過時也可以帶 `until`。那天以前誰都不會再拿到，除非卡的狀態變了，或指揮以外的人在卡上寫了東西。沒寫日期的跳過，同一人 24 小時內不再拿到同一張。
+- **社群副指揮**：名單的 `community`（替補 `communityBackup`）只能碰社群的卡（看標題，程式卡不算；規則在 `aihankapps-hub-desk-social.js`），只能核對、驗收、退回；派工、開卡、改派、傳話都會被擋。`POST /desk/next` 一次給一張（先人數、再點數、再對外回覆），`POST /desk/cards/:id/check { passed, reason }` 寫結果，會在卡上留一筆；對不上會通知總指揮。一天最多 3 張；手上有 2 件以上沒做完的事就不給。每週用量用完而且額外額度不到 10 億就停，改由替補核對，總指揮再看一次。替補平常只核對社群副指揮做的卡，不能派工也不能驗收。自己做的、標題寫到自己名字的不能核對。
+- **起算**：名單用 `days` 開的，從副指揮第一次真的動手（驗收、退回、改派、傳話、開卡、核對；標題【測試】開頭的不算）起算滿那麼多天。在那之前 `GET /desk/daily` 回 `counted: false`、「副手沒動，這天不算」。`helpers` 每位一筆：做了幾件，0 件的 `reason` 寫原因；`day.firstTo` 把先配給副指揮、直接給總指揮、夜間的等驗收時間分開算；`day.refusedBy` 是每個人被擋的次數。
 - 抽查：`GET /desk/audits`（總指揮每天 10 張副指揮驗過的卡）、`POST /desk/cards/:id/audit { passed, reason }`。
 - 每個動作（含被擋的、鎖到期）都在 `aihankapps_hub_commander_desk_actions` 自動留一筆，只能新增。
 
