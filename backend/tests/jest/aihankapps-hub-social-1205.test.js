@@ -288,6 +288,7 @@ describe('#1205 畫面', () => {
         expect(html.indexOf('hub-social.js')).toBeGreaterThan(0);
         expect(html.indexOf('hub-social.js')).toBeLessThan(html.indexOf('hub-schedules.js'));
         expect(html).toContain('hub-social.css');
-        expect(file('aihankapps-hub/hub-app.js')).toContain("['coop-admin', '社群總表']");
+        // 看板卡 1359：九入口改五分區，社群總表在 PAGES 是應用區子頁（區／名稱／圖示），不再是 VIEWS 的 [名稱, 圖示]。
+        expect(file('aihankapps-hub/hub-app.js')).toContain("'coop-admin': ['apps-zone', '社群總表', 'kpi']");
     });
 });
