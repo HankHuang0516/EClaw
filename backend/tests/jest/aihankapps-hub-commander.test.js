@@ -2611,6 +2611,37 @@ describe('指令格式錯：一次講清楚允許的欄位和完整範例（12/2
         const list = await client.get(API + '/commands?mine=1').set(auth('muse-5')).expect(200);
         expect(list.body.commands).toHaveLength(0);
     });
+    test('忘了格式用讀的：一次看到全部，照抄就能送；退回那次寫明要改哪裡（12/29）', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const { formats } = (await client.get(API + '/commands/formats').set(auth('muse-5')).expect(200)).body;
+        expect(formats.map(one => one.verb).sort()).toEqual(Object.keys(commander.VERBS).sort());
+        for (const one of formats) {
+            expect(commander.validateCommand(one.example).verb).toBe(one.verb);
+            for (const [field, max] of Object.entries(one.maxLength || {})) {
+                expect(shapeOf(one.verb, { ...one.example.args, [field]: '字'.repeat(max) })).toBeNull();
+                expect(shapeOf(one.verb, { ...one.example.args, [field]: '字'.repeat(max + 1) }).detail).toMatchObject({ field, maxLength: max, fix: expect.stringContaining('縮短 1 字') });
+            }
+        }
+        const say = async body => (await client.post(API + '/commands').set(auth('muse-5')).send(body).expect(400)).body.detail;
+        expect((await say({})).formats).toHaveLength(formats.length);
+        expect((await say({ verb: '__probe__' })).fix).toContain('/commands/formats');
+        expect((await say({ verb: 'escalate', args: { text: 'hi', card: 9 } })).fix).toBe('拿掉 card：escalate 的 args 只收 text');
+        expect((await say({ verb: 'escalate', args: {} })).fix).toBe('args 少了 text。escalate 必填：text');
+        expect(await say({ verb: 'escalate', text: 'hi' })).toMatchObject({ fix: expect.stringContaining('放進 args'), format: { verb: 'escalate' } });
+    });
+    test('card 放在 args 裡面或外面都收：意思一樣', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const row = { symptom: 'a', cause: 'b', fix: 'c', check: 'd' };
+        const outside = await client.post(API + '/commands').set(auth('muse-5')).send({ verb: 'review.add', card: 7, args: row }).expect(201);
+        expect(outside.body.command.args).toEqual({ ...row, card: 7 });
+        const inside = await client.post(API + '/commands').set(auth('muse-5')).send({ verb: 'muse.send', args: { to: 'muse-1', text: 'hi', reason: '停了' } }).expect(201);
+        expect(inside.body.command.args).toEqual({ to: 'muse-1', text: 'hi' });
+        await client.post(API + '/commands').set(auth('muse-5')).send({ verb: 'escalate', card: 7, args: { text: 'hi' } }).expect(400);
+    });
     test('每個指令都有說明；範例照抄就過得了檢查，必填少一格就被擋', () => {
         for (const verb of Object.keys(commander.VERBS)) {
             const { format } = shapeOf(verb, { bogus: 1 }).detail;
