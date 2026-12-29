@@ -12,11 +12,13 @@
     if (!scan) return null;
     if (scan.summary && scan.summary.doing !== undefined) return scan.summary;
     const sum = k => (scan['類別'] || []).reduce((n, c) => n + (c[k] || 0), 0);
-    const total = sum('查了'), doing = (scan.rows || []).length ? (scan.rows || []).filter(r => r['狀態'] === '正在做').length : sum('已派工') + sum('在等');
+    // 「缺」已含「在等」：過＝查了－缺－已派工，正在做＝已派工＋在等，沒過＋沒跑＝缺－在等，五數相加＝總數
+    const total = sum('查了'), doing = sum('已派工') + sum('在等');
     const rows = scan.rows || [], count = st => rows.filter(r => r['狀態'] === st).length;
-    const notRun = count('沒跑');
-    const failedN = rows.length ? count('沒過') + count('讀不到') : Math.max(0, sum('缺') + sum('讀不到') - notRun);
-    const passed = Math.max(0, total - failedN - notRun - doing);
+    const redTotal = Math.max(0, sum('缺') - sum('在等'));
+    const notRun = Math.min(count('沒跑'), redTotal);
+    const failedN = redTotal - notRun;
+    const passed = Math.max(0, total - sum('缺') - sum('已派工'));
     return { total, passed, failed: failedN, notRun, doing, red: failedN + notRun };
   }
   const order = { '沒跑': 0, '讀不到': 1, '沒過': 2, '正在做': 3, '過': 4 }; // 正在做（黃）排沒過後
@@ -33,16 +35,23 @@
     const owner = String(r['負責人'] || '').trim(), cardOnly = !owner || /^#?\d+$/.test(owner);
     meta.push(cardOnly ? (r['卡號'] || owner ? '看板卡 ' + String(r['卡號'] || owner).replace(/^#/, '') : '缺負責人')
       : '誰在修：' + owner + (r['卡號'] ? '（#' + r['卡號'] + '）' : ''));
-    if (r['時間']) meta.push('最近跑：' + r['時間']);
-    if (r['證據']) meta.push('證據：' + r['證據']);
+    if (r['時間']) meta.push('最近跑：' + fmtTime(r['時間']));
+    const kids = [meta.join('｜')];
+    if (r['證據']) {
+      const m = String(r['證據']).match(/^#(?:tasks-)?(\d+)$/);
+      if (m) { const a = h('a', 'gap-evidence', '看板卡 ' + m[1]); a.href = '#tasks-' + m[1]; a.setAttribute('href', a.href); kids.push((meta.length ? '｜' : '') + '證據：', a); }
+      else kids.push((meta.length ? '｜' : '') + '證據：' + r['證據']);
+    }
     return h('div', 'gap-row is-' + r['狀態'],
       h('span', 'gap-tag', r['狀態']), h('b', '', r['名稱'] || r.id), h('small', '', r['類別'] || ''),
-      h('div', 'gap-meta', meta.join('｜')));
+      h('div', 'gap-meta', kids));
   }
   const clock = t => { const m = String(t || '').match(/T(\d{2}:\d{2})/); return m ? m[1] : String(t || ''); };
+  const fmtTime = t => { const m = String(t || '').match(/^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/); return m ? Number(m[1]) + '/' + Number(m[2]) + ' ' + m[3] : String(t || ''); };
   function paint(host) {
+    if (data) host.style.minHeight = ''; // 有內容就不用佔位高度，免得收合後留空
     const json = JSON.stringify(data) + '|' + failed;
-    if (json === lastJson && host.childNodes.length) return; // 資料沒變不重畫
+    if (json === lastJson && (host.children || host.childNodes || []).length) return; // 資料沒變不重畫
     const openState = {};
     host.querySelectorAll('details').forEach(d => { openState[d.className] = d.open; });
     const scrollY = window.scrollY || 0;
@@ -74,6 +83,7 @@
       }
     }
     host.querySelectorAll('details').forEach(d => { if (openState[d.className]) d.open = true; });
+    if (host.offsetHeight) { try { window.localStorage.setItem('hub-gap-height', String(host.offsetHeight)); } catch (e) { /* 存不到就算了 */ } }
     if (scrollY && window.scrollTo) window.scrollTo(0, scrollY);
   }
   async function load(host) {
@@ -93,15 +103,21 @@
     if (!view) return;
     const host = h('section', 'gap-report');
     hostEl = host;
+    // 報告放在 #view 外面（總覽重畫不會把它清掉），離開總覽只藏起來；返回時在 hashchange
+    // capture 階段先把位置佔好（上一份內容＋記住的高度），總覽還原捲動時高度已在，返回前後差 0。
+    const parent = view.parentElement || view;
+    if (parent !== view && parent.prepend) parent.prepend(host); else view.prepend(host);
+    try { const saved = Number(window.localStorage && window.localStorage.getItem('hub-gap-height')); if (saved > 0) host.style.minHeight = saved + 'px'; } catch (e) { /* 讀不到就不佔 */ }
     let attached = false;
     const place = () => {
       const hash = window.location.hash || '#overview';
-      if (hash !== '#overview' && hash !== '' && hash !== '#') { host.remove(); attached = false; return; }
-      if (host.parentNode !== view) view.prepend(host);
+      if (hash !== '#overview' && hash !== '' && hash !== '#') { host.hidden = true; attached = false; return; }
+      host.hidden = false;
+      paint(host); // 先用上一份同步佔位，再重讀
       if (!attached) { attached = true; load(host); } // 回到總覽就重讀
     };
     new MutationObserver(place).observe(view, { childList: true });
-    window.addEventListener('hashchange', place);
+    window.addEventListener('hashchange', place, true);
     if (document.addEventListener) document.addEventListener('visibilitychange', () => { if (!document.hidden && attached) load(host); });
     (window.setInterval || setInterval)(() => { if (attached && !document.hidden) load(host); }, 5 * 60 * 1000);
     place();
