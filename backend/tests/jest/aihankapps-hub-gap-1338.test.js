@@ -21,7 +21,7 @@ const GOOD = { ...BAD, '類別': BAD['類別'].map(c => ({ ...c, '缺': 0, '已�
 
 describe('#1338 server', () => {
     async function setup() {
-        const data = [], secret = 'fake-only-secret-for-gap-tests', pool = { query: async (sql, args = []) => {
+        const data = [], secret = 'fake-only-jwt-secret-for-gap-tests', pool = { query: async (sql, args = []) => {
             sql = sql.replace(/\s+/g, ' ').trim();
             if (/^INSERT/.test(sql)) { const r = { id: data.length + 1, kind: args[0], payload: JSON.parse(args[1]), at: args[2] }; data.push(r); return { rows: [r] }; }
             return { rows: /^SELECT/.test(sql) ? data.filter(r => r.kind === args[0]).slice(-1) : [] };
@@ -56,7 +56,7 @@ describe('#1338 page', () => {
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         const root = tab.get('view'), box = root.querySelector('.gap-report');
         expect(box.querySelector('.gap-headline').textContent).toBe('今天 10 項、過 6 項、沒過 1 項、沒跑 1 項');
-        const red = box.querySelectorAll('.gap-red .gap-row');
+        const red = box.querySelector('.gap-red').querySelectorAll('.gap-row');
         expect(red.map(r => r.querySelector('.gap-tag').textContent)).toEqual(['沒跑', '沒過']);
         expect(red[1].textContent).toContain('差在哪：少 2'); expect(red[1].textContent).toContain('誰在修：muse-1（#1338）');
         expect(box.querySelector('.gap-green summary').textContent).toContain('過的 1 項');
