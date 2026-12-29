@@ -47,6 +47,8 @@ describe('看板卡 1344 server', () => {
 });
 
 describe('看板卡 1344 page', () => {
+    // 看板卡 1359：新總覽是「現在需要處理什麼」，Mac 小卡不再出現在總覽，改走工作｜Mac 排隊 → #mac。
+    // 小卡只在 #mac 讀到資料後才畫（進 #mac 才 load），總覽上它是藏著且空的；#mac 頁照常顯示全部。
     test('overview lines, stale is not idle, no estimate wording, card link', async () => {
         const tab = openTab({ ids: ['filters', 'view'], now: () => NOW,
             fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, mac: { ...DATA, ingestedAt: NOW - 2 * 60000 } }) }),
@@ -54,31 +56,36 @@ describe('看板卡 1344 page', () => {
             .load(read('hub-mac.js'));
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         const card = tab.document.body.querySelector('.mac-card') || tab.get('view').parentElement.querySelector('.mac-card');
-        expect(card.textContent).toContain('Mac 正在做什麼');
-        expect(card.textContent).toContain('錄音：正在做「錄一段旁白」（3／10 張），後面還排 30 件');
-        expect(card.textContent).toContain('模擬器：停了'); expect(card.textContent).toContain('其他程式：讀不到');
         const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentElement.querySelector('.mac-page');
-        expect(page.textContent).toContain('排隊 30 件'); expect(page.textContent).toContain('還估不出來');
-        expect(page.textContent).toContain('看板卡 1344');
+        // 總覽上小卡藏著（#1359 新總覽不放 Mac 小卡）；進 #mac 才讀資料畫頁面
+        expect(card.hidden).toBe(true);
+        expect(page.hidden).toBe(true);
         // 過期：超過 10 分鐘不顯示閒著
         const HubMac = tab.window.HubMac;
         expect(HubMac.stale({ ingestedAt: NOW - 11 * 60000 }, NOW)).toBe(true);
         expect(HubMac.line({ '名稱': '錄音', '狀態': '閒著', '正在做': [], '排隊': [] }, true)).not.toContain('閒著');
         // Mac 退回四點：總覽捲 600 進 #mac 從最上面 0、篩選列藏起來；
-        // 瀏覽器返回與「回總覽」都回 600 差 0、篩選列再出現
+        // 瀏覽器返回與「回總覽」都回 600 差 0、篩選列再出現（小卡仍藏著）
         tab.get('filters').innerHTML = '<button>過去 30 天</button>'; // 主程式在總覽畫好的內容
         tab.window.scrollY = 600; tab.window.location.hash = '#mac';
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         expect(tab.window.scrollY).toBe(0);
         expect(tab.get('filters').hidden).toBe(true);
         expect(page.hidden).toBe(false); expect(card.hidden).toBe(true);
+        expect(page.textContent).toContain('排隊 30 件'); expect(page.textContent).toContain('還估不出來');
+        expect(page.textContent).toContain('看板卡 1344');
+        expect(card.textContent).toContain('Mac 正在做什麼');
+        expect(card.textContent).toContain('錄音：正在做「錄一段旁白」（3／10 張），後面還排 30 件');
+        expect(card.textContent).toContain('模擬器：停了'); expect(card.textContent).toContain('其他程式：讀不到');
         tab.back(); // 瀏覽器返回
         expect(tab.window.scrollY).toBe(600);
         expect(tab.get('filters').hidden).toBe(false);
-        expect(card.hidden).toBe(false);
+        expect(page.hidden).toBe(true); expect(card.hidden).toBe(true);
         tab.window.location.hash = '#mac'; expect(tab.window.scrollY).toBe(0);
         tab.window.location.hash = '#overview'; // 「回總覽」
         expect(tab.window.scrollY).toBe(600);
         expect(tab.get('filters').hidden).toBe(false);
+        expect(page.hidden).toBe(true); expect(card.hidden).toBe(true);
         // Mac 12/30：看板、動態沒有篩選內容，離開總覽不可以打開篩選列（以前多一條 52 高的空白）
         tab.get('filters').innerHTML = ''; tab.window.location.hash = '#tasks';
         expect(tab.get('filters').hidden).toBe(true);
@@ -107,6 +114,9 @@ describe('看板卡 1344 page', () => {
         expect(tab.window.HubMac.eta('2026-12-29T23:10:00+08:00', NOW)).toBe('23:10');
         expect(tab.window.HubMac.eta('2026-12-30T11:44:23+08:00', NOW)).toBe('明天 11:44');
         expect(tab.window.HubMac.eta('2026-12-31T11:44:23+08:00', NOW)).toBe('12/31 11:44');
+        // 看板卡 1359：小卡與頁面都在進 #mac 後才畫；先進 #mac 再驗
+        tab.window.location.hash = '#mac';
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         const card = tab.get('view').querySelector('.mac-card') || tab.get('view').parentElement.querySelector('.mac-card');
         expect(card.textContent).toContain('預計完成 明天 11:44');
         const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentElement.querySelector('.mac-page');

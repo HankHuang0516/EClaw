@@ -212,11 +212,9 @@
       if (window.scrollTo && (window.scrollY || 0) !== y) window.scrollTo(0, y);
     };
     const place = () => {
-      const hash = window.location.hash || '#overview';
-      if (hash !== '#overview' && hash !== '' && hash !== '#') { setHidden(true); attached = false; return; }
-      setHidden(false);
-      paint(host); // 先用上一份同步佔位，再重讀
-      if (!attached) { attached = true; load(host); } // 回到總覽就重讀
+      // 看板卡 1359：每日回歸報告改走監控｜品質與異常 → #gap 子頁（由 hub-app.js 的 viewGap 畫進 #view），
+      // 這裡的自動掛載不再顯示，避免報告同時出現在總覽上方。
+      setHidden(true); attached = false;
     };
     new MutationObserver(place).observe(view, { childList: true });
     window.addEventListener('hashchange', place, true);

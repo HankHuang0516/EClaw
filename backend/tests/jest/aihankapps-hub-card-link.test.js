@@ -14,7 +14,8 @@ const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(
 function parse(hash) {
     const block = app.slice(app.indexOf('  function parseHash() {'), app.indexOf('  // ---- 浮層：選單、搜尋、說明'));
     const S = { view: 'alerts', app: null };
-    vm.runInNewContext(block + '\nparseHash();', { S, location: { hash }, VIEWS: [['overview'], ['tasks'], ['alerts']], D: { APP: { wishlist: {} } } });
+    // 看板 #1359：parseHash 改用 PAGES（五分區＋子頁對照表）判斷已知分頁，不再用 VIEWS；測試的 stub 跟著改。
+    vm.runInNewContext(block + '\nparseHash();', { S, location: { hash }, PAGES: { overview: ['overview', '總覽', 'overview'], tasks: ['work', '任務看板', 'tasks'], alerts: ['monitor', '警示', 'alerts'] }, D: { APP: { wishlist: {} } } });
     return [S.view, S.app, S.task];
 }
 

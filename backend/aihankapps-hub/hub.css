@@ -588,33 +588,22 @@ td.att em{font-variant-numeric:tabular-nums}
 }
 @media (max-width:900px){
   .shell{display:block}
-  .side{position:static;max-height:none;overflow:visible;padding:8px 0 0}
-  .nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-  .nav::-webkit-scrollbar{display:none}
-  .nav-i{flex:none;height:32px}
-  .nav-c{margin-left:0}
-  .side-apps{display:none}
-  .brand-name,.f-r,#help-btn{display:none}
+  /* 看板卡 1359：左欄改手機底部固定五入口，頂部不再放橫向導覽 */
+  .side{display:none}
+  .f-r{display:none}
   .search-btn{flex:0 0 auto;margin-left:auto;padding:0 9px}
   .search-btn span,.search-btn kbd{display:none}
-  .admin span{display:inline} /* 看板 #121: identity stays visible on phones */
-  .admin{font-size:11px;padding:0 8px}
   .top-r{margin-left:0}
-  .admin{padding:0 9px}
-}
-/* 看板 #1331：手機可以用手指滑，其餘寬度（平板、縮小的電腦視窗、雙頁的一格）標籤換行 */
-@media (min-width:561px) and (max-width:900px){
-  .nav{flex-wrap:wrap;overflow-x:visible;padding-bottom:6px}
+  /* 看板卡 1359：即時更新手機放「更多」，頂列只在 ≥901px 顯示 */
+  #live-pill{display:none}
+  /* 底部導覽不蓋住內容 */
+  .main{padding-bottom:calc(58px + env(safe-area-inset-bottom,0px))}
 }
 @media (max-width:560px){
   .top{gap:6px;padding-left:10px;padding-right:10px}
-  /* 看板 #121: identity + logout must fit 360/390; drop secondary header items first */
-  .brand-sub,#quota,#theme-btn{display:none}
+  /* 看板卡 1359：手機頂列留 logo＋電池＋搜尋＋警示，電池不藏、品牌副標縮小但不藏 */
   .top-r{gap:4px;min-width:0}
-  .admin{flex:none;white-space:nowrap}
   .brand-sub{font-size:15px;padding-left:8px}
-  .live-pill span{display:none}
-  .live-pill{padding:0 9px}
   .card{padding:12px}
   .now{padding:12px}
   .now-g{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -988,3 +977,84 @@ th[data-tip]{cursor:help}
 .vv-line-chart .vv-pt.is-produced{fill:#d97706}
 .vv-line-chart .vv-pt.is-uploaded{fill:#2563eb}
 .vv-line-chart .vv-sel{stroke:#f59e0b;stroke-width:2;stroke-dasharray:4 3}
+
+/* ---- 看板卡 1359：中樞全站導覽五分區 ------------------------------------------ */
+/* 頂列收納：身分／登出／深淺色／快速鍵進「更多｜帳號與顯示」，不在頂列（元素留著，JS 不壞） */
+#theme-btn,#help-btn,#admin-chip,#passcode-logout{display:none}
+/* 左欄只剩五個分區入口，APP 快捷清單改走「應用｜應用管理 → APP 清單」 */
+.side-apps{display:none}
+/* 頂列警示鈴鐺：點進警示頁；紅點是真的要 Hank 回的件數 */
+.alert-btn{position:relative}
+.alert-dot{position:absolute;top:1px;right:0;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--crit);color:var(--on-crit);font:700 10px/16px var(--font);text-align:center;font-variant-numeric:tabular-nums}
+.alert-dot[hidden]{display:none}
+/* 手機底部固定五入口（≤900px 才出現；桌面用左欄） */
+.bottom-nav{display:none}
+/* 看板卡 1359：五分區底部導覽取代舊的 #hub293-nav（手機導覽，對話／看板／警示／動態／搜尋），
+   兩條都固定在底部會疊住、新的五顆點不到。舊導覽的功能都已進五分區
+   （對話／看板在工作、警示在監控、動態是總覽、搜尋在頂列、收件匣在工作），故整個不顯示。
+   hub-ux293.css 在 ≤760px 把它設成 display:flex 且後載入，用 !important 蓋過。 */
+#hub293-nav{display:none !important}
+@media (max-width:900px){
+  .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .bn-i{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 0 6px;color:var(--ink-2);font-size:11px;font-weight:500}
+  .bn-i .ico{width:20px;height:20px}
+  .bn-i.is-on{background:var(--accent-soft);color:var(--accent);font-weight:700}
+}
+/* 子頁頂部：返回箭頭＋路徑 */
+.crumb{display:flex;align-items:center;gap:6px;margin-bottom:12px;color:var(--ink-2);font-size:13px}
+.crumb a{display:inline-flex;align-items:center;gap:4px;padding:4px 8px 4px 4px;border:1px solid var(--line);border-radius:99px;background:var(--panel)}
+.crumb a:hover{border-color:var(--line-2);color:var(--ink)}
+.crumb b{color:var(--ink);font-weight:700}
+/* 分區頁：分組標題單條淺綠底、圓角 10，右邊數量＋箭頭；展開時標題下緣不圓、內容上緣無邊框 */
+.group{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-bottom:12px}
+.grouphead{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:12px 14px;background:var(--accent-soft);border-radius:10px;font-weight:700;text-align:left}
+.grouphead span{flex:1}
+.grouphead em{font-style:normal;color:var(--ink-2);font-weight:500}
+.grouphead .gh-chev{transition:transform .15s}
+.grouphead.open{border-radius:10px 10px 0 0}
+.grouphead.open .gh-chev{transform:rotate(180deg)}
+.group .panel{border-top:1px solid var(--line);border-radius:0 0 10px 10px}
+.zrow{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:12px 14px;text-align:left}
+.zrow + .zrow{border-top:1px solid var(--line)}
+.zrow:hover{background:var(--hover)}
+.z-ic{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:var(--panel-2);color:var(--ink-2)}
+.z-ic .ico{width:18px;height:18px}
+.z-t{flex:1;min-width:0}
+.z-t b{display:block;font-size:14px}
+.z-t small{display:block;color:var(--ink-3);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.z-badge{flex:none;min-width:22px;height:20px;padding:0 7px;border-radius:99px;background:var(--panel-2);color:var(--ink-2);font:600 12px/20px var(--font);text-align:center;font-variant-numeric:tabular-nums}
+.z-badge.is-red{background:var(--crit);color:var(--on-crit);font-weight:700}
+.z-go{flex:none;color:var(--ink-3)}
+/* 總覽：現在需要處理什麼 */
+.ov-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.ov-cell{display:flex;align-items:baseline;gap:6px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.ov-cell span{color:var(--ink-2);font-weight:500}
+.ov-cell b{font-size:26px;line-height:1;font-variant-numeric:tabular-nums}
+.ov-cell em{font-style:normal;color:var(--ink-3);font-size:12px}
+.ov-n-unread{color:var(--ink-3);font-size:14px;font-weight:600}
+.ov-sec{margin-bottom:12px}
+.ov-sec h2{font-size:16px;margin-bottom:8px}
+.ov-empty{color:var(--ink-3);padding:6px 2px}
+.ov-rows{display:grid}
+.ov-row{display:flex;align-items:center;gap:12px;min-width:0;min-height:52px;padding:10px 2px;text-align:left}
+.ov-row + .ov-row{border-top:1px solid var(--line)}
+.ov-row:hover .ov-t b{text-decoration:underline}
+.ov-ic{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--panel-2);color:var(--ink-2)}
+.ov-ic.is-crit{background:var(--crit);color:var(--on-crit)}
+.ov-ic.is-warn{color:var(--warn-ink)}
+.ov-t{flex:1;min-width:0}
+.ov-t b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px}
+.ov-t small{display:block;color:var(--ink-3);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-meta{flex:none;max-width:150px;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3);font-size:12px;white-space:nowrap}
+.ov-go{flex:none;color:var(--ink-3)}
+.ov-more{display:inline-block;margin-top:8px;color:var(--accent);font-weight:600}
+.ov-short{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.ov-short-i{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-weight:600;text-align:center}
+.ov-short-i:hover{background:var(--hover)}
+.ov-short-i .ico{width:22px;height:22px;color:var(--accent)}
+@media (max-width:560px){
+  .ov-sum{gap:8px}
+  .ov-cell{padding:12px}
+  .ov-cell b{font-size:22px}
+  .ov-short{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}

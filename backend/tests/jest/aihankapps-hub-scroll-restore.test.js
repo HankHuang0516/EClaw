@@ -41,12 +41,16 @@ describe('hub view scroll restore (board #498)', () => {
         expect(app).toContain("for (const ev of ['wheel', 'touchstart', 'mousedown', 'keydown']) window.addEventListener(ev, () => { pendingViewScroll = null; }, { passive: true });");
     });
 
-    // Mac 12/30：手機底部「對話」「動態」都開到總覽。每個連結都要有對應的頁
+    // Mac 12/30：手機底部「對話」「動態」都開到總覽。每個連結都要有對應的頁。
+    // 看板卡 1359 五分區後舊底部導覽已藏起來，#commander／#board 深連結仍開看板，
+    // #alerts／#agents 在 PAGES 裡；五分區每個入口也都要有對應的頁。
     test('every bottom-nav link opens a real view', () => {
         const nav = require('fs').readFileSync(require('path').join(__dirname, '../../aihankapps-hub/hub-ux293.js'), 'utf8');
         const links = [...nav.slice(nav.indexOf('function bottomNav')).matchAll(/\['[^']+', '#([a-z]+)'\]/g)].map(m => m[1]);
         expect(links).toEqual(['commander', 'board', 'alerts', 'agents']);
-        const views = app.slice(app.indexOf('const VIEWS'), app.indexOf('const TILE_KEYS'));
-        for (const l of links) expect(views.includes(`['${l}'`) || app.includes(`h === '${l}'`)).toBe(true);
+        const pages = app.slice(app.indexOf('const PAGES'), app.indexOf('const TILE_KEYS'));
+        for (const l of links) expect(pages.includes(`${l}:`) || app.includes(`h === '${l}'`)).toBe(true);
+        for (const z of ['overview', 'work', 'monitor', 'more']) expect(pages.includes(`${z}:`)).toBe(true);
+        expect(pages.includes("'apps-zone':")).toBe(true);
     });
 });
