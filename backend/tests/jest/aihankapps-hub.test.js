@@ -666,7 +666,10 @@ describe('admin hub: the page reads the answer correctly', () => {
         D.inbox.acks=D.ALERTS.map(a=>({ref:a.ref,at:NOW,plan:'Ａ',planAt:NOW,choice:'Hank 選 A＝補'}));
         D.computeAlerts(NOW); z=D.alertZones(D.ALERTS);
         expect([z.yours.length,mine(z.rest).length]).toEqual([0,9]);
-        expect(z.yours.length+z.rest.length).toBe(D.ALERTS.length);
+        expect(z.yours.length+z.rest.length+z.muted.length).toBe(D.ALERTS.length);
+        // 已略過的合併提醒沒有人在做：自己一行，不算進「Mac 在處理」；按沒按過確認都一樣
+        const list=[...D.ALERTS,...[1,2,3,4].map(n=>({ref:'muted-'+n,id:'muted',sev:'info',muted:{type:'t'+n,members:[]},ack:n>2?{at:NOW,plan:null}:null}))], y=D.alertZones(list);
+        expect([y.yours.length,mine(y.rest).length,y.rest.filter(a=>a.muted).length,y.muted.length]).toEqual([0,9,0,4]);
         expect(D.doing(D.ALERTS.find(a=>a.ref==='human-x-5'))).toBe(true);
         const app=fs.readFileSync(path.join(__dirname,'..','..','aihankapps-hub','hub-app.js'),'utf8');
         expect(app).toContain('D.alertZones(all)');   // 分區看全部開著的，不看頁籤篩過的

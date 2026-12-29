@@ -1376,12 +1376,13 @@
     const list = all.filter(a => S.alertFilter === 'all' || (S.alertFilter === 'acked') === isAcked(a));
     // 12/29 Hank 對兩則「交 Mac」的警示回了「Mac 去處理」：要他回的跟 Mac 在做的混在一起。分兩區，他只要看第一區
     // 按過「確認」不是結案：還開著的都要列，不然全部確認過就變成「Mac 在處理 0」（12/29）
-    const { yours, rest } = D.alertZones(all), crit = rest.filter(a => a.sev === 'crit' && !isAcked(a)).length, answered = S.alertFilter === 'acked' ? [] : D.ANSWERED || [];
+    const { yours, rest, muted } = D.alertZones(all), crit = rest.filter(a => a.sev === 'crit' && !isAcked(a)).length, answered = S.alertFilter === 'acked' ? [] : D.ANSWERED || [];
     const cards = L => '<div class="al-list">' + L.map(alertHtml).join('') + '</div>';
     const zones = S.alertFilter === 'acked' ? '<section class="card">' + (list.length ? cards(list) : '<p class="empty">這個分類目前沒有警示。</p>') + '</section>' :
       '<section class="card al-yours' + (yours.length ? ' has' : '') + '" id="al-yours"><header class="al-zh"><h2>要你回的</h2><b class="al-zn">' + yours.length + '</b></header>' + (yours.length ? cards(yours) : '<p class="empty">現在沒有要你回的。</p>') + '</section>' +
       foldHtml('al-mac', 'Mac 在處理，你不用管　' + rest.length, crit ? '其中 ' + crit + ' 件嚴重' : '', rest.length ? cards(rest) : '<p class="empty">目前沒有。</p>') +
-      (answered.length ? foldHtml('al-done', '你回過、已經處理完的　' + answered.length, '近 24 小時', '<ol class="al-dn">' + answered.map(x => '<li><b>' + esc(x.title) + '</b><span>你回：' + esc(x.plan) + (/^Hank 選 /.test(x.choice || '') ? '（' + esc(x.choice.replace(/^Hank 選 /, '')) + '）' : '') + '</span><span class="al-dt">這件 ' + V.fTime(x.doneAt) + ' 已處理完</span><span>' + esc(x.note) + '</span></li>').join('') + '</ol>') : '');
+      (answered.length ? foldHtml('al-done', '你回過、已經處理完的　' + answered.length, '近 24 小時', '<ol class="al-dn">' + answered.map(x => '<li><b>' + esc(x.title) + '</b><span>你回：' + esc(x.plan) + (/^Hank 選 /.test(x.choice || '') ? '（' + esc(x.choice.replace(/^Hank 選 /, '')) + '）' : '') + '</span><span class="al-dt">這件 ' + V.fTime(x.doneAt) + ' 已處理完</span><span>' + esc(x.note) + '</span></li>').join('') + '</ol>') : '') +
+      (muted.length ? foldHtml('al-muted', '已略過的提醒　' + muted.length, '', cards(muted)) : '');
     el.innerHTML = head('警示', '由目前的數字算出來：條件成立就出現，解除就消失。按「確認」代表你看過了：側邊欄的點會消失，排程也讀得到；旁邊可以寫對策，排程會照著處理。', seg('al-filter', S.alertFilter, [['all', '全部 ' + cnt.all], ['firing', '觸發中 ' + cnt.firing], ['acked', '已確認 ' + cnt.acked]])) +
       zones +
       '<section class="card">' + cardHead('檢查的規則', '這一版的規則是固定的，還不能在這裡調整') + '<div class="tbl-wrap"><table class="tbl is-wrap"><thead><tr><th>規則</th><th>範圍</th><th>條件</th><th>等級</th></tr></thead><tbody>' +
