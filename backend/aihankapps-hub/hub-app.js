@@ -1938,7 +1938,7 @@
   // 看板標題要等清單掛上去才有位置，所以給函式，還原時再算
   const jumpY = () => {
     const head = S.jump === 'board' ? document.querySelector('.task-board-summary') : null;
-    return head ? Math.max(0, Math.round(head.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 52) - 8)) : 0;
+    return head ? Math.max(0, Math.round(head.getBoundingClientRect().top + window.scrollY - (parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 52) - 8)) : 0;
   };
   // 已經在同一個網址再按一次：網址沒變不會有 hashchange，直接捲過去
   document.addEventListener('click', e => {
