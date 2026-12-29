@@ -20,7 +20,7 @@
 @media (max-width:480px){.gap-report[class]{padding:14px 14px 8px}}
 .gap-all>summary,.gap-green>summary{min-height:56px;display:flex;align-items:center;gap:6px;cursor:pointer}
 .gap-arrow{display:inline-block;transition:transform .15s}
-.gap-evidence{display:inline-flex;align-items:center;min-height:44px;padding:0 6px}
+.gap-evidence{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;text-decoration:underline;text-underline-offset:2px}
 details[open]>summary .gap-arrow{transform:rotate(90deg)}
 .gap-rest{margin-top:10px}
 .gap-green .gap-row{margin-top:8px}
