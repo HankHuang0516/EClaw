@@ -66,4 +66,23 @@ describe('hub split view toggle (board #132)', () => {
         expect(app).toContain('e.key === SPLIT_KEY');
         expect(app).toContain("e.key === 'hub.theme'");
     });
+
+    // 看板 #1331（Hank #631）：右格又帶一條頂部列、半格放不下的標籤藏在看不見的捲動裡。
+    // 版面由 tests/browser/aihankapps-hub-layout.cjs 用真的瀏覽器量；這裡擋最明顯的改回去。
+    test('the pane shares the outer header and no tab is hidden behind a scroll', () => {
+        expect(app).toContain('const inPane = splitEmbedded && window.parent !== window');
+        expect(app).toContain("document.body.classList.add('hub-in-pane')");
+        expect(css).toContain('body.hub-in-pane .top{display:none}');
+        const nav = css.match(/body\.hub-split \.nav\{[^}]*\}/)[0];
+        expect(nav).toContain('flex-wrap:wrap');
+        expect(nav).not.toContain('overflow-x:auto');
+        // 黏在頂部的東西都跟著頂部列高度走，右格沒有頂部列時不會空一條
+        expect(css).not.toMatch(/top:calc\(env\(safe-area-inset-top,0px\) \+ 52px\)/);
+    });
+
+    test('pause and search still work in the pane without its own header', () => {
+        expect(app).toContain("{ hubPane: 'live', on: S.live }");
+        expect(app).toContain("e.source === window.parent && e.data.hubPane === 'live'");
+        expect(app).toContain('在這一格搜尋 APP、指標、功能');
+    });
 });

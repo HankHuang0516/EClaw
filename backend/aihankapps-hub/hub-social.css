@@ -93,7 +93,7 @@
 .so-tile small{font-size:13px;color:var(--so-ink2)}
 .so-tile .so-foot{margin-top:4px}
 /* 快速導覽目錄 */
-.so-jump{position:sticky;top:calc(env(safe-area-inset-top,0px) + 52px);z-index:28;display:flex;gap:4px;margin-bottom:12px;padding:6px 0;background:var(--bg);overflow-x:auto;scrollbar-width:none}
+.so-jump{position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--top-h,52px));z-index:28;display:flex;gap:4px;margin-bottom:12px;padding:6px 0;background:var(--bg);overflow-x:auto;scrollbar-width:none}
 .so-jump::-webkit-scrollbar{display:none}
 .so-jump a,.so-jump button{position:relative;flex:1 0 auto;display:grid;justify-items:center;align-content:center;gap:1px;min-width:62px;min-height:50px;padding:4px 8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink-2);font:500 13px/1.3 var(--font);cursor:pointer}
 .so-jump [aria-current]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}

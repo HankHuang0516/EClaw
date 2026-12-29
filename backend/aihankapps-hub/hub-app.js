@@ -201,7 +201,7 @@
       const on = S.view === v[0] || (S.view === 'app' && v[0] === 'apps');
       const badge = v[0] === 'alerts' && n ? '<em class="nav-c" aria-label="' + n + ' 件要你回">' + n + '</em>' : v[0] === 'apps' ? '<em class="nav-c is-quiet">' + D.APPS.length + '</em>' : '';
       return '<a class="nav-i' + (on ? ' is-on' : '') + '" href="#' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + ico(v[0] === 'coop-admin' ? 'kpi' : v[0]) + '<span>' + v[1] + '</span>' + badge + '</a>';
-    }).join('');
+    }).join('') + (inPane ? '<button type="button" class="nav-i" data-act="palette" aria-label="在這一格搜尋 APP、指標、功能">' + ico('search') + '<span>搜尋</span></button>' : '');   // 右格沒有自己的頂部列，搜尋放在標籤最後
   }
   // 安裝數多的在上面（D.byInstalls），APP 總表預設也照這個順序；篩選選單、搜尋、上一款／下一款仍照目錄順序。
   // 每列：狀態點、APP 圖示（和總表同一個 appIco，含 H 浮水印；Hank 2026-11-30「把APP圖示也補上」）、簡稱。
@@ -1504,8 +1504,10 @@
   }
   function setCompare(v) { S.compare = v; store.set('compare', v); render(true); }
   function toggleLive() {
+    if (inPane) { window.parent.postMessage({ hubPane: 'live-toggle' }, location.origin); return; }   // 右格按 p：由外面那條頂部列一起切換
     S.live = !S.live;
     syncLiveUi();
+    sendPaneLive();
     toast(S.live ? '繼續自動更新' : '已暫停自動更新，畫面停在現在的數字');
     if (S.live) refreshLive();
   }
@@ -1523,6 +1525,19 @@
   // 中樞 pane（?hubPane=split 防遞迴），左頁不重載、不重畫，捲動／草稿／焦點／分頁原樣保留。
   const SPLIT_KEY = 'eclaw-view-mode';
   const splitEmbedded = new URLSearchParams(location.search).get('hubPane') === 'split';
+  // 看板 #1331（Hank #631）：右格以前自己又帶一條頂部列，兩條疊在一起。放在雙頁裡時只留外面那一條，
+  // 自動更新由外面那顆按鈕一起管兩格；單獨打開 ?hubPane=split 的網址時照常顯示頂部列。
+  const inPane = splitEmbedded && window.parent !== window;
+  if (inPane) document.body.classList.add('hub-in-pane');
+  const paneWindow = () => { const p = $('#hub-split-pane'); return p && p.contentWindow; };
+  function sendPaneLive() { const w = paneWindow(); if (w) w.postMessage({ hubPane: 'live', on: S.live }, location.origin); }
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin || !e.data) return;
+    if (inPane && e.source === window.parent && e.data.hubPane === 'live' && typeof e.data.on === 'boolean' && e.data.on !== S.live) {
+      S.live = e.data.on; syncLiveUi(); if (S.live) refreshLive();
+    }
+    if (!inPane && e.source === paneWindow() && e.data.hubPane === 'live-toggle') toggleLive();
+  });
   let splitWanted = false;
   try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
   const splitEligible = () => !splitEmbedded && window.innerWidth >= 1200;
@@ -1542,6 +1557,7 @@
       pane = document.createElement('iframe');
       pane.id = 'hub-split-pane'; pane.className = 'hub-split-pane'; pane.title = '管理中樞第二頁';
       pane.src = location.pathname + '?hubPane=split' + location.hash;
+      pane.addEventListener('load', () => { if (!S.live) sendPaneLive(); });   // 已經暫停時才開雙頁：右格也要停
       $('.shell').after(pane);
     }
     if (!on && pane) pane.remove();
