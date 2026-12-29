@@ -140,7 +140,7 @@
     for (const member of members) people.append(node('span','task-member',member));
     if (t.handling && t.handling.until > Date.now()) el.append(node('p','task-handling',person(t.handling.by,'指揮') + ' 正在處理' + (open ? '' : '，' + clock.format(t.handling.until) + ' 前沒有新動作就換人')));
     el.append(people,node('p','task-board-meta','上次更新：' + age + (age === '時間未確認' ? '' : '前')));
-    if (t.stale === true) el.append(node('span','task-board-badge','超過 6 小時沒動'));
+    { const b = window.HubIdle ? window.HubIdle.badge(t, Date.now()) : t.stale === true ? { text: '超過 6 小時沒動' } : null; if (b) el.append(node('span','task-board-badge' + (b.bad ? ' is-nobody' : ''),b.text)); }
     if (t.status === 'blocked') el.append(node('p','task-reason',blockedText(t) + '：' + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
     const progress = node('ol','task-progress');
     progress.setAttribute('aria-label','任務進度');
@@ -317,10 +317,13 @@
       if(!schedConfirm.open) schedConfirm.showModal();
       cancel.focus();
     }
+    // #1323 超過 6 小時沒動的：分清楚在等什麼
+    const idle=node('section','task-idle'); idle.hidden=true; idle.setAttribute('aria-label','超過 6 小時沒動的卡');
+    const paintIdle=()=>{ if(window.HubIdle) window.HubIdle.paint(idle,tasks,Date.now(),(id,target)=>showDetail(id,target)); };
     function paintSchedule(){
       const items=tasks.filter(isRoutineOpen).sort((a,b)=>a.id-b.id)
-        .map(t=>({sid:t.id,freq:freqOf(t),t,stale:t.stale===true,name:t.title||('#'+t.id),
-          owner:t.claimedBy||t.coder||'未知',state:t.status==='blocked'?blockedText(t):t.stale===true?'停滯':(labels[t.status]||t.status)}));
+        .map(t=>({sid:t.id,freq:freqOf(t),beat:window.HubIdle?window.HubIdle.beatOf(t.id,Date.now()):null,t,stale:window.HubIdle?window.HubIdle.nobody(t,Date.now()):t.stale===true,name:t.title||('#'+t.id),
+          owner:t.claimedBy||t.coder||'未知',state:t.status==='blocked'?blockedText(t):(window.HubIdle?window.HubIdle.nobody(t,Date.now()):t.stale===true)?'停滯':(labels[t.status]||t.status)}));
       schedCount.textContent='共 '+items.length+' 張';
       const shown=items.filter(it=>{
         if(schedFilter==='on'&&it.t.status==='blocked')return false;
@@ -340,12 +343,12 @@
         const pill=node('span','task-schedule-pill '+(it.stale?'is-stale':'is-on'),it.state);
         top.append(icon,title,pill);
         const meta=node('dl','task-schedule-meta');
-        for(const [k,v] of [['負責',person(it.owner,'未知')],['頻率',it.freq],['上次更新',elapsed(it.t.lastEventAt,Date.now())+(it.stale?'（超過 6 小時沒動）':'')],['上一輪結果','看卡上回報']]){
+        for(const [k,v] of [['負責',person(it.owner,'未知')],['頻率',it.beat?.every||it.freq],['下一次',it.beat?.next||'沒有排程'],['上次更新',elapsed(it.t.lastEventAt,Date.now())+(it.t.stale===true?'（超過 6 小時沒動）':'')],['上一輪結果','看卡上回報']]){
           const d=node('div'); d.append(node('dt','',k),node('dd','',v)); meta.append(d);}
         const actions=node('div','task-schedule-actions');
         const detail=node('div','task-schedule-detail');
         detail.hidden=!schedOpen.has(key);
-        detail.append(node('p','','看板狀態：'+(labels[it.t.status]||it.t.status)+'｜上次更新：'+elapsed(it.t.lastEventAt,Date.now())+(it.stale?'｜超過 6 小時沒動':'')+'｜移除只取消排程身分，歷史保留'));
+        detail.append(node('p','','看板狀態：'+(labels[it.t.status]||it.t.status)+'｜上次更新：'+elapsed(it.t.lastEventAt,Date.now())+(it.t.stale===true?'｜超過 6 小時沒動':'')+'｜移除只取消排程身分，歷史保留'));
         const toggle=button(detail.hidden?'展開詳情':'收合詳情',()=>{
           detail.hidden=!detail.hidden;
           if(detail.hidden)schedOpen.delete(key);else schedOpen.add(key);
@@ -359,7 +362,7 @@
         schedList.append(el);
       }
     }
-    section.append(summary,trial,schedule,toolbar,status,tabs,board,legend,dialog);
+    section.append(summary,trial,idle,schedule,toolbar,status,tabs,board,legend,dialog);
     el.replaceChildren(section);
     // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
     const disposeCommander = window.HubCommander ? window.HubCommander.mount(el) : null;
@@ -432,6 +435,7 @@
       const oneOpenN=openN-schedN;
       const acceptedShown=shown.filter(t=>t.status==='accepted').length;
       status.textContent='一次性未結案 '+oneOpenN+' 件｜排程任務 '+schedN+' 件｜未結案共 '+openN+' 件｜看板顯示 '+shown.length+' 件'+(acceptedShown?'（含近 7 天已結案 '+acceptedShown+' 件）':'');
+      paintIdle();
       paintSchedule();
       const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
       for(const [i,[id,label]] of activeStatuses.entries()){
@@ -466,7 +470,7 @@
     }
     for(const [control,event] of [[search,'input'],[filter,'change'],[cancelled,'change']]) control.addEventListener(event,paint);
     async function reload() {
-      const data=await api();
+      const [data]=await Promise.all([api(),window.HubIdle?window.HubIdle.load(controller.signal):null]);
       if(!Array.isArray(data.tasks)) throw new Error('目前讀不到任務。');
       if(controller.signal.aborted) return;
       me=data.me||null; drafts.verify(data.me, 'tasks');

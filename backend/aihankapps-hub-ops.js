@@ -111,6 +111,23 @@ function cleanRunFail(value) {
         // #1322: the alert this failure belongs to: has one, when it was closed, which run it is waiting for, and an earlier close it came back after
         alert: value.alert === undefined ? null : bool(value.alert), closedAt: cleanTime(value.closedAt), waitAt: cleanTime(value.waitAt), prevClosedAt: cleanTime(value.prevClosedAt) };
 }
+// #1323: what each card that has not moved for 6 hours is waiting for, sorted out by the work console:
+//   sched (next run), mac (which request), date (who / until when), carrier (not work), none (nobody is on it)
+const IDLE_CARDS = 'idle-cards', IDLE_CATS = ['none', 'mac', 'sched', 'date', 'carrier'];
+const cardId = value => { if (!Number.isSafeInteger(value) || value < 1) fail('OPS_SHAPE'); return value; };
+function cleanIdleCards(body) {
+    plainObject(body);
+    const at = cleanTime(body.at);
+    if (at === null) fail('OPS_SHAPE');
+    return { at,
+        rows: cleanList(body.rows, 200, row => {
+            plainObject(row);
+            if (!IDLE_CATS.includes(row.cat)) fail('OPS_SHAPE');
+            return { id: cardId(row.id), cat: row.cat, why: optional(row.why, 120), todo: optional(row.todo, 120), next: cleanTime(row.next), until: cleanTime(row.until),
+                every: optional(row.every, 40), who: optional(row.who, 20), person: optional(row.person, 40), ref: optional(row.ref, 40), loud: row.loud === true };
+        }),
+        beats: cleanList(body.beats ?? [], 200, row => { plainObject(row); return { id: cardId(row.id), every: optional(row.every, 40), next: cleanTime(row.next), runner: optional(row.runner, 20) }; }) };
+}
 function cleanMuseSchedules(body) {
     const muses = {};
     for (const [id, entry] of Object.entries(plainObject(plainObject(body).muses))) {
@@ -176,6 +193,11 @@ async function ingestLatest(pool, actor, kind, clean, body, { now = Date.now } =
 async function latestVideoLine(pool) {
     await prepare(pool);
     return videoLine.readLine((sql, args) => pool.query(sql, args));
+}
+async function idleCards(pool) {
+    await prepare(pool);
+    const row = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [IDLE_CARDS])).rows[0];
+    return row ? { ...row.payload, ingestedAt: isoMs(row.at) } : null;
 }
 async function museSchedules(pool) {
     await prepare(pool);
@@ -256,6 +278,9 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         schedules: await museSchedules(getPool()) })));
     api.post('/ops/ingest/' + MUSE_SCHEDULES, auth, jsonWith(express.json({ limit: MUSE_SCHEDULES_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, MUSE_SCHEDULES, cleanMuseSchedules, req.body, { now })) })));
+    api.get('/ops/' + IDLE_CARDS, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, idle: await idleCards(getPool()) })));
+    api.post('/ops/ingest/' + IDLE_CARDS, auth, json, guard(async (req, res) =>
+        res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, IDLE_CARDS, cleanIdleCards, req.body, { now })) })));
     api.get('/ops/video-line', auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true,
         videoLine: await latestVideoLine(getPool()) })));
     api.post('/ops/ingest/' + videoLine.KIND, auth, jsonWith(express.json({ limit: videoLine.BODY_MAX })), guard(async (req, res) => {
@@ -282,4 +307,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, mount };
+module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, mount };
