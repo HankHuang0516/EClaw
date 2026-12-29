@@ -270,10 +270,13 @@
     const isRoutineOpen=t=>t.routine===true && !['accepted','cancelled'].includes(t.status);
     // 看板卡 1359 Mac 15 點：卡住只算真的卡住的；只是在等排定時間的不列。
     // blockedReason 第一行「等」後 40 字內提到時刻（HH:MM）或「排程」→ 只是等時間，不算卡住。
-    // 例：「等 22:00」「等 09:18 排程」「等 2026-12-31 排程」。要和 hub-app.js 總覽的同一段邏輯保持一致（兩邊數字相同）。
+    // 例：「等 22:00」「等 09:18 排程」「等 2026-12-31 排程」。
+    // 看板卡 1375：Hank 說緩辦的卡（blockedReason 含「緩辦」，例：看板卡 1209）不算卡住。
+    // 要和 hub-app.js 總覽的同一段邏輯保持一致（兩邊數字相同）。
     const TIME_WAIT_RE=/等[^，。；\n]{0,40}?(?:\d{1,2}:\d{2}|排程)/;
     const isTimeWait=t=>TIME_WAIT_RE.test(String((t&&t.blockedReason)||'').split(/\r?\n/)[0]||'');
-    const isTrulyStuck=t=>t&&t.status==='blocked'&&!t.routine&&!isTimeWait(t);
+    const isHankSlowdown=t=>/緩辦/.test(String((t&&t.blockedReason)||''));
+    const isTrulyStuck=t=>t&&t.status==='blocked'&&!t.routine&&!isTimeWait(t)&&!isHankSlowdown(t);
     const schedHead=node('div','task-schedule-head');
     const schedCount=node('span','task-schedule-count','');
     const schedToggle=button('展開',()=>{
