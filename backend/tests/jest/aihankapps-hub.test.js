@@ -281,7 +281,7 @@ describe('admin hub: who gets in', () => {
 
 describe('admin hub: service checks', () => {
     test('the latest check of each back-end is for administrators only, and comes from memory', async () => {
-        const fetchImpl = async url => ({ status: url.includes('wishlist-app') ? 503 : 200, body: null, json: async () => ({ status: 'ok', ok: true, workers: [], version: 'v9' }) });
+        const fetchImpl = async url => ({ status: url.includes('//wishlist.') ? 503 : 200, body: null, json: async () => ({ status: 'ok', ok: true, workers: [], version: 'v9' }) });
         const { app, routers, state } = mount({ fetchImpl });
         const ask = async who => as((await request(app)).get('/api/aihankapps/hub/services'), who);
         expect([(await (await request(app)).get('/api/aihankapps/hub/services')).status, (await ask('member')).status]).toEqual([401, 403]);
@@ -1915,7 +1915,7 @@ describe('admin hub: notification IDs and the alert lookup', () => {
     });
     test('the alerts answer waits like the page for a back-end that fails one check', async () => {
         let wishlistUp = false;
-        const fetchImpl = async url => ({ status: url.includes('wishlist-app') && !wishlistUp ? 503 : 200, body: null, json: async () => ({ status: 'ok', ok: true, workers: [], version: 'v9' }) });
+        const fetchImpl = async url => ({ status: url.includes('//wishlist.') && !wishlistUp ? 503 : 200, body: null, json: async () => ({ status: 'ok', ok: true, workers: [], version: 'v9' }) });
         const { routers, state } = mount({ fetchImpl, fetchOps: opsWith([]) });
         const down = async () => (await routers.alerts.load({ fresh: true })).alerts.filter(a => a.type.startsWith('svc-down')).map(a => [a.type, a.since, a.basis.firstFailedAt]);
         const wishlist = () => routers.probes.latest().find(x => x.id === 'wishlist');

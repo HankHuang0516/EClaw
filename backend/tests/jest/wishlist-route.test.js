@@ -74,7 +74,7 @@ describe('wishlist-route proxy', () => {
         expect(res.body).toEqual([{ id: 1, name: 'Sony WH-1000XM5' }]);
         expect(calls).toHaveLength(1);
         expect(calls[0].url).toMatch(
-            /^https:\/\/wishlist-app-production\.up\.railway\.app\/api\/items\/search/
+            /^https:\/\/wishlist\.eclawbot\.com\/api\/items\/search/
         );
         expect(calls[0].init.headers['User-Agent']).toBe('curl/8.4.0');
     });
@@ -171,7 +171,7 @@ describe('wishlist-route proxy', () => {
         expect(res.status).toBe(201);
         expect(calls).toHaveLength(1);
         expect(calls[0].url).toBe(
-            'https://wishlist-app-production.up.railway.app/api/items/upsert-listing'
+            'https://wishlist.eclawbot.com/api/items/upsert-listing'
         );
         expect(calls[0].init.headers['User-Agent']).toBe('curl/8.4.0');
         // The identity token is forwarded; NO merchant key header exists anymore.
@@ -235,7 +235,7 @@ describe('wishlist-route proxy', () => {
             '/api/wishlist-bridge/search?q=' + encodeURIComponent('http://evil.example.com/x')
         );
         expect(calls).toHaveLength(1);
-        expect(new URL(calls[0]).host).toBe('wishlist-app-production.up.railway.app');
+        expect(new URL(calls[0]).host).toBe('wishlist.eclawbot.com');
     });
 
     // 8) throttle — a tiny cap returns 429 on the 3rd rapid call from the same ip.

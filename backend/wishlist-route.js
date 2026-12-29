@@ -1,6 +1,6 @@
 /**
  * wishlist-route — thin, SSRF-safe proxy to the external Wishlist app
- * (wishlist-app-production.up.railway.app). Mirrors petdex-route.js:
+ * (wishlist.eclawbot.com). Mirrors petdex-route.js:
  *   - createRouter({ ...injectables }) → express.Router()
  *   - upstream host is a HARD-CODED literal; no host/scheme/path is ever taken
  *     from the request, so it cannot be coerced into SSRF.
@@ -31,7 +31,7 @@ const { visitorOf, visitorTimes } = require('./lib/visitor-address');
 
 // SSRF guard: the upstream host/base are fixed literals. Only fixed path shapes
 // are built server-side; nothing from the request selects a host/scheme/path.
-const WISHLIST_HOST = 'wishlist-app-production.up.railway.app';
+const WISHLIST_HOST = 'wishlist.eclawbot.com';
 const WISHLIST_BASE = 'https://' + WISHLIST_HOST;
 
 // Named UA — a default/empty UA can trip the CDN edge UA filter (CF 1010).

@@ -8,7 +8,7 @@
 //
 //   /api/aihankapps/hub/gateway/wishlist/<wishlist path>   →   WISHLIST_API_BASE + <wishlist path>
 // e.g. POST …/gateway/wishlist/api/source-lead-admin/records/save forwards to
-//      https://wishlist-app-production.up.railway.app/api/source-lead-admin/records/save
+//      https://wishlist.eclawbot.com/api/source-lead-admin/records/save
 // so in P2 a kit tool only swaps its origin. Only the method+path pairs the platform kits actually call are
 // forwarded (WHITELIST below, inventoried 2026-12-14 from the qa-playbook kit branches); anything else answers
 // 403 GATEWAY_PATH_FORBIDDEN. Identities: muse-1…muse-50 (mailbox.MUSE_IDS) and dot only — duet-ro, console, commander and the
@@ -27,7 +27,7 @@ const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 
 const ALLOWED = [...mailbox.MUSE_IDS, 'dot'];
-const DEFAULT_BASE = 'https://wishlist-app-production.up.railway.app';
+const DEFAULT_BASE = 'https://wishlist.eclawbot.com';
 const BODY_MAX = '8mb';
 const WINDOW_MS = 15 * 60000, PER_IDENTITY = 600, TOTAL = 3000;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';

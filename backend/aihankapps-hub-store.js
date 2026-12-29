@@ -50,7 +50,7 @@ const text = (value, max) => (typeof value === 'string' && value ? value.slice(0
 // `healthy` judges the JSON the service's own health route gives; without it, answering 200 is enough.
 const SERVICES = [
     { id: 'eclaw', name: 'EClaw 主站', apps: ['eclawbot', 'dreambuddy'], url: 'https://eclawbot.com/api/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.build, 40) },
-    { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], url: 'https://wishlist-app-production.up.railway.app/' },
+    { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], url: 'https://wishlist.eclawbot.com/' },
     { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], url: 'https://rebound-api-production-801c.up.railway.app/health', healthy: isOk, ...SLEEPS },
     { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-battle-api-production.up.railway.app/health', healthy: isOk, ...SLEEPS, info: body => text(body.version, 40) },
     { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api-production-3ec9.up.railway.app/health', healthy: isOk, ...SLEEPS },
