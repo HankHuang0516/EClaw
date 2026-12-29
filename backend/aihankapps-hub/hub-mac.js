@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const h = (tag, cls, ...kids) => { const el = document.createElement(tag); if (cls) el.className = cls; el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== '')); return el; };
-  let data = null, failed = false, lastJson = '', macScroll = 0, overviewScroll = 0, prevHash = '', pendingScroll = null;
+  let data = null, failed = false, lastJson = '', macScroll = 0, overviewScroll = 0, prevHash = '', pendingScroll = null, clickScrollAt = 0;
   const clock = t => { const m = String(t || '').match(/T(\d{2}:\d{2})/) || String(t || '').match(/(\d{1,2}:\d{2})/); return m ? m[1] : ''; };
   // 預計完成不是今天要寫日期，不然「11:44」看起來像今天已經過了
   const eta = (t, now) => {
@@ -98,26 +98,40 @@
       lastJson = json; paintCard(card); paintPage(page);
     };
     const goScroll = y => { if (window.scrollTo) window.scrollTo(0, y); };
-    // 主程式在 hashchange 後還會重畫並還原它記的位置；下一幀再拉回目標值，
+    // 主程式在 hashchange 後還會重畫並還原它記的位置，篩選列藏/露也會被
+    // 瀏覽器捲動錨定推走一列高（實測差 52）；一秒內多次拉回目標值，
     // 使用者自己捲（wheel/touch/鍵盤）就取消，不跟使用者搶。
     const settleScroll = y => {
       pendingScroll = y;
+      const fix = () => { if (pendingScroll === y && (window.scrollY || 0) !== y) goScroll(y); };
       const raf = window.requestAnimationFrame || (fn => fn());
-      raf(() => { if (pendingScroll === y && (window.scrollY || 0) !== y) goScroll(y); });
+      raf(fix);
+      for (const ms of [50, 150, 300, 600, 1000]) (window.setTimeout || setTimeout)(fix, ms);
     };
     for (const ev of ['wheel', 'touchstart', 'keydown']) window.addEventListener(ev, () => { pendingScroll = null; }, { passive: true });
+    // 點連結當下先記位置：hashchange 觸發前瀏覽器已先捲到新頁最上面，
+    // 那時才讀 scrollY 會記到 0／被錨定推走的值，返回就差一列高。
+    window.addEventListener('click', e => {
+      let el = e && e.target;
+      while (el && !(el.href && /#(mac|overview)$/.test(el.href))) el = el.parentElement;
+      if (!el) return;
+      clickScrollAt = Date.now();
+      if (/#mac$/.test(el.href)) { overviewScroll = window.scrollY || 0; macScroll = 0; }
+      else if ((window.location.hash || '') === '#mac') macScroll = window.scrollY || 0;
+    }, true);
     const place = () => {
       const hash = window.location.hash || '#overview';
       const from = prevHash; prevHash = hash;
       if (hash === '#mac') {
-        if (from === '#overview' || from === '' || from === '#') { overviewScroll = window.scrollY || 0; macScroll = 0; }
+        // 點擊時已記過就不要被瀏覽器先捲到頂的 0 蓋掉
+        if ((from === '#overview' || from === '' || from === '#') && window.scrollY && Date.now() - clickScrollAt > 2000) { overviewScroll = window.scrollY; macScroll = 0; }
         card.hidden = true; view.hidden = true; page.hidden = false;
         if (filters) filters.hidden = true; // 「過去 30 天」那列跟這頁無關
         load(paint);
         // 從總覽進來從最上面開始；從看板卡返回才回原位
         if (/^#tasks-/.test(from)) settleScroll(macScroll); else { goScroll(0); settleScroll(0); }
       } else {
-        if (from === '#mac') macScroll = window.scrollY || 0;
+        if (from === '#mac' && window.scrollY) macScroll = window.scrollY;
         page.hidden = true; view.hidden = false;
         if (filters && hash !== '#mac') filters.hidden = false; // 主程式重畫會再照該頁決定藏不藏
         if (hash === '#overview' || hash === '' || hash === '#') {

@@ -78,6 +78,14 @@ describe('看板卡 1344 page', () => {
         tab.window.location.hash = '#overview'; // 「回總覽」
         expect(tab.window.scrollY).toBe(600);
         expect(tab.get('filters').hidden).toBe(false);
+        // 真瀏覽器：點「看全部排隊」後 hashchange 前已先捲走一列高（599→547），
+        // 點擊當下記的位置要贏，返回差 0（Mac 連測 5 次差 52 退回）
+        const go = card.querySelector('.mac-go');
+        tab.window.scrollY = 599; tab.emit('click', { target: go });
+        tab.window.scrollY = 547; tab.window.location.hash = '#mac';
+        expect(tab.window.scrollY).toBe(0);
+        tab.window.scrollY = 547; tab.back();
+        expect(tab.window.scrollY).toBe(599);
         // 列距收緊、看板卡連結可點 44 不撐高整列；報告小卡看全部下空白收掉
         expect(read('hub-mac.css')).toContain('.mac-card-link{margin:-10px 0 -10px 10px;min-height:44px');
         expect(read('hub-mac.css')).toContain('.mac-row{border-left:6px solid #2e86c1;background:var(--soft,#f8f9fb);border-radius:10px;padding:6px 10px;margin-top:5px}');
