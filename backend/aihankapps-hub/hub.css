@@ -806,7 +806,7 @@ th[data-tip]{cursor:help}
 .al-plan textarea{width:100%;min-height:88px;padding:10px 12px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:16px;line-height:1.6;resize:vertical}
 .al-plan textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
 .al-film-ack>.btn{width:100%;font-size:16px;justify-content:center;text-align:center}
-.has-film .al-id{order:1}.has-film .al-w{align-self:start}
+.al.has-film{scroll-margin-top:72px}.has-film .al-id{order:1}.has-film .al-w{align-self:start}
 /* ---- Claude 週用量的電池（右上角）---- */
 .quota{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px 0 8px;border-radius:99px;border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .quota[hidden]{display:none}
