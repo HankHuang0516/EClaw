@@ -603,7 +603,7 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         const daily = async () => (await get(HOLDER, '/desk/daily')).body;
         const own = (h, who) => h.helpers.find(one => one.who === who);
         expect((await daily())).toMatchObject({ counted: false, suggestStop: false, summary: '副手沒動，這天不算' });
-        const testing = await finished({ title: '【測試】副指揮配卡' });
+        const testing = await finished({ title: '【指定 muse-5】【測試】副指揮配卡' });
         await read(A, testing);
         expect((await accept(A, testing)).status).toBe(200);
         const id = await finished();
