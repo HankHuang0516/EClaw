@@ -515,6 +515,7 @@ td.att em{font-variant-numeric:tabular-nums}
 .al-id-l{flex:none}
 .al-id-v{min-width:0;overflow-wrap:anywhere;word-break:break-all;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink-2);background:var(--panel-2);padding:1px 6px;border-radius:6px;user-select:all}
 .al-id-b{flex:none;padding:2px 8px;font-size:11px;min-height:28px}
+.al-id-b.al-undo{margin-left:auto;min-height:44px;font-size:12px}.al-a:empty{display:none}
 .al-a{display:flex;gap:8px;flex-wrap:wrap}
 .acc-list{display:grid}
 .acc-r{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,3fr);gap:4px 16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}

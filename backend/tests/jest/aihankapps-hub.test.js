@@ -651,13 +651,19 @@ describe('admin hub: the page reads the answer correctly', () => {
         D.computeAlerts(NOW);
         expect(D.needsHank(D.ALERTS.find(a=>a.ref==='human-pick-1'))).toBe(false);
     });
-    test('按過「確認」不是結案：9 件全按過，「Mac 在處理」還是 9 件（12/29 正式站變成 0）', async () => {
+    test('按過「確認」不是結案：全部寫了答案才是 Mac 區 9 件；選擇題只按確認、沒選，留在「要你回的」（12/29 正式站變成 0）', async () => {
         const {D}=await loadPage(), refs=Array.from({length:9},(_,i)=>i<3?'human-commander-escalate-'+(9000+i):'human-x-'+i);
         D.inbox={feedback:[],notes:refs.map(ref=>({ref,standalone:true,state:'human',title:'第幾件 '+ref,note:'n',ask:'請選：A 補／B 不補',createdAt:1,updatedAt:1})),acks:[]};
         D.computeAlerts(NOW);
         const mine=L=>L.filter(a=>refs.includes(a.ref)); let z=D.alertZones(D.ALERTS);
         expect([mine(z.yours).length,mine(z.rest).length]).toEqual([6,3]);
-        D.inbox.acks=D.ALERTS.map(a=>({ref:a.ref,at:NOW,plan:a.ref==='human-x-5'?'Ａ':null,planAt:NOW,choice:a.ref==='human-x-5'?'Hank 選 A＝補':null}));
+        // 只按確認：六題還沒選，照樣是他的
+        D.inbox.acks=D.ALERTS.map(a=>({ref:a.ref,at:NOW,plan:null,planAt:null}));
+        D.computeAlerts(NOW); z=D.alertZones(D.ALERTS);
+        expect([mine(z.yours).length,mine(z.rest).length]).toEqual([6,3]);
+        expect(D.unpicked(D.ALERTS.find(a=>a.ref==='human-x-5'))).toBe(true);
+        expect(D.doing(D.ALERTS.find(a=>a.ref==='human-x-5'))).toBe(false);
+        D.inbox.acks=D.ALERTS.map(a=>({ref:a.ref,at:NOW,plan:'Ａ',planAt:NOW,choice:'Hank 選 A＝補'}));
         D.computeAlerts(NOW); z=D.alertZones(D.ALERTS);
         expect([z.yours.length,mine(z.rest).length]).toEqual([0,9]);
         expect(z.yours.length+z.rest.length).toBe(D.ALERTS.length);
