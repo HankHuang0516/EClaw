@@ -49,7 +49,10 @@ function serve(data) {
 }
 
 /* global document, window, innerWidth, innerHeight, getComputedStyle, scrollTo */
-function measure(phone) {
+// 看板 #1359：手機／桌面用 frame 自己的寬度判斷，不用外層傳進來的 phone。
+// 雙頁右格是 iframe、寬約 600px，走手機版底部導覽；外層是桌面寬、不能用外層的 phone 來量右格。
+function measure() {
+    const phone = window.innerWidth <= 900;
     const shown = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
     const hits = e => {   // 四個邊都在畫面裡，而且上面沒有別的東西蓋住
         const r = e.getBoundingClientRect();
@@ -70,7 +73,7 @@ function measure(phone) {
     const foot = document.querySelector('.foot').getBoundingClientRect(), bar = document.querySelector('#hub293-nav');
     const end = foot.height > 0 && foot.bottom <= innerHeight - (bar && shown(bar) ? bar.offsetHeight : 0) + 1;
     scrollTo(0, 0);
-    return { headers: [...document.querySelectorAll('header.top')].filter(shown).length, tabs: tabs.length, hidden, swipe, end, over: document.documentElement.scrollWidth - window.innerWidth };
+    return { phone, headers: [...document.querySelectorAll('header.top')].filter(shown).length, tabs: tabs.length, hidden, swipe, end, over: document.documentElement.scrollWidth - window.innerWidth };
 }
 function paneBox() {
     return [0, 1e7].map(y => { scrollTo(0, y); const r = document.querySelector('#hub-split-pane').getBoundingClientRect(); const gap = Math.round(innerHeight - r.bottom); scrollTo(0, 0); return gap; });
@@ -101,7 +104,7 @@ async function main() {
             await page.waitForTimeout(250);
             let headers = 0;
             for (const [side, f] of panes) {
-                const m = await f.evaluate(measure, !!s.phone), at = `${name}${s.split ? side : ''} #${v}`, hidden = s.phone ? m.swipe : m.hidden;
+                const m = await f.evaluate(measure), at = `${name}${s.split ? side : ''} #${v}`, hidden = (s.phone || (side === '右' && m.phone)) ? m.swipe : m.hidden;
                 headers += m.headers;
                 least = Math.min(least, m.tabs - hidden.length);
                 if (m.tabs !== TABS || hidden.length) bad.push(`${at} 標籤 ${m.tabs - hidden.length}/${TABS}，看不到：${hidden.join('、')}`);
