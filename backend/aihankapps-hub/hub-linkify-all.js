@@ -1,4 +1,4 @@
-/* global document, window, navigator, MutationObserver, setTimeout, clearTimeout */
+/* global document, window, navigator, MutationObserver, setTimeout, clearTimeout, module, require */
 (function () {
   'use strict';
   // #292 中樞全站連結改進：補 #290（任務卡）未涵蓋的其他畫面。
@@ -36,7 +36,12 @@
   function isExpiring(href) { return /\/files\//.test(href) || /[?&](expires|exp|token)=/i.test(href); }
   // 辨識順序：程式碼（不轉）、Markdown 連結、裸網址、www、email、站內路徑、看板 #N。
   var REPO_REFS = { EClaw: 'HankHuang0516/EClaw', 'chinesewords-web': 'HankHuang0516/chinesewords-web', 'qa-playbook': 'HankHuang0516/qa-playbook' };
-  var PATTERN = /(```[\s\S]*?```|`[^`\n]+`)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"'，。、；：！？「」『』【】（）]+|www\.[^\s<>"'，。、；：！？「」『』【】（）]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\/(?:api\/aihankapps\/hub|AiHankApps|portal)[^\s<>"'，。、；：！？「」『』【】（）]*)|(看板\s*#(\d+))|\b(EClaw|chinesewords-web|qa-playbook)#([1-9]\d{0,8})(?![\d%])(?!\.\d)/gi;
+  // 看板卡 1341 補件：看板引用認「看板卡 N」「看板卡N」「看板 N」（可帶 #），
+  // 畫面文字照原樣不加 #；規則共用 hub-linkify.js 的 HubBoardRef，不要另寫一份。
+  var boardRef = (typeof window !== 'undefined' && window.HubBoardRef) ||
+    (typeof module !== 'undefined' && module.exports ? require('./hub-linkify.js').boardRef : null);
+  var PATTERN = new RegExp(String.raw`(\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\x60\n]+\x60)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"'，。、；：！？「」『』【】（）]+|www\.[^\s<>"'，。、；：！？「」『』【】（）]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\/(?:api\/aihankapps\/hub|AiHankApps|portal)[^\s<>"'，。、；：！？「」『』【】（）]*)|(` + boardRef.source + String.raw`)|\b(EClaw|chinesewords-web|qa-playbook)#([1-9]\d{0,8})(?![\d%])(?!\.\d)`, 'gi');
+  var BOARD_CONT = new RegExp(boardRef.contSource);
   function tokenize(text) {
     var source = String(text == null ? '' : text);
     var tokens = [], last = 0, m, board = null;
@@ -50,7 +55,22 @@
         if (mdHref) { tokens.push({ type: 'link', text: m[2], href: mdHref, copy: m[3] }); continue; }
         tokens.push({ type: 'text', text: m[0] }); continue;
       }
-      if (m[5]) { tokens.push({ type: 'link', text: m[5], href: '#tasks-' + m[6], copy: m[5] }); board = { id: m[6], end: last }; continue; }
+      if (m[5]) {
+        tokens.push({ type: 'link', text: m[5], href: '#tasks-' + m[6], copy: m[5] });
+        board = { id: m[6], end: last };
+        // 連續寫「看板卡 1338、1344」「看板卡 1338/1344」：後面的編號同樣可點，
+        // 分隔符照原樣留文字。board.end 跟著最後一張，舊警示網址接法照舊。
+        var cont;
+        while ((cont = BOARD_CONT.exec(source.slice(last))) !== null) {
+          var sep = cont[0].slice(0, cont[0].length - cont[1].length);
+          tokens.push({ type: 'text', text: sep });
+          tokens.push({ type: 'link', text: cont[1], href: '#tasks-' + cont[1], copy: cont[1] });
+          last += cont[0].length;
+          board = { id: cont[1], end: last };
+        }
+        PATTERN.lastIndex = last;
+        continue;
+      }
       if (m[7]) { var repoHref = 'https://github.com/' + REPO_REFS[m[7]] + '/issues/' + m[8];
         tokens.push({ type: 'link', text: m[0], href: repoHref, copy: repoHref }); continue; }
       var raw = trimTrailing(m[4]);
@@ -96,7 +116,8 @@
   function makeLink(tok) {
     var frag = document.createDocumentFragment();
     var a = document.createElement('a');
-    a.className = 'hub-smart-link hub-link-all';
+    // 看板卡連結手機可點範圍 44 以上（hub.css .hub-board-ref）。
+    a.className = 'hub-smart-link hub-link-all' + (/^#tasks-\d+$/.test(tok.href) ? ' hub-board-ref' : '');
     a.href = tok.href;
     a.textContent = tok.text;
     a.setAttribute('aria-label', '開啟連結：' + tok.text);
@@ -119,7 +140,7 @@
   var SKIP = { A: 1, CODE: 1, PRE: 1, TEXTAREA: 1, INPUT: 1, SCRIPT: 1, STYLE: 1, BUTTON: 1, SELECT: 1, OPTION: 1 };
   function processTextNode(node) {
     var text = node.nodeValue;
-    if (!text || !/(https?:|www\.|@|\/AiHankApps|\/portal|看板\s*#|(?:EClaw|chinesewords-web|qa-playbook)#\d|\]\()/i.test(text)) return;
+    if (!text || !/(https?:|www\.|@|\/AiHankApps|\/portal|(?:看板卡?|任務卡|任務|卡片|board)\s*#?\s*\d|(?:EClaw|chinesewords-web|qa-playbook)#\d|\]\()/i.test(text)) return;
     var tokens = tokenize(text);
     if (!tokens.some(function (t) { return t.type === 'link'; })) return;
     var frag = document.createDocumentFragment();

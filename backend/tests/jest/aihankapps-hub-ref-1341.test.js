@@ -33,6 +33,7 @@ function commanderRefs() {
         document: { createElement: () => ({}), addEventListener() {}, querySelector: () => null },
         navigator: {}, fetch: async () => ({}), sessionStorage: { getItem: () => null, setItem() {} } };
     vm.createContext(sandbox);
+    vm.runInContext(read('hub-linkify.js'), sandbox);
     vm.runInContext(read('hub-commander.js'), sandbox);
     return sandbox.window.HubCommander;
 }
@@ -106,5 +107,85 @@ describe('看板 #1341 編號分辨', () => {
         expect(back).toBeTruthy();
         back.click();
         expect(dialog.open).toBe(false);
+    });
+
+    // 補件（Mac 2026-12-29）：給 Hank 的文字寫「看板卡 N」沒有 #，兩支辨識都要認。
+    test('看板卡 N／看板卡N／看板 N 三種寫法兩支都認，文字照原樣不加 #', () => {
+        const { taskRefs } = commanderRefs();
+        for (const text of ['看板卡 1338', '看板卡1338', '看板 1338']) {
+            expect(taskRefs(text).map(r => text.slice(r.index, r.index + r.length))).toEqual([text]);
+            expect(tokenize(text).filter(t => t.type === 'link'))
+                .toEqual([expect.objectContaining({ text, href: '#tasks-1338' })]);
+        }
+    });
+    test('連續寫兩個都可點，後接張/件/句/%/小數不算', () => {
+        const { taskRefs } = commanderRefs();
+        for (const text of ['看板卡 1338、1344', '看板卡 1338/1344', '看板卡 1306／1309 轉等驗收']) {
+            expect(taskRefs(text)).toHaveLength(2);
+            expect(tokenize(text).filter(t => t.type === 'link')).toHaveLength(2);
+        }
+        expect(taskRefs('看板卡 1338、1344').map(r => r.id)).toEqual([1338, 1344]);
+        expect(tokenize('看板卡 1338/1344').filter(t => t.type === 'link').map(t => t.href))
+            .toEqual(['#tasks-1338', '#tasks-1344']);
+        for (const text of ['看板卡 24 張', '看板卡 24件', '看板卡 3 句', '看板卡 50%', '看板卡 1.5']) {
+            expect(taskRefs(text)).toEqual([]);
+            expect(tokenize(text).filter(t => t.type === 'link')).toEqual([]);
+        }
+    });
+    test('今天真實句子：警示標題、值班留言、對話各 5 句兩支都認', () => {
+        const { taskRefs } = commanderRefs();
+        const cases = [
+            // 警示標題（2026-12-29 總站推進／交件通知）
+            ['看板卡 1341 改派你寫（muse-9 審、Mac 最後審並合併）', [1341]],
+            ['看板卡 990 今天還沒叫到我，備用梗已備', [990]],
+            ['看板卡 1340 每日反省交件，22:00 前留言交件', [1340]],
+            ['看板卡 564 這輪上架 1 件、待處理 137', [564]],
+            ['每日回歸報告返回捲動差0、負責人寫看板卡 N（看板卡 1338）', [1338]],
+            // 值班留言（2026-12-29 看板卡 1341 處置留言）
+            ['看板卡 1341 由 muse-40 寫、muse-9 審，Mac 最後審並合併', [1341]],
+            ['給 Hank 的文字不寫內部指令編號、直接講做了什麼，看板卡寫「看板卡 1341」', [1341]],
+            ['細節在看板卡 1337（已結案、留言回 409 terminal_task，故記在本卡）', [1337]],
+            ['手上進行中只有本卡（reviewing）、看板卡 564 例行、看板卡 1283 核對', [564, 1283]],
+            ['巡檢認得「看板卡 1337」新寫法與看板連結', [1337]],
+            // 對話（2026-12-29 看板卡 1340 反省留言）
+            ['看板卡 1306／1309 轉等驗收後，我以為判讀通知會送到', [1306, 1309]],
+            ['我把第一步說明貼到看板卡 1321，值班在看板卡 1215 看不到', [1321, 1215]],
+            ['看板卡 1277 示範影片多次交件自查寫通過、實際被退回', [1277]],
+            ['看板卡 1215 第5項改派我時，我回每週用量剩 % 讀不到就停手', [1215]],
+            ['引用 muse-20 今日第1項（看板卡 1340），套用在我第1項', [1340]],
+        ];
+        for (const [text, ids] of cases) {
+            expect(taskRefs(text).map(r => r.id)).toEqual(ids);
+            expect(tokenize(text).filter(t => t.type === 'link').map(t => t.href))
+                .toEqual(ids.map(id => '#tasks-' + id));
+        }
+    });
+    test('Mac 退回兩點：帶 # 不管空格、沒 # 不誤認日期天數，兩支同結果', () => {
+        const { taskRefs } = commanderRefs();
+        const cases = [
+            ['看板#1338', [1338]], ['看板 12/29 更新', []], ['看板 3 天沒動', []],
+            ['看板 2026 年', []], ['看板卡 5 個都好了', []], ['看板卡 1338、12:30 交件', [1338]],
+            ['看板 #1338', [1338]], ['任務卡 #83', [83]],
+        ];
+        for (const [text, ids] of cases) {
+            expect(taskRefs(text).map(r => r.id)).toEqual(ids);
+            expect(tokenize(text).filter(t => t.type === 'link').map(t => t.href))
+                .toEqual(ids.map(id => '#tasks-' + id));
+        }
+        // 兩支共用同一份規則：規則只定義在 hub-linkify.js，兩支都引用 HubBoardRef。
+        expect(read('hub-linkify.js')).toContain('window.HubBoardRef = boardRef');
+        expect(read('hub-commander.js')).toContain('window.HubBoardRef');
+        expect(read('hub-linkify-all.js')).toContain('HubBoardRef');
+        expect(read('hub-commander.js')).not.toContain('張件句個天年月日');
+        expect(read('hub-linkify-all.js')).not.toContain('張件句個天年月日');
+    });
+    test('手機可點範圍 44 以上不撐高整行，返回回到原位置', () => {
+        expect(read('hub-commander.css')).toMatch(/\.commander-task-ref::after \{[^}]*height: 44px/);
+        expect(read('hub-commander.css')).not.toMatch(/\.commander-task-ref \{[^}]*min-height/);
+        expect(read('hub.css')).toMatch(/\.hub-link-all\.hub-board-ref::after\{[^}]*height:44px/);
+        expect(read('hub.css')).not.toMatch(/\.hub-link-all\.hub-board-ref\{[^}]*min-height/);
+        const tasks = read('hub-tasks.js');
+        expect(tasks).toContain('openerScroll.scroller.scrollTop=openerScroll.top');
+        expect(tasks).toContain('opener.focus({preventScroll:true})');
     });
 });

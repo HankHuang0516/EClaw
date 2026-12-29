@@ -827,6 +827,9 @@ th[data-tip]{cursor:help}
 
 /* #292 全站連結：長連結換行不塞空格、點擊範圍足夠、複製鈕不互擋 */
 .hub-link-all{overflow-wrap:anywhere;word-break:break-all;padding:.12em .05em;border-radius:.25em}
+/* 看板卡 1341：看板卡連結可點範圍 44 高但不撐高整行，文字照原樣 */
+.hub-link-all.hub-board-ref{position:relative;padding:.12em .15em}
+.hub-link-all.hub-board-ref::after{content:'';position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
 .hub-link-all:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .hub-link-copy{margin-left:.35em;padding:.28em .6em;min-height:2rem;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:.82em;cursor:pointer;vertical-align:baseline}
 .hub-link-copy:focus-visible{outline:2px solid currentColor;outline-offset:2px}
