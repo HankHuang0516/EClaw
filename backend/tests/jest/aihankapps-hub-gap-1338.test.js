@@ -79,7 +79,8 @@ describe('#1338 page', () => {
         expect(box.querySelector('.gap-headline').textContent).toBe('今天 10 項、過 6 項、沒過 1 項、沒跑 1 項、正在做 2 項');
         const red = box.querySelector('.gap-red').querySelectorAll('.gap-row');
         expect(red.map(r => r.querySelector('.gap-tag').textContent)).toEqual(['沒跑', '沒過', '正在做']); // 總覽只露前 3 件，正在做排沒過後
-        expect(red[1].textContent).toContain('差在哪：少 2'); expect(red[1].textContent).toContain('誰在修：muse-1（#1338）');
+        expect(red[1].textContent).toContain('差在哪：少 2'); expect(red[1].textContent).toContain('誰在修：muse-1（看板卡 1338）');
+        expect(box.textContent).not.toContain('（#'); // 括號內不放裸編號
         expect(box.querySelector('.gap-all summary').textContent).toContain('看全部 5 件');
         expect(box.textContent).toContain('看板卡 1321'); expect(box.textContent).not.toContain('誰在修：#1321');
         expect(box.querySelector('.gap-all summary').textContent).toContain('▸');
@@ -92,9 +93,15 @@ describe('#1338 page', () => {
         expect(box.textContent).not.toContain('#tasks-1321');
         // 看全部/過的按鈕至少 56 高
         expect(read('hub-gap.css')).toMatch(/\.gap-all>summary,\.gap-green>summary\{min-height:56px/);
-        // 返回捲動差 0：離開總覽只藏、返回同步佔位，捲動不被推
+        // 返回捲動差 0：藏/露報告觸發 scroll anchoring 把捲動推一個報告高度
+        // （正式站實測 390 寬 300→874），切換前後要拉回原值，總覽記住的才是 300
+        let hiddenVal = box.hidden;
+        Object.defineProperty(box, 'hidden', { configurable: true,
+            get: () => hiddenVal,
+            set: v => { if (v !== hiddenVal) { hiddenVal = v; tab.window.scrollY += 574; } } });
         tab.window.scrollY = 300;
         tab.window.location.hash = '#alerts'; expect(box.hidden).toBe(true);
+        expect(tab.window.scrollY).toBe(300); // 藏起來當下就拉回，離開時記住 300 不是 874
         root.replaceChildren(); // 總覽重畫
         tab.window.location.hash = '#overview';
         expect(box.hidden).toBe(false); expect(tab.window.scrollY).toBe(300);

@@ -34,7 +34,7 @@
     else if (r['應該是'] || r['實際是']) meta.push('應該是 ' + (r['應該是'] || '—') + '，實際是 ' + (r['實際是'] || '—'));
     const owner = String(r['負責人'] || '').trim(), cardOnly = !owner || /^#?\d+$/.test(owner);
     meta.push(cardOnly ? (r['卡號'] || owner ? '看板卡 ' + String(r['卡號'] || owner).replace(/^#/, '') : '缺負責人')
-      : '誰在修：' + owner + (r['卡號'] ? '（#' + r['卡號'] + '）' : ''));
+      : '誰在修：' + owner + (r['卡號'] ? '（看板卡 ' + r['卡號'] + '）' : ''));
     if (r['時間']) meta.push('最近跑：' + fmtTime(r['時間']));
     const kids = [meta.join('｜')];
     if (r['證據']) {
@@ -109,10 +109,18 @@
     if (parent !== view && parent.prepend) parent.prepend(host); else view.prepend(host);
     try { const saved = Number(window.localStorage && window.localStorage.getItem('hub-gap-height')); if (saved > 0) host.style.minHeight = saved + 'px'; } catch (e) { /* 讀不到就不佔 */ }
     let attached = false;
+    // 藏/露報告會觸發瀏覽器 scroll anchoring：報告在畫面上方，藏起來時捲動被往下推
+    // 一個報告高度（正式站實測 300→874），總覽記住的位置就錯了。切換前後把捲動拉回原值。
+    const setHidden = v => {
+      if (host.hidden === v) return;
+      const y = window.scrollY || 0;
+      host.hidden = v;
+      if (window.scrollTo && (window.scrollY || 0) !== y) window.scrollTo(0, y);
+    };
     const place = () => {
       const hash = window.location.hash || '#overview';
-      if (hash !== '#overview' && hash !== '' && hash !== '#') { host.hidden = true; attached = false; return; }
-      host.hidden = false;
+      if (hash !== '#overview' && hash !== '' && hash !== '#') { setHidden(true); attached = false; return; }
+      setHidden(false);
       paint(host); // 先用上一份同步佔位，再重讀
       if (!attached) { attached = true; load(host); } // 回到總覽就重讀
     };
