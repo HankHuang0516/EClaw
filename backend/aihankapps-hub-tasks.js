@@ -9,6 +9,7 @@ const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
 const AVAILABILITY_TABLE = 'aihankapps_hub_muse_availability';
 const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 const video = require('./hub-task-video');
+const regression = require('./aihankapps-hub-regression');
 const deputy = require('./aihankapps-hub-deputy');
 const { isSocial } = require('./aihankapps-hub-desk-social');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
@@ -981,6 +982,15 @@ async function requireNoPrInNotes(client, task, holder) {
         { pr: 'https://' + found.pr, hint: '寫的人在留言貼過 PR，這張要照有 PR 的規則：先請寫的人轉審查中並帶 prUrl，合併後再驗' }));
 }
 
+// #1338: a card the station opened for a failed daily check closes only with its three lines (aihankapps-hub-regression.js).
+async function requireRegressionLines(client, task, note, holder) {
+    const written = (await client.query(`SELECT note FROM ${EVENT_TABLE} WHERE task_id = $1 AND note ~ $2::text ORDER BY id`,
+        [task.id, regression.NOTE_FILTER])).rows.map(row => row.note);
+    const missing = regression.missingLines([...written, task.evidence, note]);
+    if (missing.length) fail('TASK_TRANSITION', transitionDetail(task, 'accepted', 'regression_lines_missing', holder,
+        { missingFields: missing, hint: regression.hint(missing) }));
+}
+
 // 副指揮試行 (aihankapps-hub-deputy.js): which supervising step this transition is, or null when it is somebody's own work on
 // the card (or the trial is off). A deputy supervises finished cards only: accept, or send back.
 // 社群副指揮: the same two things, on 社群 cards only; on any other card they are an ordinary Muse.
@@ -1021,6 +1031,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             await requireScreenshots(client, task, next, holder);
             if (next.checkedWithoutPr) await requireNoPrInNotes(client, task, holder);
         }
+        if (next.status === 'accepted' && regression.isRegression(task)) await requireRegressionLines(client, task, input.note, holder);
         // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:
         // refusing it would strand the card. Only claiming new work checks the slot.
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
