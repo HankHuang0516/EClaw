@@ -1052,6 +1052,7 @@ th[data-tip]{cursor:help}
 .ov-short-i{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-weight:600;text-align:center}
 .ov-short-i:hover{background:var(--hover)}
 .ov-short-i .ico{width:22px;height:22px;color:var(--accent)}
+.ov-short-i small{display:block;color:var(--ink-3);font-size:12px;font-weight:400;line-height:1.4}
 @media (max-width:560px){
   .ov-sum{gap:8px}
   .ov-cell{padding:12px}

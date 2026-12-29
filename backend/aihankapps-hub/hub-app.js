@@ -926,14 +926,14 @@
     const needRows = need.map(a => ({ href: a.go ? '#' + a.go : '#alerts', icon: a.sev === 'crit' ? 'crit' : a.sev === 'warn' ? 'warn' : 'info', cls: a.sev === 'crit' ? 'is-crit' : a.sev === 'warn' ? 'is-warn' : '', title: a.title, meta: waitText(a.since) }));
     const blockedRows = blocked.map(t => ({ href: '#tasks-' + t.id, icon: 'warn', cls: '', title: t.title || ('看板 #' + t.id), meta: [t.blockedReason ? (String(t.blockedReason).split(/\r?\n/)[0] || '') : '', waitText(t.updatedAt || t.createdAt)].filter(Boolean).join('・') }));
     const awaitingRows = awaiting.map(t => ({ href: '#tasks-' + t.id, icon: 'ok', cls: '', title: t.title || ('看板 #' + t.id), meta: waitText(t.updatedAt || t.createdAt) }));
-    el.innerHTML = head('現在需要處理什麼', '只列要你決定、卡住、等驗收的事；其他數字都在各分區。') +
+    el.innerHTML = head('現在需要處理什麼', '') +
       '<section class="ov-sum" aria-label="精簡數字">' + cell('待裁決', need.length, false) + cell('卡住', blocked.length, !tasksOk) + cell('待驗收', awaiting.length, !tasksOk) + '</section>' +
       '<section class="card ov-sec"><h2>待裁決</h2>' + ovRows(needRows, '沒有要你決定的', '#alerts', '警示') + '</section>' +
       '<section class="card ov-sec"><h2>卡住</h2>' + (tasksOk ? ovRows(blockedRows, '沒有卡住的', '#tasks', '任務看板') : '<p class="ov-empty">讀不到</p>') + '</section>' +
       '<section class="card ov-sec"><h2>待驗收</h2>' + (tasksOk ? ovRows(awaitingRows, '沒有等驗收的', '#tasks', '任務看板') : '<p class="ov-empty">讀不到</p>') + '</section>' +
       '<section class="ov-short" aria-label="捷徑">' +
-      [['#tasks', 'chat', '指揮官對話'], ['#tasks', 'tasks', '任務看板'], ['#gap', 'report', '每日回歸'], ['#mac', 'mac', 'Mac 排隊']].map(s =>
-        '<a class="ov-short-i" href="' + s[0] + '">' + ico(s[1]) + '<span>' + s[2] + '</span></a>').join('') + '</section>';
+      [['#tasks', 'chat', '指揮官對話', '進獨立聊天室'], ['#tasks', 'tasks', '任務看板', '任務狀態、排程卡'], ['#gap', 'report', '每日回歸', '每日報告與品質檢查'], ['#mac', 'mac', 'Mac 排隊', '工作佇列與執行進度']].map(s =>
+        '<a class="ov-short-i" href="' + s[0] + '">' + ico(s[1]) + '<span>' + s[2] + '</span><small>' + s[3] + '</small></a>').join('') + '</section>';
   }
 
   // ---- 分區頁（看板卡 1359）：純導覽，分組＋列，點列進子頁 -------------------------
