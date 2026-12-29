@@ -60,7 +60,7 @@ describe('#1338 Mac 16:37 驗算', () => {
             ...Array.from({ length: 8 }, (_, i) => ({ id: 'd' + i, '名稱': '假正在做' + i, '類別': 'x', '狀態': '正在做', '負責人': '', '卡號': 1321, '證據': '', '時間': '' }))];
         const scan = ops.cleanGapScan({ v: 1, '時間': '2026-12-29T16:31:28+08:00',
             '類別': [{ '類別': '全部', '查了': 145, '缺': 7, '已補': 0, '已派工': 2, '在等': 6, '讀不到': 0 }], rows });
-        const s = ops.gapSummary(scan);
+        const s = ops.gapSummary(scan, NOW);
         expect(s).toMatchObject({ total: 145, passed: 136, doing: 8, failed: 1, notRun: 0 });
         expect(s.passed + s.failed + s.notRun + s.doing).toBe(145);
         expect(scan.rows.filter(r => r['狀態'] === '正在做')).toHaveLength(8); // 在等 6＋已派工 2 都列正在做，後端收
@@ -69,7 +69,7 @@ describe('#1338 Mac 16:37 驗算', () => {
 
 describe('#1338 Dot 矛盾漏報', () => {
     const one = (row, cat) => ops.gapSummary(ops.cleanGapScan({ v: 1, '時間': '2026-12-29T17:00:00+08:00',
-        '類別': [{ '類別': 'x', '查了': 1, '缺': 0, '已補': 0, '已派工': 0, '在等': 0, '讀不到': 0, ...cat }], rows: [row] }));
+        '類別': [{ '類別': 'x', '查了': 1, '缺': 0, '已補': 0, '已派工': 0, '在等': 0, '讀不到': 0, ...cat }], rows: [row] }), NOW);
     test('列標沒跑、分類缺漏計：保守列紅不算過', () => {
         const s = one({ id: 'a', '名稱': '假', '狀態': '沒跑', '負責人': 'muse-1' }, {});
         expect(s).toMatchObject({ total: 1, passed: 0, notRun: 1, red: 1 });
@@ -87,7 +87,7 @@ describe('#1338 Dot 矛盾漏報', () => {
 describe('#1338 page', () => {
     test('headline counts, red rows first with owner, passes collapsed', async () => {
         const tab = openTab({ ids: ['view'], now: () => NOW,
-            fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, gap: { ...BAD, summary: ops.gapSummary(BAD) } }) }),
+            fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, gap: { ...BAD, summary: ops.gapSummary(BAD, NOW) } }) }),
             globals: { MutationObserver: class { observe() {} } } })
             .load(read('hub-gap.js'));
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
@@ -125,5 +125,48 @@ describe('#1338 page', () => {
         tab.window.location.hash = '#overview';
         expect(box.hidden).toBe(false); expect(tab.window.scrollY).toBe(300);
         expect(tab.document.querySelector('.gap-report')).toBe(box);
+    });
+});
+describe('#1338 Dot 複核三例＋去重', () => {
+    const cat = over => [{ '類別': 'x', '查了': 1, '缺': 0, '已補': 0, '已派工': 0, '在等': 0, '讀不到': 0, ...over }];
+    test('①分類讀不到1、rows 空：不算過、列紅寫原因', () => {
+        const s = ops.gapSummary(ops.cleanGapScan({ v: 1, '時間': '2026-12-29T17:00:00+08:00', '類別': cat({ '讀不到': 1 }), rows: [] }), NOW);
+        expect(s).toMatchObject({ total: 1, passed: 0, failed: 1, red: 1 });
+        expect(s.warnings.join()).toContain('讀不到');
+    });
+    test('②分類缺1、rows 空：標題沒過1且有原因，不寫沒有沒過', () => {
+        const s = ops.gapSummary(ops.cleanGapScan({ v: 1, '時間': '2026-12-29T17:00:00+08:00', '類別': cat({ '缺': 1 }), rows: [] }), NOW);
+        expect(s).toMatchObject({ total: 1, passed: 0, failed: 1, red: 1 });
+        expect(s.warnings.join()).toContain('沒列出');
+    });
+    test('③昨天完整通過、今天讀：過期列紅、不算今天過', () => {
+        const s = ops.gapSummary(ops.cleanGapScan({ v: 1, '時間': '2026-12-28T17:00:00+08:00', '類別': cat({}),
+            rows: [{ id: 'a', '名稱': '假', '狀態': '過', '負責人': 'muse-1' }] }), NOW);
+        expect(s).toMatchObject({ total: 1, passed: 0, notRun: 1, red: 1, stale: true, day: '2026-12-28' });
+        expect(s.warnings.join()).toContain('已過期');
+    });
+    test('④同 ID 重複列去重，總數不誤增', () => {
+        const row = { id: 'a', '名稱': '假', '狀態': '過', '負責人': 'muse-1' };
+        const scan = ops.cleanGapScan({ v: 1, '時間': '2026-12-29T17:00:00+08:00', '類別': cat({}), rows: [row, { ...row }] });
+        expect(scan.rows).toHaveLength(1);
+        expect(ops.gapSummary(scan, NOW)).toMatchObject({ total: 1, passed: 1, red: 0 });
+    });
+    test('正常對照：今天、分類逐列一致照常過', () => {
+        const s = ops.gapSummary(ops.cleanGapScan({ v: 1, '時間': '2026-12-29T17:00:00+08:00', '類別': cat({}),
+            rows: [{ id: 'a', '名稱': '假', '狀態': '過', '負責人': 'muse-1' }] }), NOW);
+        expect(s).toMatchObject({ total: 1, passed: 1, red: 0, stale: false, warnings: [] });
+    });
+    test('畫面：缺明細與過期都寫原因、不寫沒有沒過', async () => {
+        const gap = { v: 1, '時間': '2026-12-28T17:00:00+08:00', '類別': cat({ '缺': 1 }), rows: [] };
+        gap.summary = ops.gapSummary(gap, NOW);
+        const tab = openTab({ ids: ['view'], now: () => NOW,
+            fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, gap }) }),
+            globals: { MutationObserver: class { observe() {} } } }).load(read('hub-gap.js'));
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        const box = tab.document.querySelector('.gap-report');
+        expect(box.textContent).toContain('12/28 17:00 的資料');
+        expect(box.textContent).toContain('已過期');
+        expect(box.textContent).toContain('清單沒有列出明細');
+        expect(box.textContent).not.toContain('今天沒有沒過或沒跑');
     });
 });
