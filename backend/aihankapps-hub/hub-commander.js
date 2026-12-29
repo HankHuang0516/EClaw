@@ -314,7 +314,10 @@
     chatAvatar.setAttribute('aria-hidden', 'true');
     const chatTitleWrap = node('div', 'commander-chat-titlewrap');
     const chatTitle = node('h3', 'commander-chat-title', '值班總指揮');
-    const chatSub = node('div', 'commander-chat-sub', '● 值班總指揮');
+    const chatSub = node('div', 'commander-chat-sub');
+    const chatDot = node('span', 'commander-chat-dot', '● ');
+    const chatSubText = node('span', 'commander-chat-sub-text', '值班總指揮');
+    chatSub.append(chatDot, chatSubText);
     chatTitleWrap.append(chatTitle, chatSub);
     const chatSearchBtn = node('button', 'commander-chat-iconbtn');
     chatSearchBtn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>';
@@ -345,29 +348,63 @@
     chatSearchBtn.addEventListener('click', () => { chatSearchBox.hidden = !chatSearchBox.hidden;
       if (!chatSearchBox.hidden && chatSearch.focus) chatSearch.focus(); });
     chatSearch.addEventListener('input', () => { chatSearchText = chatSearch.value || ''; renderChat(); });
+    const chatSheetWrap = node('div', 'commander-chat-sheet-wrap'); chatSheetWrap.hidden = true;
     const chatSheet = node('div', 'commander-chat-sheet'); chatSheet.hidden = true;
     const chatSheetTitle = node('div', 'commander-chat-sheet-title');
     const chatSheetBody = node('div', 'commander-chat-sheet-body');
     const chatSheetClose = node('button', 'commander-chat-sheet-close', '✕');
     chatSheetClose.type = 'button'; chatSheetClose.setAttribute('aria-label', '關閉');
-    chatSheetClose.addEventListener('click', () => { chatSheet.hidden = true; });
+    function closeSheet() { chatSheet.hidden = true; chatSheetWrap.hidden = true; }
+    chatSheetClose.addEventListener('click', closeSheet);
+    chatSheetWrap.addEventListener('click', event => { if (event.target === chatSheetWrap) closeSheet(); });
     const sheetHead = node('div', 'commander-chat-sheet-head');
     sheetHead.append(chatSheetTitle, chatSheetClose);
     chatSheet.append(sheetHead, chatSheetBody);
+    chatSheetWrap.append(chatSheet);
     function openSheet(title, items) {
       chatSheetTitle.textContent = title;
       chatSheetBody.replaceChildren(...items.map(([label, fn]) => {
         const b = node('button', 'commander-chat-sheet-item', label); b.type = 'button';
-        b.addEventListener('click', () => { chatSheet.hidden = true; if (fn) fn(); });
+        b.addEventListener('click', () => { closeSheet(); if (fn) fn(); });
         return b;
       }));
-      chatSheet.hidden = false;
+      chatSheet.hidden = false; chatSheetWrap.hidden = false;
     }
     const adminBox = node('div', 'commander-admin'); adminBox.hidden = true;
+    const adminBack = node('button', 'commander-admin-back', '← 返回');
+    adminBack.type = 'button'; adminBack.setAttribute('aria-label', '返回聊天室');
+    const adminTitle = node('span', 'commander-admin-title');
+    const adminHead = node('div', 'commander-admin-head');
+    adminHead.append(adminBack, adminTitle);
+    const adminNotice = node('p', 'commander-admin-notice', '這個身分看不到');
+    adminNotice.hidden = true;
+    const seatBox = node('div', 'commander-admin-seat');
+    const queueBox = node('div', 'commander-admin-queue');
+    const historyBox = node('div', 'commander-admin-history');
+    const adminGroups = { seat: seatBox, queue: queueBox, history: historyBox };
+    function closeAdmin() { adminBox.hidden = true; }
+    adminBack.addEventListener('click', closeAdmin);
+    function refreshAdminPermission() {
+      adminNotice.hidden = chatReader;
+      if (!chatReader) Object.values(adminGroups).forEach(box => { box.hidden = true; });
+    }
+    function openAdmin(kind, title) {
+      adminTitle.textContent = title;
+      Object.entries(adminGroups).forEach(([k, box]) => { box.hidden = !chatReader || k !== kind; });
+      refreshAdminPermission();
+      adminBox.hidden = false;
+      if (chatReader) render();
+    }
+    const onOverlayKey = event => {
+      if (!event || event.key !== 'Escape') return;
+      if (!chatSheetWrap.hidden) closeSheet();
+      else if (!adminBox.hidden) closeAdmin();
+    };
+    document.addEventListener('keydown', onOverlayKey);
     chatMoreBtn.addEventListener('click', () => openSheet('更多操作', [
-      ['總指揮席位', () => { adminBox.hidden = false; if (heading.scrollIntoView) heading.scrollIntoView(); }],
-      ['指令佇列', () => { adminBox.hidden = false; if (list.scrollIntoView) list.scrollIntoView(); }],
-      ['訊息紀錄', () => { adminBox.hidden = false; if (history.scrollIntoView) history.scrollIntoView(); }],
+      ['總指揮席位', () => openAdmin('seat', '總指揮席位')],
+      ['指令佇列', () => openAdmin('queue', '指令佇列')],
+      ['訊息紀錄', () => openAdmin('history', '訊息紀錄')],
       ['回復預設大小', () => resetChatSize()],
     ]));
     const chatReceipt = node('div', 'commander-chat-receipt'); chatReceipt.hidden = true;
@@ -408,7 +445,26 @@
       const b = node('button', 'commander-chat-quickbtn', label); b.type = 'button';
       b.addEventListener('click', () => {
         if (label === '待裁決') { if (filterBtns[1].click) filterBtns[1].click(); return; }
-        if (label === '引用卡片') { chatInput.value = '引用看板卡 ：' + chatInput.value; }
+        if (label === '引用卡片') {
+          const seen = new Set(); const recent = [];
+          for (const m of [...chatMessages.values()].sort((a, b) => b.id - a.id)) {
+            for (const r of taskRefs(m.body)) {
+              if (seen.has(r.id)) continue;
+              seen.add(r.id); recent.push(r.id);
+              if (recent.length >= 5) break;
+            }
+            if (recent.length >= 5) break;
+          }
+          openSheet('引用卡片', recent.length ? recent.map(id => {
+            const known = taskCardCache.get(id);
+            return ['看板卡 ' + id + (known && known.title ? '｜' + known.title : ''), () => {
+              chatInput.value = '引用看板卡 ' + id + '：' +
+                chatInput.value.replace(/^引用看板卡\s*\d*：/, '');
+              if (chatInput.focus) chatInput.focus();
+            }];
+          }) : [['最近對話沒有提到看板卡', null]]);
+          return;
+        }
         else chatInput.value = prefix + chatInput.value;
         if (chatInput.focus) chatInput.focus();
       });
@@ -459,8 +515,11 @@
     const hourlyHead = node('div', 'commander-hourly-head');
     hourlyHead.append(hourlyTitle, hourlyToggle);
     hourly.append(hourlyHead, hourlyMeta, hourlyBody);
-    chatBox.append(hourly, chatFilters, chatList, chatReceipt, chatNewBtn, chatResize, chatNote, chatComposer, chatSheet);
-    adminBox.append(heading, status, history, stale, list, more, chatResetSize);
+    chatBox.append(hourly, chatFilters, chatList, chatReceipt, chatNewBtn, chatResize, chatNote, chatComposer, chatSheetWrap);
+    seatBox.append(heading, status, stale, chatResetSize);
+    queueBox.append(list, more);
+    historyBox.append(history);
+    adminBox.append(adminHead, adminNotice, seatBox, queueBox, historyBox);
     section.append(chatBox, adminBox);
     el.prepend(section);
     const chatMessages = new Map();
@@ -759,7 +818,7 @@
           if (!t) { cardTag.textContent = '狀態讀不到'; execLine.textContent = '執行　狀態讀不到'; checkLine.textContent = '核對　狀態讀不到'; return; }
           cardTag.textContent = TASK_STATUS[t.status] || '狀態未確認';
           if (t.title) cardName.textContent = t.title;
-          execLine.textContent = '執行　' + (t.coder || '未派');
+          execLine.textContent = '執行　' + (t.coder || t.claimedBy || t.assignee || '未派');
           checkLine.textContent = '核對　' + (t.reviewer || '未派');
         });
       }
@@ -842,7 +901,8 @@
       const prevTop = restore ? savedChatScroll.top : chatList.scrollTop;
       const allOrdered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
       const lastReply = [...allOrdered].reverse().find(m => m.author !== 'hank');
-      chatSub.textContent = '● ' + (chatHolder ? person(chatHolder) : '值班總指揮') +
+      chatDot.className = 'commander-chat-dot' + (chatHolder === null ? ' is-empty' : '');
+      chatSubText.textContent = (chatHolder ? person(chatHolder) : '值班總指揮') +
         (lastReply ? ' · 回覆 ' + clockOrDay(lastReply.createdAt) : '');
       const ordered = allOrdered.filter(m => {
         if (chatSearchText && !(m.body || '').toLowerCase().includes(chatSearchText.toLowerCase())) return false;
@@ -907,6 +967,7 @@
       chatEpoch++;
       drafts.forbidden('commander');
       status.textContent = READERS_ONLY;
+      refreshAdminPermission();
       dropChat(true);
     }
     // 每小時回報的回答帶著我是誰、現任是誰：接了班就開始問，交了班就停。
@@ -1082,8 +1143,12 @@
         if (!commands.length) list.append(node('li', 'commander-empty', '還沒有指令紀錄。'));
         more.hidden = expanded || commands.length <= 5;
         more.textContent = '看更多指令（共 ' + commands.length + ' 筆）';
-      } catch (_) {
-        if (!disposed) status.textContent = '總指揮席位讀取失敗，請重新整理';
+      } catch (error) {
+        if (disposed) return;
+        if (error && (error.status === 401 || error.status === 403)) {
+          adminNotice.hidden = false;
+          Object.values(adminGroups).forEach(box => { box.hidden = true; });
+        } else status.textContent = '總指揮席位讀取失敗，請重新整理';
       }
     }
     more.addEventListener('click', () => { expanded = true; render(); });
@@ -1134,6 +1199,7 @@
       chatList.replaceChildren();
       window.clearInterval(chatTimer);
       document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('keydown', onOverlayKey);
       section.remove();
     };
   }

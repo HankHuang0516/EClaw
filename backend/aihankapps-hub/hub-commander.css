@@ -329,3 +329,21 @@
 .commander-after .commander-chat-edited { min-height:44px; min-width:44px; margin:-14px 0; }
 @media (max-width:900px){ .commander-after{ height:calc(100dvh - var(--top-h,52px) - 108px); } }
 @media (min-width:901px){ .commander-after{ height:calc(100dvh - var(--top-h,52px) - 40px); } }
+
+/* 看板卡 1354 Mac 6 點小修：覆蓋選單/席位頁、送出置中、綠點 */
+.commander-after { position:relative; }
+.commander-chat-dot { color:#2e9e62; }
+.commander-chat-dot.is-empty { color:#9aa39d; }
+.commander-after .commander-chat-send { display:grid; place-items:center; text-align:center; line-height:1; }
+.commander-chat-sheet-wrap { position:absolute; inset:0; z-index:30; background:rgba(20,43,49,.45);
+  display:flex; align-items:flex-end; }
+.commander-chat-sheet-wrap[hidden] { display:none; }
+.commander-chat-sheet-wrap .commander-chat-sheet { width:100%; box-sizing:border-box; flex:none; }
+.commander-admin { position:absolute; inset:0; z-index:25; background:#fdfcf9; overflow:auto; padding:12px; box-sizing:border-box; }
+.commander-admin-head { display:flex; align-items:center; gap:8px; min-height:44px; border-bottom:1px solid #d9ddd4; margin-bottom:10px; }
+.commander-admin-back { border:0; background:none; color:#1f6350; font-weight:700; font:inherit;
+  min-width:44px; min-height:44px; cursor:pointer; padding:0 8px 0 0; }
+.commander-admin-title { font-weight:750; }
+.commander-admin-notice { color:#65756e; padding:24px 4px; }
+.commander-admin-notice[hidden], .commander-admin-seat[hidden],
+.commander-admin-queue[hidden], .commander-admin-history[hidden] { display:none; }

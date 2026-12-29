@@ -2940,4 +2940,85 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         expect(maxInFlight).toBeLessThanOrEqual(2);
         expect(root.byClass('commander-task-card')).toHaveLength(40);
     });
+    test('看板卡 1354: 非程式卡執行人、選單 Esc、席位頁返回、引用卡片帶卡號', async () => {
+        const fs = require('fs'); const path = require('path'); const vm = require('vm');
+        class El {
+            constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.value = ''; this.style = {}; }
+            set textContent(v) { this._text = v; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...k) { this.children.push(...k); } prepend(k) { this.children.unshift(k); }
+            replaceChildren(...k) { this.children = k; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
+            dispatch(t, e = {}) { (this.listeners[t] || []).forEach(f => f(e)); }
+            click() { this.dispatch('click', { target: this }); }
+            focus() {}
+            remove() {}
+            byClass(c, out = []) { if ((this.className || '').split(' ').includes(c)) out.push(this);
+                for (const k of this.children) if (k.byClass) k.byClass(c, out); return out; }
+            buttons(out = []) { if (this.tagName === 'button') out.push(this);
+                for (const k of this.children) if (k.buttons) k.buttons(out); return out; }
+        }
+        const now = Date.now();
+        const messages = [
+            { id: 1, seq: 1, author: 'hank', body: '先看 看板卡 1355', createdAt: now - 3000 },
+            { id: 2, seq: 2, author: 'muse-11', body: '看板卡 1356 進行中', createdAt: now - 2000 },
+            { id: 3, seq: 3, author: 'hank', body: '看板卡 1357 也看', createdAt: now - 1000 }];
+        const tasks = { 1355: { coder: 'muse-24' }, 1356: { claimedBy: 'muse-22' }, 1357: { assignee: 'muse-23' } };
+        const fetch = async url => ({ ok: true, status: 200, json: async () => {
+            const m = /\/tasks\/(\d+)$/.exec(url);
+            if (m) return { success: true, task: { id: Number(m[1]), title: '卡' + m[1],
+                status: 'coding', reviewer: 'muse-9', ...tasks[m[1]] } };
+            return url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-11', since: now, by: 'commander', usage: null, commandsEnabled: true, history: [], staleQueued: 0 } }
+                : url.includes('/commander/hourly') ? { success: true, report: null, me: 'hank', holder: 'muse-11' }
+                : url.includes('/commander/chat') ? { success: true, holder: 'muse-11', me: 'hank', seq: 3, messages }
+                : { success: true, commands: [] };
+        } });
+        const docListeners = {};
+        const sandbox = { document: { createElement: t => new El(t), visibilityState: 'visible',
+                addEventListener: (t, fn) => { (docListeners[t] ||= []).push(fn); },
+                removeEventListener() {}, querySelector: () => null },
+            window: { innerWidth: 390, innerHeight: 844, confirm: () => true, setInterval: () => 1, clearInterval: () => {},
+                localStorage: { getItem: () => null, setItem() {}, removeItem() {} } },
+            sessionStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0, key: () => null },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {}, setTimeout, clearTimeout, navigator: {} };
+        for (const f of ['hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-commander.js'])
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', f), 'utf8'), sandbox);
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 10));
+        const cards = root.byClass('commander-task-card').map(c => c.textContent).join('\n');
+        expect(cards).toContain('執行\u3000muse-22'); // claimedBy（非程式卡）
+        expect(cards).toContain('執行\u3000muse-23'); // assignee
+        expect(root.byClass('commander-chat-dot')[0].className).not.toContain('is-empty');
+        const btn = text => root.buttons().find(b => b.textContent === text);
+        const wrap = root.byClass('commander-chat-sheet-wrap')[0];
+        root.buttons().find(b => b.attrs['aria-label'] === '更多操作').click();
+        expect(wrap.hidden).toBe(false);
+        (docListeners.keydown || []).forEach(f => f({ key: 'Escape' }));
+        expect(wrap.hidden).toBe(true);
+        const chatList = root.byClass('commander-chat-list')[0];
+        const listHeight = chatList.style.height; const listKids = chatList.children.length;
+        root.buttons().find(b => b.attrs['aria-label'] === '更多操作').click();
+        btn('總指揮席位').click();
+        const admin = root.byClass('commander-admin')[0];
+        expect(admin.hidden).toBe(false);
+        expect(root.byClass('commander-admin-seat')[0].hidden).toBe(false);
+        expect(root.byClass('commander-admin-queue')[0].hidden).toBe(true);
+        btn('← 返回').click();
+        expect(admin.hidden).toBe(true);
+        expect(chatList.style.height).toBe(listHeight);
+        expect(chatList.children.length).toBe(listKids);
+        btn('引用卡片').click();
+        expect(wrap.hidden).toBe(false);
+        root.byClass('commander-chat-sheet-item').find(b => b.textContent.startsWith('看板卡 1356')).click();
+        expect(root.byClass('commander-chat-input')[0].value).toMatch(/^引用看板卡 1356：/);
+        const css = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.css'), 'utf8');
+        expect(css).toMatch(/\.commander-after \.commander-chat-send \{[^}]*place-items:center/);
+        expect(css).toMatch(/\.commander-chat-dot \{ color:#2e9e62/);
+        expect(css).toMatch(/\.commander-chat-sheet-wrap \{ position:absolute; inset:0;[^}]*rgba\(20,43,49,\.45\)/);
+        expect(css).toMatch(/\.commander-admin \{ position:absolute; inset:0/);
+    });
 });
