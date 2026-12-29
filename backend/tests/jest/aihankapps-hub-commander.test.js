@@ -1760,6 +1760,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const root = new El('div');
@@ -1804,7 +1805,7 @@ describe('commander chat (#43)', () => {
                 key: i => [...store.keys()][i] ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         const load = f => vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', f), 'utf8'), sandbox);
-        load('hub-drafts.js'); load('hub-photo.js'); load('hub-commander.js');
+        load('hub-drafts.js'); load('hub-photo.js'); load('hub-linkify.js'); load('hub-commander.js');
         const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
         const root = new El('div'); sandbox.window.HubCommander.mount(root); await flush();
         const img1 = root.findAll('img')[0]; expect(img1).toBeTruthy();
@@ -1869,6 +1870,7 @@ describe('commander chat (#43)', () => {
                 fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+            vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
             const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
             const root = new El('div');
@@ -1958,6 +1960,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const root = new El('div');
@@ -2038,6 +2041,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const root = new El('div');
@@ -2096,6 +2100,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const drafts = sandbox.window.HubDrafts;
@@ -2288,6 +2293,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         expect(sandbox.window.HubCommander.taskRefs(body).map(r => r.id)).toEqual([86, 83, 93, 83]);
         // Bare #N is clickable; non-task contexts are not.
@@ -2391,6 +2397,7 @@ describe('commander chat (#43)', () => {
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         const opened = [];
         sandbox.window.HubTasks = { openTask: id => opened.push(id), isTaskOpen: () => false };
@@ -2523,6 +2530,7 @@ describe('commander chat (#43)', () => {
                 fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+            vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
             vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
             // Task popup opens after messages render: normal polls must not rebuild,
             // but loss must force-clear.
@@ -2717,6 +2725,7 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
         vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         return { sandbox, fetched };
     }

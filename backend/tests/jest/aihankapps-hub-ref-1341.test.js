@@ -33,6 +33,7 @@ function commanderRefs() {
         document: { createElement: () => ({}), addEventListener() {}, querySelector: () => null },
         navigator: {}, fetch: async () => ({}), sessionStorage: { getItem: () => null, setItem() {} } };
     vm.createContext(sandbox);
+    vm.runInContext(read('hub-linkify.js'), sandbox);
     vm.runInContext(read('hub-commander.js'), sandbox);
     return sandbox.window.HubCommander;
 }
@@ -159,9 +160,30 @@ describe('看板 #1341 編號分辨', () => {
                 .toEqual(ids.map(id => '#tasks-' + id));
         }
     });
-    test('手機可點範圍 44 以上，返回回到原位置', () => {
-        expect(read('hub-commander.css')).toMatch(/\.commander-task-ref \{[^}]*min-height: 44px/);
-        expect(read('hub.css')).toMatch(/\.hub-link-all\.hub-board-ref\{[^}]*min-height:44px/);
+    test('Mac 退回兩點：帶 # 不管空格、沒 # 不誤認日期天數，兩支同結果', () => {
+        const { taskRefs } = commanderRefs();
+        const cases = [
+            ['看板#1338', [1338]], ['看板 12/29 更新', []], ['看板 3 天沒動', []],
+            ['看板 2026 年', []], ['看板卡 5 個都好了', []], ['看板卡 1338、12:30 交件', [1338]],
+            ['看板 #1338', [1338]], ['任務卡 #83', [83]],
+        ];
+        for (const [text, ids] of cases) {
+            expect(taskRefs(text).map(r => r.id)).toEqual(ids);
+            expect(tokenize(text).filter(t => t.type === 'link').map(t => t.href))
+                .toEqual(ids.map(id => '#tasks-' + id));
+        }
+        // 兩支共用同一份規則：規則只定義在 hub-linkify.js，兩支都引用 HubBoardRef。
+        expect(read('hub-linkify.js')).toContain('window.HubBoardRef = boardRef');
+        expect(read('hub-commander.js')).toContain('window.HubBoardRef');
+        expect(read('hub-linkify-all.js')).toContain('HubBoardRef');
+        expect(read('hub-commander.js')).not.toContain('張件句個天年月日');
+        expect(read('hub-linkify-all.js')).not.toContain('張件句個天年月日');
+    });
+    test('手機可點範圍 44 以上不撐高整行，返回回到原位置', () => {
+        expect(read('hub-commander.css')).toMatch(/\.commander-task-ref::after \{[^}]*height: 44px/);
+        expect(read('hub-commander.css')).not.toMatch(/\.commander-task-ref \{[^}]*min-height/);
+        expect(read('hub.css')).toMatch(/\.hub-link-all\.hub-board-ref::after\{[^}]*height:44px/);
+        expect(read('hub.css')).not.toMatch(/\.hub-link-all\.hub-board-ref\{[^}]*min-height/);
         const tasks = read('hub-tasks.js');
         expect(tasks).toContain('openerScroll.scroller.scrollTop=openerScroll.top');
         expect(tasks).toContain('opener.focus({preventScroll:true})');

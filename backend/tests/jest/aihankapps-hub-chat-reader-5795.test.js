@@ -82,7 +82,7 @@ async function board(who, marked) {
         window: { innerWidth: 390, confirm: () => true, location: { reload() {} }, setInterval: fn => { poll = fn; return 1; }, clearInterval() {} },
         sessionStorage: { getItem: k => store.get(k) ?? null, get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
             setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) } };
-    for (const file of ['hub-drafts.js', 'hub-photo.js', 'hub-commander.js']) vm.runInNewContext(fs.readFileSync(path.join(HUB_DIR, file), 'utf8'), sandbox);
+    for (const file of ['hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-commander.js']) vm.runInNewContext(fs.readFileSync(path.join(HUB_DIR, file), 'utf8'), sandbox);
     const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(setImmediate); };
     const root = new El('div');
     const unmount = sandbox.window.HubCommander.mount(root);

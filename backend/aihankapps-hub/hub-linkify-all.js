@@ -1,4 +1,4 @@
-/* global document, window, navigator, MutationObserver, setTimeout, clearTimeout */
+/* global document, window, navigator, MutationObserver, setTimeout, clearTimeout, module, require */
 (function () {
   'use strict';
   // #292 中樞全站連結改進：補 #290（任務卡）未涵蓋的其他畫面。
@@ -37,9 +37,11 @@
   // 辨識順序：程式碼（不轉）、Markdown 連結、裸網址、www、email、站內路徑、看板 #N。
   var REPO_REFS = { EClaw: 'HankHuang0516/EClaw', 'chinesewords-web': 'HankHuang0516/chinesewords-web', 'qa-playbook': 'HankHuang0516/qa-playbook' };
   // 看板卡 1341 補件：看板引用認「看板卡 N」「看板卡N」「看板 N」（可帶 #），
-  // 畫面文字照原樣不加 #；後接張/件/句/%/小數是數量不算（如「看板卡 24 張」）。
-  var PATTERN = /(```[\s\S]*?```|`[^`\n]+`)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"'，。、；：！？「」『』【】（）]+|www\.[^\s<>"'，。、；：！？「」『』【】（）]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\/(?:api\/aihankapps\/hub|AiHankApps|portal)[^\s<>"'，。、；：！？「」『』【】（）]*)|((?:看板卡\s*#?|看板\s+#?)([1-9]\d{0,5})(?![\d%])(?!\.\d)(?!\s*[張件句]))|\b(EClaw|chinesewords-web|qa-playbook)#([1-9]\d{0,8})(?![\d%])(?!\.\d)/gi;
-  var BOARD_CONT = /^\s*[、/／]\s*([1-9]\d{0,5})(?![\d%])(?!\.\d)(?!\s*[張件句])/;
+  // 畫面文字照原樣不加 #；規則共用 hub-linkify.js 的 HubBoardRef，不要另寫一份。
+  var boardRef = (typeof window !== 'undefined' && window.HubBoardRef) ||
+    (typeof module !== 'undefined' && module.exports ? require('./hub-linkify.js').boardRef : null);
+  var PATTERN = new RegExp(String.raw`(\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\x60\n]+\x60)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"'，。、；：！？「」『』【】（）]+|www\.[^\s<>"'，。、；：！？「」『』【】（）]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\/(?:api\/aihankapps\/hub|AiHankApps|portal)[^\s<>"'，。、；：！？「」『』【】（）]*)|(` + boardRef.source + String.raw`)|\b(EClaw|chinesewords-web|qa-playbook)#([1-9]\d{0,8})(?![\d%])(?!\.\d)`, 'gi');
+  var BOARD_CONT = new RegExp(boardRef.contSource);
   function tokenize(text) {
     var source = String(text == null ? '' : text);
     var tokens = [], last = 0, m, board = null;
@@ -138,7 +140,7 @@
   var SKIP = { A: 1, CODE: 1, PRE: 1, TEXTAREA: 1, INPUT: 1, SCRIPT: 1, STYLE: 1, BUTTON: 1, SELECT: 1, OPTION: 1 };
   function processTextNode(node) {
     var text = node.nodeValue;
-    if (!text || !/(https?:|www\.|@|\/AiHankApps|\/portal|看板卡?\s*#?\d|(?:EClaw|chinesewords-web|qa-playbook)#\d|\]\()/i.test(text)) return;
+    if (!text || !/(https?:|www\.|@|\/AiHankApps|\/portal|(?:看板卡?|任務卡|任務|卡片|board)\s*#?\s*\d|(?:EClaw|chinesewords-web|qa-playbook)#\d|\]\()/i.test(text)) return;
     var tokens = tokenize(text);
     if (!tokens.some(function (t) { return t.type === 'link'; })) return;
     var frag = document.createDocumentFragment();

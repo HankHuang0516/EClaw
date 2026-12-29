@@ -30,16 +30,16 @@
   // （「Hank 看板 #83」是合法引用）。
   // 看板卡 1341 補件：給 Hank 的文字規定寫「看板卡 N」（沒有 #），所以
   // 「看板卡 N」「看板卡N」「看板 N」也要認，畫面文字照原樣不加 #；
-  // 後面接張/件/句/%/小數是數量不是卡號（如「看板卡 24 張」）不算。
+  // 規則共用 hub-linkify.js 的 HubBoardRef（帶 # 不管空格、沒 # 的看板 N 只認 3 位數以上、
+  // 後接量詞/日期/時間不算），不要在這裡另寫一份。
   // 連續寫「看板卡 1338、1344」「看板卡 1338/1344」兩個都要能點。
   function taskRefs(text) {
     const source = String(text || '');
     const refs = [];
-    const guard = String.raw`(?![\d%])(?!\.\d)(?!\s*[張件句])`;
-    const pattern = new RegExp(
-      String.raw`(?:看板卡\s*#?|看板\s+#?|(?:任務卡|任務|卡片|board)\s*#)([1-9]\d{0,5})` + guard +
-      String.raw`|#([1-9]\d{0,5})(?![\d%])(?!\.\d)`, 'gi');
-    const cont = new RegExp(String.raw`^\s*[、/／]\s*([1-9]\d{0,5})` + guard);
+    const shared = window.HubBoardRef;
+    if (!shared) return refs;
+    const pattern = new RegExp(shared.source + String.raw`|#([1-9]\d{0,5})(?![\d%])(?!\.\d)`, 'gi');
+    const cont = new RegExp(shared.contSource);
     let match;
     while ((match = pattern.exec(source)) !== null) {
       if (match[2] != null) {
@@ -50,7 +50,7 @@
         continue;
       }
       refs.push({ id: Number(match[1]), index: match.index, length: match[0].length });
-      // 連續寫法：後面接 、/／ 再一個編號，同樣是看板卡，逐個收。
+      // 連續寫法：後面接 、/／ 再一個編號（3 位數以上、同 guard），逐個收。
       let at = match.index + match[0].length, next;
       while ((next = cont.exec(source.slice(at))) !== null) {
         const idAt = at + next[0].length - next[1].length;

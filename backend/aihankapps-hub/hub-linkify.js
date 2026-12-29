@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document, window, module */
 (function () {
   'use strict';
   // #290 智慧連結：把使用者文字裡的網址變成可點超連結。
@@ -30,6 +30,18 @@
     if (/^#[A-Za-z][\w-]*$/.test(url)) return url;
     return null;
   }
+
+  // 看板卡 1341：看板引用共用規則，hub-commander.js 與 hub-linkify-all.js 都用這一份，不要各寫一份。
+  // 帶 # 不管有沒有空格都算（看板#1338／看板 #1338／任務卡 #83）；
+  // 沒 # 的「看板 N」只認 3 位數以上，「看板卡 N」照舊不限位數；
+  // 數字後接量詞/日期/時間（張件句個天年月日點分秒則次項筆位、%、小數、冒號加數字、
+  // 斜線加 1-2 位日期）不算；連續編號第二個以後同規則、只認 3 位數以上。
+  var boardGuard = String.raw`(?![\d%])(?!\.\d)(?!\s*[張件句個天年月日點分秒則次項筆位])(?!\s*[:：]\d)(?!\s*[/／]\d{1,2}(?!\d))`;
+  var boardRef = {
+    guard: boardGuard,
+    source: String.raw`(?:(?:看板卡|看板|任務卡|任務|卡片|board)\s*#\s*|看板卡\s*|看板\s+(?=[1-9]\d{2}))([1-9]\d{0,5})` + boardGuard,
+    contSource: String.raw`^\s*[、/／]\s*([1-9]\d{2,5})` + boardGuard
+  };
   function isExternal(href) { return /^https?:\/\//i.test(href); }
   function makeLink(text, href) {
     var a = document.createElement('a');
@@ -80,5 +92,7 @@
     if (className) p.className = className;
     return linkify(p, text);
   }
-  window.HubLinkify = { linkify: linkify, paragraph: paragraph, safeHref: safeHref, trimTrailing: trimTrailing };
+  if (typeof window !== 'undefined') { window.HubBoardRef = boardRef;
+    window.HubLinkify = { linkify: linkify, paragraph: paragraph, safeHref: safeHref, trimTrailing: trimTrailing, boardRef: boardRef }; }
+  if (typeof module !== 'undefined' && module.exports) module.exports = { boardRef: boardRef };
 })();
