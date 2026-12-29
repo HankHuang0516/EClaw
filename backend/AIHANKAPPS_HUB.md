@@ -553,6 +553,17 @@ Hank 2026-12-24：「把 value 放到我的 Railway 後台存成 key 然後測�
 - 防護：`AIHANKAPPS_HUB_SECRETS_DISABLED=1` 整條關掉（`503 SECRETS_DISABLED`）；每個身分每分鐘 30 次（`429 SECRETS_RATE`）；回應一律 `Cache-Control: no-store`；每次讀取留一行日誌（身分、方法、名稱、狀態碼、時間），不記值。
 - 讀到的值不要貼進對話、看板、信箱或日誌。
 
+## 警示裡直接播影片（看板 #1333，2026-12-29）
+
+Hank：「把警示介面優化到能直接撥放示範影片我再逐一看+給評論」。一則警示一支影片：影片、貼文文字、選項、評論框由上往下。程式：`aihankapps-hub-alert-videos.js`；誰能掛、誰能看跟警示直接掛圖一樣，沒有登入或通行碼一律 401。
+
+- 掛影片：`POST /api/aihankapps/hub/alert-videos/<警示 ID>?filename=&width=&height=&seconds=`（`video/mp4`，6 MB 內，換新版加 `replace=1`），封面 `POST …/<影片編號>/poster`。Mac 用 `alert-video.mjs`，會自己量、做封面、讀回來比。
+- 看影片：`GET …/<影片編號>`，支援分段讀取（iPhone 需要）。沒按播放前頁面只抓封面。
+- 警示說明寫成「說明一兩句，換行『貼文文字：』，換行接貼文」，貼文會放進自己的框、保留換行。
+- 送出的內容進 `/acks` 的 `plan`：「B，評論全文」；只寫評論沒選，就只有評論。
+- 保留：警示開著就留；結案滿 7 天清掉。全部合計 200 MB，滿了先清結案最久的，還是放不下就拒收，不會清掉他還沒看完的。
+- 播放中頁面不重畫；暫停後才重畫，播放器搬回原位、停在原來的秒數。守門：`tests/browser/aihankapps-hub-alert-film.cjs`（CI：`hub-alert-film-ci.yml`）。
+
 ## 副指揮試行（2026-12-28）
 
 值班總指揮（席位現任）之外，最多 3 位副指揮可以一起派工、催、驗收；合併、部署、給 Mac 的急件、發警示、換值班、改規則仍只有總指揮。名單有到期時間，看伺服器時間；清空或到期就立刻回到只有一位，不用部署。名單讀不到也當作沒開。程式：`aihankapps-hub-deputy.js`（名單、鎖、紀錄）、`aihankapps-hub-desk-checks.js`（程式確認）、`aihankapps-hub-desk-review.js`（時間線、數字）。

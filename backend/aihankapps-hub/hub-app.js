@@ -1,4 +1,4 @@
-/* global window, document, localStorage, navigator, location, MutationObserver */
+/* global window, document, localStorage, sessionStorage, navigator, location, MutationObserver */
 /* AiHankApps 管理中樞：畫面與互動。數字全部來自 hub-data.js 讀到的實際紀錄；
    每個指標的期間各自對齊到它最新的資料（商店報表每週才更新，即時來源算到昨天），畫面上都會標出來。 */
 (function () {
@@ -61,7 +61,7 @@
     live: true, win: store.get('win', '24h'),
     sort: { key: 'allInstalls', dir: -1 }, q: '', cat: 'all', stage: 'all', cols: store.get('cols', {}) || {}, density: store.get('density', 'cozy'),
     // Hank #239: 警示頁默認篩選「觸發中」不是「全部」；不存 store，重新整理/重新進入都回到觸發中
-    alertFilter: 'firing', plans: {}, theme: store.get('theme', 'auto'), retApp: null,
+    alertFilter: 'firing', plans: {}, picks: {}, theme: store.get('theme', 'auto'), retApp: null,
     kidsMetric: store.get('kidsMetric', 'plays'), kidsRange: store.get('kidsRange', '30d'), vvAll: false, vvWeekOpen: false, vvDay: null
   };
   if (!KIDS_METRICS.some(m => m[0] === S.kidsMetric)) S.kidsMetric = 'plays';
@@ -1312,13 +1312,14 @@
   function watchAppAlerts(host, qa, app, initial) {
     let signature = JSON.stringify(initial);
     return () => {
+      if (filmPlaying()) return;
       const list = D.byUrgency(D.alertsFor(app)), next = JSON.stringify(list);
       if (signature === next) return;
       signature = next;
       const active = document.activeElement;
       const plan = host.contains(active) && active.dataset.bind === 'al-plan' ? active : null;
       window.HubQa.keepAnchor(qa, () => {
-        host.innerHTML = appAlertsHtml(list);
+        keepFilms(host, () => { host.innerHTML = appAlertsHtml(list); });
         host.hidden = !list.length;
         if (plan) {
           const input = document.getElementById(plan.id);
@@ -1338,6 +1339,52 @@
     const sub = [crit ? crit + ' 件嚴重' : '', warn ? warn + ' 件警告' : '', list.length - crit - warn ? (list.length - crit - warn) + ' 件資訊' : ''].filter(Boolean).join('、') + (human ? '；其中 ' + human + ' 件要你處理' : '') + (acked ? (open.length ? '；另有 ' : '') + acked + ' 件已確認' : '') + '。側邊欄的紅點／黃點是還沒確認的那些';
     return '<section class="card al-app is-' + (crit ? 'crit' : warn ? 'warn' : 'info') + '" id="app-alerts">' + cardHead('這款 APP 的警示', sub) + '<div class="al-list">' + list.map(alertHtml).join('') + '</div></section>';
   }
+  // ---- 警示裡的影片（看板 #1333）----
+  const FILM_NOTE = /^([\s\S]*?)(?:^|\n)貼文文字：\n([\s\S]+)$/;
+  const filmOf = a => (a.videos || []).find(v => v && /^\/api\/aihankapps\/hub\/alert-videos\//.test(String(v.url || ''))) || null;
+  const clock = n => Math.floor(n / 60) + ' 分 ' + (n % 60) + ' 秒';
+  // 沒按播放前只抓封面。框的下緣多留一條給播放鍵和進度條，不會蓋住底部的字幕和 QR code
+  function filmHtml(a, v) {
+    const w = +v.width || 9, h = +v.height || 16;
+    return '<figure class="al-film' + (h > w ? ' is-tall' : '') + '" style="--fw:' + w + ';--fh:' + h + '"><span class="al-film-box"><video playsinline preload="none" data-film="' + esc(v.url) + '" src="' + esc(v.url) + '"' + (v.poster ? ' poster="' + esc(v.poster) + '"' : '') +
+      ' aria-label="影片：' + esc(D.bareTitle(a.title)) + '"></video><button type="button" class="al-film-go" data-act="al-film-play" aria-label="播放影片"><i aria-hidden="true"></i><span>按一下就播' + (v.seconds ? '，片長 ' + (v.seconds < 60 ? v.seconds + ' 秒' : clock(v.seconds)) : '') + '</span></button></span><p class="al-film-err" role="alert"></p></figure>';
+  }
+  const filmOn = (v, on) => { v.closest('.al-film').classList.toggle('is-on', on); v.controls = on; };   // 播過就收起大播放鍵，換播放器自己的（進度、暫停、音量、全螢幕）
+  const PICK = 'hub-alert-pick:';
+  const pickOf = ref => { try { return sessionStorage.getItem(PICK + ref) || ''; } catch (_) { return S.picks[ref] || ''; } };
+  const setPick = (ref, v) => { S.picks[ref] = v; try { if (v) sessionStorage.setItem(PICK + ref, v); else sessionStorage.removeItem(PICK + ref); } catch (_) { /* 存不了就只留這一頁 */ } };
+  function filmReply(a, draft) {
+    const picked = pickOf(a.ref), opts = (a.triage && a.triage.options) || [];
+    return '<div class="al-ack al-film-ack">' + (opts.length ? '<div class="al-opts" role="group" aria-label="選一個">' + opts.map(o =>
+      '<button type="button" class="btn al-opt" data-act="al-pick" data-v="' + esc(o.key) + '" data-ref="' + esc(a.ref) + '" aria-pressed="' + (picked === o.key) + '"><b>' + esc(o.key) + '</b><span>' + esc(o.text) + '</span></button>').join('') + '</div>' : '') +
+      '<label class="al-plan"><span class="al-plan-l">評論（可以只寫評論不選）</span><textarea id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" rows="3" maxlength="990" placeholder="例如：12 秒的字太小" autocomplete="off">' + esc(draft) + '</textarea></label>' +
+      '<button type="button" class="btn is-primary" data-act="al-ack" data-film-send="1" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">送出</button></div>';
+  }
+  // 重畫時把原本的播放器搬回來：看到幾秒、暫停在哪，都跟重畫前一樣（播放中根本不重畫，見 isReviewingQa）
+  const filmPlaying = () => $$('video[data-film]').some(v => (!v.paused && !v.ended) || v === document.fullscreenElement || v === document.pictureInPictureElement || v.webkitDisplayingFullscreen);
+  const filmStarted = () => $$('video[data-film]').some(v => v.currentTime > 0 && !v.ended);
+  // Safari 搬動播放器後會重讀影片、回到 0 秒：記住原來的秒數，讀好就跳回去；他自己按播放或拖到別處就不再管
+  const filmAt = new WeakMap();
+  const filmBack = v => { if (filmAt.has(v) && v.paused && v.readyState >= 1 && Math.abs(v.currentTime - filmAt.get(v)) > 0.2) v.currentTime = filmAt.get(v); };
+  function keepFilms(root, draw) {
+    const had = new Map($$('.al-film.is-on video[data-film]', root).map(v => [v.dataset.film, { v, playing: !v.paused && !v.ended, at: filmAt.has(v) ? filmAt.get(v) : v.currentTime }]));
+    draw();
+    if (had.size) $$('video[data-film]', root).forEach(fresh => {
+      const old = had.get(fresh.dataset.film);
+      if (!old) return;
+      const v = old.v;
+      if (!old.playing) filmAt.set(v, old.at);
+      fresh.replaceWith(v);
+      filmOn(v, true);
+      setTimeout(() => filmBack(v));
+      if (old.playing) { v.addEventListener('loadedmetadata', () => { v.currentTime = old.at; }, { once: true }); Promise.resolve(v.play()).catch(() => {}); }
+    });
+  }
+  // 影片事件不會往上冒，用 capture 接。同時只播一支
+  document.addEventListener('play', e => { if (e.target.matches && e.target.matches('video[data-film]')) { $$('video[data-film]').forEach(v => { if (v !== e.target) v.pause(); }); filmAt.delete(e.target); filmOn(e.target, true); e.target.closest('.al-film').querySelector('.al-film-err').textContent = ''; } }, true);
+  document.addEventListener('loadedmetadata', e => { if (filmAt.has(e.target)) filmBack(e.target); }, true);
+  document.addEventListener('seeked', e => { if (filmAt.has(e.target) && e.target.currentTime > 0.2 && Math.abs(e.target.currentTime - filmAt.get(e.target)) > 0.2) filmAt.delete(e.target); }, true);
+  document.addEventListener('error', e => { if (e.target.matches && e.target.matches('video[data-film]')) e.target.closest('.al-film').querySelector('.al-film-err').textContent = '影片播不出來。可能網路斷了，重新整理這一頁再試；還是不行就在下面寫「播不出來」。'; }, true);
   function alertHtml(a) {
     const app = D.BYKEY[a.app || (a.apps || [])[0]] || null, acked = isAcked(a);
     // 問題回饋的原文、排程的判斷、要 Hank 做的事（Hank 2026-11-13「讓我看到需要我怎麼幫忙」）
@@ -1347,7 +1394,10 @@
     const imgs = (a.images || []).filter(i => i && /^\/api\/aihankapps\/hub\/alert-images\//.test(String(i.url || '')));
     const gallery = imgs.length ? '<div class="al-imgs" aria-label="警示附圖 ' + imgs.length + ' 張">' + imgs.map(i => '<a class="al-img" href="' + esc(i.url) + '" target="_blank" rel="noopener noreferrer" title="點開看原圖：' + esc(i.filename || '附圖') + '">' +
       '<img src="' + esc(i.url) + '" alt="' + esc(i.filename || '警示附圖') + '" loading="lazy"><span>' + esc(i.filename || '附圖') + '</span></a>').join('') + '</div>' : '';
-    const triage = tr ? '<p class="al-tr al-tr-' + esc(tr.working ? 'auto' : tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
+    // 警示直接播影片（12/29 Hank，看板 #1333）：影片、貼文文字、選項、評論由上往下，一則一支
+    const film = filmOf(a), note = film && tr && !tr.working && tr.state === 'human' ? FILM_NOTE.exec(tr.note || '') : null;
+    const filmUi = film ? filmHtml(a, film) + (note ? (note[1].trim() ? '<p class="al-film-about">' + esc(note[1].trim()) + '</p>' : '') + '<div class="al-post"><b>貼文文字</b><p>' + esc(note[2].trim()) + '</p></div>' : '') : '';
+    const triage = note ? '' : tr ? '<p class="al-tr al-tr-' + esc(tr.working ? 'auto' : tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
       : (a.rule === '新的問題回饋' ? '<p class="al-tr al-tr-new"><b>排程還沒看過</b><span>警示處理排程每 15 分鐘看一次新的警示。</span></p>' : '');
     const mu = a.muted, members = mu ? '<ul class="al-mu">' + mu.members.map(m => '<li><b>' + esc(m.title) + '</b><span>' + esc(m.detail || '') + '</span>' + (m.since ? '<span class="muted">開始於 <span data-ago="' + m.since + '"></span></span>' : '') + '<code>' + esc(m.ref) + '</code></li>').join('') + '</ul>' : '';
     const muteBtn = mu ? '<button type="button" class="btn" data-act="al-unmute" data-v="' + esc(mu.type) + '" title="這一類警示恢復個別提醒">取消略過</button>'
@@ -1361,9 +1411,9 @@
       '<a class="btn" href="#tasks-' + esc(a.decision.taskId) + '">看板 #' + esc(a.decision.taskId) + '</a></span>' : null;
     const undo = !decisionUi && acked && !unpicked ? '<button type="button" class="btn-ghost al-id-b al-undo" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>' : '';
     const ackUi = decisionUi || (undo ? ''
-      : '<span class="al-ack"><label class="al-plan"><span class="sr-only">對策（選填）</span><input type="text" id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" maxlength="1000" placeholder="對策（選填）：要怎麼處理，排程會讀到" autocomplete="off" enterkeyhint="send" value="' + esc(draft) + '"></label>' +
+      : film ? filmReply(a, draft) : '<span class="al-ack"><label class="al-plan"><span class="sr-only">對策（選填）</span><input type="text" id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" maxlength="1000" placeholder="對策（選填）：要怎麼處理，排程會讀到" autocomplete="off" enterkeyhint="send" value="' + esc(draft) + '"></label>' +
         '<button type="button" class="btn is-primary" data-act="al-ack" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">' + ACK_LABEL(draft) + '</button></span>');
-    return '<article class="al al-' + (acked ? 'acked' : 'firing') + '"><div class="al-m">' + pill(a.sev, SEV[a.sev]) + '<div class="al-t"><h3>' + esc(doing && !(a.triage || {}).working ? (a.ack.plan ? '還在做：' : '') + D.bareTitle(a.title) : a.title) + '</h3>' + (a.ask && a.detail === a.ask ? '' : '<p>' + esc(a.detail) + '</p>') + ask + gallery + quote + triage + plan + members + '</div></div>' +
+    return '<article class="al al-' + (acked ? 'acked' : 'firing') + (film ? ' has-film' : '') + '"><div class="al-m">' + pill(a.sev, SEV[a.sev]) + '<div class="al-t"><h3>' + esc(doing && !(a.triage || {}).working ? (a.ack.plan ? '還在做：' : '') + D.bareTitle(a.title) : a.title) + '</h3>' + (a.ask && a.detail === a.ask ? '' : '<p>' + esc(a.detail) + '</p>') + (film ? filmUi + ask : ask) + gallery + quote + triage + plan + members + '</div></div>' +
       '<div class="al-w"><span class="al-s as-' + (acked ? 'acked' : 'firing') + '">' + (unpicked ? '還沒選' : acked ? '已確認' : '觸發中') + '</span><span class="muted">規則：' + esc(a.rule) + '</span>' + (a.since ? '<span class="muted">開始於 <span data-ago="' + a.since + '"></span></span>' : '') +
       (acked && a.ack.at ? '<span class="muted">確認於 <span data-ago="' + a.ack.at + '"></span></span>' : '') + '</div>' +
       '<div class="al-id"><span class="al-id-l">通知 ID</span><code class="al-id-v">' + esc(a.ref) + '</code><button type="button" class="btn-ghost al-id-b" data-act="al-copy" data-v="' + esc(a.ref) + '" aria-label="複製通知 ID ' + esc(a.ref) + '" title="複製通知 ID，貼給 AI 就能查這則通知">' + ico('copy') + '複製</button>' + undo + '</div><div class="al-a">' +
@@ -1469,7 +1519,7 @@
       Object.keys(CH).forEach(k => delete CH[k]);
       syncChrome();
       el.classList.remove('is-stale');
-      VIEW[S.view](el);
+      keepFilms(el, () => VIEW[S.view](el));
       tickAgo();
       if (fk) { const f = $(fk); if (f) { f.focus({ preventScroll: true });
         if (typingState && 'value' in f) {
@@ -1694,7 +1744,7 @@
   function replyTyped(box) {
     S.plans[(box.dataset.bind === 'al-decision' ? 'decision-' : '') + box.dataset.v] = box.value;
     const group = box.closest('.al-ack'), button = group && group.querySelector('[data-act="al-ack"]');
-    if (button) button.textContent = ACK_LABEL(box.value);
+    if (button && !button.dataset.filmSend) button.textContent = ACK_LABEL(box.value);
   }
   // 送出成功：框清空並照打字的方式通知一次，兩份草稿才會跟著清掉，不會之後又跑回來。
   function replySent(el, ref) {
@@ -1703,9 +1753,15 @@
     delete S.plans[ref];
   }
   function sendAck(ref, el) {
-    const plan = replyText(el, ref);
+    let plan = replyText(el, ref);
+    if (el.dataset.filmSend) {
+      const pick = pickOf(ref);
+      if (!pick && !plan) { toast('先選一個，或寫評論'); return Promise.resolve(); }
+      plan = [pick, plan].filter(Boolean).join('，');
+      $$('video[data-film]', el.closest('.al')).forEach(v => v.pause());   // 看完這支了；播放中不重畫，停下來才會換成「已送出」的樣子
+    }
     el.disabled = true;
-    return D.ack(ref, el.dataset.title || '', plan).then(r => { const done = r && r.ack && r.ack.closed; replySent(el, ref); toast(done ? '這件 ' + V.fTime(done.at) + ' 已處理完，不用再做什麼' : plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    return D.ack(ref, el.dataset.title || '', plan).then(r => { const done = r && r.ack && r.ack.closed; replySent(el, ref); setPick(ref, ''); toast(done ? '這件 ' + V.fTime(done.at) + ' 已處理完，不用再做什麼' : plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
   }
   function sendDecision(id, el) {
     const ref = el.dataset.ref, answer = replyText(el, ref);
@@ -1714,7 +1770,7 @@
     return D.decisionReply(id, answer).then(() => { replySent(el, ref); toast('裁決已送出，已鏈結回任務卡'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
   }
   // 還有沒送出的回覆（警示已經解除或確認過的不算）：中樞改版時先不要重新整理（hub-commander.js busy()）。
-  const hasUnsentReplies = () => D.ALERTS.some(a => !isAcked(a) && String(S.plans[a.ref] || '').trim() !== '');
+  const hasUnsentReplies = () => filmStarted() || D.ALERTS.some(a => !isAcked(a) && (String(S.plans[a.ref] || '').trim() !== '' || !!(filmOf(a) && pickOf(a.ref))));
   window.HubApp = { hasUnsentReplies };
   document.addEventListener('hub-draft-restored', e => { if (e.target.matches('[data-bind="al-plan"], [data-bind="al-decision"]')) replyTyped(e.target); });
   // ---- 警示的回覆到這裡 ----------------------------------------------------------
@@ -1754,6 +1810,12 @@
     'open-app': v => go('app-' + v),
     'al-filter': v => { S.alertFilter = v; render(); },
     'al-ack': sendAck,
+    'al-film-play': (_v, el) => { const v = el.parentNode.querySelector('video'); Promise.resolve(v.play()).catch(() => { if (v.paused) filmOn(v, false); }); v.focus({ preventScroll: true }); },
+    'al-pick': (v, el) => {   // 再按一次＝不選；不重畫，影片和評論都不動
+      const ref = el.dataset.ref, next = pickOf(ref) === v ? '' : v;
+      setPick(ref, next);
+      $$('[data-act="al-pick"]', el.closest('.al-opts')).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === next)));
+    },
     'al-decision-reply': sendDecision,
     'al-unack': (v, el) => {
       el.disabled = true;
@@ -1815,7 +1877,7 @@
     const t = e.target, tag = (t.tagName || '').toLowerCase(), typing = tag === 'input' || tag === 'select' || tag === 'textarea';
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!closeOverlay()) openPalette(); return; }
     // 對策輸入框按 Enter 就送出；注音／拼音選字時的 Enter 不算
-    if (e.key === 'Enter' && t.dataset && t.dataset.bind === 'al-plan') { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); const b = t.closest('.al-ack') && t.closest('.al-ack').querySelector('[data-act="al-ack"]'); if (b && !b.disabled) b.click(); return; }
+    if (e.key === 'Enter' && tag !== 'textarea' && t.dataset && t.dataset.bind === 'al-plan') { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); const b = t.closest('.al-ack') && t.closest('.al-ack').querySelector('[data-act="al-ack"]'); if (b && !b.disabled) b.click(); return; }
     if (e.key === 'Escape') { if (closeOverlay() || closePop()) return; V.unpinAll(); return; }
     if (t.id === 'pal-q') {
       if (e.key === 'ArrowDown') { e.preventDefault(); palMove(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); palMove(-1); } else if (e.key === 'Enter') { e.preventDefault(); palRun(PAL.idx); }
@@ -1899,7 +1961,7 @@
     return !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 80; };
   // 對話選好的照片、正在引用或修改、送出中：重畫會重新掛上對話，這些就不見了（hub-commander.js holding()）。
   const chatHolding = () => !!(window.HubCommander && window.HubCommander.holding && window.HubCommander.holding());
-  const isReviewingQa = () => isTyping() || chatHolding() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
+  const isReviewingQa = () => isTyping() || filmPlaying() || chatHolding() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
   const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;
