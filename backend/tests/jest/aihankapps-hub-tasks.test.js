@@ -785,7 +785,7 @@ describe('V2 priority and same-status notes', () => {
         // #165: dot is not this card's coder yet, but an authenticated identity may still note it.
         if (actor === 'dot') await note(client, 1, actor, { note: '跨卡通知' }).expect(200);
         await move(client, 1, OWN, 'coding').expect(200);
-        // Only console (sim.run scope) and duet-ro (read-only) stay refused.
+        // Only console (sim.run / ci.results scope) and duet-ro (read-only) stay refused.
         const permitted = !['console', 'duet-ro'].includes(actor);
         const r = await note(client, 1, actor, { note: '  假進度  ' }).expect(permitted ? 200 : 403);
         if (permitted) {
@@ -794,6 +794,28 @@ describe('V2 priority and same-status notes', () => {
         } else expect(r.body.error).toBe('TASK_FORBIDDEN');
         expect(pool.data.events).toHaveLength(permitted ? (actor === 'dot' ? 5 : 4) : 3);
         expect(pool.data.mail).toHaveLength(1);
+    });
+
+    test('console may post a CI failure note only on the card named in a running ci.results command', async () => {
+        const pool = fakePool(); const asked = [];
+        const live = [{ verb: 'ci.results', card: '1' }, { verb: 'muse.send', card: '2' }];
+        const wrap = run => async (sql, args) => {
+            if (!/FROM aihankapps_hub_commands/.test(sql)) return run(sql, args);
+            asked.push(sql);
+            const verbs = [...(/verb IN \(([^)]+)\)|verb = ('[^']+')/.exec(sql) || [''])[0].matchAll(/'([^']+)'/g)].map(m => m[1]);
+            return { rows: live.filter(c => verbs.includes(c.verb) && c.card === args[0]).map(() => ({ id: 1 })) };
+        };
+        const connect = pool.connect.bind(pool);
+        pool.connect = async () => { const c = await connect(); const run = c.query.bind(c); return { query: wrap(run), release: () => c.release && c.release() }; };
+        const { client } = await setup({ pool });
+        await create(client).expect(201);
+        await create(client, 'commander', { ...BODY, title: '另一張卡' }).expect(201);
+        await note(client, 1, 'console', { note: '失敗的測試：a.test.js' }).expect(200);
+        expect((await detail(client, 1).expect(200)).body.events.at(-1)).toMatchObject({ actor: 'console', note: '失敗的測試：a.test.js' });
+        await note(client, 2, 'console', { note: '別張卡不行' }).expect(403);
+        live.length = 0;
+        await note(client, 1, 'console', { note: '指令結束後不行' }).expect(403);
+        expect(asked).toHaveLength(3);
     });
 
     test('#165 non-participant muse notes a card and reads back its own actor; other writes stay refused', async () => {
