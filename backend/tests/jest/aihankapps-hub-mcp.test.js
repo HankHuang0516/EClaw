@@ -64,6 +64,11 @@ function fakePool() {
             return { rows: [{ id: job.id }] };
         }
         if (s.includes("error='工具已被禁用")) { const job = db.jobs.get(params[0]); if (job) job.state = 'failed'; return { rows: [] }; }
+        if (s.includes('SET claim_deadline=$2')) { const job = db.jobs.get(params[0]);
+            if (!job || job.state !== 'running') return { rows: [] };
+            job.claim_deadline = params[1]; return { rows: [{ id: job.id }] }; }
+        if (s.includes('SET late_result')) { const job = db.jobs.get(params[0]);
+            if (job) job.late_result = params[1]; return { rows: [] }; }
         if (s.includes('SELECT state FROM aihankapps_hub_mcp_jobs')) { const job = db.jobs.get(params[0]);
             return { rows: job ? [{ state: job.state }] : [] }; }
         if (s.includes('idempotency_key=$2')) return { rows: [...db.jobs.values()]
@@ -118,12 +123,12 @@ test('2/3/5 claim 不重複、complete 只准 running、逾時標失敗不重做
     const claimed = await mac('/mcp/jobs/claim').send({});
     expect(claimed.body.job.id).toBe(jobId);
     expect((await mac('/mcp/jobs/claim').send({})).body.job).toBeNull();
-    expect((await mac('/mcp/jobs/nope/complete').send({ result: 1 })).status).toBe(404);
+    expect((await mac('/mcp/jobs/nope/complete').send({ result: 'x' })).status).toBe(404);
     pool.db.jobs.get(jobId).claim_deadline = new Date(Date.now() - 1000);
     await mac('/mcp/jobs/claim').send({});                       // expiry sweep
     expect(pool.db.jobs.get(jobId).state).toBe('failed');
     expect(pool.db.jobs.get(jobId).error).toMatch(/不確定有沒有做完/);
-    expect((await mac('/mcp/jobs/' + jobId + '/complete').send({ result: 1 })).status).toBe(409);
+    expect((await mac('/mcp/jobs/' + jobId + '/complete').send({ result: 'x' })).status).toBe(409);
 });
 
 test('4 取消：排隊中可取消、running 明講取消不了、別人的看不到', async () => {
@@ -155,10 +160,10 @@ test('8 冪等：滿額重送回真狀態、換參數拒絕、鑰匙格式檢查
     const { call, mac } = await setup();
     const first = JSON.parse(text(await call('muse-34', 'mac_status', { level: 1 }, 'dup')));
     await mac('/mcp/jobs/claim').send({});
-    await mac('/mcp/jobs/' + first.jobId + '/complete').send({ result: { ok: true } });
+    await mac('/mcp/jobs/' + first.jobId + '/complete').send({ result: 'ok' });
     await call('muse-34', 'mac_status', {}, 'other');            // perHour=2 now full
     const again = JSON.parse(text(await call('muse-34', 'mac_status', { level: 1 }, 'dup')));
-    expect(again).toMatchObject({ jobId: first.jobId, state: 'done', result: { ok: true } });
+    expect(again).toMatchObject({ jobId: first.jobId, state: 'done', result: 'ok' });
     expect(text(await call('muse-34', 'mac_status', { level: 2 }, 'dup'))).toMatch(/拒絕/);
     expect(text(await call('muse-34', 'mac_status', {}, 123))).toMatch(/1～120/);
     expect(text(await call('muse-34', 'mac_status', {}, 'x'.repeat(121)))).toMatch(/1～120/);
@@ -200,4 +205,21 @@ test('401 與我想做…', async () => {
     expect((await req.post('/mcp').send({ jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(401);
     expect(text(await call('muse-34', 'want', { text: '我想看電腦狀態' }))).toMatch(/mac_status/);
     expect(text(await call('muse-34', 'want', { text: '幫我煮咖啡' }))).toMatch(/記成想要/);
+});
+
+test('Mac 補充：心跳延長、逾時後結果記下、結果只回文字、maxItems', async () => {
+    const { pool, call, mac } = await setup();
+    const jobId = JSON.parse(text(await call('muse-34', 'mac_status', {}, 'hb'))).jobId;
+    expect((await mac('/mcp/jobs/' + jobId + '/heartbeat').send({})).status).toBe(409);
+    await mac('/mcp/jobs/claim').send({});
+    const before = pool.db.jobs.get(jobId).claim_deadline;
+    expect((await mac('/mcp/jobs/' + jobId + '/heartbeat').send({})).body.success).toBe(true);
+    expect(pool.db.jobs.get(jobId).claim_deadline >= before).toBe(true);
+    expect((await mac('/mcp/jobs/' + jobId + '/complete').send({ result: { img: 'x' } })).status).toBe(400);
+    pool.db.jobs.get(jobId).claim_deadline = new Date(Date.now() - 1000);
+    await mac('/mcp/jobs/claim').send({});
+    expect(pool.db.jobs.get(jobId).state).toBe('failed');
+    expect((await mac('/mcp/jobs/' + jobId + '/complete').send({ result: '做完了，附件 123' })).status).toBe(409);
+    expect(pool.db.jobs.get(jobId).state).toBe('failed');
+    expect(text(await call('muse-34', 'job_status', { jobId }))).toMatch(/逾時後才收到：做完了，附件 123/);
 });

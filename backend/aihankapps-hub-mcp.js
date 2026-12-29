@@ -25,8 +25,8 @@ const FIXED = [
     { name: 'job_cancel', description: '取消工作：只能取消自己排隊中的工作', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } },
     { name: 'want', description: '我想做…：用一句白話找最接近的工具，沒有就記成想要的工具', inputSchema: { type: 'object', properties: { text: { type: 'string', maxLength: 300 } }, required: ['text'] } },
 ];
-const SCHEMA_KEYWORDS = new Set(['type', 'properties', 'required', 'description', 'enum', 'minimum', 'maximum',
-    'minLength', 'maxLength', 'items', 'additionalProperties', 'default', 'examples']);
+const SCHEMA_KEYWORDS = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum',
+    'minimum', 'maximum', 'minLength', 'maxLength', 'maxItems', 'description']);
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS aihankapps_hub_mcp_tools (
         name TEXT PRIMARY KEY, description TEXT NOT NULL, input_schema JSONB NOT NULL,
@@ -36,6 +36,7 @@ const SCHEMA = [
         idempotency_key TEXT, state TEXT NOT NULL DEFAULT 'queued', result JSONB, error TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), claimed_at TIMESTAMPTZ, finished_at TIMESTAMPTZ, claim_deadline TIMESTAMPTZ)`,
     'ALTER TABLE aihankapps_hub_mcp_jobs ADD COLUMN IF NOT EXISTS claim_deadline TIMESTAMPTZ',
+    'ALTER TABLE aihankapps_hub_mcp_jobs ADD COLUMN IF NOT EXISTS late_result TEXT',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_hub_mcp_jobs_idem ON aihankapps_hub_mcp_jobs (owner, idempotency_key) WHERE idempotency_key IS NOT NULL',
     `CREATE TABLE IF NOT EXISTS aihankapps_hub_mcp_log (
         id BIGSERIAL PRIMARY KEY, actor TEXT NOT NULL, tool TEXT NOT NULL, outcome TEXT NOT NULL,
@@ -97,6 +98,7 @@ function validateValue(spec, value, path) {
         case 'boolean': return typeof value === 'boolean' ? null : bad('型別應為 boolean');
         case 'array': {
             if (!Array.isArray(value)) return bad('型別應為 array');
+            if (spec.maxItems != null && value.length > spec.maxItems) return bad('項目太多');
             if (spec.items) for (let i = 0; i < value.length; i++) { const e = validateValue(spec.items, value[i], path + '[' + i + ']'); if (e) return e; }
             return null;
         }
@@ -116,7 +118,8 @@ function validateArgs(schema, args, path = '參數') {
         if (Object.hasOwn(args, key)) { const e = validateValue(spec, args[key], key); if (e) return e; }
     return null;
 }
-const jobView = job => ({ jobId: job.id, tool: job.tool, state: job.state, result: job.result ?? null, error: job.error ?? null });
+const jobView = job => ({ jobId: job.id, tool: job.tool, state: job.state, result: job.result ?? null, error: job.error ?? null,
+    ...(job.lateResult ? { lateResult: '逾時後才收到：' + job.lateResult } : {}) });
 const textResult = (text, isError) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text }] });
 
 function createCore(store, { now = () => Date.now(), waitMs = SHORT_WAIT_MS,
@@ -217,7 +220,7 @@ function createCore(store, { now = () => Date.now(), waitMs = SHORT_WAIT_MS,
 
 function pgStore(pool) {
     const job = row => row && ({ id: row.id, owner: row.owner, tool: row.tool, args: row.args, state: row.state,
-        result: row.result, error: row.error, createdAt: row.created_at });
+        result: row.result, error: row.error, lateResult: row.late_result || null, createdAt: row.created_at });
     const tool = row => row && ({ name: row.name, description: row.description, inputSchema: row.input_schema,
         queued: row.queued, perHour: row.per_hour });
     return {
@@ -343,10 +346,21 @@ function mount(api, { getPool, secret, now = () => Date.now() } = {}) {
         }
         res.json({ success: true, job: claimed ? { id: claimed.id, tool: claimed.tool, args: claimed.args } : null });
     }));
+    api.post('/mcp/jobs/:id/heartbeat', macOnly, guard(async (req, res) => {
+        const pool = getPool(); await prepare(pool);
+        await pgStore(pool).macSeen(now());
+        const rows = (await pool.query(
+            `UPDATE aihankapps_hub_mcp_jobs SET claim_deadline=$2 WHERE id=$1 AND state='running' RETURNING id`,
+            [req.params.id, new Date(now() + CLAIM_TTL_MS)])).rows;
+        if (!rows[0]) return res.status(409).json({ success: false, error: '這件工作不在執行中，不能延長期限' });
+        res.json({ success: true, claimDeadline: new Date(now() + CLAIM_TTL_MS).toISOString() });
+    }));
     api.post('/mcp/jobs/:id/complete', macOnly, guard(async (req, res) => {
         const pool = getPool(); await prepare(pool);
         const { result, error } = req.body || {};
-        if (result !== undefined && Buffer.byteLength(JSON.stringify(result)) > RESULT_MAX_BYTES)
+        if (result !== undefined && typeof result !== 'string')
+            return res.status(400).json({ success: false, error: '結果只回文字；圖片和聲音檔附到看板卡，結果裡寫附件編號' });
+        if (result !== undefined && Buffer.byteLength(result) > RESULT_MAX_BYTES)
             return res.status(413).json({ success: false, error: '結果超過 64 KB，拒收' });
         const rows = (await pool.query(
             `UPDATE aihankapps_hub_mcp_jobs SET state=$2, result=$3, error=$4, finished_at=NOW()
@@ -354,8 +368,13 @@ function mount(api, { getPool, secret, now = () => Date.now() } = {}) {
             [req.params.id, error ? 'failed' : 'done', result === undefined ? null : JSON.stringify(result), error || null])).rows;
         if (!rows[0]) {
             const exists = (await pool.query('SELECT state FROM aihankapps_hub_mcp_jobs WHERE id=$1', [req.params.id])).rows[0];
+            if (exists && exists.state === 'failed' && result !== undefined) {
+                // Timed out, then the Mac came back with a result: keep state, record it so nobody redoes the job.
+                await pool.query('UPDATE aihankapps_hub_mcp_jobs SET late_result=$2 WHERE id=$1', [req.params.id, result]);
+                await pgStore(pool).addLog({ actor: 'console', tool: 'complete', outcome: 'late_result', ms: 0, detail: req.params.id });
+            }
             return res.status(exists ? 409 : 404).json({ success: false,
-                error: exists ? '工作已是 ' + exists.state + '，不能回寫' : '工作編號不存在' });
+                error: exists ? '工作已是 ' + exists.state + '，不能回寫' + (exists.state === 'failed' ? '（結果已記為逾時後才收到）' : '') : '工作編號不存在' });
         }
         res.json({ success: true });
     }));
