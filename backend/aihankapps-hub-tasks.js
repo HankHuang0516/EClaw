@@ -1097,7 +1097,7 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
 //   → 非程式卡可帶 assignee：已接（或之後狀態）的卡把 claimedBy 換給新的 muse，舊人失去轉狀態的權限；
 //   程式卡照舊用 coder。待接的卡帶 assignee 只改需求第一行的「指定：」（急件 1557），由指定的人自己 claim。
 function roleUpdateInput(task, actor, body, holder = null, desk = null) {
-    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder && !deputy.isDeputy(desk, actor)) fail('TASK_FORBIDDEN');
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder && !deputy.isDeputy(desk, actor)) patchForbidden(task.id);
     shape(body, ['coder', 'reviewer', 'assignee', 'reason', 'assignAnyway', 'seenEvent', 'basis']);
     if (body.coder === undefined && body.reviewer === undefined && body.assignee === undefined) fail('TASK_SHAPE');
     if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
@@ -1195,8 +1195,12 @@ async function updateRoles(pool, id, actor, body, now, holder = null, desk = nul
 //   → 值班席位（和總指揮、console、管理者）可以改標題、需求、完成條件，一定要寫原因；改前的全文留在事件裡，查得回來。
 //   角色（寫／驗／指定）照欄位為準，改字不會換人；已結案、已取消的卡不能改。
 const TEXT_FIELDS = { title: '標題', requirements: '需求', acceptance: '完成條件' };
+// 12/29 #950: muse-7 finished a round, sent the result as PATCH twice and got a bare TASK_FORBIDDEN, so the round was
+// marked failed although the work was done. PATCH edits the card itself; say where a report goes.
+const patchForbidden = id => fail('TASK_FORBIDDEN', { reason: 'patch_is_seat_only',
+    hint: '改卡面、換人只限值班席位現任、總指揮、console 和管理者。要回報或補紀錄用留言：POST /tasks/' + id + '/note 帶 { note }，不要重送 PATCH' });
 async function updateText(pool, id, actor, body, now, holder = null) {
-    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) patchForbidden(id);
     shape(body, [...Object.keys(TEXT_FIELDS), 'reason', 'assignAnyway']);
     const anyway = assignReason(body.assignAnyway);
     const reason = safeText(body.reason, { required: true, field: 'reason', max: 1024 });

@@ -1742,6 +1742,11 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
         expect((await patch(client, 1, 'muse-8', { coder: 'muse-2' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
         expect((await patch(client, 1, OTHER, { reviewer: 'muse-3' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        // 12/29 #950：把回報當成改卡面送，403 要說清楚該走留言
+        for (const body of [{ note: '這輪做完' }, { requirements: '這輪做完', reason: '回報' }]) {
+            const refused = (await patch(client, 1, 'muse-8', body).expect(403)).body;
+            expect(refused).toMatchObject({ error: 'TASK_FORBIDDEN', detail: { reason: 'patch_is_seat_only', hint: expect.stringContaining('POST /tasks/1/note') } });
+        }
         await patch(client, 1, 'commander', { coder: 'muse-2' }).expect(200);
         await patch(client, 1, 'console', { coder: 'muse-3' }).expect(200);
         await patch(client, 1, 'admin', { coder: 'muse-4' }).expect(200);
