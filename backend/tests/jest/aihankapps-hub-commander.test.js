@@ -167,7 +167,11 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         if (sql.startsWith('SELECT holder, body, updated_at FROM aihankapps_hub_commander_hourly')) {
             return rows(data.hourly ? [data.hourly] : []);
         }
-        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly')) {
+        if (sql.startsWith('SELECT n.ref, n.state, n.title')) return rows(data.alerts || []);
+        if (sql.startsWith('SELECT refused_at, passed_at FROM aihankapps_hub_commander_hourly_asks')) return rows(data.asks && data.asks.hash === args[0] ? [data.asks] : []);
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_asks')) { data.asks = { hash: args[0], refused_at: args[2], passed_at: null }; return rows([]); }
+        if (sql.startsWith('UPDATE aihankapps_hub_commander_hourly_asks')) { data.asks.passed_at = args[1]; return rows([]); }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly (')) {
             data.hourly = { holder: args[0], body: args[1], updated_at: args[2] };
             return rows([data.hourly]);
         }
@@ -1132,6 +1136,20 @@ describe('commander chat (#43)', () => {
         await client.post(hourly).set(auth('muse-5'))
             .send({ body: '【每小時回報】｜在職總指揮：muse-6\nHank 交代事項：\n- 冒名。\n要問 Hank：無' }).expect(400);
         expect(pool.data.hourly.body).toContain('欄位事項');
+    });
+
+    test('12/29 每小時回報：他答過的題目退回、欄位不動；沒代號退一次、第二次放行', async () => {
+        const { client, pool } = await seatedChat(); // holder muse-5
+        const hourly = API + '/commander/hourly', put = ask => client.post(hourly).set(auth('muse-5'))
+            .send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：' + ask });
+        pool.data.alerts = [{ ref: 'human-settings-tabs-1229', state: 'done', title: '設定頁上面的三個頁籤要不要拿掉', note: '照舊', updated_at: new Date(EPOCH), plan: 'B', plan_at: new Date(EPOCH) }];
+        const refused = await put('設定頁三頁籤要不要拿掉（human-settings-tabs-1229）').expect(400);
+        expect(refused.body.detail).toMatchObject({ reason: 'hourly_asks', questions: [{ reason: 'answered', answer: 'B' }] });
+        expect(pool.data.hourly).toBeNull();
+        expect((await put('要不要換字型？').expect(400)).body.detail.questions[0].reason).toBe('missing_alert');
+        const passed = await put('要不要換字型？').expect(200);
+        expect(passed.body.asksNote.reason).toBe('passed_without_alert');
+        expect(pool.data.hourly.body).toContain('要不要換字型');
     });
 
     test('#929 hourly report cap: 500 chars writes whole, 501 refused with counts, stored report untouched', async () => {

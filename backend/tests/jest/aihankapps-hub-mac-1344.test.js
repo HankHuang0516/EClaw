@@ -93,7 +93,8 @@ describe('看板卡 1344 page', () => {
         expect(tab.window.HubMac.eta('2026-12-29T23:10:00+08:00', NOW)).toBe('23:10');
         expect(tab.window.HubMac.eta('2026-12-30T11:44:23+08:00', NOW)).toBe('明天 11:44');
         expect(tab.window.HubMac.eta('2026-12-31T11:44:23+08:00', NOW)).toBe('12/31 11:44');
-        expect(tab.get('view').querySelector('.mac-card').textContent).toContain('預計完成 明天 11:44');
+        const card = tab.get('view').querySelector('.mac-card') || tab.get('view').parentElement.querySelector('.mac-card');
+        expect(card.textContent).toContain('預計完成 明天 11:44');
         const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentElement.querySelector('.mac-page');
         expect(page.textContent).toContain('預計完成：明天 11:44');
     });
