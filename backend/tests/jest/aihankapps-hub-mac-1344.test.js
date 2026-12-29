@@ -65,4 +65,18 @@ describe('看板卡 1344 page', () => {
         expect(HubMac.stale({ ingestedAt: NOW - 11 * 60000 }, NOW)).toBe(true);
         expect(HubMac.line({ '名稱': '錄音', '狀態': '閒著', '正在做': [], '排隊': [] }, true)).not.toContain('閒著');
     });
+    test('eta today, tomorrow, day after; overview and page both show it', async () => {
+        const etaData = JSON.parse(JSON.stringify(DATA));
+        etaData['組'][0]['正在做'][0]['預計完成'] = '2026-12-30T11:44:23+08:00';
+        const tab = openTab({ ids: ['view'], now: () => NOW,
+            fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, mac: { ...etaData, ingestedAt: NOW - 2 * 60000 } }) }),
+            globals: { MutationObserver: class { observe() {} } } }).load(read('hub-mac.js'));
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        expect(tab.window.HubMac.eta('2026-12-29T23:10:00+08:00', NOW)).toBe('23:10');
+        expect(tab.window.HubMac.eta('2026-12-30T11:44:23+08:00', NOW)).toBe('明天 11:44');
+        expect(tab.window.HubMac.eta('2026-12-31T11:44:23+08:00', NOW)).toBe('12/31 11:44');
+        expect(tab.get('view').querySelector('.mac-card').textContent).toContain('預計完成 明天 11:44');
+        const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentElement.querySelector('.mac-page');
+        expect(page.textContent).toContain('預計完成：明天 11:44');
+    });
 });
