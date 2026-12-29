@@ -218,7 +218,7 @@ function fakePool(initial = {}) {
                 if (args.length > 7) next.requirements = args[7];
             } else {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer,
-                    next.submitted_by, next.submitted_coder, next.waiting_on] = args.slice(1);
+                    next.submitted_by, next.submitted_coder, next.waiting_on, next.claimed_by] = args.slice(1);
             }
             const conflicting = board.filter(other => other.id !== next.id);
             // 12/17: only Dot keeps a database-enforced single coding card; Muse slots are checked at claim.
@@ -418,7 +418,15 @@ describe('task board transition graph', () => {
         for (const waiting_on of ['hank', null]) for (const actor of [OWN, OTHER, 'dot']) {
             expect(() => tasks.decideTransition({ ...blocked, waiting_on }, actor, input('verifying'))).toThrow('TASK_TRANSITION');
         }
-        expect(() => tasks.decideTransition({ ...blocked, claimed_by: null, blocked_from: 'open' }, 'commander', input('verifying'))).toThrow('TASK_TRANSITION');
+        const unclaimed = { ...blocked, claimed_by: null, blocked_from: 'open' };
+        for (const actor of ['console', 'commander']) {   // #1333: written by the Mac, nobody ever claimed it
+            const { next, message } = tasks.decideTransition(unclaimed, actor, input('verifying'));
+            expect(next).toMatchObject({ status: 'verifying', merge_sha: SHA, blocked_from: null, waiting_on: null, claimed_by: OTHER });
+            expect(message.to).toBe(OTHER);
+        }
+        expect(() => tasks.decideTransition(unclaimed, OTHER, input('verifying'))).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition({ ...unclaimed, reviewer: null }, 'commander', input('verifying'))).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition({ ...unclaimed, reviewer: OTHER, coder: OTHER }, 'commander', input('verifying'))).toThrow('TASK_TRANSITION');
     });
     test('event schema guards update, delete and truncate', () => {
         expect(tasks.SCHEMA.join(' ')).toContain('BEFORE UPDATE OR DELETE OR TRUNCATE ON aihankapps_hub_task_events');
@@ -426,6 +434,16 @@ describe('task board transition graph', () => {
 });
 
 describe('task board HTTP API with synthetic identities', () => {
+    test('a card nobody claimed goes blocked → verifying → accepted, held by its verifier (#1333)', async () => {
+        const { client } = await setup();
+        const id = (await create(client, 'commander', { ...BODY, kind: 'code', coder: 'muse-1', reviewer: 'muse-2' }).expect(201)).body.task.id;
+        await move(client, id, 'commander', 'blocked', { note: '等 Mac 寫' }).expect(200);
+        const sent = await move(client, id, 'commander', 'verifying', { mergeSha: SHA }).expect(200);
+        expect(sent.body.task).toMatchObject({ status: 'verifying', claimedBy: 'muse-2', waitingFor: 'muse-2' });
+        await move(client, id, 'muse-2', 'awaiting_acceptance', { evidence: '逐條驗過，未解釋 0' }).expect(200);
+        await move(client, id, 'commander', 'accepted').expect(200);
+    });
+
     test.each([...mailbox.IDENTITIES, 'admin'])('%s can read; only authorized identities can create or claim', async actor => {
         const { client } = await setup();
         await client.get(API).set(auth(actor)).expect(200);
