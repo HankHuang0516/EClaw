@@ -58,7 +58,7 @@
   }
   function paintPage(host) {
     host.replaceChildren();
-    const back = h('a', 'mac-go', '‹ 回總覽'); back.href = '#overview';
+    const back = h('a', 'mac-go', '‹ 工作／Mac 排隊'); back.href = '#work';
     host.append(back, h('h2', 'mac-title', 'Mac 工作排隊'));
     if (!data) { host.append(h('p', 'mac-note', failed ? '讀不到，會自動再讀' : '還沒有資料')); return; }
     const isStale = stale(data);

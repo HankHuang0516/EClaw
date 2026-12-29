@@ -268,6 +268,12 @@
     // 一次性看板排除同一批卡，兩區不重複、加總=未結案總數。默認收合。
     let schedCollapsed=true, me=null;
     const isRoutineOpen=t=>t.routine===true && !['accepted','cancelled'].includes(t.status);
+    // 看板卡 1359 Mac 15 點：卡住只算真的卡住的；只是在等排定時間的不列。
+    // blockedReason 第一行「等」後 40 字內提到時刻（HH:MM）或「排程」→ 只是等時間，不算卡住。
+    // 例：「等 22:00」「等 09:18 排程」「等 2026-12-31 排程」。要和 hub-app.js 總覽的同一段邏輯保持一致（兩邊數字相同）。
+    const TIME_WAIT_RE=/等[^，。；\n]{0,40}?(?:\d{1,2}:\d{2}|排程)/;
+    const isTimeWait=t=>TIME_WAIT_RE.test(String((t&&t.blockedReason)||'').split(/\r?\n/)[0]||'');
+    const isTrulyStuck=t=>t&&t.status==='blocked'&&!t.routine&&!isTimeWait(t);
     const schedHead=node('div','task-schedule-head');
     const schedCount=node('span','task-schedule-count','');
     const schedToggle=button('展開',()=>{
@@ -433,7 +439,7 @@
         if(t.status==='accepted' && Date.now()-t.updatedAt>7*86400000) return false;
         if(t.status==='cancelled' && !cancelled.checked) return false;
         if(q && !String(t.title||'').toLowerCase().includes(q) && !String(t.id).includes(q)) return false;
-        return !f || (f==='blocked'?t.status==='blocked':f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
+        return !f || (f==='blocked'?isTrulyStuck(t):f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
       });
       // #881 退回修復：狀態列兩區數字必須是未結案數且加總=未結案總數；
       // shown 含近 7 天已結案且受搜尋/篩選影響，只能另列為看板顯示數。
@@ -446,7 +452,7 @@
       const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
       for(const [i,[id,label]] of activeStatuses.entries()){
         const list=shown.filter(t=>colOf(t)===id);
-        const stuck=list.filter(t=>t.status==='blocked').length;
+        const stuck=list.filter(isTrulyStuck).length;
         const col=node('section','task-board-column');
         col.dataset.status=id;
         col.classList.toggle('mobile-current',id===selected);

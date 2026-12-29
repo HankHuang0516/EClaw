@@ -21,7 +21,7 @@
   // 看板卡 1359：五分區導覽。頂層只有五個分區；原先九個入口與新增的子頁都是「子頁」，
   // 各自歸屬一個分區（PAGES 的第一欄），深連結 hash 不變，舊 hash 全部保留可達。
   // ZONES：分區名、顯示名、代表圖示。PAGES：頁面名 → [分區, 顯示名, 圖示]。
-  const ZONES = [['overview', '總覽', 'overview'], ['work', '工作', 'tasks'], ['monitor', '監控', 'live'], ['apps-zone', '應用', 'apps'], ['more', '更多', 'more']];
+  const ZONES = [['overview', '總覽', 'overview'], ['work', '工作', 'work'], ['monitor', '監控', 'monitor'], ['apps-zone', '應用', 'apps-plus'], ['more', '更多', 'more']];
   const PAGES = {
     overview: ['overview', '總覽', 'overview'],
     work: ['work', '工作', 'tasks'], monitor: ['monitor', '監控', 'live'], 'apps-zone': ['apps-zone', '應用', 'apps'], more: ['more', '更多', 'more'],
@@ -917,22 +917,30 @@
       '<a class="ov-row" href="' + it.href + '"><span class="ov-ic ' + (it.cls || '') + '">' + ico(it.icon || 'next') + '</span><span class="ov-t"><b>' + esc(it.title) + '</b>' + (it.meta ? '<small>' + esc(it.meta) + '</small>' : '') + '</span>' + ico('next', 'ov-go') + '</a>').join('') + '</div>' +
       (rest > 0 ? '<a class="ov-more" href="' + moreHref + '">還有 ' + rest + ' 件 → ' + moreLabel + '</a>' : '');
   }
+  // 看板卡 1359 Mac 15 點：卡住只算真的卡住的；只是在等排定時間的不列。
+  // blockedReason 第一行「等」後 40 字內提到時刻（HH:MM）或「排程」→ 只是等時間，不算卡住。
+  // 例：「等 22:00」「等 09:18 排程」「等 2026-12-31 排程」。例行載體卡（routine）也不列。
+  // 要和 hub-tasks.js 的同一段邏輯保持一致（兩邊數字相同）。
+  const TIME_WAIT_RE = /等[^，。；\n]{0,40}?(?:\d{1,2}:\d{2}|排程)/;
+  const isTimeWait = t => TIME_WAIT_RE.test(String((t && t.blockedReason) || '').split(/\r?\n/)[0] || '');
+  const isTrulyStuck = t => t && t.status === 'blocked' && !t.routine && !isTimeWait(t);
   function viewOverview(el) {
     loadTasksForOverview();
     const need = D.ALERTS.filter(D.needsHank);
-    const blocked = taskList('blocked'), awaiting = taskList('awaiting_acceptance');
+    const blocked = (tasksCache.list || []).filter(isTrulyStuck), awaiting = taskList('awaiting_acceptance');
     const tasksOk = !!tasksCache.list;
-    const cell = (label, n, unreadable) => '<div class="ov-cell"><span>' + label + '</span>' + (unreadable ? '<span class="ov-n-unread">讀不到</span>' : '<b>' + n + '</b><em>件</em>') + '</div>';
-    const needRows = need.map(a => ({ href: a.go ? '#' + a.go : '#alerts', icon: a.sev === 'crit' ? 'crit' : a.sev === 'warn' ? 'warn' : 'info', cls: a.sev === 'crit' ? 'is-crit' : a.sev === 'warn' ? 'is-warn' : '', title: a.title, meta: waitText(a.since) }));
-    const blockedRows = blocked.map(t => ({ href: '#tasks-' + t.id, icon: 'warn', cls: '', title: t.title || ('看板 #' + t.id), meta: [t.blockedReason ? (String(t.blockedReason).split(/\r?\n/)[0] || '') : '', waitText(t.updatedAt || t.createdAt)].filter(Boolean).join('・') }));
-    const awaitingRows = awaiting.map(t => ({ href: '#tasks-' + t.id, icon: 'ok', cls: '', title: t.title || ('看板 #' + t.id), meta: waitText(t.updatedAt || t.createdAt) }));
+    const cell = (label, n, unreadable) => '<div class="ov-cell"><b>' + (unreadable ? '<span class="ov-n-unread">讀不到</span>' : n) + '</b><span>' + label + '</span></div>';
+    const needRows = need.map(a => ({ href: a.go ? '#' + a.go : '#alerts', icon: 'warn', cls: a.sev === 'crit' ? 'is-crit' : '', title: a.title, meta: waitText(a.since) }));
+    const blockedRows = blocked.map(t => ({ href: '#tasks-' + t.id, icon: 'clock', cls: '', title: '看板卡 ' + t.id + '：' + (t.title || ''), meta: [t.blockedReason ? (String(t.blockedReason).split(/\r?\n/)[0] || '') : '', waitText(t.updatedAt || t.createdAt)].filter(Boolean).join('・') }));
+    const awaitingRows = awaiting.map(t => ({ href: '#tasks-' + t.id, icon: 'checkdoc', cls: '', title: '看板卡 ' + t.id + '：' + (t.title || ''), meta: waitText(t.updatedAt || t.createdAt) }));
+    const secTitle = (label, n) => '<h2 class="ov-sec-t">' + label + (n === null ? '' : ' <span>' + n + ' 件</span>') + '</h2>';
     el.innerHTML = head('現在需要處理什麼', '') +
       '<section class="ov-sum" aria-label="精簡數字">' + cell('待裁決', need.length, false) + cell('卡住', blocked.length, !tasksOk) + cell('待驗收', awaiting.length, !tasksOk) + '</section>' +
-      '<section class="card ov-sec"><h2>待裁決</h2>' + ovRows(needRows, '沒有要你決定的', '#alerts', '警示') + '</section>' +
-      '<section class="card ov-sec"><h2>卡住</h2>' + (tasksOk ? ovRows(blockedRows, '沒有卡住的', '#tasks', '任務看板') : '<p class="ov-empty">讀不到</p>') + '</section>' +
-      '<section class="card ov-sec"><h2>待驗收</h2>' + (tasksOk ? ovRows(awaitingRows, '沒有等驗收的', '#tasks', '任務看板') : '<p class="ov-empty">讀不到</p>') + '</section>' +
-      '<section class="ov-short" aria-label="捷徑">' +
-      [['#tasks', 'chat', '指揮官對話', '進獨立聊天室'], ['#tasks', 'tasks', '任務看板', '任務狀態、排程卡'], ['#gap', 'report', '每日回歸', '每日報告與品質檢查'], ['#mac', 'mac', 'Mac 排隊', '工作佇列與執行進度']].map(s =>
+      secTitle('待裁決', need.length) + '<section class="card ov-sec">' + ovRows(needRows, '沒有要你決定的', '#alerts', '警示') + '</section>' +
+      secTitle('卡住', tasksOk ? blocked.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(blockedRows, '沒有卡住的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
+      secTitle('待驗收', tasksOk ? awaiting.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(awaitingRows, '沒有等驗收的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
+      secTitle('捷徑', null) + '<section class="ov-short" aria-label="捷徑">' +
+      [['#commander', 'chat', '指揮官對話', '進獨立聊天室'], ['#board', 'tasks', '任務看板', '任務狀態、排程卡'], ['#gap', 'checkdoc', '每日回歸', '每日報告與品質檢查'], ['#mac', 'mac', 'Mac 排隊', '工作佇列與執行進度']].map(s =>
         '<a class="ov-short-i" href="' + s[0] + '">' + ico(s[1]) + '<span>' + s[2] + '</span><small>' + s[3] + '</small></a>').join('') + '</section>';
   }
 
@@ -943,13 +951,13 @@
   const ZONE_GROUPS = {
     work: [
       ['指揮與任務', [
-        ['指揮官對話', '進入既有獨立聊天室', 'chat', '#tasks', null],
-        ['任務看板', '任務狀態、閒置測試、排程卡', 'tasks', '#tasks', null],
-        ['Agent 任務流', '任務進度與執行歷程', 'work', '#agents', null],
+        ['指揮官對話', '進入既有獨立聊天室', 'chat', '#commander', null],
+        ['任務看板', '任務狀態、閒置測試、排程卡', 'tasks', '#board', null],
+        ['Agent 任務流', '任務進度與執行歷程', 'work', '#agents-flow', null],
         ['收件匣', '問題回饋', 'mail', '#inbox', 'inbox']
       ]],
       ['排程與執行', [
-        ['排程／接力', '排程與 Agent 交接', 'clock', '#tasks', null],
+        ['排程／接力', '排程與 Agent 交接', 'clock', '#agents-relay', null],
         ['Mac 排隊', '工作佇列與執行進度', 'mac', '#mac', null]
       ]]
     ],
@@ -988,8 +996,8 @@
         ['設定／額度', '帳號、設定與額度', 'gear', 'act:pop-quota', null]
       ]],
       ['權限限定管理', [
-        ['席位／交班', '總指揮席位與每小時回報', 'work', '#tasks', null],
-        ['指令佇列管理', '既有指令管理入口', 'tasks', '#mac', null]
+        ['席位／交班', '在聊天室裡（更多操作 → 總指揮席位）', 'work', '#commander', null],
+        ['指令佇列管理', '在聊天室裡（更多操作 → 指令佇列）', 'tasks', '#commander', null]
       ]]
     ]
   };
@@ -1684,7 +1692,8 @@
       // 看板 #1151：每隻 muse 自己的社群排程，接在星圖下面（只有登入後的中樞有，共用的星圖不碰）
       const disposeSchedules = window.HubSchedules ? window.HubSchedules.mount(el, (key, n) => { if (jump) jump.count(key === 'relay' ? 3 : 4, n); }) : () => {};
       disposeAgents = () => { disposeStars(); disposeSchedules(); if (jump) jump.dispose(); };
-      if (jump) jump.arrive({ relay: 3, sched: 4 });
+      // 看板卡 1359 Mac 15 點：#agents-flow／#agents-relay／#agents-sched 深連結，停在對應那一段。
+      if (jump) { if (S.agentsJump) { window.HubSocial.goTo = S.agentsJump; S.agentsJump = null; } jump.arrive({ relay: 3, sched: 4, flow: 2 }); }
     }
     else el.innerHTML = '<section class="card"><p class="muted">Agent 動態的畫面沒有載入，請重新整理。</p></section>';
   }
@@ -1730,6 +1739,8 @@
       Object.keys(CH).forEach(k => delete CH[k]);
       syncChrome();
       el.classList.remove('is-stale');
+      // 看板卡 1359 Mac 15 點：總覽與四分區頁內容置中、寬約 860（資料密集的子頁不縮，照舊撐滿）。
+      el.classList.toggle('view-narrow', ['overview', 'work', 'monitor', 'apps-zone', 'more'].includes(S.view));
       // 看板卡 1359：子頁頂部插返回箭頭＋路徑（分區頁與總覽不插，單一 APP 頁沿用自己的）
       keepFilms(el, () => { VIEW[S.view](el); const c = crumbHtml(); if (c) el.insertAdjacentHTML('afterbegin', c); });
       tickAgo();
@@ -1866,7 +1877,11 @@
     // 以前 #commander 沒有對應的頁，按「對話」會開到總覽（Mac 12/30 實測）。
     // 看板卡 1359 五分區後舊底部導覽已藏起來，#commander／#board 深連結仍照此開看板。
     S.jump = h === 'commander' || h === 'board' ? h : null;
-    if (card || S.jump) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
+    // 看板卡 1359 Mac 15 點：Agent 動態深連結，停在任務流／接力／排程那一段（不用跟星圖同一個位置）。
+    const AGENT_JUMP = { 'agents-flow': 'flow', 'agents-relay': 'relay', 'agents-sched': 'sched' };
+    S.agentsJump = AGENT_JUMP[h] || null;
+    if (S.agentsJump) { S.view = 'agents'; S.app = null; }
+    else if (card || S.jump) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
     // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
     // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
     if (S.view === 'alerts' && prev !== 'alerts') S.alertFilter = 'firing';
@@ -1913,16 +1928,16 @@
     // hint 顯示分區名；身分／登出／設定／額度在「更多」區點列才開，搜尋選這裡直接進更多。
     ZONES.forEach(z => items.push({ g: '前往', t: z[1], k: z[0] + ' ' + z[1], ic: z[2], hint: '分區', run: () => go(z[0]) }));
     const subs = [
-      ['指揮官對話', '工作', 'chat', 'tasks'], ['任務看板', '工作', 'tasks', 'tasks'],
-      ['Agent 任務流', '工作', 'work', 'agents'], ['收件匣', '工作', 'mail', 'inbox'],
-      ['排程／接力', '工作', 'clock', 'tasks'], ['Mac 排隊', '工作', 'mac', 'mac'],
+      ['指揮官對話', '工作', 'chat', 'commander'], ['任務看板', '工作', 'tasks', 'board'],
+      ['Agent 任務流', '工作', 'work', 'agents-flow'], ['收件匣', '工作', 'mail', 'inbox'],
+      ['排程／接力', '工作', 'clock', 'agents-relay'], ['Mac 排隊', '工作', 'mac', 'mac'],
       ['即時監控', '監控', 'live', 'live'], ['Agent 星圖與總覽', '監控', 'agents', 'agents'],
       ['每日回歸／缺口掃描', '監控', 'report', 'gap'], ['警示詳細', '監控', 'alerts', 'alerts'],
       ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'],
       ['社群總表', '應用', 'kpi', 'coop-admin'], ['影片資料', '應用', 'report', 'videos'],
       ['兒童產品資料', '應用', 'report', 'kids'], ['帳號註冊人數', '應用', 'report', 'accounts'],
-      ['資料來源', '更多', 'sources', 'sources'], ['席位／交班', '更多', 'work', 'tasks'],
-      ['指令佇列管理', '更多', 'tasks', 'mac'],
+      ['資料來源', '更多', 'sources', 'sources'], ['席位／交班', '更多', 'work', 'commander'],
+      ['指令佇列管理', '更多', 'tasks', 'commander'],
       ['身分', '更多', 'lock', 'more'], ['登出', '更多', 'logout', 'more'], ['設定／額度', '更多', 'gear', 'more']
     ];
     subs.forEach(s => { if (s[0] === '登出') { const out = $('#passcode-logout'); if (!out || out.hidden) return; } items.push({ g: '前往', t: s[0], k: s[0] + ' ' + s[1], ic: s[2], hint: s[1], run: () => go(s[3]) }); });
@@ -2157,15 +2172,30 @@
   window.addEventListener('hashchange', () => {
     if (!started) return;
     viewScroll[viewKey()] = window.scrollY;
-    parseHash(); closePop(); closeOverlay(); render();
+    parseHash(); closePop(); closeOverlay();
+    const aj = S.agentsJump; // 看板卡 1359：parseHash 剛設的深連結，render() 裡 viewAgents 會用掉並清掉，先記下來
+    render();
     const y = S.jump ? jumpY : viewScroll[viewKey()] || 0;
     window.scrollTo(0, S.jump ? jumpY() : y);
     settleViewScroll(y);
+    // 看板卡 1359 Mac 15 點：Agent 動態深連結（#agents-flow／#agents-relay／#agents-sched），
+    // 改捲到任務流／接力／排程那一段；後面的 settle 蓋掉上面那個，不跟使用者搶；arrive() 也會重試。
+    if (aj) { const ay = () => agentsJumpYFor(aj); window.scrollTo(0, ay()); settleViewScroll(ay); }
   });
   // 看板標題要等清單掛上去才有位置，所以給函式，還原時再算
   const jumpY = () => {
     const head = S.jump === 'board' ? document.querySelector('.task-board-summary') : null;
     return head ? Math.max(0, Math.round(head.getBoundingClientRect().top + window.scrollY - (parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 52) - 8)) : 0;
+  };
+  // 看板卡 1359 Mac 15 點：Agent 動態深連結（#agents-flow／#agents-relay／#agents-sched），
+  // 停在任務流／接力／排程那一段；內容掛載後才有位置，給函式、還原時再算；還沒出現先回 0，arrive() 會重試捲過去。
+  const agentsJumpYFor = key => {
+    const sel = { flow: '.ag-tflow', relay: '.ags-relay:not([hidden])', sched: '.ags-host' }[key] || null;
+    const n = sel ? document.querySelector(sel) : null;
+    if (!n) return 0;
+    const bar = document.querySelector('.so-jump');
+    const off = (bar ? bar.getBoundingClientRect().height : 40) + 8;
+    return Math.max(0, Math.round(n.getBoundingClientRect().top + window.scrollY - off));
   };
   // 已經在同一個網址再按一次：網址沒變不會有 hashchange，直接捲過去
   document.addEventListener('click', e => {
