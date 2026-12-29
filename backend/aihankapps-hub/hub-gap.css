@@ -1,0 +1,17 @@
+/* 看板 #1338 每日回歸報告：安靜清楚，紅只給沒過/沒跑/讀不到 */
+.gap-report{background:var(--card,#fff);border:1px solid var(--line,#e3e6ea);border-radius:14px;padding:16px 18px;margin:0 0 16px}
+.gap-title{margin:0 0 6px;font-size:20px}
+.gap-headline{margin:0;font-size:17px;font-weight:700}
+.gap-note,.gap-empty{margin:6px 0 0;color:var(--muted,#5b6572);font-size:13px}
+.gap-ok{color:#1e8449;font-weight:700}
+.gap-red{display:grid;gap:10px;margin-top:12px}
+.gap-row{border-left:6px solid #c0392b;background:var(--soft,#f8f9fb);border-radius:10px;padding:10px 12px;min-height:44px}
+.gap-row.is-過{border-left-color:#1e8449}
+.gap-tag{display:inline-block;padding:1px 9px;border-radius:99px;background:#fdecea;color:#c0392b;font-weight:700;font-size:12px;margin-right:8px}
+.is-過 .gap-tag{background:#e8f6ee;color:#1e8449}
+.gap-row small{color:var(--muted,#5b6572);margin-left:8px}
+.gap-meta{margin-top:4px;color:var(--muted,#5b6572);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.gap-green{margin-top:12px}
+.gap-green summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
+.gap-green .gap-row{margin-top:8px}
+@media (max-width:480px){.gap-report{padding:14px}.gap-headline{font-size:16px}}
