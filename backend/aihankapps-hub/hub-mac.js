@@ -133,7 +133,7 @@
       } else {
         if (from === '#mac' && window.scrollY) macScroll = window.scrollY;
         page.hidden = true; view.hidden = false;
-        if (filters && hash !== '#mac') filters.hidden = false; // 主程式重畫會再照該頁決定藏不藏
+        if (filters) filters.hidden = filters.innerHTML === ''; // 主程式把內容清空的頁（看板、動態…）不打開，不然多一條 52 高的空白
         // 看板卡 1359：新總覽是「現在需要處理什麼」，Mac 正在做什麼改走工作｜排程與執行 → #mac，卡片不再出現在總覽
         card.hidden = true;
         // 瀏覽器返回與「回總覽」都回進 #mac 前的位置，差 0

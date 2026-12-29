@@ -66,6 +66,7 @@ describe('看板卡 1344 page', () => {
         expect(HubMac.line({ '名稱': '錄音', '狀態': '閒著', '正在做': [], '排隊': [] }, true)).not.toContain('閒著');
         // Mac 退回四點：總覽捲 600 進 #mac 從最上面 0、篩選列藏起來；
         // 瀏覽器返回與「回總覽」都回 600 差 0、篩選列再出現（小卡仍藏著）
+        tab.get('filters').innerHTML = '<button>過去 30 天</button>'; // 主程式在總覽畫好的內容
         tab.window.scrollY = 600; tab.window.location.hash = '#mac';
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         expect(tab.window.scrollY).toBe(0);
@@ -85,6 +86,11 @@ describe('看板卡 1344 page', () => {
         expect(tab.window.scrollY).toBe(600);
         expect(tab.get('filters').hidden).toBe(false);
         expect(page.hidden).toBe(true); expect(card.hidden).toBe(true);
+        // Mac 12/30：看板、動態沒有篩選內容，離開總覽不可以打開篩選列（以前多一條 52 高的空白）
+        tab.get('filters').innerHTML = ''; tab.window.location.hash = '#tasks';
+        expect(tab.get('filters').hidden).toBe(true);
+        tab.get('filters').innerHTML = '<button>過去 30 天</button>'; tab.window.location.hash = '#overview';
+        expect(tab.get('filters').hidden).toBe(false);
         // 真瀏覽器：點「看全部排隊」後 hashchange 前已先捲走一列高（599→547），
         // 點擊當下記的位置要贏，返回差 0（Mac 連測 5 次差 52 退回）
         const go = card.querySelector('.mac-go');

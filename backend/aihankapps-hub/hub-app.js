@@ -1845,13 +1845,28 @@
   // 還原到原來的位置，不再一律跳回頂部。APP 頁以 app id 區分；沒去過的 view 從頂部開始。
   const viewScroll = {};
   const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view;
+  // 返回還原後，總覽外掛區塊（每日回歸報告／Mac 小卡）藏/露會被瀏覽器捲動
+  // 錨定在下一幀推走一塊高（1280 實測 Mac 小卡 250+16=266，600 返回變 866）。
+  // 一秒內多次拉回目標值；使用者自己捲（wheel/touch/鍵盤）就取消，不跟使用者搶。
+  let pendingViewScroll = null;
+  const settleViewScroll = y => {
+    pendingViewScroll = y;
+    const fix = () => { if (pendingViewScroll !== y) return; const to = typeof y === 'function' ? y() : y; if (Math.abs(window.scrollY - to) > 1) window.scrollTo(0, to); };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(fix);
+    for (const ms of [50, 150, 300, 600, 1000]) (window.setTimeout || setTimeout)(fix, ms);
+  };
+  for (const ev of ['wheel', 'touchstart', 'mousedown', 'keydown']) window.addEventListener(ev, () => { pendingViewScroll = null; }, { passive: true });
   function go(name) { if (location.hash === '#' + name) { parseHash(); render(); } else location.hash = name; }
   function parseHash() {
     const h = (location.hash || '').replace(/^#/, ''), prev = S.view;
     const card = /^tasks-([1-9]\d{0,8})$/.exec(h);
     // #tasks-<卡號>：進看板並直接打開那張卡（Hank 12/26：手機警示按看板只會到看板頁）。
     S.task = card ? Number(card[1]) : null;
-    if (card) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
+    // 手機底部「對話」「看板」都在任務看板頁：#commander 停在聊天室、#board 停在看板標題。
+    // 以前 #commander 沒有對應的頁，按「對話」會開到總覽（Mac 12/30 實測）。
+    // 看板卡 1359 五分區後舊底部導覽已藏起來，#commander／#board 深連結仍照此開看板。
+    S.jump = h === 'commander' || h === 'board' ? h : null;
+    if (card || S.jump) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
     // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
     // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
     if (S.view === 'alerts' && prev !== 'alerts') S.alertFilter = 'firing';
@@ -2143,10 +2158,19 @@
     if (!started) return;
     viewScroll[viewKey()] = window.scrollY;
     parseHash(); closePop(); closeOverlay(); render();
-    const y = viewScroll[viewKey()] || 0;
-    window.scrollTo(0, y);
-    // 非同步掛載的 view（看板）第一幀高度可能還不夠，再還原一次避免被夾到較小位置
-    if (y && window.requestAnimationFrame) window.requestAnimationFrame(() => { if (window.scrollY < y) window.scrollTo(0, y); });
+    const y = S.jump ? jumpY : viewScroll[viewKey()] || 0;
+    window.scrollTo(0, S.jump ? jumpY() : y);
+    settleViewScroll(y);
+  });
+  // 看板標題要等清單掛上去才有位置，所以給函式，還原時再算
+  const jumpY = () => {
+    const head = S.jump === 'board' ? document.querySelector('.task-board-summary') : null;
+    return head ? Math.max(0, Math.round(head.getBoundingClientRect().top + window.scrollY - (parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 52) - 8)) : 0;
+  };
+  // 已經在同一個網址再按一次：網址沒變不會有 hashchange，直接捲過去
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest && e.target.closest('#hub293-nav a');
+    if (a && S.jump && a.getAttribute('href') === location.hash) settleViewScroll(jumpY);
   });
   // 只有寬度變了才關選單：手機鍵盤彈出只改高度，以前會把剛打開的選單關掉（選單裡有搜尋框時變成開了就關）
   let lastWidth = window.innerWidth;
