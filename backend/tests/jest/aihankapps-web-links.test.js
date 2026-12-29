@@ -6,7 +6,7 @@ const root = path.join(__dirname, '../../public/AiHankApps');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const expected = {
   eclawbot: 'https://eclawbot.com/',
-  weesh: 'https://wishlist.eclawbot.com/explore',
+  weesh: 'https://wishlist-app-production.up.railway.app/explore',
   timehut: 'https://timehut.eclawbot.com/app/',
   'piggy-growth': 'https://hank-app01-save-money.netlify.app/',
   'stray-map': 'https://eclawbot.com/AiHankApps/stray-map/',
@@ -106,11 +106,11 @@ describe('public portfolio web-version actions', () => {
     const record = catalog.apps.find(app => app.communityId === 'weesh');
     const createOfficialLink = loadFunction(html, 'createOfficialLink', { createWebLink });
     const official = createOfficialLink(record);
-    expect(official.href).toBe('https://wishlist.eclawbot.com/');
+    expect(official.href).toBe('https://wishlist-app-production.up.railway.app/');
     expect(official.textContent).toBe('官方網站');
     expect(official.classList.contains('web-link')).toBe(true);
     expect(official.attributes['aria-label']).toBe('Wishlist.ai：官方網站');
-    expect(createWebLink(record).href).toBe('https://wishlist.eclawbot.com/explore');
+    expect(createWebLink(record).href).toBe('https://wishlist-app-production.up.railway.app/explore');
     expect(record.guide).toBe('https://eclawbot.com/AiHankApps/guides/weesh/');
     expect(createOfficialLink({ ...record, publicWebsite: false })).toBeNull();
     expect(createOfficialLink({ ...record, officialUrl: record.webUrl })).toBeNull();

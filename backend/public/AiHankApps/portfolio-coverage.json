@@ -30,8 +30,8 @@
       "publicGoogle": true,
       "publicApple": true,
       "introUrl": "https://eclawbot.com/AiHankApps/guides/weesh/",
-      "officialUrl": "https://wishlist.eclawbot.com/",
-      "webUrl": "https://wishlist.eclawbot.com/explore",
+      "officialUrl": "https://wishlist-app-production.up.railway.app/",
+      "webUrl": "https://wishlist-app-production.up.railway.app/explore",
       "status": "entry-and-platform-reviewed"
     },
     {
