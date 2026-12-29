@@ -16,18 +16,18 @@
     if (g['狀態'] === '讀不到') return g['名稱'] + '：讀不到';
     if (!doing.length) return g['名稱'] + '：' + (queue.length ? '排隊中，後面排 ' + queue.length + ' 件' : '閒著');
     const first = doing[0];
-    const prog = first['共'] ? '（做到 ' + (first['做到'] || 0) + '／' + first['共'] + '）' : '';
+    const prog = first['共'] ? '（' + (first['做到'] || 0) + '／' + first['共'] + (first['單位'] ? ' ' + first['單位'] : '') + '）' : '';
     return g['名稱'] + '：正在做「' + first['名稱'] + '」' + prog + '，後面還排 ' + queue.length + ' 件';
   }
   function cardLink(n) { const a = h('a', 'mac-card-link', '看板卡 ' + n); a.href = '#tasks-' + n; return a; }
   function itemRow(r, kind) {
     const meta = [];
     if (kind === 'doing') {
-      if (r['共']) meta.push('做到 ' + (r['做到'] || 0) + '／' + r['共']);
+      if (r['共']) meta.push((r['做到'] || 0) + '／' + r['共'] + (r['單位'] ? ' ' + r['單位'] : ''));
       meta.push('預計完成：' + (r['預計完成'] ? clock(r['預計完成']) || r['預計完成'] : '還估不出來'));
       if (r['說明']) meta.push(r['說明']);
     } else if (kind === 'queue') {
-      if (r['數量']) meta.push(r['數量'] + ' 件');
+      if (r['數量']) meta.push(typeof r['數量'] === 'number' ? r['數量'] + ' 件' : r['數量']);
       if (r['為什麼在等']) meta.push('為什麼在等：' + r['為什麼在等']);
     } else { if (r['時間']) meta.push(clock(r['時間'])); if (r['結果']) meta.push(r['結果']); }
     if (r['誰']) meta.push(r['誰']);

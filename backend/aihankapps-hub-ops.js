@@ -179,7 +179,7 @@ async function gapScan(pool) {
 
 // 看板卡 1344: Mac 工作排隊。工作總站推最新一份；只留最新一份加最近 50 筆動態（每一筆推送算一筆）。
 const MAC_QUEUE = 'mac-queue', MAC_QUEUE_MAX = '128kb', MAC_GROUPS = ['錄音', '模擬器', '其他程式'],
-    MAC_STATES = ['正在做', '排隊中', '閒著', '停了', '讀不到'], MAC_BUSY = ['可以接工作', '很忙', '太滿先暫停'];
+    MAC_STATES = ['正在做', '排隊中', '閒著', '停了', '讀不到'], MAC_BUSY = ['可以接工作', '很忙', '太滿先暫停', '讀不到'];
 const macText = (value, max) => {
     if (value === null || value === undefined) return '';
     if (typeof value !== 'string') fail('OPS_SHAPE');
@@ -197,18 +197,18 @@ function cleanMacQueue(body) {
         plainObject(g); shape(g, ['名稱', '狀態', '正在做', '排隊', '最近']);
         if (!MAC_GROUPS.includes(g['名稱']) || !MAC_STATES.includes(g['狀態'])) fail('OPS_SHAPE');
         return { '名稱': g['名稱'], '狀態': g['狀態'],
-            '正在做': cleanList(g['正在做'] ?? [], 20, r => { plainObject(r); shape(r, ['名稱', '做到', '共', '開始', '預計完成', '誰', '卡號', '說明']);
+            '正在做': cleanList(g['正在做'] ?? [], 50, r => { plainObject(r); shape(r, ['名稱', '做到', '共', '單位', '開始', '預計完成', '誰', '卡號', '說明']);
                 return { '名稱': macText(r['名稱'], 120), '做到': r['做到'] == null ? null : cleanCount(r['做到']), '共': r['共'] == null ? null : cleanCount(r['共']),
-                    '開始': macText(r['開始'], 40), '預計完成': macText(r['預計完成'], 40), '誰': macText(r['誰'], 40), '卡號': macCard(r['卡號']), '說明': macText(r['說明'], 200) }; }),
-            '排隊': cleanList(g['排隊'] ?? [], 100, r => { plainObject(r); shape(r, ['順位', '名稱', '數量', '誰', '卡號', '為什麼在等']);
-                return { '順位': cleanCount(r['順位']), '名稱': macText(r['名稱'], 120), '數量': r['數量'] == null ? null : cleanCount(r['數量']),
-                    '誰': macText(r['誰'], 40), '卡號': macCard(r['卡號']), '為什麼在等': macText(r['為什麼在等'], 200) }; }),
-            '最近': cleanList(g['最近'] ?? [], 50, r => { plainObject(r); shape(r, ['時間', '名稱', '結果', '誰']);
-                return { '時間': macText(r['時間'], 40), '名稱': macText(r['名稱'], 120), '結果': macText(r['結果'], 80), '誰': macText(r['誰'], 40) }; }) };
+                    '單位': macText(r['單位'], 20), '開始': macText(r['開始'], 40), '預計完成': macText(r['預計完成'], 40), '誰': macText(r['誰'], 40), '卡號': macCard(r['卡號']), '說明': macText(r['說明'], 120) }; }),
+            '排隊': cleanList(g['排隊'] ?? [], 50, r => { plainObject(r); shape(r, ['順位', '名稱', '數量', '誰', '卡號', '為什麼在等']);
+                return { '順位': cleanCount(r['順位']), '名稱': macText(r['名稱'], 120), '數量': r['數量'] == null ? '' : (typeof r['數量'] === 'number' ? cleanCount(r['數量']) : macText(r['數量'], 40)),
+                    '誰': macText(r['誰'], 40), '卡號': macCard(r['卡號']), '為什麼在等': macText(r['為什麼在等'], 120) }; }),
+            '最近': cleanList(g['最近'] ?? [], 10, r => { plainObject(r); shape(r, ['時間', '名稱', '結果', '誰']);
+                return { '時間': macText(r['時間'], 40), '名稱': macText(r['名稱'], 120), '結果': macText(r['結果'], 120), '誰': macText(r['誰'], 40) }; }) };
     });
     if (groups.length !== 3 || new Set(groups.map(g => g['名稱'])).size !== 3) fail('OPS_SHAPE');
     return { v: 1, '時間': macText(body['時間'], 40),
-        '電腦': { '忙不忙': pc['忙不忙'], '記憶體可用': macText(pc['記憶體可用'], 40), '負載': macText(pc['負載'], 40), '硬碟可用': macText(pc['硬碟可用'], 40) },
+        '電腦': { '忙不忙': pc['忙不忙'], '記憶體可用': macText(pc['記憶體可用'], 40), '負載': pc['負載'] == null || pc['負載'] === '' ? '' : (typeof pc['負載'] === 'number' && Number.isFinite(pc['負載']) ? pc['負載'] : macText(pc['負載'], 40)), '硬碟可用': macText(pc['硬碟可用'], 40) },
         '組': MAC_GROUPS.map(name => groups.find(g => g['名稱'] === name)) };
 }
 async function ingestMacQueue(pool, actor, body, { now = Date.now } = {}) {
@@ -224,8 +224,10 @@ async function macQueue(pool) {
     await prepare(pool);
     const rows = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 50`, [MAC_QUEUE])).rows;
     if (!rows.length) return null;
+    const seen = [];
+    for (const r of rows) { const key = JSON.stringify({ ...r.payload, '時間': '' }); if (seen[seen.length - 1] !== key) seen.push(key); else r.dup = true; }
     return { ...rows[0].payload, ingestedAt: isoMs(rows[0].at),
-        '動態': rows.map(r => ({ '時間': r.payload['時間'], ingestedAt: isoMs(r.at),
+        '動態': rows.filter(r => !r.dup).map(r => ({ '時間': r.payload['時間'], ingestedAt: isoMs(r.at),
             '組': (r.payload['組'] || []).map(g => ({ '名稱': g['名稱'], '狀態': g['狀態'], '正在做': (g['正在做'] || []).length, '排隊': (g['排隊'] || []).length })) })) };
 }
 
