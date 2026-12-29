@@ -78,6 +78,32 @@
     }
     return { checked, unchecked, bad, missing };
   }
+  // invariantCheck.at 是世界時間（Z），畫面換台北時間；每日回歸原本的「時間」是台北字串，不走這裡。
+  const taipeiClock = t => {
+    const s = String(t || '');
+    if (!/(Z|[+-]\d{2}:?\d{2})$/.test(s)) return clock(s);
+    const d = new Date(s);
+    return isNaN(d) ? clock(s) : new Date(d.getTime() + 8 * 3600000).toISOString().slice(11, 16);
+  };
+  // 明細一句中文，不露英文程式欄位；有 why 用 why，中文 detail 可用，其餘原始 detail 不顯示。
+  function invariantRowText(src, r) {
+    const unit = src.label === '影片' ? '支' : (src.label === '社團人數' ? '人' : '項');
+    const owner = r.owner ? '｜負責 ' + r.owner : '';
+    if (r.unchecked || r.written === null || r.written === undefined || r.computed === null || r.computed === undefined) {
+      return '沒核對：沒有第二份資料可比' + owner;
+    }
+    if (r.ok) return '對：' + r.written + ' ' + unit;
+    const why = String(r.why || '').trim();
+    const detail = String(r.detail || '');
+    const zh = detail.replace(/[A-Za-z]+=[-\d.]+/g, '').trim();
+    const date = String(r.name || '').match(/(\d{4})-(\d{2})-(\d{2})/);
+    const head = date ? Number(date[2]) + '/' + Number(date[3]) + ' ' + src.label + '：' : '';
+    const writtenLabel = /附件/.test(r.name || '') ? '卡上寫' : (src.label === '影片' ? '總表寫' : '寫');
+    const computedLabel = src.label === '影片' ? '紀錄' : '算出';
+    const diff = Math.abs((r.diff === null || r.diff === undefined) ? r.written - r.computed : r.diff);
+    return head + writtenLabel + ' ' + r.written + ' ' + unit + '，' + computedLabel + ' ' + r.computed + ' ' + unit
+      + '，差 ' + diff + ' ' + unit + (why ? '（' + why + '）' : (/[\u4e00-\u9fff]/.test(zh) && !date ? '（' + zh + '）' : '')) + owner;
+  }
   function invariantEl() {
     if (!checks || !checks.some(src => src.check)) return null;
     const t = invariantSummary(checks);
@@ -86,16 +112,13 @@
       + (t.missing ? '、讀不到 ' + t.missing + ' 份' : '');
     const box = h('details', 'gap-invariant', h('summary', '', h('span', 'gap-arrow', '▸'), headline));
     for (const src of checks) {
-      box.append(h('div', 'gap-invariant-source', src.label + (src.check && src.check.at ? '（' + clock(src.check.at) + ' 查的）' : '')));
+      box.append(h('div', 'gap-invariant-source', src.label + (src.check && src.check.at ? '（' + taipeiClock(src.check.at) + ' 查的）' : '')));
       if (!src.check) { box.append(h('p', 'gap-warn', src.label + '的數字核對還沒有資料或讀不到')); continue; }
       for (const r of (src.check.rows || []).filter(r => r.id !== 'summary')) {
         const state = r.unchecked ? '沒核對' : (r.ok ? '對' : '差');
-        const num = v => (v === null || v === undefined ? '缺' : v);
         box.append(h('div', 'gap-invariant-row is-' + state,
           h('span', 'gap-tag', state), h('b', '', r.name || r.id),
-          h('div', 'gap-meta', '寫多少 ' + num(r.written) + '｜算出多少 ' + num(r.computed)
-            + '｜差 ' + num(r.diff) + '｜誰負責 ' + (r.owner || '未填')
-            + (r.detail ? '｜' + r.detail : ''))));
+          h('div', 'gap-meta', invariantRowText(src, r))));
       }
     }
     return box;
