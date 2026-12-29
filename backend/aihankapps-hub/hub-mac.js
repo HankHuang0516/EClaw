@@ -7,6 +7,17 @@
   const h = (tag, cls, ...kids) => { const el = document.createElement(tag); if (cls) el.className = cls; el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== '')); return el; };
   let data = null, failed = false, lastJson = '', macScroll = 0, overviewScroll = 0, prevHash = '', pendingScroll = null;
   const clock = t => { const m = String(t || '').match(/T(\d{2}:\d{2})/) || String(t || '').match(/(\d{1,2}:\d{2})/); return m ? m[1] : ''; };
+  // 預計完成不是今天要寫日期，不然「11:44」看起來像今天已經過了
+  const eta = (t, now) => {
+    const m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+    if (!m) return clock(t);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now || Date.now());
+    const [y, mo, d] = today.split('-').map(Number);
+    const diff = Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(y, mo - 1, d)) / 86400000);
+    if (diff === 0) return m[4];
+    if (diff === 1) return '明天 ' + m[4];
+    return (+m[2]) + '/' + (+m[3]) + ' ' + m[4];
+  };
   const stampMs = d => { const t = d && (d.ingestedAt || Date.parse(d['時間'] || '')); return Number.isFinite(t) ? t : null; };
   const stale = (d, now) => { const t = stampMs(d); return t === null || (now || Date.now()) - t > 10 * 60 * 1000; };
   function line(g, isStale) {
@@ -17,14 +28,14 @@
     if (!doing.length) return g['名稱'] + '：' + (queue.length ? '排隊中，後面排 ' + queue.length + ' 件' : '閒著');
     const first = doing[0];
     const prog = first['共'] ? '（' + (first['做到'] || 0) + '／' + first['共'] + (first['單位'] ? ' ' + first['單位'] : '') + '）' : '';
-    return g['名稱'] + '：正在做「' + first['名稱'] + '」' + prog + '，後面還排 ' + queue.length + ' 件';
+    return g['名稱'] + '：正在做「' + first['名稱'] + '」' + prog + '，後面還排 ' + queue.length + ' 件' + (first['預計完成'] ? '，預計完成 ' + eta(first['預計完成']) : '');
   }
   function cardLink(n) { const a = h('a', 'mac-card-link', '看板卡 ' + n); a.href = '#tasks-' + n; return a; }
   function itemRow(r, kind) {
     const meta = [];
     if (kind === 'doing') {
       if (r['共']) meta.push((r['做到'] || 0) + '／' + r['共'] + (r['單位'] ? ' ' + r['單位'] : ''));
-      meta.push('預計完成：' + (r['預計完成'] ? clock(r['預計完成']) || r['預計完成'] : '還估不出來'));
+      meta.push('預計完成：' + (r['預計完成'] ? eta(r['預計完成']) || r['預計完成'] : '還估不出來'));
       if (r['說明']) meta.push(r['說明']);
     } else if (kind === 'queue') {
       if (r['數量']) meta.push(typeof r['數量'] === 'number' ? r['數量'] + ' 件' : r['數量']);
@@ -126,6 +137,6 @@
     prevHash = window.location.hash || '#overview';
     place();
   }
-  window.HubMac = { line, stale, paintCard, paintPage, set: v => { data = v; lastJson = ''; } };
+  window.HubMac = { line, stale, eta, paintCard, paintPage, set: v => { data = v; lastJson = ''; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();
