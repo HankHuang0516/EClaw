@@ -2025,10 +2025,9 @@ describe('admin hub: how it is wired in', () => {
         expect(html).not.toContain('<style');
         expect([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1])).toEqual([
             'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap', 'hub.css', 'hub-qa.css', 'hub-eclaw.css', 'hub-wishlist-ops.css', 'hub-stray-map.css', 'hub-stray-map-review.css', '../shared/agents-constellation.css', 'hub-schedules.css', 'hub-social.css', 'hub-tasks.css', 'hub-commander.css', 'hub-photo.css', 'hub-coop-admin.css']);
-        // the page asks only its own API and the public operations API, on this origin;
-        // the one outward link allowed is a repo reference (EClaw#6760) to github.com (看板卡 1341)
-        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', '../public/AiHankApps/shared/agents-constellation.js', 'hub-social.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-idle.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js', 'hub-linkify-all.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
-        expect(pageJs).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg|github\.com\/)/);
+        // the page asks only its own API and the public operations API, on this origin
+        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', '../public/AiHankApps/shared/agents-constellation.js', 'hub-social.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-idle.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
+        expect(pageJs).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
         expect(pageJs).not.toMatch(/\beval\(|new Function\(|document\.write\(/);
         expect(hub.CONTENT_SECURITY_POLICY).toContain("script-src 'self'");
         expect(hub.CONTENT_SECURITY_POLICY).toContain("connect-src 'self'");
