@@ -99,7 +99,7 @@ describe('#1205 失敗的排程帶原因', () => {
     test('沒有 fail 的舊資料照收，格式不變；有的留下原因和補做', () => {
         expect(clean({})).not.toHaveProperty('fail');
         expect(clean({ fail: { id: 'S-1', at: NOW, why: '假原因', doneAt: NOW + MIN, doneBy: 'card', result: null, closed: true, other: 'x' } }).fail)
-            .toEqual({ id: 'S-1', at: NOW, why: '假原因', doneAt: NOW + MIN, doneBy: 'card', result: null, closed: true });
+            .toEqual({ id: 'S-1', at: NOW, why: '假原因', doneAt: NOW + MIN, doneBy: 'card', result: null, closed: true, alert: null, closedAt: null, waitAt: null, prevClosedAt: null });
         expect(clean({ fail: { at: NOW, doneBy: '別的' } }).fail).toMatchObject({ doneBy: null, doneAt: null, closed: false });
         expect(() => clean({ fail: 'x' })).toThrow('OPS_SHAPE');
     });
@@ -160,6 +160,40 @@ describe('#1205 畫面', () => {
         for (const w of words) expect(el.querySelector('.agt-why').textContent).toContain(w);
         expect(el.querySelector('.agt-ms').querySelectorAll('.' + mark)).toHaveLength(1);
         expect(el.querySelectorAll('.agt-fail')).toHaveLength(mark === 'is-bad' ? 1 : 0);
+    });
+
+    describe('#1322 失敗標記跟著警示走', () => {
+        const YDAY = at('08:08', '26'), NEXT = at('08:08', '28');
+        const run = (fail, extra) => item({ name: 'a', card: 1071, last: '失敗', lastAt: YDAY, nextAt: NEXT, ...extra, fail: { id: 'S-1', at: YDAY, why: '假的原因', doneAt: null, doneBy: null, result: null, closed: false, alert: true, closedAt: null, waitAt: null, prevClosedAt: null, ...fail } });
+        const today = { lastAt: at('08:08'), nextAt: NEXT };
+        const board = async i => { sched = data([ops.cleanMuseSchedules(data([i])).muses['muse-1'].items[0]]); S.openTopic('coop|主辦人投稿'); return (await view(e => S.mount(e))).el; };
+        test('昨天失敗、警示還開著：不算現在失敗，寫得出是哪一次、等哪一輪驗證', async () => {
+            const t = S.topics(data([run({ doneAt: YDAY + HOUR, doneBy: 'card', waitAt: NEXT })]), NOW);
+            expect(t.fails).toHaveLength(0); expect(t.waits).toHaveLength(1);
+            expect(t.waits[0].text).toMatch(/^昨天 08:08 那次，事情已做完，等明天 08:08 驗證$/);
+            const el = await board(run({ waitAt: NEXT }));
+            expect(el.querySelector('.agt-ms').querySelectorAll('.is-bad')).toHaveLength(0);
+            expect(el.querySelector('.agt-fail').textContent).toContain('1 件之前失敗，處理中');
+            expect(el.querySelector('.agt-why').textContent).toContain('明天 08:08 那一輪正常就結案');
+        });
+        test('今天剛失敗、或沒有連到警示的：還是紅字', () => {
+            const count = i => { const t = S.topics(data([i]), NOW); return [t.fails.length, t.waits.length]; };
+            expect(count(run({ at: at('08:08') }, today))).toEqual([1, 0]);
+            expect(count(run({ alert: false }))).toEqual([1, 0]);
+            expect(count(run({}))).toEqual([0, 1]);
+        });
+        test('警示結案：兩邊都不列，紀錄還在而且寫幾點結案；停用的也不算現在失敗', async () => {
+            const t = S.topics(data([run({ closed: true, closedAt: at('09:30') })]), NOW);
+            expect([t.fails.length, t.waits.length]).toEqual([0, 0]);
+            const el = await board(run({ closed: true, closedAt: at('09:30') }));
+            expect(el.querySelector('.agt-why').textContent).toContain('今天 09:30 已經結案'); expect(el.querySelectorAll('.agt-fail')).toHaveLength(0);
+            expect(S.topics(data([run({}, { on: false, nextAt: null })]), NOW).fails).toHaveLength(0);
+        });
+        test('結案後又失敗：紅字，寫幾點結案、幾點又發生', async () => {
+            const again = run({ at: at('08:08'), prevClosedAt: at('12:00', '26') }, today);
+            const [f] = S.topics(data([again]), NOW).fails; expect(f.text).toContain('昨天 12:00 結案，今天 08:08 又發生');
+            expect((await board(again)).querySelector('.agt-why').textContent).toContain('昨天 12:00 結案，今天 08:08 又發生');
+        });
     });
 
     test('依 muse 的原本排法還在，按一下就切過去', async () => {
