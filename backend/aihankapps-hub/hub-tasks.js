@@ -765,9 +765,10 @@
     window.HubTasks.closeTask=closeTask;
     window.HubTasks.closeChatTask=closeChatTask;
     // 新增任務選的照片，視窗關掉還留著（#243）；中樞改版要重新整理前先問這裡，有照片就等。
+    window.HubTasks.taskById=id=>tasks.find(t=>t.id===id)||null;
     window.HubTasks.hasPhotos=()=>!!createPhoto&&(createPhoto.processing()||createPhoto.ready().length>0||createPhoto.failed().length>0);
     return ()=>{controller.abort();if(offClear) offClear();if(disposeCommander) disposeCommander();closeTask();
-      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;delete window.HubTasks.closeTask;delete window.HubTasks.closeChatTask;delete window.HubTasks.hasPhotos;}};
+      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;delete window.HubTasks.closeTask;delete window.HubTasks.closeChatTask;delete window.HubTasks.hasPhotos;delete window.HubTasks.taskById;}};
   }
 
   window.HubTasks={mount};

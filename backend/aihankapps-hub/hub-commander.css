@@ -258,54 +258,74 @@
 .commander-chat-quote-cancel, .commander-chat-quote-btn { border: 0; background: none; color: var(--ink-3); cursor: pointer; font-size: 12px; min-height: 32px; padding: 2px 6px; }
 .commander-chat-quote-cancel:hover, .commander-chat-quote-btn:hover { color: var(--ink); }
 
-/* 看板卡 1354 After · 專屬聊天室（照已核准原型，不重新設計） */
-.commander-after { background:#f2efe9; color:#142b31; border:1px solid #b9c3bb; border-radius:24px; padding:0; overflow:hidden; }
-.commander-after .commander-chat { margin:0; display:flex; flex-direction:column; min-height:min(78dvh,760px); }
-.commander-after .commander-chat-head { background:#fdfcf9; padding:12px 10px; gap:9px; border-bottom:1px solid #d9ddd4; position:sticky; top:0; z-index:3; }
+/* 看板卡 1354 After · 專屬聊天室（照已核准原型；Mac 01:55 退回 12 點） */
+.commander-after { background:#f2efe9; color:#142b31; border:1px solid #b9c3bb; border-radius:0; padding:0; overflow:hidden;
+  display:flex; flex-direction:column; height:calc(100dvh - var(--top-h,52px) - 96px); min-height:420px; margin:0; }
+.commander-after .commander-chat { margin:0; display:flex; flex-direction:column; flex:1; min-height:0; }
+.commander-after .commander-chat-head { background:#fdfcf9; padding:6px 10px; gap:9px; border-bottom:1px solid #d9ddd4; flex:none; }
 .commander-chat-avatar { background:#1f6350; color:#fff; width:36px; height:36px; border-radius:12px; display:grid; place-items:center; font-weight:700; flex:none; }
 .commander-chat-titlewrap { flex:1; min-width:0; }
-.commander-after .commander-chat-title { margin:0; font-size:15px; font-weight:750; }
-.commander-chat-sub { color:#65756e; font-size:11px; margin-top:2px; overflow-wrap:anywhere; }
-.commander-chat-iconbtn { min-width:44px; min-height:44px; border:0; background:none; font-size:20px; color:#142b31; cursor:pointer; }
-.commander-after .commander-chat-reset-size { min-height:44px; }
-.commander-chat-searchbox { padding:8px; background:#fdfcf9; }
+.commander-after .commander-chat-title { margin:0; font-size:15px; font-weight:750; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.commander-chat-sub { color:#65756e; font-size:11px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.commander-chat-sub .green, .commander-chat-sub { color:#65756e; }
+.commander-chat-iconbtn { min-width:44px; min-height:44px; border:0; background:none; font-size:20px; color:#142b31; cursor:pointer; display:grid; place-items:center; padding:0; }
+.commander-chat-searchbox { padding:8px; background:#fdfcf9; flex:none; }
 .commander-chat-searchbox[hidden] { display:none; }
-.commander-chat-search { width:100%; box-sizing:border-box; padding:10px; border:1px solid #ccc; border-radius:6px; font:inherit; }
-.commander-after .commander-hourly { background:#fdfcf9; border:0; border-bottom:1px solid #dedfd7; border-radius:0; margin:0; padding:9px 12px; }
-.commander-hourly-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
-.commander-after .commander-hourly-title { font-size:13px; margin:0; }
-.commander-hourly-toggle { border:0; background:none; color:#1f6350; font-weight:700; min-height:44px; cursor:pointer; }
-.commander-chat-filters { display:flex; gap:4px; padding:10px 8px; overflow-x:auto; white-space:nowrap; }
-.commander-chat-filter { border:1px solid #d3d9cf; background:transparent; border-radius:20px; padding:6px 9px; font-size:12px; min-height:36px; cursor:pointer; color:#142b31; }
+.commander-chat-search { width:100%; box-sizing:border-box; padding:10px; border:1px solid #ccc; border-radius:6px; font:inherit; min-height:44px; }
+.commander-after .commander-hourly { background:#fdfcf9; border:0; border-bottom:1px solid #dedfd7; border-radius:0; margin:0; padding:0 12px; flex:none; }
+.commander-hourly-head { display:flex; justify-content:space-between; align-items:center; gap:8px; min-height:44px; }
+.commander-after .commander-hourly-title { font-size:13px; margin:0; font-weight:400; }
+.commander-hourly-toggle { border:0; background:none; color:#1f6350; font-weight:700; min-height:44px; min-width:44px; cursor:pointer; }
+.commander-after .commander-hourly-body { max-height:180px; overflow:auto; padding-bottom:8px; }
+.commander-chat-filters { display:flex; gap:4px; padding:8px; overflow-x:auto; white-space:nowrap; flex:none; }
+.commander-chat-filter { position:relative; border:1px solid #d3d9cf; background:transparent; border-radius:20px; padding:6px 12px; font-size:12px; min-height:32px; cursor:pointer; color:#142b31; }
+.commander-chat-filter::after { content:''; position:absolute; left:0; right:0; top:50%; height:44px; transform:translateY(-50%); }
 .commander-chat-filter.is-active { background:#1f6350; color:#fff; border-color:#1f6350; }
-.commander-after .commander-chat-list { flex:1; max-height:none; border:0; border-radius:0; background:#f2efe9; padding:6px 11px 12px; display:flex; flex-direction:column; gap:2px; }
-.commander-after .commander-chat-msg { max-width:92%; }
+.commander-after .commander-chat-list { flex:1; min-height:0; max-height:none; border:0; border-radius:0; background:#f2efe9; padding:6px 11px 12px; display:flex; flex-direction:column; gap:2px; overflow-y:auto; }
+.commander-chat-day { text-align:center; color:#738078; font-size:10px; margin:6px 0 17px; }
+.commander-after .commander-chat-msg { max-width:92%; position:relative; }
 .commander-after .commander-chat-msg.is-hank { align-self:flex-end; }
 .commander-after .commander-chat-msg.is-holder { align-self:flex-start; }
-.commander-after .commander-chat-body { padding:12px; line-height:1.65; border-radius:14px; font-size:14px; box-shadow:0 1px 2px #142b3110; border:0; }
-.commander-after .is-hank .commander-chat-body { background:#dcebdd; border-top-right-radius:3px; }
-.commander-after .is-holder .commander-chat-body { background:#fdfcf9; border-top-left-radius:3px; }
-.commander-after .commander-chat-meta,.commander-after .commander-chat-foot { font-size:10px; color:#718079; }
+.commander-after .commander-chat-msg.is-claude { align-self:center; }
+.commander-chat-bubble { padding:12px; border-radius:14px; box-shadow:0 1px 2px #142b3110; }
+.is-hank .commander-chat-bubble { background:#dcebdd; border-top-right-radius:3px; }
+.is-holder .commander-chat-bubble { background:#fdfcf9; border-top-left-radius:3px; }
+.is-claude .commander-chat-bubble { background:transparent; box-shadow:none; padding:2px 8px; }
+.commander-after .commander-chat-body { padding:0; margin:0; line-height:1.65; border-radius:0; font-size:14px; box-shadow:none; border:0; background:transparent; overflow-wrap:anywhere; }
+.commander-after .commander-chat-foot { font-size:10px; color:#718079; margin:5px 0 15px; display:flex; gap:6px; align-items:center; }
+.commander-after .is-hank .commander-chat-foot { justify-content:flex-end; }
+.commander-chat-menubtn { border:0; background:none; min-width:44px; min-height:44px; margin:-14px 0; cursor:pointer; color:#718079; opacity:0; }
+.commander-after .commander-chat-msg:hover .commander-chat-menubtn,
+.commander-chat-menubtn:focus-visible { opacity:1; }
+@media (hover:none) { .commander-chat-menubtn { opacity:.55; } }
 .commander-task-card { background:#f8faf6; border:1px solid #ccd9cd; border-left:3px solid #1f6350; border-radius:7px; margin-top:10px; padding:10px; font-size:12px; text-align:left; }
 .commander-task-card-head { display:flex; justify-content:space-between; gap:8px; align-items:center; }
 .commander-task-card-tag { font-size:10px; background:#eee7d6; padding:3px 5px; border-radius:4px; color:#806129; white-space:nowrap; }
 .commander-task-card-name { font-weight:750; margin:7px 0; overflow-wrap:anywhere; }
-.commander-task-card-meta { color:#65756e; line-height:1.6; overflow-wrap:anywhere; }
-.commander-task-card-link { display:block; width:100%; text-align:left; color:#1f6350; border:0; border-top:1px solid #dce4da; background:none; margin-top:8px; padding:10px 0 0; font-weight:700; min-height:44px; cursor:pointer; }
-.commander-chat-receipt { font-size:11px; color:#687970; text-align:center; line-height:1.6; padding:8px 4px; margin:0 11px 8px; background:#e8e9e2; border-radius:7px; }
+.commander-task-card-meta { color:#142b31; line-height:1.6; overflow-wrap:anywhere; }
+.commander-task-card-link, .commander-task-card-more { display:block; width:100%; text-align:left; color:#1f6350; border:0; border-top:1px solid #dce4da; background:none; margin-top:8px; padding:0; font-weight:700; min-height:44px; cursor:pointer; }
+.commander-chat-receipt { font-size:11px; color:#687970; text-align:center; line-height:1.6; padding:8px 4px; margin:0 11px 8px; background:#e8e9e2; border-radius:7px; flex:none; }
 .commander-chat-receipt[hidden] { display:none; }
-.commander-chat-composer { background:#fdfcf9; border-top:1px solid #d5dbd2; padding:10px 8px calc(10px + env(safe-area-inset-bottom)); position:sticky; bottom:0; z-index:3; }
+.commander-after .commander-chat-new { flex:none; min-height:44px; }
+.commander-after .commander-chat-resize { display:none; }
+.commander-after .commander-chat-note { flex:none; margin:0 11px; }
+.commander-after .commander-chat-note:empty { display:none; }
+.commander-chat-composer { background:#fdfcf9; border-top:1px solid #d5dbd2; padding:10px 8px calc(10px + env(safe-area-inset-bottom)); flex:none; }
 .commander-chat-quick { display:flex; gap:4px; overflow-x:auto; margin-bottom:10px; }
-.commander-chat-quickbtn { background:#edf2e9; border:1px solid #d9e2d5; border-radius:6px; white-space:nowrap; font-size:12px; padding:7px 8px; min-height:36px; color:#1f6350; cursor:pointer; }
-.commander-after .commander-chat-form { margin-top:0; align-items:center; gap:6px; }
+.commander-chat-quickbtn { position:relative; background:#edf2e9; border:1px solid #d9e2d5; border-radius:6px; white-space:nowrap; font-size:12px; padding:7px 10px; min-height:32px; color:#1f6350; cursor:pointer; }
+.commander-chat-quickbtn::after { content:''; position:absolute; left:0; right:0; top:50%; height:44px; transform:translateY(-50%); }
+.commander-after .commander-chat-form { margin-top:0; align-items:center; gap:6px; display:flex; }
 .commander-chat-attach { font-size:22px; color:#1f6350; border:0; background:none; min-width:44px; min-height:44px; cursor:pointer; }
-.commander-after .commander-chat-input { padding:11px 8px; border:1px solid #d6ddd2; border-radius:9px; background:#f8f8f4; color:#142b31; }
-.commander-after .commander-chat-send { background:#1f6350; color:#fff; border:0; border-radius:9px; padding:11px; min-height:44px; }
-.commander-chat-sheet { background:#fdfcf9; border-radius:18px 18px 0 0; padding:18px; box-shadow:0 -5px 30px #142b3120; }
+.commander-after .commander-chat-input { flex:1; min-width:0; padding:11px 8px; border:1px solid #d6ddd2; border-radius:9px; background:#f8f8f4; color:#142b31; resize:none; font-size:16px; max-height:120px; }
+.commander-after .commander-chat-send { background:#1f6350; color:#fff; border:0; border-radius:9px; padding:0; min-width:44px; min-height:44px; font-size:16px; cursor:pointer; }
+.commander-chat-sheet { background:#fdfcf9; border-radius:18px 18px 0 0; padding:18px; box-shadow:0 -5px 30px #142b3120; flex:none; max-height:60%; overflow:auto; }
 .commander-chat-sheet[hidden] { display:none; }
 .commander-chat-sheet-head { display:flex; justify-content:space-between; align-items:center; }
 .commander-chat-sheet-title { font-weight:750; }
 .commander-chat-sheet-close { border:0; background:none; min-width:44px; min-height:44px; cursor:pointer; }
 .commander-chat-sheet-item { display:block; text-align:left; width:100%; padding:12px 0; min-height:44px; border:0; border-bottom:1px solid #ddd; background:none; cursor:pointer; color:#142b31; font:inherit; }
-.commander-after .commander-head,.commander-after .commander-status,.commander-after .commander-history,.commander-after .commander-commands,.commander-after .commander-stale { padding-left:12px; padding-right:12px; }
-@media (max-width:480px){ .commander-after{border-radius:0} .commander-after .commander-chat-msg{max-width:92%} }
+.commander-admin { overflow:auto; padding:12px; }
+.commander-admin[hidden] { display:none; }
+.commander-after .commander-chat-edited { min-height:44px; min-width:44px; margin:-14px 0; }
+@media (max-width:900px){ .commander-after{ height:calc(100dvh - var(--top-h,52px) - 108px); } }
+@media (min-width:901px){ .commander-after{ height:calc(100dvh - var(--top-h,52px) - 40px); } }

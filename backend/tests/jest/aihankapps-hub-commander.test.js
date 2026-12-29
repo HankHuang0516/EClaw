@@ -1342,7 +1342,8 @@ describe('commander chat (#43)', () => {
         const root = new El('div');
         sandbox.window.HubCommander.mount(root);
         for (let i = 0; i < 8; i++) await new Promise(setImmediate);
-        const editBtn = root.findAll('button').find(b => b.textContent === '修改');
+        root.byClass('commander-chat-menubtn')[0].dispatch('click');
+        const editBtn = root.findAll('button').find(b => b.textContent === '編輯');
         expect(editBtn).toBeTruthy();
         editBtn.dispatch('click');
         const editor = root.findAll('textarea').find(t => t.value === '原訊息');
@@ -1899,7 +1900,8 @@ describe('commander chat (#43)', () => {
             drafts.set('task-note-70', '看板草稿');
             const chatInput = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
             chatInput.value = '對話草稿'; chatInput.dispatch('input');
-            root.findAll('button').find(b => b.textContent === '修改').dispatch('click');
+            root.byClass('commander-chat-menubtn')[0].dispatch('click');
+            root.findAll('button').find(b => b.textContent === '編輯').dispatch('click');
             const editor = root.findAll('textarea').find(t => t.id === 'commander-chat-edit-1');
             expect(editor.value).toBe('舊訊息全文');
             editor.value = '改到一半'; editor.dispatch('input');
@@ -2200,8 +2202,13 @@ describe('commander chat (#43)', () => {
         const root = new El('div');
         sandbox.window.HubCommander.mount(root);
         await flush();
-        const idBtn = root.findAll('button').find(b => b.textContent === '訊息 #11');
-        expect(idBtn).toBeTruthy(); // stable ID visible on the message
+        // 看板卡 1354: no id pill above the bubble; id lives in the message menu.
+        expect(root.byClass('commander-chat-id')).toHaveLength(0);
+        const menuBtn = root.byClass('commander-chat-menubtn')[0];
+        expect(menuBtn).toBeTruthy();
+        menuBtn.dispatch('click');
+        const idBtn = root.findAll('button').find(b => b.textContent === '複製編號引用');
+        expect(idBtn).toBeTruthy();
         idBtn.dispatch('click');
         await flush();
         expect(copied).toEqual(['📌 中樞訊息 #11: 這則要引用']);
@@ -2269,7 +2276,7 @@ describe('commander chat (#43)', () => {
         expect(root.textContent).toContain(payload);
         expect(root.textContent).toContain('已編輯');
         expect(root.textContent).toContain('已讀');
-        expect(root.textContent).toContain('跟值班總指揮說');
+        expect(root.textContent).toContain('值班總指揮');
     });
 
     test('#83 task refs: context formats clickable, plain # numbers not misjudged', async () => {
@@ -2426,8 +2433,7 @@ describe('commander chat (#43)', () => {
         const list = root.byClass('commander-chat-list')[0];
         const newBtn = root.byClass('commander-chat-new')[0];
         // Message label is distinguishable; body task #100 is still a task ref.
-        const labels = root.byClass('commander-chat-id').map(b => b.textContent);
-        expect(labels).toEqual(['訊息 #100', '訊息 #101']);
+        expect(root.byClass('commander-chat-id')).toHaveLength(0); // 看板卡 1354: no id pill
         const refs = root.byClass('commander-task-ref');
         expect(refs.map(b => b.textContent)).toEqual(['任務 #100']);
         refs[0].dispatch('click');
@@ -2767,7 +2773,7 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         await flush();
         const hourly = root.find('commander-hourly');
         expect(hourly).toBeTruthy();
-        expect(hourly.textContent).toContain('在職總指揮每小時任務回報');
+        expect(hourly.textContent).toContain('每小時回報');
         expect(hourly.textContent).toContain('在職總指揮：muse-5');
         expect(hourly.textContent).toContain('事項一已送驗收');
         // #929: the report block shows its character count against the 500 cap.
@@ -2853,9 +2859,67 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         const hourly = root.find('commander-hourly');
         expect(hourly.textContent).toContain('已超過 1 小時未更新');
         expect(hourly.textContent).toContain('<img src=x onerror=alert(1)>');
-        const body = root.find('commander-hourly-body');
-        expect(body.tags()).not.toContain('img');
-        expect(body.tags()).not.toContain('a');
-        expect(body.tags()).not.toContain('button');
+        expect(hourly.tags()).not.toContain('img');
+        expect(hourly.tags()).not.toContain('a');
+        expect(hourly.tags()).not.toContain('button');
+    });
+
+    test('看板卡 1354: chat list height is bounded by the viewport (css)', async () => {
+        const fs = require('fs'); const path = require('path');
+        const css = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.css'), 'utf8');
+        const after = css.slice(css.indexOf('看板卡 1354'));
+        expect(after).toMatch(/\.commander-after \{[^}]*height:calc\(100dvh/);
+        expect(after).toMatch(/\.commander-after \.commander-chat-list \{[^}]*flex:1; min-height:0;[^}]*overflow-y:auto/);
+        expect(after).not.toMatch(/min-height:min\(78dvh/);
+    });
+
+    test('看板卡 1354: 60 messages, 40 with task refs, opening reads at most 10 tasks', async () => {
+        const fs = require('fs'); const path = require('path'); const vm = require('vm');
+        class El {
+            constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.value = ''; this.style = {}; }
+            set textContent(v) { this._text = v; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...k) { this.children.push(...k); } prepend(k) { this.children.unshift(k); }
+            replaceChildren(...k) { this.children = k; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
+            dispatch(t, e = {}) { (this.listeners[t] || []).forEach(f => f(e)); }
+            remove() {}
+            findAll(t, out = []) { if (this.tagName === t) out.push(this); for (const c of this.children) if (c.findAll) c.findAll(t, out); return out; }
+            byClass(c, out = []) { if ((this.className || '').split(' ').includes(c)) out.push(this);
+                for (const k of this.children) if (k.byClass) k.byClass(c, out); return out; }
+        }
+        const now = Date.now();
+        const messages = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, seq: i + 1,
+            author: i % 2 ? 'muse-11' : 'hank',
+            body: i < 40 ? '進度 看板卡 ' + (1000 + i) : '一般訊息 ' + i, createdAt: now - (60 - i) * 60000 }));
+        let taskReads = 0; let inFlight = 0; let maxInFlight = 0;
+        const fetch = async url => {
+            if (/\/tasks\/\d+$/.test(url)) { taskReads++; inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+                await new Promise(r => setTimeout(r, 5)); inFlight--;
+                return { ok: true, status: 200, json: async () => ({ success: true,
+                    task: { id: 1, title: '卡', status: 'coding', coder: 'muse-35', reviewer: 'muse-9' } }) }; }
+            return { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-11', since: now, by: 'commander', usage: null, commandsEnabled: true, history: [], staleQueued: 0 } }
+                : url.includes('/commander/hourly') ? { success: true, report: null, me: 'hank', holder: 'muse-11' }
+                : url.includes('/commander/chat') ? { success: true, holder: 'muse-11', me: 'hank', seq: 60, messages }
+                : { success: true, commands: [] } };
+        };
+        const sandbox = { document: { createElement: t => new El(t), visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, querySelector: () => null },
+            window: { innerWidth: 390, innerHeight: 844, confirm: () => true, setInterval: () => 1, clearInterval: () => {},
+                localStorage: { getItem: () => null, setItem() {}, removeItem() {} } },
+            sessionStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0, key: () => null },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {}, setTimeout, clearTimeout, navigator: {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-linkify.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        for (let i = 0; i < 40; i++) await new Promise(r => setTimeout(r, 10));
+        expect(taskReads).toBeLessThanOrEqual(10);
+        expect(maxInFlight).toBeLessThanOrEqual(2);
+        expect(root.byClass('commander-task-card')).toHaveLength(40);
     });
 });
