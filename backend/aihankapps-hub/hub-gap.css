@@ -22,3 +22,4 @@ details[open]>summary .gap-arrow{transform:rotate(90deg)}
 .gap-rest{margin-top:10px}
 .gap-green .gap-row{margin-top:8px}
 @media (max-width:480px){.gap-report{padding:14px}.gap-headline{font-size:16px}}
+.gap-warn{color:#b3261e;font-weight:600;margin:4px 0}
