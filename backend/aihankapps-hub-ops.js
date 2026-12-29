@@ -18,6 +18,7 @@
 //                  why that last run failed and whether it was made up for.
 //                  What the work console read from each muse's own "排定任務" list. Shown in the signed-in hub only:
 //                  GET /ops/muse-schedules (any hub identity), never part of /ops/summary or a public endpoint.
+//   gap-scan (#1338) daily regression snapshot from the work console (gaps.json shape), see cleanGapScan below
 //   video-line (#1284) the daily video line snapshot, see aihankapps-hub-video-line.js (only the latest row is kept)
 // Times are epoch milliseconds. Only the latest payload per kind is shown; rows older than 24h are
 // deleted on write. Every string is control-stripped and secret-masked before it is stored.
@@ -129,6 +130,52 @@ function cleanIdleCards(body) {
         }),
         beats: cleanList(body.beats ?? [], 200, row => { plainObject(row); return { id: cardId(row.id), every: optional(row.every, 40), next: cleanTime(row.next), runner: optional(row.runner, 20) }; }) };
 }
+
+// #1338: daily regression report. The work console pushes its gap-scan snapshot (gaps.json shape):
+//   { v, 時間, 類別: [{ 類別, 查了, 缺, 已補, 已派工, 在等, 讀不到 }], rows: [{ id, 名稱, 類別, 應該是, 實際是, 差,
+//     狀態: 過|沒過|沒跑|讀不到, 負責人, 卡號, 證據, 時間 }] }
+// 沒跑 / 讀不到 / 已派工還沒成品都不算過。rows 裡「過」的只列平台×動作，總數與過幾項一律看「類別」數字，
+// 不拿 rows 筆數當總數。副手 id 是 deputy-muse-N，照樣收。
+const GAP_SCAN = 'gap-scan', GAP_SCAN_MAX = '256kb', GAP_STATES = ['過', '沒過', '沒跑', '讀不到'];
+const gapText = (value, max) => (value === null || value === undefined ? '' : cleanString(String(value), max));
+function cleanGapScan(body) {
+    plainObject(body);
+    const cats = cleanList(body['類別'], 20, row => {
+        plainObject(row);
+        const out = { '類別': cleanString(row['類別'], 40) };
+        for (const k of ['查了', '缺', '已補', '已派工', '在等', '讀不到']) out[k] = row[k] === undefined ? 0 : cleanCount(row[k]);
+        return out;
+    });
+    const rows = cleanList(body.rows, 500, row => {
+        plainObject(row);
+        if (!GAP_STATES.includes(row['狀態'])) fail('OPS_SHAPE');
+        return { id: cleanString(String(row.id ?? ''), 60), '名稱': gapText(row['名稱'], 160), '類別': gapText(row['類別'], 40),
+            '應該是': gapText(row['應該是'], 200), '實際是': gapText(row['實際是'], 200), '差': gapText(row['差'], 200),
+            '狀態': row['狀態'], '負責人': gapText(row['負責人'], 40),
+            '卡號': row['卡號'] === null || row['卡號'] === undefined || row['卡號'] === '' ? null : cardId(Number(row['卡號'])),
+            '證據': gapText(row['證據'], 300), '時間': gapText(row['時間'], 40) };
+    });
+    if (!cats.length) fail('OPS_SHAPE');
+    return { v: cleanCount(body.v ?? 1), '時間': gapText(body['時間'], 40), '類別': cats, rows };
+}
+// Headline numbers: totals and passes come from the category counts, never from how many rows were listed.
+function gapSummary(scan) {
+    if (!scan) return null;
+    const sum = k => scan['類別'].reduce((n, c) => n + (c[k] || 0), 0);
+    const total = sum('查了'), unread = sum('讀不到'), waiting = sum('在等'), dispatched = sum('已派工'), missing = sum('缺');
+    const rows = scan.rows || [];
+    const notRun = rows.filter(r => r['狀態'] === '沒跑').length;
+    const doing = dispatched + waiting; // 正在做：已派工＋在等
+    const failed = Math.max(0, missing + unread - notRun);
+    const passed = Math.max(0, total - failed - notRun - doing); // 過＋沒過＋沒跑＋正在做＝總數
+    return { total, passed, failed, notRun, doing, unread, waiting, dispatched, missing, red: failed + notRun };
+}
+async function gapScan(pool) {
+    await prepare(pool);
+    const row = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [GAP_SCAN])).rows[0];
+    return row ? { ...row.payload, ingestedAt: isoMs(row.at), summary: gapSummary(row.payload) } : null;
+}
+
 function cleanMuseSchedules(body) {
     const muses = {};
     for (const [id, entry] of Object.entries(plainObject(plainObject(body).muses))) {
@@ -307,6 +354,9 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         return res.set('Cache-Control', 'no-store').json({ success: true,
             videoLine: line ? { ...line, accounting } : null, accounting });
     }));
+    api.get('/ops/' + GAP_SCAN, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, gap: await gapScan(getPool()) })));
+    api.post('/ops/ingest/' + GAP_SCAN, auth, jsonWith(express.json({ limit: GAP_SCAN_MAX })), guard(async (req, res) =>
+        res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, GAP_SCAN, cleanGapScan, req.body, { now })) })));
     api.get('/ops/' + IDLE_CARDS, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, idle: await idleCards(getPool()) })));
     api.post('/ops/ingest/' + IDLE_CARDS, auth, json, guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, IDLE_CARDS, cleanIdleCards, req.body, { now })) })));
@@ -334,4 +384,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, latestAccounting, mount };
+module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, cleanGapScan, gapScan, gapSummary, latestAccounting, mount };
