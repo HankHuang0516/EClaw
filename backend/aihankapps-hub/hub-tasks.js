@@ -222,7 +222,7 @@
 
   function mount(el, linkedId) {
     const controller = new AbortController();
-    let tasks = [], selected = 'open', opener, detailSeq = 0, schedQ = '', schedFilter = 'all';
+    let tasks = [], selected = 'open', opener, openerScroll = null, detailSeq = 0, schedQ = '', schedFilter = 'all';
     const schedOpen = new Set();
     let createPhoto=null, createCreatedId=null;
     const section = node('section','task-board'), summary = node('header','task-board-summary');
@@ -246,7 +246,13 @@
     const tabs=node('div','task-mobile-tabs'), board=node('div','task-board-grid');
     tabs.setAttribute('role','group'); tabs.setAttribute('aria-label','任務階段');
     const dialog=node('dialog','task-drawer');
-    dialog.addEventListener('close',()=>{++detailSeq; for(const v of dialog.querySelectorAll('video')) v.pause(); if(opener && opener.isConnected) opener.focus(); else toolbar.querySelector('button')?.focus();});
+    dialog.addEventListener('close',()=>{++detailSeq; for(const v of dialog.querySelectorAll('video')) v.pause();
+      // 看板 #1341: 返回回到原本那則訊息的位置（捲動與焦點），不跳回看板頂端。
+      if(openerScroll){ if(openerScroll.scroller) openerScroll.scroller.scrollTop=openerScroll.top;
+        if(typeof window.scrollTo==='function') window.scrollTo(openerScroll.x, openerScroll.y); }
+      if(opener && opener.isConnected){ opener.focus({preventScroll:true});
+        if(opener.scrollIntoView) opener.scrollIntoView({block:'nearest'}); }
+      else toolbar.querySelector('button')?.focus();});
     // #83 點背景關閉（Esc 與關閉按鈕本來就有）；點視窗內容不關。
     dialog.addEventListener('click',e=>{if(e.target===dialog) dialog.close();});
     // 失權清除：關閉任務卡視窗並清空內容，任務詳情不留在隱藏的 dialog 裡；
@@ -483,7 +489,13 @@
     }
 
     function shell(title, target) {
-      if(!dialog.open) opener=target;
+      if(!dialog.open){ opener=target;
+        let scroller=null;
+        for(let el=target && target.parentElement; el; el=el.parentElement){
+          if(el.scrollHeight>el.clientHeight && el.clientHeight>0){ scroller=el; break; } }
+        openerScroll={ scroller, top: scroller?scroller.scrollTop:0,
+          x: window.scrollX||0, y: window.scrollY||0 };
+      }
       const head=node('div','task-drawer-heading'), h=node('h2','',title), close=button('關閉',()=>dialog.close());
       h.id='task-drawer-title';
       dialog.setAttribute('aria-labelledby',h.id);
@@ -690,7 +702,51 @@
         if(t.status==='blocked' && t.blockedFrom && labels[t.blockedFrom]) actions.append(action('解除卡住',t.blockedFrom));
         if(!['accepted','cancelled'].includes(t.status)) actions.append(action('取消任務','cancelled',{confirm:true}));
         if(!readOnly&&actions.childElementCount) body.append(actions);
-      } catch(error) { if(seq===detailSeq && !controller.signal.aborted) body.replaceChildren(node('p','task-form-error',error.message)); }
+      } catch(error) {
+        if(seq!==detailSeq || controller.signal.aborted) return;
+        // 看板 #1341: 卡不存在時改查編號種類，顯示說明而不是只寫找不到任務。
+        if(error.message==='找不到這件任務。'){ await showRef(id, body, seq); return; }
+        body.replaceChildren(node('p','task-form-error',error.message));
+      }
+    }
+    const refStatus={queued:'排隊中',running:'處理中',done:'已處理完',refused:'已拒絕',failed:'失敗',
+      seen:'已讀',unseen:'未讀'};
+    async function showRef(id, body, seq) {
+      let data=null;
+      try {
+        const response=await fetch('/api/aihankapps/hub/ref/'+encodeURIComponent(id),
+          {credentials:'same-origin',cache:'no-store',signal:controller.signal});
+        data=await response.json().catch(()=>null);
+        if(!response.ok || data?.success!==true) data=null;
+      } catch(_) { data=null; }
+      if(seq!==detailSeq || controller.signal.aborted || !dialog.open) return;
+      const box=node('div','task-ref-note');
+      box.setAttribute('role','status');
+      const back=button('返回原訊息',()=>dialog.close(),'btn');
+      if(!data || !data.found || !data.ref){
+        box.append(node('p','', '找不到 '+id+'，可能打錯或已刪除。'), back);
+        body.replaceChildren(box); back.focus(); return;
+      }
+      const describe=r=>{
+        if(r.kind==='command') return id+' 是內部指令，不是任務卡。內容：'+(r.summary||r.verb||'內部指令')+
+          '；狀態：'+(refStatus[r.status]||r.status||'未確認')+
+          (r.to?'；送給：'+person(r.to,r.to):'')+
+          (r.createdAt?'；時間：'+time.format(r.createdAt):'')+'。';
+        if(r.kind==='message') return id+' 是'+(r.label||'訊息')+'，不是任務卡。狀態：'+
+          (refStatus[r.status]||r.status||'未確認')+
+          (r.createdAt?'；時間：'+time.format(r.createdAt):'')+'。';
+        return id+' 是看板卡「'+(r.title||'')+'」，狀態：'+(labels[r.status]||r.status||'未確認')+'。';
+      };
+      box.append(node('p','',describe(data.ref)));
+      for(const extra of Array.isArray(data.also)?data.also:[])
+        box.append(node('p','task-board-meta','同一個編號也是：'+describe(extra)));
+      const related=data.ref.relatedCard;
+      if(Number.isSafeInteger(related) && related>0 && data.ref.kind!=='task'){
+        box.append(button('相關：看板卡 '+related,()=>showDetail(related,opener,true),'btn'));
+      }
+      box.append(back);
+      body.replaceChildren(box);
+      back.focus();
     }
     reload().catch(error=>{if(!controller.signal.aborted) status.textContent=error.message;});
     // #83 對話框引用任務卡：重用同一任務卡視窗、唯讀呈現（不新增寫入操作，

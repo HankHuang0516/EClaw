@@ -66,6 +66,9 @@
 .task-field{display:grid;gap:4px}
 .task-field textarea{width:100%;resize:vertical;min-height:54px}
 .task-form-error{margin:0;color:var(--crit,#a92035)}
+.task-ref-note{display:grid;gap:12px;padding:8px 0}
+.task-ref-note p{margin:0;line-height:1.6;overflow-wrap:anywhere}
+.task-ref-note .btn{justify-self:start;min-height:44px;padding:8px 16px}
 .task-form-error:empty{display:none}
 .task-form button{justify-self:start}
 @media(max-width:600px){
