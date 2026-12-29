@@ -160,7 +160,7 @@ function allowedTransitions(task) {
         // used to list coding here, so checkers (muse-18, muse-25) kept retrying coding.
         verifying: [task.kind === 'code' ? 'coding' : 'claimed', 'awaiting_acceptance', 'blocked', 'cancelled'],
         awaiting_acceptance: ['accepted', 'coding', 'verifying', 'reopened', 'blocked', 'cancelled'],
-        blocked: [...new Set([task.blocked_from, task.claimed_by && 'awaiting_acceptance', 'cancelled'])].filter(Boolean),
+        blocked: [...new Set([task.blocked_from, task.claimed_by && 'verifying', task.claimed_by && 'awaiting_acceptance', 'cancelled'])].filter(Boolean),
         accepted: [], cancelled: [],
     };
     return byStatus[task.status] || [];
@@ -492,8 +492,12 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         }
     } else if (from === 'reviewing' && to === 'coding' && (worker || maySupervise) && note && coder) {
         message = toCoder('審查退回，原因請看任務紀錄');
-    } else if (['claimed', 'coding', 'reviewing'].includes(from) && to === 'verifying' && mergeSha &&
-        (worker || maySupervise || actor === 'console')) {
+    } else if (to === 'verifying' && mergeSha && (['claimed', 'coding', 'reviewing'].includes(from)
+        ? worker || maySupervise || actor === 'console'
+        // 12/29 escalate-6878: the Mac merged the fix for #1331 while the card was blocked on the Mac, and handing it to the
+        // verifier was a 409: the seat had to put it back to claimed first and leave notes about the detour. The same people
+        // who may submit a blocked card may hand it over, and whoever is on the card once it only waited for the Mac.
+        : from === 'blocked' && task.claimed_by && (maySupervise || actor === 'console' || (worker && task.waiting_on === 'mac')))) {
         // 12/17 (Hank：「PR綠燈直接merge再給另一個Agent直接e2e測試驗證」): reviewing means "PR sent, waiting for the merge".
         // Once merged, the card goes straight to verifying in one step from wherever it lagged (claimed, coding or
         // reviewing — the step-by-step walk kept hitting 409), and the verifier tests it end to end.
@@ -583,6 +587,7 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // #103: name the missing field when the move itself is a known one, instead of a bare 409.
         const required = {
             'reviewing>coding': 'note', 'reviewing>verifying': 'mergeSha',
+            'blocked>verifying': task.claimed_by ? 'mergeSha' : null,
             // #173: mergeSha is a code-card requirement; non-code verifying needs none.
             'claimed>verifying': task.kind === 'code' ? 'mergeSha' : null,
             'coding>verifying': task.kind === 'code' ? 'mergeSha' : null,
@@ -614,6 +619,10 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
                 ? { hint: 'claimed 轉審查中限 coder、接手者或值班席位現任並帶 prUrl；驗的人與非參與者不能代轉，請通知接手者掛 PR' }
                 : from === 'blocked' && to === 'blocked'
                     ? { hint: '這張卡已經是卡住。只改在等誰：PATCH /tasks/' + task.id + ' 帶 { waitingOn: "mac"／"hank"／null, reason }；補說明用留言' }
+                : from === 'blocked' && to === 'verifying'
+                    ? { hint: task.claimed_by
+                        ? '卡住直接轉驗證中要帶 mergeSha，限值班席位現任、總指揮和 console；在等 Mac 的卡，接手、寫、驗的人也可以'
+                        : '這張卡還沒有人接，不能直接轉驗證中：先指派接手的人，再帶 mergeSha 轉' }
                 : from === 'blocked' && to === 'awaiting_acceptance'
                     ? { hint: task.claimed_by && worker && task.waiting_on === 'mac'   // 12/27 #1162: the checker could have done it
                         ? '卡住直接轉等驗收只限值班席位現任、總指揮和 console。這張在等 Mac：Mac 做完了，你可以自己先轉回 ' + task.blocked_from + '，再由驗的人轉等驗收，不用等值班'
