@@ -3017,8 +3017,21 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         expect(root.byClass('commander-chat-input')[0].value).toMatch(/^引用看板卡 1356：/);
         const css = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.css'), 'utf8');
         expect(css).toMatch(/\.commander-after \.commander-chat-send \{[^}]*place-items:center/);
-        expect(css).toMatch(/\.commander-chat-dot \{ color:#2e9e62/);
+        expect(css).toMatch(/--cc-dot:#2e9e62;[\s\S]*\.commander-chat-dot \{ color:var\(--cc-dot\)/);
         expect(css).toMatch(/\.commander-chat-sheet-wrap \{ position:absolute; inset:0;[^}]*rgba\(20,43,49,\.45\)/);
         expect(css).toMatch(/\.commander-admin \{ position:absolute; inset:0/);
     });
+});
+
+// 12/30 muse-9 看板卡 1354：深色模式時聊天室還是淺色、每小時回報標題看不見 → 聊天室顏色一律走變數，深色有自己的一套
+test('聊天室顏色跟著深色模式：不寫死顏色，深淺兩套變數一樣多', () => {
+  const css = require('fs').readFileSync(require('path').join(__dirname, '../../aihankapps-hub/hub-commander.css'), 'utf8');
+  const block = css.slice(css.indexOf('/* 聊天室顏色'));
+  const defs = [...block.matchAll(/^(.*)\{ ((?:--cc-[\w-]+:#[0-9a-f]+; ?)+)\}/gm)].map(m => [...m[2].matchAll(/--cc-[\w-]+/g)].map(x => x[0]).join());
+  expect(defs.length).toBe(3);
+  expect(new Set(defs).size).toBe(1);
+  const used = [...block.matchAll(/var\((--cc-[\w-]+)\)/g)].map(m => m[1]);
+  used.forEach(name => expect(defs[0].split(',')).toContain(name));
+  const rest = block.replace(/--cc-[\w-]+:#[0-9a-f]+;/g, '').replace(/color:#fff;/g, '').replace(/box-shadow:[^;}]*/g, '');
+  expect(rest.match(/#[0-9a-f]{3,8}\b/g)).toBeNull();
 });
