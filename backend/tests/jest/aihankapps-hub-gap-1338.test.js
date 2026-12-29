@@ -85,6 +85,9 @@ describe('#1338 Dot 矛盾漏報', () => {
 });
 
 describe('#1338 page', () => {
+    // 看板卡 1359：每日回歸報告改走監控｜每日回歸／缺口掃描子頁（hub-app.js 的 viewGap 畫進 #view），
+    // hub-gap.js 不再自動掛在總覽上方；以下三例改直接對 host 叫 HubGap.load（就是子頁的畫法），
+    // 內容斷言不變，藏/露的捲動錨定機制隨舊掛載退役（返回捲動見 scroll-restore 測試）。
     test('headline counts, red rows first with owner, passes collapsed', async () => {
         const tab = openTab({ ids: ['view'], now: () => NOW,
             fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, gap: { ...BAD, summary: ops.gapSummary(BAD, NOW) } }) }),
@@ -93,6 +96,9 @@ describe('#1338 page', () => {
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         const root = tab.get('view'), box = tab.document.querySelector('.gap-report');
         expect(box.parentElement).not.toBe(root); // 報告在 #view 外，總覽重畫清不掉、位置先佔好
+        expect(box.hidden).toBe(true); // 看板卡 1359：總覽上不顯示，改走監控子頁
+        await tab.window.HubGap.load(box);
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         expect(box.querySelector('.gap-headline').textContent).toBe('今天 10 項、過 6 項、沒過 1 項、沒跑 1 項、正在做 2 項');
         const red = box.querySelector('.gap-red').querySelectorAll('.gap-row');
         expect(red.map(r => r.querySelector('.gap-tag').textContent)).toEqual(['沒跑', '沒過', '正在做']); // 總覽只露前 3 件，正在做排沒過後
@@ -112,18 +118,14 @@ describe('#1338 page', () => {
         expect(read('hub-gap.css')).toMatch(/\.gap-all>summary,\.gap-green>summary\{min-height:56px/);
         expect(read('hub-gap.css')).not.toMatch(/\.gap-all summary,/); // 蓋掉 flex 會讓字貼頂
         expect(read('hub-gap.css')).toMatch(/\.gap-evidence\{[^}]*min-height:44px/); // 連結可點範圍加大
-        // 返回捲動差 0：藏/露報告觸發 scroll anchoring 把捲動推一個報告高度
-        // （正式站實測 390 寬 300→874），切換前後要拉回原值，總覽記住的才是 300
-        let hiddenVal = box.hidden;
-        Object.defineProperty(box, 'hidden', { configurable: true,
-            get: () => hiddenVal,
-            set: v => { if (v !== hiddenVal) { hiddenVal = v; tab.window.scrollY += 574; } } });
+        // 看板卡 1359：報告改走監控子頁，總覽上一直藏著；藏/露的捲動錨定問題隨舊掛載退役，
+        // 返回捲動由 hub-app.js 的 settleViewScroll 負責（見 scroll-restore 測試）。
         tab.window.scrollY = 300;
         tab.window.location.hash = '#alerts'; expect(box.hidden).toBe(true);
-        expect(tab.window.scrollY).toBe(300); // 藏起來當下就拉回，離開時記住 300 不是 874
+        expect(tab.window.scrollY).toBe(300);
         root.replaceChildren(); // 總覽重畫
         tab.window.location.hash = '#overview';
-        expect(box.hidden).toBe(false); expect(tab.window.scrollY).toBe(300);
+        expect(box.hidden).toBe(true); expect(tab.window.scrollY).toBe(300);
         expect(tab.document.querySelector('.gap-report')).toBe(box);
     });
 });
@@ -164,6 +166,8 @@ describe('#1338 Dot 複核三例＋去重', () => {
             globals: { MutationObserver: class { observe() {} } } }).load(read('hub-gap.js'));
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         const box = tab.document.querySelector('.gap-report');
+        await tab.window.HubGap.load(box);
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         expect(box.textContent).toContain('12/28 17:00 的資料');
         expect(box.textContent).toContain('已過期');
         expect(box.textContent).toContain('清單沒有列出明細');
@@ -194,6 +198,8 @@ describe('看板卡 1347 數字核對一行', () => {
             globals: { MutationObserver: class { observe() {} } } }).load(read('hub-gap.js'));
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         const box = tab.document.querySelector('.gap-report');
+        await tab.window.HubGap.load(box);
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         const inv = box.querySelector('.gap-invariant');
         expect(inv).not.toBeNull();
         expect(inv.querySelector('summary').textContent).toContain('數字核對：查了 4 項、差 1 項、沒核對 1 項');
@@ -215,6 +221,9 @@ describe('看板卡 1347 數字核對一行', () => {
         const tab = openTab({ ids: ['view'], now: () => NOW,
             fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, gap: { ...BAD, summary: ops.gapSummary(BAD, NOW) } }) }),
             globals: { MutationObserver: class { observe() {} } } }).load(read('hub-gap.js'));
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        const box = tab.document.querySelector('.gap-report');
+        await tab.window.HubGap.load(box);
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
         expect(tab.document.querySelector('.gap-invariant')).toBeNull();
     });

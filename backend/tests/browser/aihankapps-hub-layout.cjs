@@ -2,6 +2,8 @@
 // 看板 #1331（Hank #631）：管理中樞的版面守門，用真的瀏覽器量。
 // 每個分頁 × 單頁／雙頁 × 多種寬度：頂部列只有一條、標籤全部看得到也點得到、兩格都能捲到底、沒有橫向溢出。
 // 只用本機的空白資料，不連正式站。
+// 看板 #1359：導覽改五分區（總覽／工作／監控／應用／更多），手機底部固定五入口，
+// 桌面左欄五入口。標籤數 9→5，手機量底部導覽（.bottom-nav），不再量隱藏的 #nav。
 //   node tests/browser/aihankapps-hub-layout.cjs [中樞畫面資料夾]     （不給就量目前這一份）
 const fs = require('fs');
 const path = require('path');
@@ -12,8 +14,9 @@ const { createData } = require('../../aihankapps-hub');
 const ROOT = path.join(__dirname, '..', '..');
 const HUB_DIR = path.resolve(process.argv[2] || path.join(ROOT, 'aihankapps-hub'));
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const VIEWS = ['overview', 'live', 'agents', 'tasks', 'kpi', 'apps', 'app-wishlist', 'alerts', 'sources', 'coop-admin'];
-const TABS = 9;
+// 五分區＋舊子頁＋新增子頁（#1359）：分區頁與子頁都要量，導覽在每一頁都是同一組五入口。
+const VIEWS = ['overview', 'work', 'monitor', 'apps-zone', 'more', 'live', 'agents', 'tasks', 'kpi', 'apps', 'app-wishlist', 'alerts', 'sources', 'coop-admin', 'kids', 'videos', 'accounts', 'gap', 'inbox', 'mac'];
+const TABS = 5;
 // 1733 是 1907 寬的視窗放大到 110%（Hank 回報時的大小）
 const SIZES = [
     { w: 1280, h: 800 }, { w: 1440, h: 900 }, { w: 1920, h: 1080 },
@@ -46,7 +49,10 @@ function serve(data) {
 }
 
 /* global document, window, innerWidth, innerHeight, getComputedStyle, scrollTo */
+// 看板 #1359：手機／桌面用 frame 自己的寬度判斷，不用外層傳進來的 phone。
+// 雙頁右格是 iframe、寬約 600px，走手機版底部導覽；外層是桌面寬、不能用外層的 phone 來量右格。
 function measure() {
+    const phone = window.innerWidth <= 900;
     const shown = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
     const hits = e => {   // 四個邊都在畫面裡，而且上面沒有別的東西蓋住
         const r = e.getBoundingClientRect();
@@ -55,16 +61,19 @@ function measure() {
         return [[r.left + 4, cy], [r.right - 4, cy], [cx, r.top + 3], [cx, r.bottom - 3]].every(([x, y]) => { const t = document.elementFromPoint(x, y); return t && e.contains(t); });
     };
     scrollTo(0, 0);
-    const tabs = [...document.querySelectorAll('#nav a.nav-i')];
+    // 看板 #1359：手機量底部固定導覽（.bottom-nav），桌面量左欄（#nav）。兩邊都是同一組五入口。
+    const sel = phone ? '.bottom-nav a.bn-i' : '#nav a.nav-i';
+    const tabs = [...document.querySelectorAll(sel)];
     const hidden = tabs.filter(e => !hits(e)).map(e => e.innerText.replace(/\s+/g, ''));
-    // 手機用手指滑：每一顆滑過去都要點得到
+    // 手機用手指滑：每一顆滑過去都要點得到（底部導覽五顆都看得到，不用滑）
     const swipe = tabs.filter(e => { e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); return !hits(e); }).map(e => e.innerText.replace(/\s+/g, ''));
-    document.querySelector('#nav').scrollLeft = 0;
+    const nav = document.querySelector('#nav');
+    if (nav) nav.scrollLeft = 0;
     scrollTo(0, 1e7);
     const foot = document.querySelector('.foot').getBoundingClientRect(), bar = document.querySelector('#hub293-nav');
     const end = foot.height > 0 && foot.bottom <= innerHeight - (bar && shown(bar) ? bar.offsetHeight : 0) + 1;
     scrollTo(0, 0);
-    return { headers: [...document.querySelectorAll('header.top')].filter(shown).length, tabs: tabs.length, hidden, swipe, end, over: document.documentElement.scrollWidth - window.innerWidth };
+    return { phone, headers: [...document.querySelectorAll('header.top')].filter(shown).length, tabs: tabs.length, hidden, swipe, end, over: document.documentElement.scrollWidth - window.innerWidth };
 }
 function paneBox() {
     return [0, 1e7].map(y => { scrollTo(0, y); const r = document.querySelector('#hub-split-pane').getBoundingClientRect(); const gap = Math.round(innerHeight - r.bottom); scrollTo(0, 0); return gap; });
@@ -85,7 +94,7 @@ async function main() {
         for (const v of VIEWS) {
             await page.goto('about:blank');
             await page.goto(`${base}#${v}`, { waitUntil: 'load' });
-            await page.waitForSelector('#nav a.nav-i', { state: 'attached' });
+            await page.waitForSelector(s.phone ? '.bottom-nav a.bn-i' : '#nav a.nav-i', { state: 'attached' });
             const panes = [['左', page]];
             if (s.split) {
                 const frame = await (await page.waitForSelector('#hub-split-pane')).contentFrame();
@@ -95,7 +104,7 @@ async function main() {
             await page.waitForTimeout(250);
             let headers = 0;
             for (const [side, f] of panes) {
-                const m = await f.evaluate(measure), at = `${name}${s.split ? side : ''} #${v}`, hidden = s.phone ? m.swipe : m.hidden;
+                const m = await f.evaluate(measure), at = `${name}${s.split ? side : ''} #${v}`, hidden = (s.phone || (side === '右' && m.phone)) ? m.swipe : m.hidden;
                 headers += m.headers;
                 least = Math.min(least, m.tabs - hidden.length);
                 if (m.tabs !== TABS || hidden.length) bad.push(`${at} 標籤 ${m.tabs - hidden.length}/${TABS}，看不到：${hidden.join('、')}`);

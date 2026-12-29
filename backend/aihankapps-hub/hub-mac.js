@@ -58,7 +58,7 @@
   }
   function paintPage(host) {
     host.replaceChildren();
-    const back = h('a', 'mac-go', '‹ 回總覽'); back.href = '#overview';
+    const back = h('a', 'mac-go', '‹ 工作／Mac 排隊'); back.href = '#work';
     host.append(back, h('h2', 'mac-title', 'Mac 工作排隊'));
     if (!data) { host.append(h('p', 'mac-note', failed ? '讀不到，會自動再讀' : '還沒有資料')); return; }
     const isStale = stale(data);
@@ -134,11 +134,10 @@
         if (from === '#mac' && window.scrollY) macScroll = window.scrollY;
         page.hidden = true; view.hidden = false;
         if (filters) filters.hidden = filters.innerHTML === ''; // 主程式把內容清空的頁（看板、動態…）不打開，不然多一條 52 高的空白
-        if (hash === '#overview' || hash === '' || hash === '#') {
-          card.hidden = false; load(paint);
-          // 瀏覽器返回與「回總覽」都回進 #mac 前的位置，差 0
-          if (from === '#mac') { goScroll(overviewScroll); settleScroll(overviewScroll); }
-        } else card.hidden = true;
+        // 看板卡 1359：新總覽是「現在需要處理什麼」，Mac 正在做什麼改走工作｜排程與執行 → #mac，卡片不再出現在總覽
+        card.hidden = true;
+        // 瀏覽器返回與「回總覽」都回進 #mac 前的位置，差 0
+        if ((hash === '#overview' || hash === '' || hash === '#') && from === '#mac') { goScroll(overviewScroll); settleScroll(overviewScroll); }
       }
     };
     // 主程式以為 #mac 是總覽、重畫時會把篩選列打開；這頁就再藏回去
