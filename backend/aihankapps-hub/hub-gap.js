@@ -12,14 +12,14 @@
     if (!scan) return null;
     if (scan.summary && scan.summary.doing !== undefined) return scan.summary;
     const sum = k => (scan['類別'] || []).reduce((n, c) => n + (c[k] || 0), 0);
-    const total = sum('查了'), doing = sum('已派工') + sum('在等');
-    const rows = scan.rows || [];
-    const notRun = rows.filter(r => r['狀態'] === '沒跑').length;
-    const failedN = Math.max(0, sum('缺') + sum('讀不到') - notRun);
+    const total = sum('查了'), doing = (scan.rows || []).length ? (scan.rows || []).filter(r => r['狀態'] === '正在做').length : sum('已派工') + sum('在等');
+    const rows = scan.rows || [], count = st => rows.filter(r => r['狀態'] === st).length;
+    const notRun = count('沒跑');
+    const failedN = rows.length ? count('沒過') + count('讀不到') : Math.max(0, sum('缺') + sum('讀不到') - notRun);
     const passed = Math.max(0, total - failedN - notRun - doing);
     return { total, passed, failed: failedN, notRun, doing, red: failedN + notRun };
   }
-  const order = { '沒跑': 0, '讀不到': 1, '沒過': 2, '過': 3 };
+  const order = { '沒跑': 0, '讀不到': 1, '沒過': 2, '正在做': 3, '過': 4 }; // 正在做（黃）排沒過後
   function split(scan) {
     const rows = (scan && scan.rows) || [];
     const red = rows.filter(r => r['狀態'] !== '過').sort((a, b) => order[a['狀態']] - order[b['狀態']]);
@@ -30,7 +30,9 @@
     const meta = [];
     if (r['差']) meta.push('差在哪：' + r['差']);
     else if (r['應該是'] || r['實際是']) meta.push('應該是 ' + (r['應該是'] || '—') + '，實際是 ' + (r['實際是'] || '—'));
-    meta.push('誰在修：' + (r['負責人'] || '缺負責人') + (r['卡號'] ? '（#' + r['卡號'] + '）' : ''));
+    const owner = String(r['負責人'] || '').trim(), cardOnly = !owner || /^#?\d+$/.test(owner);
+    meta.push(cardOnly ? (r['卡號'] || owner ? '看板卡 ' + String(r['卡號'] || owner).replace(/^#/, '') : '缺負責人')
+      : '誰在修：' + owner + (r['卡號'] ? '（#' + r['卡號'] + '）' : ''));
     if (r['時間']) meta.push('最近跑：' + r['時間']);
     if (r['證據']) meta.push('證據：' + r['證據']);
     return h('div', 'gap-row is-' + r['狀態'],

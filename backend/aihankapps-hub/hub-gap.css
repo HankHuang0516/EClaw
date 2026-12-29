@@ -7,6 +7,8 @@
 .gap-red{display:grid;gap:10px;margin-top:12px}
 .gap-row{border-left:6px solid #c0392b;background:var(--soft,#f8f9fb);border-radius:10px;padding:10px 12px;min-height:44px}
 .gap-row.is-過{border-left-color:#1e8449}
+.gap-row.is-正在做{border-left-color:#d4a017}
+.is-正在做 .gap-tag{background:#fdf6e0;color:#8a6d00}
 .gap-tag{display:inline-block;padding:1px 9px;border-radius:99px;background:#fdecea;color:#c0392b;font-weight:700;font-size:12px;margin-right:8px}
 .is-過 .gap-tag{background:#e8f6ee;color:#1e8449}
 .gap-row small{color:var(--muted,#5b6572);margin-left:8px}

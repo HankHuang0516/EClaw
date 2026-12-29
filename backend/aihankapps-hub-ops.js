@@ -133,10 +133,10 @@ function cleanIdleCards(body) {
 
 // #1338: daily regression report. The work console pushes its gap-scan snapshot (gaps.json shape):
 //   { v, 時間, 類別: [{ 類別, 查了, 缺, 已補, 已派工, 在等, 讀不到 }], rows: [{ id, 名稱, 類別, 應該是, 實際是, 差,
-//     狀態: 過|沒過|沒跑|讀不到, 負責人, 卡號, 證據, 時間 }] }
+//     狀態: 過|沒過|沒跑|讀不到|正在做, 負責人, 卡號, 證據, 時間 }] }
 // 沒跑 / 讀不到 / 已派工還沒成品都不算過。rows 裡「過」的只列平台×動作，總數與過幾項一律看「類別」數字，
 // 不拿 rows 筆數當總數。副手 id 是 deputy-muse-N，照樣收。
-const GAP_SCAN = 'gap-scan', GAP_SCAN_MAX = '256kb', GAP_STATES = ['過', '沒過', '沒跑', '讀不到'];
+const GAP_SCAN = 'gap-scan', GAP_SCAN_MAX = '256kb', GAP_STATES = ['過', '沒過', '沒跑', '讀不到', '正在做'];
 const gapText = (value, max) => (value === null || value === undefined ? '' : cleanString(String(value), max));
 function cleanGapScan(body) {
     plainObject(body);
@@ -163,10 +163,12 @@ function gapSummary(scan) {
     if (!scan) return null;
     const sum = k => scan['類別'].reduce((n, c) => n + (c[k] || 0), 0);
     const total = sum('查了'), unread = sum('讀不到'), waiting = sum('在等'), dispatched = sum('已派工'), missing = sum('缺');
-    const rows = scan.rows || [];
-    const notRun = rows.filter(r => r['狀態'] === '沒跑').length;
-    const doing = dispatched + waiting; // 正在做：已派工＋在等
-    const failed = Math.max(0, missing + unread - notRun);
+    const rows = scan.rows || [], count = st => rows.filter(r => r['狀態'] === st).length;
+    // 標題數字要等於清單各狀態件數（#1338 Mac 16:27）：沒過/沒跑/正在做直接數 rows，
+    // rows 沒列時才退回類別數字（缺＋讀不到、已派工＋在等）。過的 rows 只列平台×動作，不在此列。
+    const notRun = count('沒跑');
+    const doing = rows.length ? count('正在做') : dispatched + waiting;
+    const failed = rows.length ? count('沒過') + count('讀不到') : Math.max(0, missing + unread - notRun);
     const passed = Math.max(0, total - failed - notRun - doing); // 過＋沒過＋沒跑＋正在做＝總數
     return { total, passed, failed, notRun, doing, unread, waiting, dispatched, missing, red: failed + notRun };
 }

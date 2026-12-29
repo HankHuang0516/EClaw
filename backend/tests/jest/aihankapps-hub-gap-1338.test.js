@@ -15,6 +15,8 @@ const BAD = { v: 1, '時間': '2026-12-29T15:25:00+08:00',
     rows: [
         { id: 'fake-a', '名稱': '假失敗項', '類別': '例行產出', '應該是': '10', '實際是': '8', '差': '少 2', '狀態': '沒過', '負責人': 'muse-1', '卡號': 1338, '證據': '假證據', '時間': '15:20' },
         { id: 'deputy-muse-9', '名稱': '副手今天 0 件', '類別': '例行產出', '應該是': '1', '實際是': '0', '差': '沒跑', '狀態': '沒跑', '負責人': 'muse-2', '卡號': 1338, '證據': '', '時間': '' },
+        { id: 'fake-doing-1', '名稱': '假已派工未成品', '類別': '例行產出', '應該是': '', '實際是': '', '差': '已派工還沒成品', '狀態': '正在做', '負責人': '', '卡號': 1321, '證據': '', '時間': '15:20' },
+        { id: 'fake-doing-2', '名稱': '假在等', '類別': '例行產出', '應該是': '', '實際是': '', '差': '在等', '狀態': '正在做', '負責人': '#1321', '卡號': 1321, '證據': '', '時間': '15:20' },
         { id: 'fake-ok', '名稱': '假平台動作', '類別': '平台×動作', '應該是': '', '實際是': '', '差': '', '狀態': '過', '負責人': 'muse-3', '卡號': null, '證據': '', '時間': '15:20' }] };
 const GOOD = { ...BAD, '類別': BAD['類別'].map(c => ({ ...c, '缺': 0, '已派工': 0, '在等': 0 })),
     rows: BAD.rows.map(r => ({ ...r, '狀態': '過', '差': '' })) };
@@ -42,6 +44,10 @@ describe('#1338 server', () => {
         expect(gap.summary).toMatchObject({ total: 10, passed: 6, failed: 1, notRun: 1, doing: 2, red: 2 });
         expect(gap.summary.passed + gap.summary.failed + gap.summary.notRun + gap.summary.doing).toBe(gap.summary.total);
         expect(gap.rows[0]).toMatchObject({ '狀態': '沒過', '負責人': 'muse-1', '卡號': 1338 });
+        // 標題數字＝清單各狀態件數（過的 rows 只列平台×動作，不比）
+        const count = st => gap.rows.filter(r => r['狀態'] === st).length;
+        expect(gap.summary.failed).toBe(count('沒過') + count('讀不到'));
+        expect(gap.summary.notRun).toBe(count('沒跑')); expect(gap.summary.doing).toBe(count('正在做'));
         await put(GOOD).expect(201);
         const fixed = (await get().expect(200)).body.gap;
         expect(fixed.summary).toMatchObject({ total: 10, passed: 10, failed: 0, notRun: 0, doing: 0, red: 0 });
@@ -58,9 +64,10 @@ describe('#1338 page', () => {
         const root = tab.get('view'), box = root.querySelector('.gap-report');
         expect(box.querySelector('.gap-headline').textContent).toBe('今天 10 項、過 6 項、沒過 1 項、沒跑 1 項、正在做 2 項');
         const red = box.querySelector('.gap-red').querySelectorAll('.gap-row');
-        expect(red.map(r => r.querySelector('.gap-tag').textContent)).toEqual(['沒跑', '沒過']);
+        expect(red.map(r => r.querySelector('.gap-tag').textContent)).toEqual(['沒跑', '沒過', '正在做']); // 總覽只露前 3 件，正在做排沒過後
         expect(red[1].textContent).toContain('差在哪：少 2'); expect(red[1].textContent).toContain('誰在修：muse-1（#1338）');
-        expect(box.querySelector('.gap-all summary').textContent).toContain('看全部 3 件');
+        expect(box.querySelector('.gap-all summary').textContent).toContain('看全部 5 件');
+        expect(box.textContent).toContain('看板卡 1321'); expect(box.textContent).not.toContain('誰在修：#1321');
         expect(box.querySelector('.gap-all summary').textContent).toContain('▸');
         expect(box.textContent).not.toContain('收合');
         expect(box.querySelector('.gap-green summary').textContent).toContain('過的 1 項');
