@@ -31,7 +31,7 @@ describe('#1205 看板留言讀成數字', () => {
         const group = (...events) => social.read(events, NOW).group;
         // 看板卡 1347：人數列附 I3 數字核對列（分項和＝總數、全對彙總＋時間）
         expect(group(note(950, '12:00', line))).toEqual({ total: 30, points: 20, fill: 5, admin: 2, own: 1, unknown: 2, seenTotal: 30, seenAt: at('12:00'), at: at('12:00'),
-            invariantCheck: { at: '2026-12-27T04:00:00.000Z', checked: 1, ok: true, rows: [
+            invariantCheck: { at: '2026-12-27T04:00:00.000Z', checked: 1, unchecked: 0, ok: true, rows: [
                 { id: 'I3', name: '社團人數＝有點數＋等補＋管理＋自己＋不明', written: 30, computed: 30, diff: 0, owner: 'muse-7', ok: true,
                     detail: 'recorded=30 breakdown sum=30 external=30 explained=2' },
                 { id: 'summary', name: '數字核對', written: 1, computed: 1, diff: 0, owner: 'muse-17', ok: true,
