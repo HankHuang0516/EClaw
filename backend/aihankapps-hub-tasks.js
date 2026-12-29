@@ -1350,11 +1350,13 @@ async function addNote(pool, id, actor, body, now, holder = null, desk = null) {
         // #144: console (Mac sim runner) may note the sim.run result only on the card named in
         // a queued/running sim.run command (/commands results are holder-only, the verifier
         // reads the card); no blanket console note right. Same scope as attachments.
+        // ci.results has the same need: the failed test names must reach the writer on that card, and the
+        // command's own result is only read by the seat, so writers waited two hours for lines already read.
         let simExecutor = false;
         if (actor === 'console') {
             try {
                 simExecutor = !!(await client.query(`SELECT id FROM aihankapps_hub_commands
-                    WHERE verb = 'sim.run' AND state IN ('queued', 'running') AND args->>'card' = $1 LIMIT 1`,
+                    WHERE verb IN ('sim.run', 'ci.results') AND state IN ('queued', 'running') AND args->>'card' = $1 LIMIT 1`,
                 [String(id)])).rows[0];
             } catch { simExecutor = false; }
         }
