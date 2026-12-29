@@ -75,10 +75,10 @@
   function mount() {
     const view = document.getElementById('view'); if (!view) return;
     const card = h('section', 'mac-card'), page = h('section', 'mac-page');
-    page.hidden = true; view.parentNode.insertBefore(page, view);
+    page.hidden = true; const host = view.parentNode || view.parentElement; if (host && host.insertBefore) host.insertBefore(page, view); else if (host) host.prepend(page); else view.append(page);
     const paint = () => {
       const json = JSON.stringify(data) + '|' + failed + '|' + stale(data);
-      if (json === lastJson && card.childNodes.length) return;
+      if (json === lastJson && (card.childNodes || card.children).length) return;
       lastJson = json; paintCard(card); paintPage(page);
     };
     const place = () => {
