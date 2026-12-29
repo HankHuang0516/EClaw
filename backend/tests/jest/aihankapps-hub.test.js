@@ -651,6 +651,20 @@ describe('admin hub: the page reads the answer correctly', () => {
         D.computeAlerts(NOW);
         expect(D.needsHank(D.ALERTS.find(a=>a.ref==='human-pick-1'))).toBe(false);
     });
+    test('按過「確認」不是結案：9 件全按過，「Mac 在處理」還是 9 件（12/29 正式站變成 0）', async () => {
+        const {D}=await loadPage(), refs=Array.from({length:9},(_,i)=>i<3?'human-commander-escalate-'+(9000+i):'human-x-'+i);
+        D.inbox={feedback:[],notes:refs.map(ref=>({ref,standalone:true,state:'human',title:'第幾件 '+ref,note:'n',ask:'請選：A 補／B 不補',createdAt:1,updatedAt:1})),acks:[]};
+        D.computeAlerts(NOW);
+        const mine=L=>L.filter(a=>refs.includes(a.ref)); let z=D.alertZones(D.ALERTS);
+        expect([mine(z.yours).length,mine(z.rest).length]).toEqual([6,3]);
+        D.inbox.acks=D.ALERTS.map(a=>({ref:a.ref,at:NOW,plan:a.ref==='human-x-5'?'Ａ':null,planAt:NOW,choice:a.ref==='human-x-5'?'Hank 選 A＝補':null}));
+        D.computeAlerts(NOW); z=D.alertZones(D.ALERTS);
+        expect([z.yours.length,mine(z.rest).length]).toEqual([0,9]);
+        expect(z.yours.length+z.rest.length).toBe(D.ALERTS.length);
+        expect(D.doing(D.ALERTS.find(a=>a.ref==='human-x-5'))).toBe(true);
+        const app=fs.readFileSync(path.join(__dirname,'..','..','aihankapps-hub','hub-app.js'),'utf8');
+        expect(app).toContain('D.alertZones(all)');   // 分區看全部開著的，不看頁籤篩過的
+    });
     test('他回過、已經處理完的：寫得出幾點處理完，24 小時後不再列', async () => {
         const {D}=await loadPage(), ref='human-commander-escalate-6730';
         D.inbox={feedback:[],notes:[{ref,state:'done',title:'正在處理中｜補位 2 位',note:'兩個都看過，可以送',ask:null,updatedAt:D.T0-60e3}],
