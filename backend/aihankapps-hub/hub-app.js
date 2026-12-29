@@ -824,14 +824,25 @@
         ' 支，尚有 ' + V.fmtInt(v.unaccountedCount) + ' 支未送入逐日統計；最新一日總觀看未含這 ' +
         V.fmtInt(v.unaccountedCount) + ' 支，不補 0。</p>' : '';
     const stale = v.stale ? '<p class="vv-stale">資料是舊的：最新統計到 ' + esc(v.latestDate) + '，之後還沒有新的逐日統計送入。</p>' : '';
+    // #1325 (Hank #622): 第一屏四個數字同一口徑 (舊兒童片 + 每日交片全算)，
+    // 恆等式寫在畫面上；舊版已上線/待補傳只算舊片，與產出趨勢對不起來。
+    const acc = v.accounting || null;
+    const accHtml = acc ? '<p class="vv-missing">產出 ' + V.fmtInt(acc.producedTotal) +
+      ' 支＝已上線 ' + V.fmtInt(acc.uploadedTotal) + '＋待上 ' + V.fmtInt(acc.waitingTotal) +
+      '＋淘汰 ' + V.fmtInt(acc.droppedTotal) +
+      (acc.diff ? '，差 ' + V.fmtInt(Math.abs(acc.diff)) + ' 支，處理中' : '，對得上') +
+      (acc.legacyPending > 0 ? '。待上裡有 ' + V.fmtInt(acc.legacyPending) + ' 支是舊片' : '') + '。</p>' : '';
     return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
       '<div class="vv-stats">' +
-      '<div class="vv-stat"><span>已上線</span><b>' + num(v.uploadedCount) + ' 支</b></div>' +
-      (v.pendingCount != null ? '<div class="vv-stat"><span>待補傳</span><b>' + V.fmtInt(v.pendingCount) + ' 支</b></div>' : '') +
+      (acc ? '<div class="vv-stat"><span>產出總數</span><b>' + V.fmtInt(acc.producedTotal) + ' 支</b></div>' : '') +
+      '<div class="vv-stat"><span>已上線</span><b>' + num(acc ? acc.uploadedTotal : v.uploadedCount) + ' 支</b></div>' +
+      (acc ? '<div class="vv-stat"><span>待上</span><b>' + V.fmtInt(acc.waitingTotal) + ' 支</b></div>' +
+        '<div class="vv-stat"><span>淘汰</span><b>' + V.fmtInt(acc.droppedTotal) + ' 支</b></div>'
+        : (v.pendingCount != null ? '<div class="vv-stat"><span>待補傳</span><b>' + V.fmtInt(v.pendingCount) + ' 支</b></div>' : '')) +
       '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + (v.unaccountedCount > 0 ? '（未含待統計 ' + V.fmtInt(v.unaccountedCount) + ' 支）' : '') + '</em></div>' +
       '<button type="button" class="vv-stat vv-week-btn" data-act="vv-week" aria-expanded="' + !!S.vvWeekOpen + '"><span>近 7 天新增' + (S.vvWeekOpen ? ' ▾ 收合明細' : ' ▸ 點開明細') + '</span><b>' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</b></button>' +
       (v.subscribers != null ? '<div class="vv-stat"><span>頻道訂閱</span><b>' + V.fmtInt(v.subscribers) + '</b></div>' : '') +
-      '</div>' + vvTrendChartHtml(v) + stale + vvWeekPanelHtml(v) +
+      '</div>' + accHtml + vvTrendChartHtml(v) + stale + vvWeekPanelHtml(v) +
       '<div class="vv-bars" role="img" aria-label="近 7 天逐日總觀看數">' + bars + '</div>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>編號</th><th>影片</th><th class="num">最新觀看</th><th class="num">與前日增減</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       (v.videos.length > 10 ? '<button type="button" class="btn-ghost more vv-more" data-act="vv-all">' + (S.vvAll ? '只看前 10 名' : '顯示全部 ' + v.videos.length + ' 支') + '</button>' : '') +

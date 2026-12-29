@@ -113,7 +113,7 @@ const isoDay = index => new Date(index * DAY_MS).toISOString().slice(0, 10);
 // 回傳總覽要的形狀：近 7 天逐日總計（缺日 total=null 不補 0、增減不算）、
 // 最新一日每部（與前一日同編號比增減，前一日沒這支 delta=null）、
 // 已知但最新一日沒統計到的編號列在 missing（待統計），不假 0。
-function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconcile, today, generatedAt }) {
+function buildVideoViews({ rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile, today, generatedAt }) {
     const producerByCode = new Map();
     for (const pr of producers || []) {
         if (!pr || !CODE_RE.test(pr.code || '')) continue;
@@ -132,7 +132,13 @@ function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconc
     // #1284 (Hank #599): #990 每日交片附件直接進總覽。交片日以台北日期算
     // (createdAt 是 epoch ms); 產出者=附件上傳者。舊 152 支走產出者表,
     // 兩邊不重疊, 產出數相加; 上線數仍只看 meta uploaded_count 差, 分開算。
-    const deliveryList = (deliveries || []).filter(d => d && Number.isFinite(Number(d.createdAt)))
+    // #1325 (Hank #622): 封面附件被當交片送進來時 filename 與 title 都空，
+    // 那不是一支影片，不算產出/待上 (真交片附件過期時 filename 空但 title 還在)。
+    const rawDeliveries = (deliveries || []).filter(d => d && Number.isFinite(Number(d.createdAt)));
+    // 已經上架或淘汰的一定是影片，不排除
+    const phantom = d => !['uploaded', 'dropped'].includes(d.status) && !String(d.filename || '').trim() && !String(d.title || '').trim();
+    const excludedPhantom = rawDeliveries.filter(phantom).length;
+    const deliveryList = rawDeliveries.filter(d => !phantom(d))
         .map(d => ({ id: d.id != null ? Number(d.id) : null, filename: String(d.filename || ''),
             producer: typeof d.uploadedBy === 'string' ? d.uploadedBy : null,
             producedDate: isoDay(Math.floor((Number(d.createdAt) + 8 * 3600000) / DAY_MS)),
@@ -237,8 +243,11 @@ function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconc
         .map(v => ({ code: v.code, title: v.title, url: v.url }))
         .sort((a, b) => a.code.localeCompare(b.code));
     const latestMeta = latestDate ? metaByDay.get(latestDate) : null;
-    const latestTotal = daily.length && daily[daily.length - 1].date === latestDate ? daily[daily.length - 1].total : null;
-    const latestDelta = daily.length && daily[daily.length - 1].date === latestDate ? daily[daily.length - 1].delta : null;
+    // #1325: daily 窗口尾日移到今天後，最新統計日不在尾格也要給值，不能變「—」。
+    const latestDaily = daily.find(d => d.date === latestDate) || null;
+    const latestTotal = latestDaily ? latestDaily.total
+        : (latestDate ? [...latestMap.values()].reduce((t, v) => t + v.views, 0) : null);
+    const latestDelta = latestDaily ? latestDaily.delta : null;
     const weekDelta = daily.reduce((t, d) => (d.delta == null ? t : (t || 0) + d.delta), null);
     const weekDetailSum = weekDetail.reduce((t, v) => t + v.weekDelta, 0);
     const weekDetailOther = weekDelta == null ? null : weekDelta - weekDetailSum;
@@ -278,8 +287,46 @@ function buildVideoViews({ rows, meta, producers, deliveries, videoQuota, reconc
         reconcileDiff: daily.reduce((t, d) => t + Math.abs((d.producedCount || 0)
             - [...producerByCode.values()].filter(pr => pr.producedDate === d.date).length - deliveredOn(d.date)), 0),
     };
+    // #1325 (Hank #622) 全片對帳: 以前「已上線/待補傳」只算舊兒童片 meta，
+    // 「產出」趨勢卻含 #990 交片，兩邊口徑不同必然對不起來。accounting 把
+    // 每一支的去向算齊: 產出總數 (舊片產出者表 + #990 交片) 應等於
+    // 已上線 (舊 meta + #990 已上) + 待上 (#990 待上/已排 + 舊待補傳) + 淘汰。
+    // 產出用產出者表獨立計數，不用右邊三項反推，diff 非 0 就是真差額要列出。
+    const legacyPending = latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null;
+    // #1325: 14 天以前的交片只剩合計 (olderTotals)，四個總數都要加上，
+    // 片子從清單掉出去時總數不變少。舊格式沒帶就當 0。
+    const older = { uploaded: 0, waiting: 0, dropped: 0 };
+    if (olderTotals && typeof olderTotals === 'object') {
+        for (const k of Object.keys(older)) {
+            const n = Number(olderTotals[k]);
+            if (Number.isSafeInteger(n) && n >= 0) older[k] = n;
+        }
+    }
+    const olderSum = older.uploaded + older.waiting + older.dropped;
+    const deliveryUploaded = deliveryList.filter(d => d.status === 'uploaded').length + older.uploaded;
+    const deliveryDropped = deliveryList.filter(d => d.status === 'dropped').length + older.dropped;
+    const deliveryWaiting = deliveryList.length
+        - deliveryList.filter(d => d.status === 'uploaded').length
+        - deliveryList.filter(d => d.status === 'dropped').length + older.waiting;
+    const legacyTotal = producerByCode.size > 0 ? producerByCode.size
+        : (uploadedCount != null && legacyPending != null ? uploadedCount + legacyPending : null);
+    const accounting = (uploadedCount != null && legacyPending != null && legacyTotal != null) ? {
+        producedDeliveries: deliveryList.length + olderSum,
+        legacyTotal,
+        producedTotal: legacyTotal + deliveryList.length + olderSum,
+        uploadedTotal: uploadedCount + deliveryUploaded,
+        waitingTotal: legacyPending + deliveryWaiting,
+        droppedTotal: deliveryDropped,
+        legacyUploaded: uploadedCount,
+        legacyPending,
+        deliveryUploaded, deliveryWaiting, deliveryDropped,
+        olderTotals: older,
+        excludedPhantom,
+        diff: (legacyTotal + deliveryList.length + olderSum)
+            - ((uploadedCount + deliveryUploaded) + (legacyPending + deliveryWaiting) + deliveryDropped),
+    } : null;
     return {
-        generatedAt, hasData: latestDate !== null, latestDate, updatedAt,
+        generatedAt, hasData: latestDate !== null, latestDate, updatedAt, accounting,
         stale: latestDate !== null && today != null && dayIndex(today) - dayIndex(latestDate) > 1,
         uploadedCount, unaccountedCount,
         pendingCount: latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null,
@@ -374,12 +421,12 @@ async function readRows(query, since) {
         if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
         producers = PRODUCER_SEED;
     }
-    let deliveries = [], videoQuota = null, reconcile = null;
+    let deliveries = [], olderTotals = null, videoQuota = null, reconcile = null;
     try {
         // Mac EClaw#6691 合併後: 長期紀錄 readLine 取代附件表 (附件只留3天), 不兩邊相加
         const line = await step(query, () => require('./aihankapps-hub-video-line').readLine(query));
-        if (line) { deliveries = line.deliveries || []; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
-            return { rows, meta, producers, deliveries, videoQuota, reconcile }; }
+        if (line) { deliveries = line.deliveries || []; olderTotals = line.olderTotals || null; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
+            return { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile }; }
     } catch (error) {
         if (!/Cannot find module/.test(error.message)) throw error;
     }
@@ -396,7 +443,7 @@ async function readRows(query, since) {
         // 附件表還沒建（或整批表都還沒建）不是錯誤：交片清單空狀態。
         if (!/relation "[^"]+" does not exist/.test(error.message)) throw error;
     }
-    return { rows, meta, producers, deliveries, videoQuota, reconcile };
+    return { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile };
 }
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,

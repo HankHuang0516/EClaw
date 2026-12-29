@@ -27,6 +27,7 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const commander = require('./aihankapps-hub-commander');
 const social = require('./aihankapps-hub-social');
 const videoLine = require('./aihankapps-hub-video-line');
+const hubVideoViews = require('./aihankapps-hub-video-views');
 
 const OPS_TABLE = 'aihankapps_hub_ops_ingest';
 const KINDS = ['listing-pace', 'verifier', 'dot', 'schedules'];
@@ -194,6 +195,28 @@ async function latestVideoLine(pool) {
     await prepare(pool);
     return videoLine.readLine((sql, args) => pool.query(sql, args));
 }
+// #1325: the work console reads this every 10 minutes to reconcile
+// produced = uploaded + waiting + dropped against its own records, so the
+// accounting here is the same one the overview shows (legacy films included).
+async function latestAccounting(pool, nowMs = Date.now()) {
+    if (!pool || typeof pool.connect !== 'function') return null;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN READ ONLY');
+        const query = (sql, args) => client.query(sql, args);
+        const today = new Date(nowMs + 8 * 3600000).toISOString().slice(0, 10);
+        const since = new Date(Date.parse(today + 'T00:00:00Z') - 13 * 86400000).toISOString().slice(0, 10);
+        const parts = await hubVideoViews.readRows(query, since);
+        const accounting = hubVideoViews.buildVideoViews({ ...parts, today, generatedAt: nowMs }).accounting;
+        await client.query('COMMIT');
+        return accounting;
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        if (typeof client.release === 'function') client.release();
+    }
+}
 async function idleCards(pool) {
     await prepare(pool);
     const row = (await pool.query(`SELECT payload, at FROM ${OPS_TABLE} WHERE kind = $1 ORDER BY id DESC LIMIT 1`, [IDLE_CARDS])).rows[0];
@@ -278,11 +301,15 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         schedules: await museSchedules(getPool()) })));
     api.post('/ops/ingest/' + MUSE_SCHEDULES, auth, jsonWith(express.json({ limit: MUSE_SCHEDULES_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, MUSE_SCHEDULES, cleanMuseSchedules, req.body, { now })) })));
+    api.get('/ops/video-line', auth, guard(async (req, res) => {
+        const line = await latestVideoLine(getPool());
+        const accounting = await latestAccounting(getPool(), now());
+        return res.set('Cache-Control', 'no-store').json({ success: true,
+            videoLine: line ? { ...line, accounting } : null, accounting });
+    }));
     api.get('/ops/' + IDLE_CARDS, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, idle: await idleCards(getPool()) })));
     api.post('/ops/ingest/' + IDLE_CARDS, auth, json, guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, IDLE_CARDS, cleanIdleCards, req.body, { now })) })));
-    api.get('/ops/video-line', auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true,
-        videoLine: await latestVideoLine(getPool()) })));
     api.post('/ops/ingest/' + videoLine.KIND, auth, jsonWith(express.json({ limit: videoLine.BODY_MAX })), guard(async (req, res) => {
         const saved = await ingestLatest(getPool(), req.opsActor, videoLine.KIND, videoLine.cleanVideoLine, req.body, { now });
         onVideoLine?.();
@@ -307,4 +334,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, mount };
+module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, latestAccounting, mount };

@@ -273,3 +273,72 @@ describe('#1284 pipeline C/E', () => {
         expect(out.daily.find(d => d.date === '2026-12-27').uploadedDelta).toBe(1);
     });
 });
+
+describe('#1325 全片對帳 (Hank #622)', () => {
+    const at = Date.UTC(2026, 11, 28, 4, 0);
+    const producers = Array.from({ length: 12 }, (_, i) => ({
+        code: 'A-' + String(i + 1).padStart(2, '0'), producer: 'muse-3', producedDate: '2026-12-20',
+    }));
+    const deliveries = [
+        { id: 1, filename: 'a.mp4', title: 'a', status: 'uploaded', uploadedBy: 'muse-6', createdAt: at, uploadedAt: at },
+        { id: 2, filename: 'b.mp4', title: 'b', status: 'uploaded', uploadedBy: 'muse-6', createdAt: at, uploadedAt: at },
+        { id: 3, filename: 'c.mp4', title: 'c', status: 'uploaded', uploadedBy: 'muse-7', createdAt: at, uploadedAt: at },
+        { id: 4, filename: 'd.mp4', title: 'd', status: 'waiting', uploadedBy: 'muse-7', createdAt: at },
+        { id: 5, filename: 'e.mp4', title: 'e', status: 'waiting', uploadedBy: 'muse-8', createdAt: at },
+        { id: 6, filename: 'f.mp4', title: 'f', status: 'scheduled', uploadedBy: 'muse-8', createdAt: at },
+        { id: 7, filename: '', title: 'g', status: 'waiting', uploadedBy: 'muse-9', createdAt: at },
+        { id: 8, filename: 'h.mp4', title: 'h', status: 'dropped', uploadedBy: 'muse-9', createdAt: at },
+        // 封面附件誤當交片: filename 與 title 都空，不算一支
+        { id: 9, filename: '', title: null, status: 'waiting', uploadedBy: 'muse-7', createdAt: at },
+    ];
+    const base = {
+        rows: [{ day: '2026-12-27', code: 'A-01', views: 40 }],
+        meta: [{ day: '2026-12-27', uploadedCount: 10, pendingCount: 2 }],
+        producers, deliveries, today: '2026-12-28', generatedAt: at,
+    };
+    test('產出＋舊片＝已上線＋待上＋淘汰，封面誤計排除', () => {
+        const out = vv.buildVideoViews(base);
+        expect(out.accounting).toMatchObject({
+            producedDeliveries: 8, legacyTotal: 12, producedTotal: 20,
+            uploadedTotal: 13, waitingTotal: 6, droppedTotal: 1,
+            legacyPending: 2, excludedPhantom: 1, diff: 0,
+        });
+        expect(out.pipeline.deliveredToday).toBe(8);
+        expect(out.pipeline.unuploadedWaiting).toBe(4);
+        // 最新統計日不在 daily 尾格 (今天) 也要有總觀看，不能變 null
+        expect(out.latestDate).toBe('2026-12-27');
+        expect(out.latestTotal).toBe(40);
+    });
+    test('故意造差額會被列出 (產出者表比 meta 多一支)', () => {
+        const out = vv.buildVideoViews({
+            ...base,
+            producers: [...producers, { code: 'A-13', producer: 'muse-3', producedDate: '2026-12-20' }],
+        });
+        expect(out.accounting.diff).toBe(1);
+    });
+});
+
+describe('#1325 olderTotals: 片子掉出 14 天清單總數不變', () => {
+    test('移到 olderTotals 後四個數字不變', () => {
+        const at = Date.UTC(2026, 11, 28, 4, 0);
+        const producers = Array.from({ length: 12 }, (_, i) => ({
+            code: 'A-' + String(i + 1).padStart(2, '0'), producer: 'muse-3', producedDate: '2026-12-20',
+        }));
+        const mk = (id, status) => ({ id, filename: id + '.mp4', title: 't' + id, status, uploadedBy: 'muse-6', createdAt: at, uploadedAt: status === 'uploaded' ? at : null });
+        const all = [mk(1, 'uploaded'), mk(2, 'uploaded'), mk(3, 'waiting'), mk(4, 'dropped')];
+        const base = {
+            rows: [{ day: '2026-12-27', code: 'A-01', views: 40 }],
+            meta: [{ day: '2026-12-27', uploadedCount: 10, pendingCount: 2 }],
+            producers, today: '2026-12-28', generatedAt: at,
+        };
+        const before = vv.buildVideoViews({ ...base, deliveries: all }).accounting;
+        const after = vv.buildVideoViews({
+            ...base, deliveries: all.slice(2),
+            olderTotals: { uploaded: 2, waiting: 0, dropped: 0 },
+        }).accounting;
+        for (const k of ['producedTotal', 'uploadedTotal', 'waitingTotal', 'droppedTotal', 'diff']) {
+            expect(after[k]).toBe(before[k]);
+        }
+        expect(after.olderTotals).toEqual({ uploaded: 2, waiting: 0, dropped: 0 });
+    });
+});

@@ -97,3 +97,22 @@ describe('video line snapshot (#1284)', () => {
         await expect(line.readLine(async () => { throw new Error('connection lost'); })).rejects.toThrow('connection lost');
     });
 });
+
+describe('#1325 olderTotals 選填欄位', () => {
+    test('沒帶當 0，帶了照收，錯型整批擋', () => {
+        expect(line.cleanVideoLine(body()).olderTotals).toEqual({ uploaded: 0, waiting: 0, dropped: 0 });
+        expect(line.cleanVideoLine(body({ olderTotals: { uploaded: 3, waiting: 2, dropped: 1 } })).olderTotals)
+            .toEqual({ uploaded: 3, waiting: 2, dropped: 1 });
+        expect(() => line.cleanVideoLine(body({ olderTotals: { uploaded: -1, waiting: 0, dropped: 0 } }))).toThrow('OPS_SHAPE');
+        expect(() => line.cleanVideoLine(body({ olderTotals: { uploaded: 1.5, waiting: 0, dropped: 0 } }))).toThrow('OPS_SHAPE');
+    });
+    test('GET /ops/video-line 回傳帶 accounting 欄位', async () => {
+        const { client } = await setup();
+        await client.post(API + '/ops/ingest/video-line').set(auth('console'))
+            .send(body({ olderTotals: { uploaded: 3, waiting: 2, dropped: 1 } })).expect(201);
+        const got = (await client.get(API + '/ops/video-line').set(auth('muse-6')).expect(200)).body;
+        expect(got.videoLine.olderTotals).toEqual({ uploaded: 3, waiting: 2, dropped: 1 });
+        expect(got).toHaveProperty('accounting');
+        expect(got.videoLine).toHaveProperty('accounting');
+    });
+});
