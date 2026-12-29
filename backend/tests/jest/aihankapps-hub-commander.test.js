@@ -963,8 +963,10 @@ describe('third review: four small fixes', () => {
         const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
         await flush();
         const section = root.children[0];
-        const list = section.children.find(el => el.className === 'commander-commands');
-        const more = section.children.find(el => el.className.includes('commander-more'));
+        const findDeep = (el, pred) => pred(el) ? el
+            : (el.children || []).map(c => findDeep(c, pred)).find(Boolean);
+        const list = findDeep(section, el => el.className === 'commander-commands');
+        const more = findDeep(section, el => (el.className || '').includes('commander-more'));
         expect(list.children).toHaveLength(5);
         expect(list.children[0].textContent).toContain('看 Muse 6 號的狀態');
         expect(list.children[0].textContent).not.toContain('號 的');
@@ -1315,6 +1317,11 @@ describe('commander chat (#43)', () => {
             findAll(tag, out = []) {
                 if (this.tagName === tag) out.push(this);
                 for (const c of this.children) c.findAll(tag, out);
+                return out;
+            }
+            byClass(cls, out = []) {
+                if ((this.className || '').split(' ').includes(cls)) out.push(this);
+                for (const c of this.children) if (c.byClass) c.byClass(cls, out);
                 return out;
             }
         }
@@ -1863,6 +1870,11 @@ describe('commander chat (#43)', () => {
             findAll(tag, out = []) {
                 if (this.tagName === tag) out.push(this);
                 for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+            byClass(cls, out = []) {
+                if ((this.className || '').split(' ').includes(cls)) out.push(this);
+                for (const c of this.children) if (c.byClass) c.byClass(cls, out);
                 return out;
             }
         }
