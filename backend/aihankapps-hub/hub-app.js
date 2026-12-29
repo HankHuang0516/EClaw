@@ -1638,6 +1638,17 @@
   // 還原到原來的位置，不再一律跳回頂部。APP 頁以 app id 區分；沒去過的 view 從頂部開始。
   const viewScroll = {};
   const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view;
+  // 返回還原後，總覽外掛區塊（每日回歸報告／Mac 小卡）藏/露會被瀏覽器捲動
+  // 錨定在下一幀推走一塊高（1280 實測 Mac 小卡 250+16=266，600 返回變 866）。
+  // 一秒內多次拉回目標值；使用者自己捲（wheel/touch/鍵盤）就取消，不跟使用者搶。
+  let pendingViewScroll = null;
+  const settleViewScroll = y => {
+    pendingViewScroll = y;
+    const fix = () => { if (pendingViewScroll === y && window.scrollY !== y) window.scrollTo(0, y); };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(fix);
+    for (const ms of [50, 150, 300, 600, 1000]) (window.setTimeout || setTimeout)(fix, ms);
+  };
+  for (const ev of ['wheel', 'touchstart', 'keydown']) window.addEventListener(ev, () => { pendingViewScroll = null; }, { passive: true });
   function go(name) { if (location.hash === '#' + name) { parseHash(); render(); } else location.hash = name; }
   function parseHash() {
     const h = (location.hash || '').replace(/^#/, ''), prev = S.view;
@@ -1919,8 +1930,7 @@
     parseHash(); closePop(); closeOverlay(); render();
     const y = viewScroll[viewKey()] || 0;
     window.scrollTo(0, y);
-    // 非同步掛載的 view（看板）第一幀高度可能還不夠，再還原一次避免被夾到較小位置
-    if (y && window.requestAnimationFrame) window.requestAnimationFrame(() => { if (window.scrollY < y) window.scrollTo(0, y); });
+    settleViewScroll(y);
   });
   // 只有寬度變了才關選單：手機鍵盤彈出只改高度，以前會把剛打開的選單關掉（選單裡有搜尋框時變成開了就關）
   let lastWidth = window.innerWidth;

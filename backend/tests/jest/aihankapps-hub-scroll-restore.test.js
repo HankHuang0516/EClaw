@@ -27,8 +27,17 @@ describe('hub view scroll restore (board #498)', () => {
         expect(handler).not.toContain('window.scrollTo(0, 0)');
     });
 
-    test('retries once on the next frame when async mounting clamped the restore', () => {
-        expect(handler).toContain('requestAnimationFrame');
-        expect(handler).toContain('if (window.scrollY < y) window.scrollTo(0, y)');
+    // 看板卡 1364：1280 總覽 600 返回變 866（+266）。總覽外掛區塊（Mac 小卡
+    // 250+16）返回露出時被瀏覽器捲動錨定在下一幀推走，只還原一次不夠。
+    test('settles the restore for a second against scroll anchoring (board 1364)', () => {
+        expect(handler).toContain('settleViewScroll(y)');
+        expect(app).toContain('const settleViewScroll = y => {');
+        expect(app).toContain('if (pendingViewScroll === y && window.scrollY !== y) window.scrollTo(0, y)');
+        expect(app).toContain('for (const ms of [50, 150, 300, 600, 1000])');
+        expect(app).toContain('window.requestAnimationFrame(fix)');
+    });
+
+    test('user scrolling cancels the settle so it never fights the user', () => {
+        expect(app).toContain("for (const ev of ['wheel', 'touchstart', 'keydown']) window.addEventListener(ev, () => { pendingViewScroll = null; }, { passive: true });");
     });
 });
