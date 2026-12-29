@@ -3017,7 +3017,7 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         expect(root.byClass('commander-chat-input')[0].value).toMatch(/^引用看板卡 1356：/);
         const css = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.css'), 'utf8');
         expect(css).toMatch(/\.commander-after \.commander-chat-send \{[^}]*place-items:center/);
-        expect(css).toMatch(/\.commander-chat-dot \{ color:#2e9e62/);
+        expect(css).toMatch(/--cc-dot:#2e9e62;[\s\S]*\.commander-chat-dot \{ color:var\(--cc-dot\)/);
         expect(css).toMatch(/\.commander-chat-sheet-wrap \{ position:absolute; inset:0;[^}]*rgba\(20,43,49,\.45\)/);
         expect(css).toMatch(/\.commander-admin \{ position:absolute; inset:0/);
     });
