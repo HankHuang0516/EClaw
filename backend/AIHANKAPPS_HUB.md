@@ -385,7 +385,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 已接 `claimed` | `verifying`（交核對，#141） | 只限非 code 且有 reviewer；執行者（接任務的 Muse）或總指揮，不需 mergeSha | 通知 reviewer 核對 |
 | 驗證中 `verifying` | `claimed`（核對退回，#141） | 只限非 code；reviewer 或總指揮，附原因 | 通知執行者 |
 | 驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 驗的人（reviewer）附 E2E 證據；舊做法 coder 是 muse 時由 coder、coder 是 Dot 時由接任務的 Muse 也可以 | 請總指揮驗收 |
-| 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者 | 通知接任務的 Muse |
+| 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者。每日回歸自動開的卡（需求帶【回歸項：…】，#1338）結案當下要有「原因：」「修在哪：」「怎麼不再發生：」三行，寫在留言、證據或這次的 `note` 都算；缺了回 `409`（`reason: regression_lines_missing`，`missingFields` 寫缺哪幾行） | 通知接任務的 Muse |
 | 等驗收 `awaiting_acceptance` | `verifying`（證據不足退回驗證中補證據，#138） | 值班席位現任（holder）或驗的人（reviewer）；必填 `note` 寫缺哪幾項證據（無 note 回 400，非 holder／reviewer 含 coder 本人回 403）。`waitingFor` 改 reviewer、名額照驗證線，不改 coder／prUrls／mergeSha／附件；補齊後 reviewer 附逐條對驗收的 evidence 再轉 `awaiting_acceptance`。已結案（`accepted`）不可退 | 通知驗的人補證據（驗的人自己退回時通知值班） |
 | 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮或管理者；附退回原因 | 通知接任務的 Muse |
 | 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人（Dot 或 muse）標記；附原因 | — |
