@@ -1353,6 +1353,12 @@
   const PICK = 'hub-alert-pick:';
   const pickOf = ref => { try { return sessionStorage.getItem(PICK + ref) || ''; } catch (_) { return S.picks[ref] || ''; } };
   const setPick = (ref, v) => { S.picks[ref] = v; try { if (v) sessionStorage.setItem(PICK + ref, v); else sessionStorage.removeItem(PICK + ref); } catch (_) { /* 存不了就只留這一頁 */ } };
+  // 送出一支就帶他到下一支還沒回的（後面沒有就從頭找），不用自己往上捲
+  const nextFilm = ref => {
+    const all = $$('[data-film-send]').map(b => b.dataset.v), at = all.indexOf(ref);
+    return all.slice(at + 1).concat(all.slice(0, Math.max(at, 0))).find(r => r !== ref) || null;
+  };
+  const showFilm = ref => { const b = $$('[data-film-send]').find(x => x.dataset.v === ref); if (b && !filmPlaying()) b.closest('.al').scrollIntoView({ block: 'start' }); };
   function filmReply(a, draft) {
     const picked = pickOf(a.ref), opts = (a.triage && a.triage.options) || [];
     return '<div class="al-ack al-film-ack">' + (opts.length ? '<div class="al-opts" role="group" aria-label="選一個">' + opts.map(o =>
@@ -1753,15 +1759,16 @@
     delete S.plans[ref];
   }
   function sendAck(ref, el) {
-    let plan = replyText(el, ref);
+    let plan = replyText(el, ref), next = null;
     if (el.dataset.filmSend) {
       const pick = pickOf(ref);
       if (!pick && !plan) { toast('先選一個，或寫評論'); return Promise.resolve(); }
       plan = [pick, plan].filter(Boolean).join('，');
+      next = nextFilm(ref);
       $$('video[data-film]', el.closest('.al')).forEach(v => v.pause());   // 看完這支了；播放中不重畫，停下來才會換成「已送出」的樣子
     }
     el.disabled = true;
-    return D.ack(ref, el.dataset.title || '', plan).then(r => { const done = r && r.ack && r.ack.closed; replySent(el, ref); setPick(ref, ''); toast(done ? '這件 ' + V.fTime(done.at) + ' 已處理完，不用再做什麼' : plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    return D.ack(ref, el.dataset.title || '', plan).then(r => { const done = r && r.ack && r.ack.closed; replySent(el, ref); setPick(ref, ''); toast(done ? '這件 ' + V.fTime(done.at) + ' 已處理完，不用再做什麼' : plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true).then(() => { if (next) setTimeout(() => showFilm(next), 250); }); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
   }
   function sendDecision(id, el) {
     const ref = el.dataset.ref, answer = replyText(el, ref);

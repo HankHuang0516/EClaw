@@ -173,6 +173,9 @@ async function walk(browser, env, s, bad) {
     ok(acks.length === 1 && acks[0].ref === REF && acks[0].plan === 'B，12 秒的字太小\n最後再久一點' && /^Hank 選 B/.test(acks[0].choice || ''), '讀回來的不是他送的 ' + JSON.stringify(acks));
     // 另一支：什麼都沒寫不能送；只寫評論可以送
     const two = f.locator('.al', { has: f.locator(`#al-plan-${OTHER}`) });
+    let top = null;
+    for (let i = 0; i < 40; i++) { top = await two.evaluate(x => x.getBoundingClientRect().top); if (top >= 0 && top < 200) break; await new Promise(r => setTimeout(r, 100)); }
+    ok(top >= 0 && top < 200, '送出後沒有帶到下一支影片 ' + top);
     await two.locator('[data-act="al-ack"]').click();
     ok((await env.pool.query('SELECT 1 FROM aihankapps_hub_acks')).rowCount === 1, '什麼都沒寫也送出去了');
     ok(await two.locator('textarea').inputValue() === '', '上一支的評論跑到這一支');
