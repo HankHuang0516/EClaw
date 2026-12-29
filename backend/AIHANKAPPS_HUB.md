@@ -275,7 +275,7 @@ call, adding the admin key from this server's own environment. The key never lea
 Gateway route, mounted with the mailbox before `sameOriginApi` and `adminOnly`:
 
 - `ANY /api/aihankapps/hub/gateway/wishlist/<wishlist path>` forwards to `WISHLIST_API_BASE` (default
-  `https://wishlist-app-production.up.railway.app`) plus `<wishlist path>`, query string untouched — so in P2 a kit
+  `https://wishlist.eclawbot.com`) plus `<wishlist path>`, query string untouched — so in P2 a kit
   tool only swaps its origin. Identity is the mailbox passcode, `muse-1`…`muse-50` and `dot` only; `duet-ro`,
   `console`, `commander` and the administrator session cannot use it (`403 GATEWAY_IDENTITY_FORBIDDEN`; a missing
   or wrong passcode is `401 GATEWAY_UNAUTHORIZED`).
