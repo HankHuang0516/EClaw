@@ -26,6 +26,14 @@ const relay = (when, slot, muse, rest) => note(950, when, `【接力 ${slot} ${m
 const FULL = '臉書 0｜申請 0｜待審 0｜Threads 2（已回 2）｜IG －｜YT －｜TikTok －｜海巡 1｜交給下一棒：無';
 
 describe('#1205 看板留言讀成數字', () => {
+    test('共好圈人數分項：臉書總數和會員數不同要看得出差在哪；格式說明不算；總數變了照接力那棒（#1337）', () => {
+        const line = '【社團人數】總 30｜有點數 20｜等補三題 5｜管理 2｜我們自己的帳號 1｜不明 2';
+        const group = (...events) => social.read(events, NOW).group;
+        expect(group(note(950, '12:00', line))).toEqual({ total: 30, points: 20, fill: 5, admin: 2, own: 1, unknown: 2, seenTotal: 30, seenAt: at('12:00'), at: at('12:00') });
+        expect(group(note(950, '12:00', '臉書總30｜管理員版主2（粉專1個人1）｜已補三題有點數20（都對得到）｜已核准未補5（申請者A）｜其他3位個人成員'))).toMatchObject({ total: 30, points: 20, fill: 5, admin: 2, unknown: 3 });
+        expect(group(note(950, '12:00', line, 'commander'), note(950, '12:01', '【社團人數】總 N｜有點數 N'))).toBeNull();
+        expect(group(note(954, '12:00', line), relay('14:03', '14:00', 'muse-7', '臉書 0｜申請 0｜待審 0｜社團人數 31｜海巡 0'))).toMatchObject({ total: 30, seenTotal: 31, seenAt: at('14:03') });
+    });
     test('接力：沒看的「－」是空的，不是 0；讀不到也不是 0', () => {
         const [b] = social.read([relay('14:03', '14:00', 'muse-7', '臉書 0｜Threads 讀不到｜IG －｜海巡 2｜交給下一棒：看待審那篇')], NOW).relay.batons;
         expect(b).toMatchObject({ slot: at('14:00'), by: 'muse-7', next: '看待審那篇' });
