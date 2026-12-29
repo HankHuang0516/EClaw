@@ -3,6 +3,7 @@
 // 不另外收資料、不加常駐程式：muse 本來就照固定格式把每一棒寫在看板卡上，這裡只是把那幾行讀成欄位。
 // 讀不懂的行直接略過；「－」是沒看，回 null，不可以當成 0。畫面要用的「幾分鐘前、哪一棒沒做」由前端照現在的時間算。
 const crypto = require('crypto');
+const invariantWiring = require('./aihankapps-invariant-wiring'); // 看板卡 1347：社團人數更新時跑 I3
 
 const EVENT_TABLE = 'aihankapps_hub_task_events';
 const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77 });
@@ -131,8 +132,13 @@ function groupLine(line, event) {
     const pick = re => { for (const f of fields) { const m = re.exec(f); if (m) return +m[1]; } return null; };
     const out = { total: pick(/^\s*(?:臉書)?總(?:人數|共)?\D{0,3}(\d+)/), points: pick(/有點數\D{0,3}(\d+)/), fill: pick(/(?:等補|待補|未補)\D{0,4}(\d+)/),
         admin: pick(/管理\D{0,8}(\d+)/), own: pick(/我們自己\D{0,5}(\d+)/) || 0, unknown: pick(/(?:不明|其他)\D{0,3}(\d+)/) || 0 };
-    if ([out.total, out.points, out.fill, out.admin].some(x => x === null)) return null;
-    return { ...out, seenTotal: out.total, seenAt: event.at, at: event.at };
+    if ([out.total, out.points, out.fill, out.admin].some(x => x === null)) {
+        // 看板卡 1347：缺欄位寫「沒查到」、不算通過，不再整列消失。
+        return { ...out, seenTotal: out.total, seenAt: event.at, at: event.at,
+            invariantCheck: invariantWiring.groupCheck(out, event.actor, event.at) };
+    }
+    const full = { ...out, seenTotal: out.total, seenAt: event.at, at: event.at };
+    return { ...full, invariantCheck: invariantWiring.groupCheck(full, event.actor, event.at) };
 }
 
 // events：舊到新，{ id, card, actor, note, at }
@@ -152,7 +158,7 @@ function read(events, now) {
             const baton = event.card === CARDS.relay ? relayLine(line, event) : null;
             if (baton) {
                 const total = /｜\s*社團人數\s*(\d+)/.exec(line);
-                if (total && group) group = { ...group, seenTotal: +total[1], seenAt: event.at };
+                if (total && group) { group = { ...group, seenTotal: +total[1], seenAt: event.at }; group.invariantCheck = invariantWiring.groupCheck(group, event.actor, event.at); }
                 if (baton.slot >= today) relay.set(baton.slot, baton);
                 for (const kind of ['join', 'post']) { const s = baton.seen[kind === 'join' ? 'join' : 'pending']; if (s && s.n === 0) cleared[kind] = event.at; }
                 continue;

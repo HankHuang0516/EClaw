@@ -30,6 +30,7 @@ const commander = require('./aihankapps-hub-commander');
 const social = require('./aihankapps-hub-social');
 const videoLine = require('./aihankapps-hub-video-line');
 const hubVideoViews = require('./aihankapps-hub-video-views');
+const invariantWiring = require('./aihankapps-invariant-wiring'); // 看板卡 1347：收資料時跑數字不變量檢查，結果寫進同一份報告
 
 const OPS_TABLE = 'aihankapps_hub_ops_ingest';
 const KINDS = ['listing-pace', 'verifier', 'dot', 'schedules'];
@@ -298,15 +299,17 @@ async function ingest(pool, actor, kind, body, { now = Date.now } = {}) {
 }
 
 // Kinds of which only the newest row is ever shown.
-async function ingestLatest(pool, actor, kind, clean, body, { now = Date.now } = {}) {
+async function ingestLatest(pool, actor, kind, clean, body, { now = Date.now } = {}, check = null) {
     if (actor !== 'console') fail('OPS_FORBIDDEN');
-    const payload = clean(body);
+    const cleaned = clean(body);
+    // 看板卡 1347：資料照收、不退件；檢查結果附在同一份 payload，報告那一列看得到。
+    const payload = check ? { ...cleaned, invariantCheck: check(cleaned, now()) } : cleaned;
     await prepare(pool);
     const row = (await pool.query(`INSERT INTO ${OPS_TABLE} (kind, payload, at) VALUES ($1, $2::jsonb, $3) RETURNING *`,
         [kind, JSON.stringify(payload), new Date(now())])).rows[0];
     // Only the latest is ever shown, so older rows of this kind go right away.
     await pool.query(`DELETE FROM ${OPS_TABLE} WHERE kind = $1 AND id < $2`, [kind, row.id]);
-    return { kind, at: isoMs(row.at) };
+    return { kind, at: isoMs(row.at), ...(payload.invariantCheck ? { invariantCheck: payload.invariantCheck } : {}) };
 }
 async function latestVideoLine(pool) {
     await prepare(pool);
@@ -426,7 +429,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     }));
     api.get('/ops/' + GAP_SCAN, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, gap: await gapScan(getPool(), now()) })));
     api.post('/ops/ingest/' + GAP_SCAN, auth, jsonWith(express.json({ limit: GAP_SCAN_MAX })), guard(async (req, res) =>
-        res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, GAP_SCAN, cleanGapScan, req.body, { now })) })));
+        res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, GAP_SCAN, cleanGapScan, req.body, { now }, invariantWiring.gapCheck)) })));
     api.get('/ops/' + MAC_QUEUE, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, mac: await macQueue(getPool()) })));
     api.post('/ops/ingest/' + MAC_QUEUE, auth, jsonWith(express.json({ limit: MAC_QUEUE_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestMacQueue(getPool(), req.opsActor, req.body, { now })) })));
@@ -434,7 +437,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.post('/ops/ingest/' + IDLE_CARDS, auth, json, guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, IDLE_CARDS, cleanIdleCards, req.body, { now })) })));
     api.post('/ops/ingest/' + videoLine.KIND, auth, jsonWith(express.json({ limit: videoLine.BODY_MAX })), guard(async (req, res) => {
-        const saved = await ingestLatest(getPool(), req.opsActor, videoLine.KIND, videoLine.cleanVideoLine, req.body, { now });
+        const saved = await ingestLatest(getPool(), req.opsActor, videoLine.KIND, videoLine.cleanVideoLine, req.body, { now }, invariantWiring.videoCheck);
         onVideoLine?.();
         return res.status(201).json({ success: true, ...saved });
     }));
