@@ -651,6 +651,29 @@ describe('admin hub: the page reads the answer correctly', () => {
         D.computeAlerts(NOW);
         expect(D.needsHank(D.ALERTS.find(a=>a.ref==='human-pick-1'))).toBe(false);
     });
+    test('「讓你知道」：已經補好的不寫「需要你處理」、不算要他回、滿 24 小時收起；內容在問他的照樣要他回（看板 #1337）', async () => {
+        const {D}=await loadPage(), H=3600e3, ask='成果：https://eclawbot.com/AiHankApps/hub/?a=1#tasks\nIG 海巡每天 3 則，今天第一批 15:45 開始\n不用你決定，也不用回覆。';
+        const notes=[
+            {ref:'human-gap-fixed-ig-patrol-1229',state:'human',title:'需要你處理：已補上：IG 海巡',note:'n',ask,createdAt:NOW-2*H,updatedAt:NOW-2*H},
+            {ref:'human-gap-fixed-old',state:'human',title:'已補上：昨天那件',note:'n',ask,createdAt:NOW-30*H,updatedAt:NOW-24*H},
+            {ref:'human-gap-fixed-asks',state:'human',title:'已補上：影片，順便問',note:'n',ask:'請選：A 留／B 刪',createdAt:NOW-H,updatedAt:NOW-H},
+            {ref:'human-commander-escalate-9',state:'human',title:'已補上：給 Mac 的',note:'n',ask,createdAt:NOW-H,updatedAt:NOW-H},
+            {ref:'human-pick-1',state:'human',title:'要留幾隻',note:'n',ask:'請選：A 留 2 隻／B 全部留著',createdAt:NOW-H,updatedAt:NOW-H}];
+        D.inbox={feedback:[],acks:[],notes};
+        D.computeAlerts(NOW);
+        const of=ref=>D.ALERTS.find(a=>a.ref===ref), zones=()=>{const z=D.alertZones(D.ALERTS);return Object.fromEntries(Object.entries(z).map(([k,L])=>[k,L.map(a=>a.ref).filter(r=>/^human-/.test(r)).sort()]));};
+        expect(of('human-gap-fixed-ig-patrol-1229')).toMatchObject({id:'fyi',sev:'info',title:'已補上：IG 海巡',triage:{label:'讓你知道',working:true,fyi:true}});
+        expect(of('human-gap-fixed-old')).toBeUndefined();
+        expect(of('human-gap-fixed-asks').title).toBe('需要你處理：已補上：影片，順便問');
+        expect(zones()).toEqual({yours:['human-gap-fixed-asks','human-pick-1'],fyi:['human-gap-fixed-ig-patrol-1229'],rest:['human-commander-escalate-9'],muted:[]});
+        expect(D.mutable(of('human-gap-fixed-ig-patrol-1229'))).toBe(false);
+        // 看過（只按確認）還是告知；寫了話就有人要接，不會被 24 小時收掉
+        D.inbox.acks=[{ref:'human-gap-fixed-ig-patrol-1229',at:NOW,plan:null},{ref:'human-gap-fixed-old',at:NOW,plan:'這個不對',planAt:NOW}];
+        D.computeAlerts(NOW);
+        expect(zones().fyi).toEqual(['human-gap-fixed-ig-patrol-1229']);
+        expect(zones().rest).toEqual(['human-commander-escalate-9','human-gap-fixed-old']);
+        const z=D.alertZones(D.ALERTS); expect(z.yours.length+z.fyi.length+z.rest.length+z.muted.length).toBe(D.ALERTS.length);
+    });
     test('按過「確認」不是結案：全部寫了答案才是 Mac 區 9 件；選擇題只按確認、沒選，留在「要你回的」（12/29 正式站變成 0）', async () => {
         const {D}=await loadPage(), refs=Array.from({length:9},(_,i)=>i<3?'human-commander-escalate-'+(9000+i):'human-x-'+i);
         D.inbox={feedback:[],notes:refs.map(ref=>({ref,standalone:true,state:'human',title:'第幾件 '+ref,note:'n',ask:'請選：A 補／B 不補',createdAt:1,updatedAt:1})),acks:[]};

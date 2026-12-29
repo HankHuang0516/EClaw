@@ -54,6 +54,9 @@
       var href = safeHref(raw);
       // 舊警示寫「看板 #N（/AiHankApps/hub/#tasks）」：緊接在卡號後面的看板網址也開同一張卡。
       if (board && raw === '/AiHankApps/hub/#tasks' && /^[（(]\s*$/.test(source.slice(board.end, m.index))) href = '#tasks-' + board.id;
+      // 中樞自己的看板網址（…/hub/#tasks-N）：寫成「看板 #N」、在同一頁打開，不顯示一長串
+      var own = /^https:\/\/eclawbot\.com\/AiHankApps\/hub\/(?:\?[^#]*)?#tasks-(\d+)$/i.exec(raw);
+      if (own) { tokens.push({ type: 'link', text: '看板 #' + own[1], href: '#tasks-' + own[1], copy: raw }); if (raw.length < m[4].length) tokens.push({ type: 'text', text: m[4].slice(raw.length) }); continue; }
       if (!href) { tokens.push({ type: 'text', text: m[0] }); continue; }
       tokens.push({ type: 'link', text: raw, href: href, copy: raw });
       if (raw.length < m[4].length) tokens.push({ type: 'text', text: m[4].slice(raw.length) });
