@@ -9,11 +9,22 @@ const isSocial = task => task.kind !== 'code' && SOCIAL.test(task.title || '') &
 const namedIn = (title, actor) => new RegExp('(?:^|[^A-Za-z0-9-])' + actor + '(?![0-9])', 'i').test(title || '');
 
 const FIRST = [
-    [/人數|會員|成員|名冊|名單|入社|申請/, '人數：打開社團的成員頁和申請頁，跟卡上、名單上的數字比'],
+    [/人數|會員|成員|名冊|名單|入社|申請/, '人數：打開社團的成員頁和申請頁自己數一次，跟看板 #950 最近一行「社團人數」和名單比'],
     [/點數|總榜|積分|賺/, '點數：挑 3 位社員，拿他真的留言過的貼文跟點數比'],
     [/回覆|留言|私訊|海巡/, '對外回覆：看有沒有人在等我們回，超過 30 分鐘沒回的寫出來'],
 ];
 const rank = task => { const at = FIRST.findIndex(([test]) => test.test(task.title || '')); return at < 0 ? FIRST.length : at; };
 const todo = task => (FIRST[rank(task)] || [null, '照卡上寫的，打開真的頁面看有沒有做到'])[1] + '。';
 
-module.exports = { isSocial, namedIn, rank, todo };
+const PEOPLE = 0; // the member count is taken by the community helper, so the backup checks it, never the one who counted
+
+// 臉書時鐘 (看板 #950): two Muses share one Facebook account and must never be on it together. [from minute, how many minutes]
+const CLOCK = { 'muse-1': [10, 20], 'muse-7': [30, 40] }, NEEDS = 5;
+// Minutes until this person may open Facebook with enough time left for one check; 0 = now.
+function waitMinutes(actor, at) {
+    if (!CLOCK[actor]) return 0;
+    const [from, length] = CLOCK[actor], into = (Math.floor(at / 60000) % 60 - from + 60) % 60;
+    return into <= length - NEEDS ? 0 : 60 - into;
+}
+
+module.exports = { isSocial, namedIn, rank, todo, waitMinutes, PEOPLE };
