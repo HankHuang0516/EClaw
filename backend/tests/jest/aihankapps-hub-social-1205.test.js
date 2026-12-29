@@ -29,9 +29,20 @@ describe('#1205 看板留言讀成數字', () => {
     test('共好圈人數分項：臉書總數和會員數不同要看得出差在哪；格式說明不算；總數變了照接力那棒（#1337）', () => {
         const line = '【社團人數】總 30｜有點數 20｜等補三題 5｜管理 2｜我們自己的帳號 1｜不明 2';
         const group = (...events) => social.read(events, NOW).group;
-        expect(group(note(950, '12:00', line))).toEqual({ total: 30, points: 20, fill: 5, admin: 2, own: 1, unknown: 2, seenTotal: 30, seenAt: at('12:00'), at: at('12:00') });
+        // 看板卡 1347：人數列附 I3 數字核對列（分項和＝總數、全對彙總＋時間）
+        expect(group(note(950, '12:00', line))).toEqual({ total: 30, points: 20, fill: 5, admin: 2, own: 1, unknown: 2, seenTotal: 30, seenAt: at('12:00'), at: at('12:00'),
+            invariantCheck: { at: '2026-12-27T04:00:00.000Z', checked: 1, ok: true, rows: [
+                { id: 'I3', name: '社團人數＝有點數＋等補＋管理＋自己＋不明', written: 30, computed: 30, diff: 0, owner: 'muse-7', ok: true,
+                    detail: 'recorded=30 breakdown sum=30 external=30 explained=2' },
+                { id: 'summary', name: '數字核對', written: 1, computed: 1, diff: 0, owner: 'muse-17', ok: true,
+                    detail: '查了 1 項、都對 2026-12-27T04:00:00.000Z' }] } });
         expect(group(note(950, '12:00', '臉書總30｜管理員版主2（粉專1個人1）｜已補三題有點數20（都對得到）｜已核准未補5（申請者A）｜其他3位個人成員'))).toMatchObject({ total: 30, points: 20, fill: 5, admin: 2, unknown: 3 });
         expect(group(note(950, '12:00', line, 'commander'), note(950, '12:01', '【社團人數】總 N｜有點數 N'))).toBeNull();
+        // 有數字但缺欄位：照收並寫「沒查到」、不算通過（看板卡 1347），不整列消失
+        const partial = group(note(950, '12:02', '【社團人數】總 30｜有點數 20'));
+        expect(partial).toMatchObject({ total: 30, points: 20, fill: null, admin: null });
+        expect(partial.invariantCheck.ok).toBe(false);
+        expect(partial.invariantCheck.rows[0].detail).toContain('沒查到');
         expect(group(note(954, '12:00', line), relay('14:03', '14:00', 'muse-7', '臉書 0｜申請 0｜待審 0｜社團人數 31｜海巡 0'))).toMatchObject({ total: 30, seenTotal: 31, seenAt: at('14:03') });
     });
     test('接力：沒看的「－」是空的，不是 0；讀不到也不是 0', () => {

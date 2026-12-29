@@ -132,6 +132,8 @@ function groupLine(line, event) {
     const pick = re => { for (const f of fields) { const m = re.exec(f); if (m) return +m[1]; } return null; };
     const out = { total: pick(/^\s*(?:臉書)?總(?:人數|共)?\D{0,3}(\d+)/), points: pick(/有點數\D{0,3}(\d+)/), fill: pick(/(?:等補|待補|未補)\D{0,4}(\d+)/),
         admin: pick(/管理\D{0,8}(\d+)/), own: pick(/我們自己\D{0,5}(\d+)/) || 0, unknown: pick(/(?:不明|其他)\D{0,3}(\d+)/) || 0 };
+    // 格式說明（總 N｜有點數 N）一個數字都沒有，不是紀錄，不算缺欄位列。
+    if ([out.total, out.points, out.fill, out.admin].every(x => x === null)) return null;
     if ([out.total, out.points, out.fill, out.admin].some(x => x === null)) {
         // 看板卡 1347：缺欄位寫「沒查到」、不算通過，不再整列消失。
         return { ...out, seenTotal: out.total, seenAt: event.at, at: event.at,
