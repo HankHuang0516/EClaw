@@ -313,6 +313,10 @@ describe('task board transition graph', () => {
         // 12/26 escalate-5795: the seat, commander and console submit a blocked card in one step, with proof.
         ['blocked', 'awaiting_acceptance', 'commander', 'awaiting_acceptance', 'info'],
         ['blocked', 'awaiting_acceptance', 'console', 'awaiting_acceptance', 'info'],
+        // 12/29 escalate-6878: merged while blocked: one step to the verifier.
+        ['blocked', 'verifying', 'commander', 'verifying', 'info'],
+        ['blocked', 'verifying', 'admin', 'verifying', 'info'],
+        ['blocked', 'verifying', 'console', 'verifying', 'info'],
         ['awaiting_acceptance', 'accepted', 'admin', 'accepted', 'info'],
         ['awaiting_acceptance', 'reopened', 'admin', 'claimed', 'info'],
         ['blocked', 'coding', 'admin', 'coding', null],
@@ -397,11 +401,24 @@ describe('task board transition graph', () => {
         ['awaiting_acceptance', 'reopened', 'commander', 'note'],
         ['claimed', 'blocked', OWN, 'note'],
         ['blocked', 'awaiting_acceptance', 'commander', 'evidence,mergeSha'],
+        ['blocked', 'verifying', 'commander', 'mergeSha'],
     ])('%s → %s requires its evidence', (from, to, actor, missing) => {
         expect(() => tasks.decideTransition({ ...task, status: from }, actor, { ...input(to), ...Object.fromEntries(missing.split(',').map(k => [k, null])) })).toThrow('TASK_TRANSITION');
     });
     test.each(['ops', 'verify', 'other'])('%s tasks cannot enter coding', kind => {
         expect(() => tasks.decideTransition({ ...task, kind, status: 'claimed' }, OWN, input('coding'))).toThrow('TASK_TRANSITION');
+    });
+    test('a blocked card with a merge SHA goes to the verifier, unblocked; who may do it depends on what it waits for (escalate-6878)', () => {
+        const blocked = { ...task, status: 'blocked', reviewer: OTHER, blocked_from: 'claimed', waiting_on: 'mac' };
+        for (const actor of ['console', 'commander', OWN, OTHER, 'dot']) {
+            const { next, message } = tasks.decideTransition(blocked, actor, input('verifying'));
+            expect(next).toMatchObject({ status: 'verifying', merge_sha: SHA, blocked_from: null, blocked_by: null, waiting_on: null, claimed_by: OWN });
+            if (actor !== OTHER) expect(message.to).toBe(OTHER);
+        }
+        for (const waiting_on of ['hank', null]) for (const actor of [OWN, OTHER, 'dot']) {
+            expect(() => tasks.decideTransition({ ...blocked, waiting_on }, actor, input('verifying'))).toThrow('TASK_TRANSITION');
+        }
+        expect(() => tasks.decideTransition({ ...blocked, claimed_by: null, blocked_from: 'open' }, 'commander', input('verifying'))).toThrow('TASK_TRANSITION');
     });
     test('event schema guards update, delete and truncate', () => {
         expect(tasks.SCHEMA.join(' ')).toContain('BEFORE UPDATE OR DELETE OR TRUNCATE ON aihankapps_hub_task_events');
@@ -2874,7 +2891,7 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
             const { client, pool } = await board();
             await move(client, 1, OWN, 'blocked', { note: 'Mac 整件接手', waitingOn: 'mac' }).expect(200);
             const bare = (await move(client, 1, who, 'awaiting_acceptance', { note: '好了' }).expect(409)).body.detail;
-            expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: ['claimed', 'awaiting_acceptance', 'cancelled'] });
+            expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: ['claimed', 'verifying', 'awaiting_acceptance', 'cancelled'] });
             const done = (await move(client, 1, who, 'awaiting_acceptance', proof).expect(200)).body.task;
             expect(done).toMatchObject({ status: 'awaiting_acceptance', evidence, mergeSha: proof.mergeSha || null, waitingFor: 'muse-11', waitingOn: null,
                 blockedFrom: null, blockedBy: null, claimedBy: OWN, submittedBy: OWN });
