@@ -508,10 +508,11 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         offset = 5 * M + 1000;
         await get(HOLDER, '/tasks');
         expect((await accept(HOLDER, noted.id)).body.error).toBe('DESK_BUSY');
+        await post(HOLDER, '/desk/cards/' + slow.id + '/take');
+        expect((await get(HOLDER, '/desk/daily')).body.helpers.find(h => h.who === slow.given.by).missed).toBe(1);
         expect((await accept(HOLDER, slow.id)).status).toBe(200);
         expect((await log(slow.id)).map(a => [a.actor, a.action, a.role])).toEqual(expect.arrayContaining([[slow.given.by, 'offer', 'system'], [slow.given.by, 'expire', 'system']]));
         expect((await log(noted.id)).find(a => a.action === 'take').detail).toMatchObject({ offer: 'taken' });
-        expect((await get(HOLDER, '/desk/daily')).body.helpers.find(h => h.who === slow.given.by).missed).toBe(1);
     });
 
     test('不配給：值勤時間外、做過這張的人、用量不夠的人；總指揮剛退回的照舊給總指揮；配不成也不影響交件', async () => {
@@ -667,6 +668,39 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect(own(await daily(), 'muse-7')).toMatchObject({ count: 3 }); // earlier test, same day: counted per day, not per roster
         await q("UPDATE aihankapps_hub_commander_deputies SET community = 'muse-40'");
         expect(own(await daily(), 'muse-40')).toMatchObject({ count: 0, reason: '一次都沒有來拿卡（排程沒跑，或沒有被叫醒）' });
+    });
+
+    test('保留期間被別人處理掉的卡不算漏接，保留也馬上放開', async () => {
+        await start();
+        const { id, given } = await handIn();
+        expect((await post('commander', '/tasks/' + id + '/transition', { to: 'reopened', note: '缺手機畫面' })).status).toBe(200);
+        const before = ((await get(HOLDER, '/desk/daily')).body.helpers.find(h => h.who === given.by)).missed;
+        await post(A, '/desk/next');
+        await post(B, '/desk/next');
+        expect((await log(id)).at(-1)).toMatchObject({ action: 'expire', detail: { offer: 'settled' } });
+        offset = 6 * M;
+        await post(A, '/desk/next');
+        expect((await get(HOLDER, '/desk/daily')).body.helpers.find(h => h.who === given.by).missed).toBe(before);
+    });
+
+    test('完成條件要附圖或輸出、這次沒有新附件：驗收要寫「缺：哪一點」；Mac 不擋', async () => {
+        await start();
+        const wanting = async () => { const id = await finished(); await q("UPDATE aihankapps_hub_tasks SET acceptance = '三尺寸逐條附輸出' WHERE id = $1", [id]); return id; };
+        const attach = (id, at) => q("INSERT INTO aihankapps_hub_task_attachments (task_id, filename, mime, size, data, uploaded_by, created_at) VALUES ($1, 'a.webp', 'image/webp', 1, 'x', 'muse-6', $2)", [id, new Date(at)]);
+        for (const who of [A, HOLDER]) {
+            const id = await wanting();
+            await attach(id, Date.now() - 60 * M); // from before the merge: not new
+            await read(who, id);
+            const no = await accept(who, id);
+            expect(no.status).toBe(409);
+            expect(no.body.detail).toMatchObject({ reason: 'say_what_is_missing', field: 'note' });
+            expect((await accept(who, id, { note: '功能都過。缺：1280 的結果只有文字' })).status).toBe(200);
+        }
+        const shown = await wanting();
+        await attach(shown, Date.now() + M);
+        await read(A, shown);
+        expect((await accept(A, shown)).status).toBe(200);
+        expect((await accept('commander', await wanting())).status).toBe(200);
     });
 
     test('起算時間可以直接指定：到期照它算；未來的、已經滿的、沒寫天數的都不收', async () => {
