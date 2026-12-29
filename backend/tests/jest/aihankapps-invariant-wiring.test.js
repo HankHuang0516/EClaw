@@ -16,7 +16,8 @@ describe('invariant wiring (board card 1347)', () => {
     }, NOW);
     expect(out.ok).toBe(false);
     expect(out.rows.some(r => !r.ok && r.name.includes('影片已上架') && r.written === 22 && r.computed === 20 && r.diff === 2)).toBe(true);
-    expect(out.rows.some(r => !r.ok && r.name.includes('diff'))).toBe(true);
+    // diff 不重算（晚交支數後端沒有），reported=recorded 也不報：只剩已上架那 1 筆
+    expect(out.rows.filter(r => !r.ok && r.id !== 'summary')).toHaveLength(1);
     expect(out.rows.at(-1).detail).toMatch(/查了 \d+ 項、差 \d+ 項/);
   });
 
@@ -50,12 +51,38 @@ describe('invariant wiring (board card 1347)', () => {
     expect(out.rows.some(r => !r.ok && r.name.includes('沒跑缺負責人'))).toBe(true);
   });
 
-  test('gap: 對的資料全綠', () => {
+  test('gap: 對的資料全綠（類別加總對 summary 第二來源）', () => {
+    const out = gapCheck({
+      '類別': [{ '類別': '例行', '查了': 2, '缺': 0, '已補': 0, '已派工': 0, '在等': 0, '讀不到': 0 }],
+      rows: [{ id: 'a', '名稱': 'x', '類別': '例行', '狀態': '過', '負責人': 'muse-17', '證據': 'e', '時間': '2026-12-29' }],
+      summary: { total: 2, missing: 0, dispatched: 0, waiting: 0, unread: 0 },
+    }, NOW);
+    expect(out.ok).toBe(true);
+    expect(out.checked).toBe(2);
+  });
+
+  test('gap: 沒有第二來源寫沒核對、不算進都對', () => {
     const out = gapCheck({
       '類別': [{ '類別': '例行', '查了': 2, '缺': 0, '已補': 0, '已派工': 0, '在等': 0, '讀不到': 0 }],
       rows: [{ id: 'a', '名稱': 'x', '類別': '例行', '狀態': '過', '負責人': 'muse-17', '證據': 'e', '時間': '2026-12-29' }],
     }, NOW);
-    expect(out.ok).toBe(true);
+    expect(out.unchecked).toBe(1);
+    expect(out.checked).toBe(1);
+    expect(out.rows.at(-1).detail).toContain('沒核對 1 項');
+  });
+
+  test('video: 真實形狀——總表後晚交不誤報、差 1 支真的要報（Mac 2026-12-29）', () => {
+    const base = { deliveries: [delivery(1, 'uploaded')], olderTotals: { uploaded: 0, waiting: 0, dropped: 0 } };
+    const late = videoCheck({ ...base, reconcile: { at: NOW, days: [
+      { date: '2026-12-28', recorded: 50, onCard: 50, reported: 47, uploaded: 5, reportedUploaded: 5, diff: 0, why: null }] } }, NOW);
+    expect(late.ok).toBe(true);
+    const real = videoCheck({ ...base, reconcile: { at: NOW, days: [
+      { date: '2026-12-26', recorded: 25, onCard: null, reported: 24, uploaded: 5, reportedUploaded: 5, diff: 1,
+        why: '19:30 總表寫 24 支、紀錄 25 支' }] } }, NOW);
+    expect(real.ok).toBe(false);
+    const bad = real.rows.filter(r => !r.ok && r.id !== 'summary');
+    expect(bad).toHaveLength(1);
+    expect(bad[0].detail).toContain('19:30 總表寫 24 支');
   });
 
   test('group: 12/29 會員人數錯法（分項加不起來）被寫成一列', () => {

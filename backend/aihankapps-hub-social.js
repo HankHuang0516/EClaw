@@ -135,9 +135,12 @@ function groupLine(line, event) {
     // 格式說明（總 N｜有點數 N）一個數字都沒有，不是紀錄，不算缺欄位列。
     if ([out.total, out.points, out.fill, out.admin].every(x => x === null)) return null;
     if ([out.total, out.points, out.fill, out.admin].some(x => x === null)) {
-        // 看板卡 1347：缺欄位寫「沒查到」、不算通過，不再整列消失。
-        return { ...out, seenTotal: out.total, seenAt: event.at, at: event.at,
-            invariantCheck: invariantWiring.groupCheck(out, event.actor, event.at) };
+        // 看板卡 1347（Mac 2026-12-29）：缺欄位那則不蓋掉上一筆完整的數字，
+        // 只在 invariantCheck 寫最新一則缺哪幾欄；沒有上一筆完整列時才照缺欄位列回。
+        const names = [['total', '總'], ['points', '有點數'], ['fill', '等補三題'], ['admin', '管理']];
+        const missing = names.filter(([k]) => out[k] === null).map(([, n]) => n);
+        return { ...out, incomplete: true, missing, seenTotal: out.total, seenAt: event.at, at: event.at,
+            invariantCheck: invariantWiring.groupCheck({ ...out, missing }, event.actor, event.at) };
     }
     const full = { ...out, seenTotal: out.total, seenAt: event.at, at: event.at };
     return { ...full, invariantCheck: invariantWiring.groupCheck(full, event.actor, event.at) };
@@ -155,7 +158,12 @@ function read(events, now) {
         for (const raw of note.split('\n')) {
             const line = raw.trim();
             const split = event.card === CARDS.relay || event.card === CARDS.coop ? groupLine(line, event) : null;
-            if (split) { group = split; continue; }
+            if (split) {
+                // 缺欄位那則保留上一筆完整人數，只換 invariantCheck 說明缺哪幾欄。
+                group = split.incomplete && group && !group.incomplete
+                    ? { ...group, invariantCheck: split.invariantCheck } : split;
+                continue;
+            }
             if (line[0] !== '【' || line.length < 6) { if (event.card === CARDS.outreach) counts(line, event, event.at >= today ? done : caps); continue; }
             const baton = event.card === CARDS.relay ? relayLine(line, event) : null;
             if (baton) {

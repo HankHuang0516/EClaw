@@ -42,7 +42,11 @@ describe('#1205 看板留言讀成數字', () => {
         const partial = group(note(950, '12:02', '【社團人數】總 30｜有點數 20'));
         expect(partial).toMatchObject({ total: 30, points: 20, fill: null, admin: null });
         expect(partial.invariantCheck.ok).toBe(false);
-        expect(partial.invariantCheck.rows[0].detail).toContain('沒查到');
+        expect(partial.invariantCheck.rows[0].detail).toContain('最新一則缺 等補三題、管理');
+        // 缺欄位那則不蓋掉上一筆完整的數字（Mac 2026-12-29），只在 invariantCheck 寫缺哪幾欄
+        const kept = group(note(950, '12:00', line), note(950, '12:02', '【社團人數】有點數 20'));
+        expect(kept).toMatchObject({ total: 30, points: 20, fill: 5, admin: 2 });
+        expect(kept.invariantCheck.rows[0].detail).toContain('最新一則缺 總、等補三題、管理');
         expect(group(note(954, '12:00', line), relay('14:03', '14:00', 'muse-7', '臉書 0｜申請 0｜待審 0｜社團人數 31｜海巡 0'))).toMatchObject({ total: 30, seenTotal: 31, seenAt: at('14:03') });
     });
     test('接力：沒看的「－」是空的，不是 0；讀不到也不是 0', () => {
