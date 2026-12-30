@@ -55,3 +55,28 @@ test('scrub removes phone-like runs, render escapes html', () => {
     expect(scrub('打 0912-345-678 找我')).not.toContain('0912');
     expect(renderCardHtml({ ...card(1), title: '<script>x</script>' })).not.toContain('<script>x');
 });
+
+test('entrance without trailing slash keeps the 301 (relative paths stay under stray-map/)', async () => {
+    const res = await request(app).get('/AiHankApps/stray-map').expect(301);
+    expect(res.headers.location).toBe('/AiHankApps/stray-map/');
+    const q = await request(app).get('/AiHankApps/stray-map?x=1').expect(301);
+    expect(q.headers.location).toBe('/AiHankApps/stray-map/?x=1');
+});
+test('entrance goes through the shared page handling (cache headers + asset stamp)', async () => {
+    const seen = [];
+    const shared = express().use('/AiHankApps/stray-map', createRouter({ fetchImpl, upstream: 'https://source.example/cards', indexFile,
+        stamp: (html, pagePath) => { seen.push(pagePath); return html.replace('</head>', '<!--stamped--></head>'); },
+        setHeaders: res => res.set('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate') }));
+    const res = await request(shared).get('/AiHankApps/stray-map/').expect(200);
+    expect(res.headers['cache-control']).toBe('no-store, no-cache, max-age=0, must-revalidate');
+    expect(seen).toEqual(['/AiHankApps/stray-map/']);
+    expect(res.text).toContain('<!--stamped-->');
+});
+test('entrance list is styled like the page, heading uses the page i18n key, card photo is not cropped', async () => {
+    const res = await request(app).get('/AiHankApps/stray-map/').expect(200);
+    expect(res.text).toContain('class="seo-cards"');
+    expect(res.text).toContain('data-stray-i18n="listCards"');
+    expect(res.text).toContain('.seo-cards a{');
+    expect(renderCardHtml(card(1))).toContain('object-fit:contain');
+    expect(renderCardHtml(card(1))).not.toContain('object-fit:cover');
+});

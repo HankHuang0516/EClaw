@@ -61,7 +61,7 @@ function renderCardHtml(c) {
         `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>` +
         `<style>body{font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;background:#fff9ec;color:#2b2118}` +
         `main{max-width:760px;margin:0 auto;padding:20px 16px 40px}h1{font-size:26px;line-height:1.35;margin:12px 0}` +
-        `img.photo{width:100%;max-width:720px;aspect-ratio:4/3;object-fit:cover;border-radius:16px;display:block}` +
+        `img.photo{width:100%;max-width:720px;height:auto;max-height:min(70vh,640px);object-fit:contain;background:#f1ecdf;border-radius:16px;display:block}` +
         `.facts{font-size:17px;line-height:1.7}.back{display:inline-block;min-height:56px;line-height:56px}</style></head><body><main>` +
         `<a class="back" href="${HOME}">← 回浪浪地圖</a><h1>${esc(heading)}</h1>` +
         (f.photo ? `<img class="photo" src="${esc(f.photo)}" alt="${esc(f.title)}" width="720" height="540">` : '') +
@@ -92,9 +92,18 @@ function injectEntrance(html, cards) {
     const top = cards.slice(0, 50);
     const ld = { '@context': 'https://schema.org', '@type': 'ItemList', name: '浪浪地圖公開協尋',
         itemListElement: top.map((c, i) => ({ '@type': 'ListItem', position: i + 1, url: cardUrl(c.id), name: cardFacts(c).title })) };
-    const links = `<section aria-label="公開協尋列表"><h2>各地公開的協尋照片</h2><ul>` +
+    // Same look as the list above (page variables, .list-title size, card text
+    // sizes); the heading carries the page's own i18n key so its script
+    // translates it with the rest of the page. Below the footer, so nothing
+    // above it moves.
+    const style = `<style>.seo-cards{margin-top:8px;padding-bottom:calc(28px + env(safe-area-inset-bottom))}` +
+        `.seo-cards ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px 22px}` +
+        `.seo-cards a{display:flex;align-items:center;min-height:56px;padding:8px 14px;border:1px solid var(--line,#e4e6da);border-radius:14px;background:var(--surface,#fff);color:var(--ink,#24333b);text-decoration:none;font-size:15px;line-height:1.5;overflow-wrap:anywhere}` +
+        `.seo-cards a:hover,.seo-cards a:focus-visible{border-color:var(--teal,#4b9b8a);color:var(--teal-ink,#2c6a5c)}</style>`;
+    const links = `<section class="seo-cards" aria-label="公開協尋列表"><h2 class="list-title" data-stray-i18n="listCards">各地公開的協尋照片</h2><ul>` +
         top.map(c => { const f = cardFacts(c); return `<li><a href="cards/${c.id}">${esc(f.title)}｜${esc(f.region)}${esc(f.kind)}</a></li>`; }).join('') +
         `</ul></section>`;
+    html = html.replace('</head>', `${style}</head>`);
     let out = html;
     if (!/rel="canonical"/.test(out)) out = out.replace('</head>', `<link rel="canonical" href="${HOME}">` +
         `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script></head>`);
@@ -120,8 +129,17 @@ async function fetchAllCards(fetchImpl, upstream) {
 }
 
 function createRouter({ fetchImpl = globalThis.fetch, upstream = `${strayMapApi()}/external-intake/v1/photo-cards`,
-    indexFile = path.join(__dirname, 'public/AiHankApps/stray-map/index.html'), cacheMs = CACHE_MS, now = Date.now } = {}) {
+    indexFile = path.join(__dirname, 'public/AiHankApps/stray-map/index.html'), cacheMs = CACHE_MS, now = Date.now,
+    stamp = html => html, setHeaders = null } = {}) {
     const router = express.Router();
+    // Mounted at /AiHankApps/stray-map, this router also sees the address
+    // without its trailing slash, where every relative asset and cards/ link
+    // would resolve one level too high. Keep the 301 the static mount gave.
+    router.use((req, res, next) => {
+        const q = req.originalUrl.indexOf('?');
+        if ((q < 0 ? req.originalUrl : req.originalUrl.slice(0, q)) !== '/AiHankApps/stray-map') return next();
+        return res.redirect(301, '/AiHankApps/stray-map/' + (q < 0 ? '' : req.originalUrl.slice(q)));
+    });
     let cache = null, pending = null;
     const list = () => {
         if (cache && now() - cache.at < cacheMs) return Promise.resolve(cache.cards);
@@ -149,7 +167,11 @@ function createRouter({ fetchImpl = globalThis.fetch, upstream = `${strayMapApi(
         if (req.query.animal || req.query.lang) return next();   // share/lang middleware owns those
         try {
             const [cards, html] = await Promise.all([list(), fs.promises.readFile(indexFile, 'utf8')]);
-            return res.set('Cache-Control', 'public, max-age=60').type('html').send(injectEntrance(html, cards));
+            // Same shared page handling as the static mount it replaces:
+            // cache headers from the AiHankApps policy, asset addresses
+            // version-stamped; only the SEO content is inserted.
+            if (setHeaders) setHeaders(res, indexFile);
+            return res.type('html').send(stamp(injectEntrance(html, cards), '/AiHankApps/stray-map/'));
         } catch (_) { return next(); }   // never keep the map itself from opening
     });
     return router;
