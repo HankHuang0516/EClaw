@@ -42,10 +42,14 @@
     var add = function (l, t) { if (l) { reasons.push(t); if (l === 'crit' || !lv) lv = l; } };
     add(level(h.cpuPct, 80, 95), 'CPU ' + fmtPct(h.cpuPct));
     add(level(h.load1, 4, 8), '平均負載 ' + (h.load1 == null ? '讀不到' : h.load1));
-    var memUsed = h.memTotalBytes ? 100 * h.memUsedBytes / h.memTotalBytes : null;
+    var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
     add(level(memUsed, 80, 90), '記憶體用了 ' + fmtPct(memUsed));
+    var memAvailPct = h.memTotalBytes && h.memAvailableBytes != null
+      ? 100 * h.memAvailableBytes / h.memTotalBytes : null;
+    if (memAvailPct != null && memAvailPct < 20)
+      add(memAvailPct < 10 ? 'crit' : 'warn', '記憶體還可用 ' + fmtPct(memAvailPct));
     add(level(h.swapUsedPct, 50, 80), '備用空間用了 ' + fmtPct(h.swapUsedPct));
-    var diskPct = h.diskTotalBytes ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
+    var diskPct = h.diskTotalBytes && h.diskUsedBytes != null ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
     add(level(diskPct, 80, 90), '磁碟用了 ' + fmtPct(diskPct));
     add(level(h.inodeUsedPct, 80, 90), '檔案數量用了 ' + fmtPct(h.inodeUsedPct));
     add(level(h.diskBusyPct, 60, 90), '磁碟忙碌 ' + fmtPct(h.diskBusyPct));
@@ -67,8 +71,8 @@
   }
   function nearest(p) {
     var h = (p && p.now && p.now.host) || {};
-    var memUsed = h.memTotalBytes ? 100 * h.memUsedBytes / h.memTotalBytes : null;
-    var diskPct = h.diskTotalBytes ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
+    var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
+    var diskPct = h.diskTotalBytes && h.diskUsedBytes != null ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
     var rows = [
       ['CPU', h.cpuPct, 80, 95], ['記憶體', memUsed, 80, 90], ['磁碟', diskPct, 80, 90],
       ['備用空間', h.swapUsedPct, 50, 80], ['檔案數量', h.inodeUsedPct, 80, 90],
@@ -104,7 +108,10 @@
       '<span class="host-strip-i">最接近上限：' + (near
         ? esc(near.name) + ' ' + fmtPct(near.pct) + '（注意 ' + near.warn + '%）' : NA) + '</span>' +
       '<span class="host-strip-i">吃最多的服務：' + (big
-        ? esc(big.name) + ' ' + fmtMb(big.memBytes) : NA) + '</span></a>';
+        ? esc(big.name) + ' ' + fmtMb(big.memBytes) : NA) + '</span>' +
+      (health.reasons.length ? '<span class="host-strip-i">' + esc(health.reasons.join('；')) + '</span>' : '') +
+      (p && p.files && p.files.history && p.files.history.state !== 'ok'
+        ? '<span class="host-strip-i">走勢資料停了</span>' : '') + '</a>';
   }
 
   function capCard(title, pct, warn, crit, lines) {
@@ -135,9 +142,9 @@
   function cardHtml(p, win) {
     var health = healthOf(p), near = nearest(p), big = biggestService(p);
     var h = (p && p.now && p.now.host) || {};
-    var memUsed = h.memTotalBytes ? 100 * h.memUsedBytes / h.memTotalBytes : null;
-    var memAvail = h.memTotalBytes ? 100 * h.memAvailableBytes / h.memTotalBytes : null;
-    var diskPct = h.diskTotalBytes ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
+    var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
+    var memAvail = h.memTotalBytes && h.memAvailableBytes != null ? 100 * h.memAvailableBytes / h.memTotalBytes : null;
+    var diskPct = h.diskTotalBytes && h.diskUsedBytes != null ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
     var hist = (p && p.history) || {};
     var points = win === '30d' ? (hist.points1h || [])
       : win === '7d' ? (hist.points1h || []).slice(-168) : (hist.points5m || []);
@@ -248,12 +255,12 @@
     }).join('');
     var regress = (c.regress || []).map(function (r) {
       return '<div class="host-row"><span>' + esc(r.name || '回歸測試') + '</span><b>' +
-        esc(r.ok === false ? '有失敗' : r.summary || '全過') + '</b><span class="muted">' +
+        esc(r.ok === false ? '有失敗' : r.ok === true ? (r.summary || '全過') : '讀不到') + '</b><span class="muted">' +
         (r.at ? stamp(r.at * 1000) : '') + '</span></div>';
     }).join('');
     var main = (c.main || []).map(function (m) {
       return '<div class="host-row"><span>' + esc(m.name || '') + ' 主線</span><b>' +
-        esc(m.why || '已上線') + '</b><span class="muted">' + esc(m.sha || '') + '</span></div>';
+        esc(m.why || '讀不到') + '</b><span class="muted">' + esc(m.sha || '') + '</span></div>';
     }).join('');
     var ev = events.map(function (e) {
       return '<div class="host-row"><span>' + esc(stamp(e.at * 1000)) + '</span><b>' +
