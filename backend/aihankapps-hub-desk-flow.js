@@ -48,6 +48,30 @@ const lacksDate = (task, actor, step) => step.to === 'blocked' && step.waitingOn
     !(onCard(task, actor) && (step.waitingOn === 'mac' || saysMac(step.note)));   // the person doing it cannot know when the Mac is done
 const NO_DATE = { code: 'no_date', text: '缺「哪天再看」：留一則寫「緩辦，MM/DD HH:MM 再看」，或寫在等哪張看板卡。有寫就不扣分，沒寫會一直扣。狀態已經轉好，不用重送。' };
 
+// 12/31 #1209: the reminder above let 「13:39 緩辦，等通知恢復」 through, because the time it found was when Hank said it. A card put on hold
+// needs a day still to come (at most 14 days off, the longest the score accepts) or the card it waits for; without one the move is refused.
+const ON_HOLD = /緩辦|先緩|暫緩|先放著|先不做|擱置|通知恢復/, DAY = 86400000, TAIPEI = 8 * 3600000, HOLD_DAYS = 14;
+const AFTER_CARD = /等(?!待)[^。；;\n]{0,20}?(?:看板卡?\s*#?|#)\d{2,}/;
+function namesDay(note, now) {
+    const today = Math.floor((now + TAIPEI) / DAY) * DAY - TAIPEI, year = new Date(now + TAIPEI).getUTCFullYear(), found = [];
+    const at = (day, hour, minute, usual = 9) => found.push(day + (hour === undefined ? usual * 60 : Number(hour) * 60 + Number(minute)) * 60000);
+    for (const m of note.matchAll(/(今天|今晚|明天|明早|明晚|後天)\s*(?:(\d{1,2})[:：](\d{2}))?/g)) {
+        at(today + (m[1] === '後天' ? 2 : m[1][0] === '明' ? 1 : 0) * DAY, m[2], m[3], m[1][1] === '晚' ? 20 : 9);
+    }
+    for (const m of note.matchAll(/(?<![\d/.-])(?:(20\d\d)[-/])?(\d{1,2})[-/](\d{1,2})(?![\d/-])\s*(?:(\d{1,2})[:：](\d{2}))?/g)) {
+        if (Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[3]) < 1 || Number(m[3]) > 31) continue;
+        const day = y => Date.UTC(y, Number(m[2]) - 1, Number(m[3])) - TAIPEI, y = Number(m[1] || year);
+        at(!m[1] && day(y) < now - 180 * DAY ? day(y + 1) : day(y), m[4], m[5]);
+    }
+    return found.some(time => time > now && time - now <= HOLD_DAYS * DAY);
+}
+// The heading 【…】 and quoted words carry their own dates; they do not say when to look again.
+function holdWithoutDay(note, now = Date.now()) {
+    const said = String(note || '').replace(/^\s*(?:【[^】]*】\s*)+/, ''), own = said.replace(/「[^「」]*」/g, ' ');
+    return ON_HOLD.test(said) && !AFTER_CARD.test(own) && !namesDay(own, now);
+}
+const HOLD_HINT = '緩辦要寫哪天再看：note 加「緩辦，MM/DD HH:MM 再看」（14 天內，填真的日期），或寫「等看板卡 N 合併」。沒有寫，這張卡會一直扣值班的分。到那天還沒恢復，再寫下一個日期就好';
+
 const TEXT = {
     looks_like: missing => 'Hank 的卡，卡上還缺：' + missing.join('、') + '。補一則留言就好（純修錯的改貼「重現」加截圖）。狀態已經轉好，不用停、不用重送。',
     mac_work: () => '程式由 muse 寫、另一個 muse 審，Mac 只做最後審和合併。這張不像登入、通行碼、權限、金鑰、付款：能寫就轉回寫程式中開 PR；真的只有 Mac 能做，在卡上寫一句是哪一件。狀態已經轉好，不用停。',
@@ -127,4 +151,4 @@ async function daily(pool, from, to) {
     return { ...numbers(cards, waits), reminded: { looksLike: told('looks_like'), macWork: told('mac_work') }, baseline: BASELINE };
 }
 
-module.exports = { isHankCard, isDotFix, looksLikeMissing, saysMac, musesWork, remind, numbers, daily, BASELINE };
+module.exports = { isHankCard, isDotFix, looksLikeMissing, saysMac, musesWork, holdWithoutDay, HOLD_HINT, remind, numbers, daily, BASELINE };

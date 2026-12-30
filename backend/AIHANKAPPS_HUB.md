@@ -392,7 +392,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者。每日回歸自動開的卡（需求帶【回歸項：…】，#1338）結案當下要有「原因：」「修在哪：」「怎麼不再發生：」三行，寫在留言、證據或這次的 `note` 都算；缺了回 `409`（`reason: regression_lines_missing`，`missingFields` 寫缺哪幾行） | 通知接任務的 Muse |
 | 等驗收 `awaiting_acceptance` | `verifying`（證據不足退回驗證中補證據，#138） | 值班席位現任（holder）或驗的人（reviewer）；必填 `note` 寫缺哪幾項證據（無 note 回 400，非 holder／reviewer 含 coder 本人回 403）。`waitingFor` 改 reviewer、名額照驗證線，不改 coder／prUrls／mergeSha／附件；補齊後 reviewer 附逐條對驗收的 evidence 再轉 `awaiting_acceptance`。已結案（`accepted`）不可退 | 通知驗的人補證據（驗的人自己退回時通知值班） |
 | 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮或管理者；附退回原因 | 通知接任務的 Muse |
-| 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人（Dot 或 muse）標記；附原因 | — |
+| 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人（Dot 或 muse）標記；附原因。緩辦的要寫 14 天內哪天再看（「緩辦，MM/DD HH:MM 再看」）或在等哪張看板卡，沒寫回 `409`（`missing_fields`，12/31 #1209） | — |
 | 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者；`waitingOn` 是 `mac` 時，接手、寫、驗的人也可以（12/27 急件 5938：Mac 做完不用等值班解開） | — |
 | 卡住 `blocked` | `verifying`（驗證中，12/29 急件 6878） | 附 `mergeSha`；限值班席位現任、總指揮、管理者和 console，在等 Mac 的卡接手、寫、驗的人也可以。用在 Mac 合併時卡片還是卡住。沒人接過的卡（例：Mac 自己寫的）只要有寫驗的人，前四種身分可以直接轉，卡會改由驗的人接手；沒寫驗的人就先指派 | 通知驗的人 |
 | 卡住 `blocked` | `awaiting_acceptance`（等驗收，12/26 急件 5795） | 只限值班席位現任、總指揮和 console；附 `evidence`（上線說明）或 `mergeSha`，缺了回 `409`。用在 Mac 接手的卡已經上線、驗的人也看過。需求寫到截圖的卡照樣要有附件；沒人接過的卡不行 | 通知接任務的 Muse；console 轉的請值班驗收 |
