@@ -811,6 +811,8 @@ th[data-tip]{cursor:help}
 .quota.is-crit .q-f{fill:var(--crit)}
 .quota.is-crit{color:var(--crit-ink);border-color:var(--crit)}
 .quota.is-stale{opacity:.6}
+.quota.is-reset{color:var(--ink-3)}
+.quota.is-reset .q-f{fill:var(--ink-3)}
 .q-menu{max-width:320px}
 .q-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
 .q-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;font-size:13px}
