@@ -1189,6 +1189,7 @@ async function readAgents(pool, actor) {
 // refused with the actual count, never truncated into a fake success. 字數
 // counts characters (code points), so an emoji is one 字, not two UTF-16 units.
 const HOURLY_BODY_MAX = 500;
+const isObjLike = v => v && typeof v === 'object' && !Array.isArray(v);
 function hourlyBody(value, holder) {
     if (typeof value !== 'string') {
         fieldFail('body', value == null ? 'missing_field' : 'wrong_type',
@@ -1219,12 +1220,12 @@ async function readHourly(pool, actor) {
     if (stored) {
         // 看板卡 1422：智慧卡歷史快照照存的樣子回，現在狀態另讀即時任務表，
         // hank-only 卡對非 Hank 讀者不帶 payload；舊報告沒有智慧卡就回 null，不猜歷史。
-        const storedCards = stored.smart_cards
-            ? await smartCards.withLiveState(pool, smartCards.filterForActor(stored.smart_cards, actor))
-            : null;
+        const filtered = stored.smart_cards ? smartCards.filterForActor(stored.smart_cards, actor) : null;
+        const storedCards = filtered ? await smartCards.withLiveState(pool, filtered) : null;
         return {
             holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
-            report: { id: null, author: stored.holder, body: stored.body,
+            report: { id: null, author: stored.holder,
+                body: filtered && filtered.body ? filtered.body : stored.body,
                 createdAt: isoMs(stored.updated_at), updatedAt: isoMs(stored.updated_at),
                 source: 'field', reportId: stored.report_id || null, smartCards: storedCards },
         };
@@ -1253,36 +1254,40 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     // 誤連都擋下並列缺口與負責人，不填假資料）；沒附先退一次列缺口，同一份
     // 正文 30 分鐘內再送照 hourlyAsks 慣例放行留紀錄，不讓回報卡死。
     // 正文以欄位版 cleaned 為準，智慧卡 body 必須與出送正文一致，關鍵字才對得上。
-    let smartNote = null, smartReport = null;
+    let smartNote = null, smartReport = null, storedCards = null;
     if (body.smartCards === undefined || body.smartCards === null) {
         const missing = await smartCards.checkMissing(pool, row.holder, cleaned, now());
         if (missing && missing.detail) shapeFail(missing.detail);
         smartNote = missing && missing.note;
+        storedCards = missing && missing.gapReport;
     } else {
-        smartReport = { ...body.smartCards, body: cleaned, authorSeat: row.holder };
+        // 產生入口：只給 matters（每條帶卡）時由 buildReport 算唯一引用位置；
+        // 已組好的報告照原樣檢查。legacy 新報告在 checkReport 被擋。
+        const input = isObjLike(body.smartCards) && Array.isArray(body.smartCards.matters)
+            && !Array.isArray(body.smartCards.items)
+            ? smartCards.buildReport({ ...body.smartCards, body: cleaned, authorSeat: row.holder })
+            : body.smartCards;
+        smartReport = { ...input, body: cleaned, authorSeat: row.holder };
         const checked = await smartCards.checkReport(pool, smartReport);
         if (!checked.ok && checked.unavailable) {
-            smartNote = '智慧卡實體驗證讀不到資料庫，照慣例放行並留紀錄，未假裝驗過。';
+            // 驗證不可用：只存正文＋缺口占位，未驗證卡絕不存成可連動卡。
+            smartNote = '智慧卡實體驗證讀不到資料庫，只存正文與缺口占位，未假裝驗過。';
+            storedCards = smartCards.gapReport(row.holder, cleaned, checked.gaps, 'unverified');
+            smartReport = null;
         } else if (!checked.ok) {
             shapeFail({ field: 'smartCards', reason: 'smart_cards_invalid', gaps: checked.gaps });
-        } else {
-            const history = await smartCards.saveHistory(pool, row.holder, smartReport);
-            if (history.conflict) {
-                shapeFail({ field: 'smartCards', reason: 'smart_cards_history_conflict',
-                    gaps: [{ cardId: null, field: 'reportId',
-                        reason: '同一 reportId 已有不同內容的歷史快照，歷史不被新狀態覆寫，請換新 reportId',
-                        owner: row.holder }] });
-            }
-        }
+        } else storedCards = smartReport;
     }
-    const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at, report_id, smart_cards)
-        VALUES (1, $1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO UPDATE
-        SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at,
-            report_id = EXCLUDED.report_id, smart_cards = EXCLUDED.smart_cards
-        RETURNING holder, body, updated_at, report_id, smart_cards`,
-        [row.holder, cleaned, new Date(now()),
-            smartReport ? smartReport.reportId : null,
-            smartReport ? JSON.stringify(smartReport) : null])).rows[0];
+    // 歷史快照與目前欄位同一交易：失敗整批回滾，衝突不覆寫歷史。
+    const outcome = await smartCards.saveHourly(pool, { holder: row.holder, body: cleaned,
+        now: now(), report: smartReport, storedCards });
+    if (outcome.conflict) {
+        shapeFail({ field: 'smartCards', reason: 'smart_cards_history_conflict',
+            gaps: [{ cardId: null, field: 'reportId',
+                reason: '同一 reportId 已有不同內容的歷史快照，歷史不被新狀態覆寫，請換新 reportId',
+                owner: row.holder }] });
+    }
+    const saved = outcome.saved;
     return {
         holder: row.holder, me: row.holder,
         report: { id: null, author: saved.holder, body: saved.body,
@@ -1579,6 +1584,13 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     // creates a chat message. Unauthenticated 401 (auth above), non-holder 403.
     api.post('/commander/hourly', guard(async (req, res) => res.json({ success: true,
         ...await writeHourly(getPool(), req.commanderActor, req.body, { now }) })));
+    // 看板卡 1422：同一報告的歷史快照可讀（照存的樣子＋即時狀態另讀，失權過濾同上）。
+    api.get('/commander/hourly/history/:reportId', guard(async (req, res) => {
+        const history = await smartCards.getHistory(getPool(), req.params.reportId);
+        if (!history) fail('COMMANDER_NOT_FOUND');
+        const filtered = smartCards.filterForActor(history, req.commanderActor);
+        res.json({ success: true, report: await smartCards.withLiveState(getPool(), filtered) });
+    }));
     api.get('/commander/chat', guard(async (req, res) => res.json({ success: true,
         ...await listChat(getPool(), req.commanderActor, req.query) })));
     api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,

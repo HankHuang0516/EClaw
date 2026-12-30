@@ -3,7 +3,7 @@
 // 看板卡 1422（qa-playbook issue 335 之1）：每小時回報智慧卡資料契約與出送前檢查。
 // 內容是假的範例；正常六型別、無資料、無權限各一，五種反例要擋下並列缺口。
 const cards = require('../../aihankapps-hub-smart-cards');
-const { SCHEMA, validateReport, freezeReport, withCurrentState } = cards;
+const { SCHEMA, validateReport, buildReport, freezeReport, withCurrentState } = cards;
 
 const base = (over = {}) => ({
     cardId: 'r1-task', type: 'task', keyword: '智慧卡契約',
@@ -15,40 +15,55 @@ const base = (over = {}) => ({
     needsHankDecision: false, evidence: [{ kind: 'attachment', id: 1, version: 'v1' }],
     permission: { scope: 'hub', state: 'ok' }, payload: { status: 'claimed' }, ...over,
 });
-const report = items => ({
-    schema: SCHEMA, reportId: 'hourly-20261230-2100', generatedAt: '2026-12-30T21:00:00+08:00',
-    authorSeat: 'muse-11',
-    body: '智慧卡契約已定版；語音成品可播；影片成品可播；貼文草稿待審；要問 Hank 一題；庫存數字 35。',
-    items,
+const BODY = '智慧卡契約已定版；語音成品可播；影片成品可播；貼文草稿待審；要問 Hank 一題；庫存數字 35。';
+const report = items => buildReport({
+    reportId: 'hourly-20261230-2100', generatedAt: '2026-12-30T21:00:00+08:00',
+    authorSeat: 'muse-11', body: BODY,
+    matters: items.map((card, i) => ({ matterId: 'm' + i, keyword: card.keyword, card })),
 });
 const normal = report([
     base(),
     base({ cardId: 'r1-voice', type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, verified: true }, payload: { attachmentId: 2, durationSec: 12, transcript: '示意逐字稿', listened: false } }),
     base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, verified: true }, payload: { attachmentId: 3, durationSec: 60, version: 'v2', subtitles: '示意字幕' } }),
-    base({ cardId: 'r1-post', type: 'post', keyword: '貼文草稿', entity: { kind: 'post-draft', sourceId: 'draft-1', verified: true }, payload: { platform: 'threads', copy: '示意文案', status: '待審', version: 'v1' } }),
+    base({ cardId: 'r1-post', type: 'post', keyword: '貼文草稿', entity: { kind: 'board-task', sourceId: 1422, verified: true }, payload: { platform: 'threads', copy: '示意文案', status: '待審', version: 'v1' } }),
     base({ cardId: 'r1-decision', type: 'decision', keyword: '要問 Hank', needsHankDecision: true, entity: { kind: 'alert', sourceId: 'human-demo-1230', verified: true }, payload: { alertId: 'human-demo-1230', question: '示意問題？', options: ['A', 'B'], recommendation: 'A' } }),
-    base({ cardId: 'r1-metric', type: 'metric', keyword: '庫存數字', entity: { kind: 'metric', sourceId: 'video-stock', verified: true }, payload: { value: 35, unit: '支', source: '示意來源' } }),
+    base({ cardId: 'r1-metric', type: 'metric', keyword: '庫存數字', entity: { kind: 'attachment', sourceId: 1, verified: true }, payload: { value: 35, unit: '支', source: '示意來源' } }),
 ]);
 const ctx = {
-    resolveEntity: e => !(e.kind === 'board-task' && e.sourceId === 999999),
+    resolveEntity: e => e.kind === 'board-task' ? e.sourceId === 1422
+        : e.kind === 'attachment' ? [1, 2, 3].includes(e.sourceId)
+        : e.kind === 'alert' ? e.sourceId === 'human-demo-1230' : false,
     attachmentExists: id => [1, 2, 3].includes(id),
 };
 
-function pool({ tasks = [1422], attachments = [1, 2, 3], fail = false } = {}) {
+function pool({ tasks = [1422], attachments = [1, 2, 3], alerts = ['human-demo-1230'], fail = false, failHourly = false } = {}) {
     const history = new Map(), refusals = new Map();
-    return { history, refusals, query: async (sql, args = []) => {
+    const state = { hourly: null };
+    const query = async (sql, args = []) => {
         if (fail) throw new Error('db down');
         if (sql.includes('FROM aihankapps_hub_tasks')) {
             return { rows: tasks.filter(id => args[0].includes(id))
                 .map(id => ({ id, status: 'reviewing' })) };
+        }
+        if (sql.includes('FROM aihankapps_hub_notes')) {
+            return { rows: alerts.filter(ref => args[0].includes(ref)).map(ref => ({ ref })) };
         }
         if (sql.includes('FROM aihankapps_hub_task_attachments')) {
             return { rows: attachments.filter(id => args[0].includes(id)).map(id => ({ id })) };
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_smart_history')) {
             if (history.has(args[0])) return { rows: [] };
-            history.set(args[0], { report_hash: args[5] });
+            history.set(args[0], { report_hash: args[5], report: JSON.parse(args[4]) });
             return { rows: [{ report_id: args[0] }] };
+        }
+        if (sql.startsWith('SELECT report FROM')) {
+            return { rows: history.has(args[0]) ? [{ report: history.get(args[0]).report }] : [] };
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly (')) {
+            if (failHourly) throw new Error('hourly write failed');
+            state.hourly = { holder: args[0], body: args[1], updated_at: args[2],
+                report_id: args[3], smart_cards: args[4] ? JSON.parse(args[4]) : null };
+            return { rows: [state.hourly] };
         }
         if (sql.startsWith('SELECT report_hash')) {
             return { rows: history.has(args[0]) ? [history.get(args[0])] : [] };
@@ -65,7 +80,16 @@ function pool({ tasks = [1422], attachments = [1, 2, 3], fail = false } = {}) {
             return { rows: [] };
         }
         throw new Error('unmocked SQL: ' + sql);
-    } };
+    };
+    return { history, refusals, state, query,
+        connect: async () => {
+            const snap = { history: new Map(history), hourly: state.hourly };
+            return { query: async (sql, args) => {
+                if (sql === 'BEGIN' || sql === 'COMMIT') return { rows: [] };
+                if (sql === 'ROLLBACK') { history.clear(); for (const [k, v] of snap.history) history.set(k, v); state.hourly = snap.hourly; return { rows: [] }; }
+                return query(sql, args);
+            }, release: () => {} };
+        } };
 }
 
 describe('每小時回報智慧卡契約', () => {
@@ -76,7 +100,7 @@ describe('每小時回報智慧卡契約', () => {
     test('無資料卡通過且明示原因；沒寫原因被擋', () => {
         const ok = validateReport(report([base({
             permission: { scope: 'hub', state: 'no-data' },
-            noDataReason: '附件尚未提供', payload: undefined })]), ctx);
+            noDataReason: '附件尚未提供', payload: undefined, evidence: [] })]), ctx);
         expect(ok.ok).toBe(true);
         const bad = validateReport(report([base({
             permission: { scope: 'hub', state: 'no-data' }, payload: undefined })]), ctx);
@@ -85,7 +109,7 @@ describe('每小時回報智慧卡契約', () => {
     });
     test('無權限卡不帶 payload 通過；帶 payload 被擋', () => {
         const ok = validateReport(report([base({
-            permission: { scope: 'hank-only', state: 'no-permission' }, payload: undefined })]), ctx);
+            permission: { scope: 'hank-only', state: 'no-permission' }, payload: undefined, evidence: [] })]), ctx);
         expect(ok.ok).toBe(true);
         const bad = validateReport(report([base({
             permission: { scope: 'hank-only', state: 'no-permission' } })]), ctx);
@@ -102,7 +126,7 @@ describe('每小時回報智慧卡契約', () => {
         const r = validateReport(report([base({ keyword: '正文沒有這句',
             entity: { kind: 'board-task', sourceId: 999999, verified: true } })]), ctx);
         expect(r.ok).toBe(false);
-        expect(r.gaps.some(g => g.field === 'keyword')).toBe(true);
+        expect(r.gaps.some(g => g.field === 'reference' || g.field === 'matters')).toBe(true);
         expect(r.gaps.some(g => g.field === 'entity')).toBe(true);
     });
     test('反例3 附件未交被擋', () => {
@@ -123,7 +147,7 @@ describe('每小時回報智慧卡契約', () => {
         const fresh = validateReport({ schema: SCHEMA, reportId: 'r2',
             generatedAt: '2026-12-30T21:00:00+08:00', body: '純文字', items: [] }, ctx);
         expect(fresh.ok).toBe(false);
-        const legacy = validateReport({ legacy: true, body: '舊報告純文字' }, ctx);
+        const legacy = validateReport({ legacy: true, body: '舊報告純文字' }, { ...ctx, allowLegacy: true });
         expect(legacy).toEqual({ ok: true, legacy: true, gaps: [] });
     });
     test('歷史快照凍結，現在狀態另讀不覆寫歷史欄位', () => {
@@ -157,7 +181,9 @@ describe('接線：出送前檢查、儲存、讀取過濾', () => {
         expect(first.detail.reason).toBe('smart_cards_required');
         expect(first.detail.gaps[0].owner).toBe('muse-11');
         const second = await cards.checkMissing(db, 'muse-11', '正文', now + 60000);
-        expect(second.note).toContain('放行');
+        expect(second.note).toContain('缺口占位');
+        expect(second.gapReport.items).toEqual([]);
+        expect(second.gapReport.gaps).toHaveLength(1);
         const third = await cards.checkMissing(db, 'muse-11', '正文', now + 3600000);
         expect(third.detail.reason).toBe('smart_cards_required');
     });
@@ -172,7 +198,10 @@ describe('接線：出送前檢查、儲存、讀取過濾', () => {
         const secret = report([base({ permission: { scope: 'hank-only', state: 'ok' } })]);
         const filtered = cards.filterForActor(secret, 'muse-17');
         expect(filtered.items[0].payload).toBeUndefined();
+        expect(filtered.items[0].doneThisHour).toBeUndefined();
+        expect(filtered.items[0].evidence).toBeUndefined();
         expect(filtered.items[0].permission.state).toBe('no-permission');
+        expect(filtered.body).not.toContain('智慧卡契約');
         expect(cards.filterForActor(secret, 'hank').items[0].payload).toEqual({ status: 'claimed' });
     });
     test('withLiveState 現在狀態即時讀，歷史快照不變', async () => {
@@ -180,5 +209,81 @@ describe('接線：出送前檢查、儲存、讀取過濾', () => {
         expect(merged.items[0].currentState.status).toBe('reviewing');
         expect(merged.items[0].doneThisHour).toBe(normal.items[0].doneThisHour);
         expect(normal.items[0].currentState).toBeUndefined();
+    });
+});
+
+describe('Dot 五組反例 regression', () => {
+    test('1 兩項只附一卡被擋逐項列缺；同詞兩次唯一對應', () => {
+        const two = buildReport({ reportId: 'r-two', generatedAt: '2026-12-30T21:00:00+08:00',
+            authorSeat: 'muse-11', body: '甲事項完成；乙事項完成。',
+            matters: [{ matterId: 'a', keyword: '甲事項', card: base({ keyword: '甲事項' }) },
+                { matterId: 'b', keyword: '乙事項' }] });
+        const r = validateReport(two, ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => /事項 b.*缺卡/.test(g.reason))).toBe(true);
+        const dup = buildReport({ reportId: 'r-dup', generatedAt: '2026-12-30T21:00:00+08:00',
+            authorSeat: 'muse-11', body: '重複詞一；重複詞二。',
+            matters: [{ matterId: 'a', keyword: '重複詞', occurrence: 1, card: base({ cardId: 'c1', keyword: '重複詞' }) },
+                { matterId: 'b', keyword: '重複詞', occurrence: 2, card: base({ cardId: 'c2', keyword: '重複詞' }) }] });
+        expect(validateReport(dup, ctx).ok).toBe(true);
+        expect(dup.items[0].reference.start).not.toBe(dup.items[1].reference.start);
+    });
+    test('2 legacy 新報告被擋；no-data 帶假附件被擋', () => {
+        expect(validateReport({ legacy: true, body: '新報告' }, ctx).ok).toBe(false);
+        const r = validateReport(report([base({ permission: { scope: 'hub', state: 'no-data' },
+            noDataReason: '未交', payload: undefined, evidence: [{ kind: 'attachment', id: 1 }] })]), ctx);
+        expect(r.ok).toBe(false);
+    });
+    test('3 假警示／payload 警示不符／自稱 verified 外部型別／錯型空值全被擋', async () => {
+        const fakeAlert = report([base({ type: 'decision', keyword: '要問 Hank', needsHankDecision: true,
+            entity: { kind: 'alert', sourceId: 'human-fake', verified: true },
+            payload: { alertId: 'human-fake', question: 'q', options: ['A', 'B'] } })]);
+        expect((await cards.checkReport(pool(), fakeAlert)).ok).toBe(false);
+        const mismatch = report([base({ type: 'decision', keyword: '要問 Hank', needsHankDecision: true,
+            entity: { kind: 'alert', sourceId: 'human-demo-1230', verified: true },
+            payload: { alertId: 'human-other', question: 'q', options: ['A', 'B'] } })]);
+        expect(validateReport(mismatch, ctx).gaps.some(g => g.field === 'payload.alertId')).toBe(true);
+        const selfClaim = report([base({ type: 'post', keyword: '貼文草稿',
+            entity: { kind: 'post-draft', sourceId: 'draft-1', verified: true },
+            payload: { platform: 'threads', copy: 'x', status: '待審', version: 'v1' } })]);
+        expect((await cards.checkReport(pool(), selfClaim)).ok).toBe(false);
+        const wrongTypes = report([base({ owner: 123, reviewer: [],
+            snapshot: { at: '2026-12-30T21:00:00+08:00', version: null },
+            type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, verified: true },
+            payload: { attachmentId: 3, durationSec: -1, transcript: 'x', listened: 'yes' } })]);
+        const r = validateReport(wrongTypes, ctx);
+        expect(r.ok).toBe(false);
+        for (const f of ['owner', 'reviewer', 'snapshot.version', 'payload.attachmentId', 'payload.durationSec', 'payload.listened'])
+            expect(r.gaps.some(g => g.field === f)).toBe(true);
+    });
+    test('4 hank-only 私密標記不漏到任何欄位與正文；退權後 currentState 不外流', async () => {
+        const secret = report([base({ permission: { scope: 'hank-only', state: 'ok' },
+            doneThisHour: '私密標記', evidence: [{ kind: 'note', text: '私密標記' }] })]);
+        const filtered = cards.filterForActor(secret, 'muse-17');
+        expect(JSON.stringify(filtered)).not.toContain('私密標記');
+        const live = await cards.withLiveState(pool(), filtered);
+        expect(live.items[0].currentState.status).toBe('unknown');
+        expect(JSON.stringify(live)).not.toContain('reviewing');
+    });
+    test('5 同 ID 跨類型不串狀態；歷史可讀且更新狀態不改快照；寫入失敗回滾', async () => {
+        const cross = report([base({ type: 'video', keyword: '影片成品',
+            entity: { kind: 'attachment', sourceId: 1422, verified: true },
+            payload: { attachmentId: 1422, durationSec: 60, version: 'v1' }, evidence: [] })]);
+        const merged = await cards.withLiveState(pool(), cross);
+        expect(merged.items[0].currentState.status).toBe('unknown');
+        const db = pool();
+        const out = await cards.saveHourly(db, { holder: 'muse-11', body: normal.body,
+            now: Date.now(), report: normal, storedCards: normal });
+        expect(out.saved.report_id).toBe(normal.reportId);
+        const history = await cards.getHistory(db, normal.reportId);
+        expect(history.items[0].doneThisHour).toBe(normal.items[0].doneThisHour);
+        const live = await cards.withLiveState(db, history);
+        expect(live.items[0].currentState.status).toBe('reviewing');
+        expect((await cards.getHistory(db, normal.reportId)).items[0].currentState).toBeUndefined();
+        const db2 = pool({ failHourly: true });
+        await expect(cards.saveHourly(db2, { holder: 'muse-11', body: normal.body,
+            now: Date.now(), report: normal, storedCards: normal })).rejects.toThrow('hourly write failed');
+        expect(db2.history.size).toBe(0);
+        expect(db2.state.hourly).toBeNull();
     });
 });
