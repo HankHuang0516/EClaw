@@ -20,12 +20,14 @@ describe('hostPayload', () => {
   test('兩檔新鮮：ok，數字原樣帶出', () => {
     const dir = tmpDir();
     write(dir, 'now.json', { at: NOW / 1000 - 30, host: { cpuPct: 8 } });
-    write(dir, 'history.json', { at: NOW / 1000 - 30, points5m: [] });
+    write(dir, 'history.json', { at: NOW / 1000 - 30, points5m: [], prev: { cpu: [1, 2] }, svcDaily: [] });
     const p = hubHost.hostPayload(dir, NOW);
     expect(p.state).toBe('ok');
     expect(p.stale).toBe(false);
     expect(p.now.host.cpuPct).toBe(8);
     expect(p.ageMs).toBe(30_000);
+    expect(p.history.prev).toBeUndefined();
+    expect(p.history.svcDaily).toBeUndefined();
   });
 
   test('資料停 6 分鐘：stale，標明最後時間、數字保留', () => {

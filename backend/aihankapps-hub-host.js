@@ -44,7 +44,7 @@ function hostPayload(dir, nowMs) {
     updatedAt: now.updatedAt,
     ageMs: now.ageMs,
     now: now.data,
-    history: history.data,
+    history: history.data ? Object.assign({}, history.data, { prev: undefined, svcDaily: undefined }) : null,
     files: {
       now: { state: now.state, updatedAt: now.updatedAt, ageMs: now.ageMs, error: now.error },
       history: { state: history.state, updatedAt: history.updatedAt, ageMs: history.ageMs, error: history.error },
