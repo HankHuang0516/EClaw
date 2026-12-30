@@ -659,6 +659,33 @@ describe('delivery to the games', () => {
     expect(result.value).not.toHaveProperty('deliver');
     expect(typeforge.interpret(result.value, campaign).issues).toEqual(['deployed_mail_tool_changed']);
   });
+  test('an answer longer than 1 MiB comes back whole, on every route', () => {
+    const big = 1536 * 1024;
+    const result = transport.runLocal(`node -e "console.log('GIFT_RESULT ' + JSON.stringify({ success: true, text: 'x'.repeat(${big}) }))"`);
+    expect(result.problem).toBeNull();
+    expect(result.value.text).toHaveLength(big);
+    const spawn = jest.fn(() => ({ status: 0, stdout: 'GIFT_RESULT {"success":true}', stderr: '' }));
+    transport.runRailway({ projectId: 'p', environment: 'e', service: 's' }, 'true', { spawn, hostsFile: '/nonexistent/hosts.json' });
+    expect(spawn.mock.calls[0][2].maxBuffer).toBe(transport.MAX_OUTPUT_BYTES);
+  });
+
+  test('a cut-off answer says it was too long, and the reason is not pushed out by the half-printed answer', () => {
+    const half = 'GIFT_RESULT {"notes":[' + 'y'.repeat(5000);
+    const cut = transport.finish({ status: null, stdout: half, stderr: '', error: Object.assign(new Error('spawnSync ssh ENOBUFS'), { code: 'ENOBUFS' }) });
+    expect(cut).toMatchObject({ value: null, problem: 'OUTPUT_TOO_LONG' });
+    expect(cut.detail.startsWith('spawnSync ssh ENOBUFS')).toBe(true);
+    const line = transport.finish({ status: 255, stdout: '', stderr: 'ssh: connect to host x port 22: No route to host' });
+    expect(line).toMatchObject({ value: null, problem: 'NO_RESULT' });
+    expect(line.detail).toContain('No route to host');
+  });
+
+  test('the hub triage tool names the two failures apart', async () => {
+    const triage = require('../../../tools/aihankapps-hub/triage');
+    const alertsWith = problem => triage.main(['acks'], { run: () => ({ value: null, problem, detail: 'why' }) });
+    await expect(alertsWith('OUTPUT_TOO_LONG')).rejects.toMatchObject({ code: 'OUTPUT_TOO_LONG', detail: 'why' });
+    await expect(alertsWith('NO_RESULT')).rejects.toMatchObject({ code: 'HUB_NO_RESULT', detail: 'why' });
+  });
+
   test('the transport sends an encoded script to the right Railway service and reads one result line', () => {
     const script = "echo 'quotes \" and $vars survive'";
     expect(Buffer.from(transport.encode(script).split(' ')[1], 'base64').toString('utf8')).toBe(script);

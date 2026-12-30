@@ -644,12 +644,12 @@ const readCache = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'cards.json
 const { run, notes} = fakeRailway();
 let failOnce = true;
 const noteRun = (target, script) => {
-if (failOnce) { failOnce = false; return { value: { success: false, error: 'RAILWAY_NO_RESULT'}, exitCode: 1};}
+if (failOnce) { failOnce = false; return { value: { success: false, error: 'HUB_NO_RESULT'}, exitCode: 1};}
 return run(target, script);
 };
 const { stateDir, board, run: syncRun} = setup([boardTask('accepted', { evidence: evidence('done', '查完了')})], noteRun);
 const first = await triage.sync(NOW, { run: syncRun, fetchImpl: board.fetchImpl, passcode: 'p', stateDir});
-expect(first.actions[0]).toMatchObject({ action: 'error', error: 'RAILWAY_NO_RESULT'});
+expect(first.actions[0]).toMatchObject({ action: 'error', error: 'HUB_NO_RESULT'});
 expect(readCache(stateDir).status).not.toBe('accepted');
 const second = await triage.sync(NOW, { run: syncRun, fetchImpl: board.fetchImpl, passcode: 'p', stateDir});
 expect(second.synced).toBe(1);
