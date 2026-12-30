@@ -381,7 +381,7 @@ describe('#949 Dot event23702 三反例', () => {
   test('15 月結後補登上月入會冪等補發，不等下個月、不重複', async () => {
     const { svc, store } = await setup();
     await store.runMonthly(new Date()); // 當月月結已跑
-    const lastMonth = new Date(); lastMonth.setMonth(lastMonth.getMonth() - 1);
+    const lastMonth = new Date(); lastMonth.setDate(15); lastMonth.setMonth(lastMonth.getMonth() - 1); // 31 號直接減一個月會變成本月 1 號
     const at = lastMonth.toISOString();
     const body = { kind: 'join', memberId: 'late', displayName: '晚補', displayNameConsent: true,
       sourceUrl: 'https://example.test/late', occurredAt: at };

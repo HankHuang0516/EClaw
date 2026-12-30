@@ -714,6 +714,24 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect((await get(HOLDER, '/desk/daily')).body.helpers.find(h => h.who === given.by).missed).toBe(before);
     });
 
+    test('#990 影片附件過期後，同一支可以再傳：舊紀錄留著，同時兩人只收一份；檔案還在就擋', async () => {
+        await start();
+        const id = await finished();
+        await q('UPDATE aihankapps_hub_tasks SET routine = TRUE, status = $2 WHERE id = $1', [id, 'claimed']);
+        const box = (type, body) => { const head = Buffer.alloc(8); head.writeUInt32BE(8 + body.length); head.write(type, 4, 'latin1'); return Buffer.concat([head, body]); };
+        const clip = Buffer.concat([box('ftyp', Buffer.from('isom\0\0\0\0isom')), box('moov', Buffer.from('index')), box('mdat', Buffer.from('cat'))]);
+        const send = who => client.post(API + '/tasks/' + id + '/attachments?filename=clip.mp4').set(auth(who)).set('Content-Type', 'video/mp4').send(clip);
+        const first = (await send(A)).body.attachment;
+        expect((await send(B)).body).toMatchObject({ error: 'TASK_VIDEO_DUPLICATE', detail: { attachmentId: first.id } });
+        await q('UPDATE aihankapps_hub_task_attachments SET data = NULL, removed_at = NOW() WHERE id = $1', [first.id]);
+        const both = await Promise.all([send(A), send(B)]);
+        expect(both.map(r => r.status).sort()).toEqual([201, 409]);
+        const back = both.find(r => r.status === 201).body.attachment;
+        expect(back).toMatchObject({ replacesExpired: first.id, message: '取代已過期附件 #' + first.id });
+        expect(both.find(r => r.status === 409).body.detail.attachmentId).toBe(back.id);
+        expect((await q('SELECT id FROM aihankapps_hub_task_attachments WHERE task_id = $1', [id]))).toHaveLength(2);
+    });
+
     test('完成條件要附圖或輸出、這次沒有新附件：驗收要寫「缺：哪一點」；Mac 不擋', async () => {
         await start();
         const wanting = async () => { const id = await finished(); await q("UPDATE aihankapps_hub_tasks SET acceptance = '三尺寸逐條附輸出' WHERE id = $1", [id]); return id; };
