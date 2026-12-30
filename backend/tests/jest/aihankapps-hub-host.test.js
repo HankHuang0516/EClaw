@@ -244,3 +244,39 @@ describe('Dot 資料契約', () => {
     expect(p.now.errors).toEqual({ 'services.net24h': '讀不到', 'services.otherMemBytes': '讀不到' });
   });
 });
+
+describe('Mac 對帳三欄位（主機原檔欄位名）', () => {
+  test('1 原因文字：沒有設記憶體上限、已累積 X 小時帶小時數，不變讀不到', () => {
+    const dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1, oomKills24h: null },
+      services: { items: [{ name: 'eclaw', memLimitBytes: null, restarts24h: null }] },
+      errors: { 'services.eclaw.memLimitBytes': '這個服務沒有設記憶體上限',
+                'services.eclaw.restarts24h': '已累積 3.5 小時，目前累計 2，滿 23 小時才算近 24 小時',
+                'host.oomKills24h': '已累積 3.5 小時，目前累計 11 次，滿 23 小時才算近 24 小時' } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
+    const p = hubHost.hostPayload(dir, NOW);
+    expect(p.now.errors['services.eclaw.memLimitBytes']).toBe('這個服務沒有設記憶體上限');
+    expect(p.now.errors['services.eclaw.restarts24h']).toContain('已累積 3.5 小時');
+    expect(p.now.errors['services.eclaw.restarts24h']).toContain('滿 23 小時才算近 24 小時');
+    expect(p.now.errors['host.oomKills24h']).toContain('已累積 3.5 小時');
+  });
+  test('2 備份 bytes/drilled_at 對齊 size/restoreAt 送出', () => {
+    const dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1 },
+      checks: { backups: [{ name: 'db', at: NOW / 1000 - 3600, bytes: 123456, drilled_at: NOW / 1000 - 86400 }] } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
+    const b = hubHost.hostPayload(dir, NOW).now.checks.backups[0];
+    expect(b.size).toBe(123456);
+    expect(b.restoreAt).toBe(NOW / 1000 - 86400);
+  });
+  test('3 回歸 passed/why 對齊送出（通過數與原因）', () => {
+    const dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1 },
+      checks: { regress: [{ name: 'daily', ok: false, at: NOW / 1000 - 3600, passed: 41, why: '有 2 項失敗' }] } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
+    const r = hubHost.hostPayload(dir, NOW).now.checks.regress[0];
+    expect(r.passed).toBe(41);
+    expect(r.why).toBe('有 2 項失敗');
+    expect(r.summary).toContain('有 2 項失敗');
+  });
+});

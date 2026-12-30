@@ -18,7 +18,7 @@ const SERVICE_FIELDS = ['name', 'state', 'cpuCores', 'memBytes', 'memLimitBytes'
   'restarts24h', 'restarts', 'cpuPct', 'oomKilled', 'startedAt', 'dbSizeBytes', 'dbConns', 'dbConnLimit', 'dbAt'];
 const CHECK_FIELDS = ['statusAt', 'missing', 'missingCount', 'blackboxAt'];
 const BACKUP_FIELDS = ['name', 'at', 'size', 'restoreAt'];
-const REGRESS_FIELDS = ['name', 'ok', 'summary', 'at'];
+const REGRESS_FIELDS = ['name', 'ok', 'summary', 'at', 'passed', 'why'];
 const MAIN_FIELDS = ['name', 'why', 'sha', 'at'];
 const IMAGE_FIELDS = ['updatedAt', 'imagesBytes', 'imagesReclaimableBytes', 'volumesBytes', 'buildCacheBytes'];
 const EVENT_FIELDS = ['at', 'service', 'text'];
@@ -68,9 +68,17 @@ function cleanErrors(errors, serviceNames) {
   for (const f of IMAGE_FIELDS) approved.add('images.' + f);
   for (const [k, v] of Object.entries(errors)) {
     if (!approved.has(k)) continue;
-    out[k] = ERROR_REASONS.find(r => typeof v === 'string' && v.includes(r.slice(0, 4))) || '讀不到';
+    out[k] = cleanReason(v);
   }
   return out;
+}
+function cleanReason(v) {
+  if (typeof v !== 'string') return '讀不到';
+  if (v.includes('這個服務沒有設記憶體上限')) return '這個服務沒有設記憶體上限';
+  const m = v.match(/已累積\s*(\d+(?:\.\d+)?)\s*小時/);
+  if (m && v.includes('滿 23 小時才算近 24 小時'))
+    return '已累積 ' + m[1] + ' 小時，滿 23 小時才算近 24 小時';
+  return ERROR_REASONS.find(r => v.includes(r.slice(0, 4))) || '讀不到';
 }
 const EVENT_SUFFIXES = [' 因記憶體不足被關掉', ' 停下來了', ' 回來了', ' 換了新版',
   ' 重啟了', ' 備份完成', ' 備份沒有做成'];
@@ -84,7 +92,9 @@ function cleanEvents(events, known) {
 const numOrNull = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
 function cleanNow(d) {
   const items = pickRows(d.services && d.services.items, SERVICE_FIELDS);
-  const backups = pickRows(d.checks && d.checks.backups, BACKUP_FIELDS);
+  const backups = pickRows((Array.isArray(d.checks && d.checks.backups) ? d.checks.backups : []).map(b => isObj(b)
+    ? { ...b, size: b.size != null ? b.size : b.bytes,
+        restoreAt: b.restoreAt != null ? b.restoreAt : b.drilled_at } : b), BACKUP_FIELDS);
   const known = new Set([...items.map(i => i.name), ...backups.map(b => b.name)].filter(Boolean));
   const missing = Array.isArray(d.checks && d.checks.missing)
     ? d.checks.missing.filter(n => known.has(n)) : null;
@@ -95,7 +105,11 @@ function cleanNow(d) {
                 otherMemBytes: numOrNull(d.services && d.services.otherMemBytes) },
     checks: { ...pick(d.checks, CHECK_FIELDS), missing,
               backups,
-              regress: pickRows(d.checks && d.checks.regress, REGRESS_FIELDS),
+              regress: pickRows((Array.isArray(d.checks && d.checks.regress) ? d.checks.regress : []).map(r => isObj(r)
+                ? { ...r, summary: r.summary != null ? r.summary
+                    : (typeof r.why === 'string' && r.why ? r.why
+                       : (typeof r.passed === 'number' ? '通過 ' + r.passed : null)) } : r),
+                REGRESS_FIELDS),
               main: pickRows(d.checks && d.checks.main, MAIN_FIELDS) },
     images: pick(d.images, IMAGE_FIELDS),
     events: cleanEvents(d.events, known),
