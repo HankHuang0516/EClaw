@@ -1544,11 +1544,15 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
         if (!isVideo && !ATTACHMENT_TYPES[upload.mime]) fail('TASK_ATTACHMENT_TYPE', { reason: 'unsupported_type', hint: video.HINTS.unsupported });
         const input = isVideo ? videoInput(task, upload)
             : await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
+        let replaces = null;
         if (isVideo) {
-            // Cleared clips count too: the row stays, so an old clip cannot be handed in as a new one.
-            const same = (await client.query(`SELECT id, uploaded_by FROM ${ATTACHMENT_TABLE}
-                WHERE task_id = $1 AND sha256 = $2 AND mime = '${video.VIDEO_MIME}'`, [id, input.sha256])).rows[0];
-            if (same) {
+            // A clip whose file is still here is refused. Once the file has been cleared, the same clip may be sent again
+            // (#990: 50 finished films were lost to the 3-day limit while their makers still had them). The old row stays,
+            // and the answer says which one is replaced. The card row is locked above, so of two at once only one gets in.
+            const same = (await client.query(`SELECT id, uploaded_by, (data IS NOT NULL) AS here FROM ${ATTACHMENT_TABLE}
+                WHERE task_id = $1 AND sha256 = $2 AND mime = '${video.VIDEO_MIME}' ORDER BY (data IS NOT NULL) DESC, id`, [id, input.sha256])).rows[0];
+            if (same && !same.here) replaces = Number(same.id);
+            if (same && same.here) {
                 fail('TASK_VIDEO_DUPLICATE', { reason: 'video_already_submitted', attachmentId: Number(same.id),
                     uploadedBy: same.uploaded_by, hint: video.HINTS.duplicate(Number(same.id)) });
             }
@@ -1571,7 +1575,8 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id, task_id, filename, mime, size, uploaded_by, created_at`,
         [id, input.filename, input.mime, input.data.length, input.data, actor, input.sha256 || null])).rows[0];
-        return presentAttachment(row);
+        return { ...presentAttachment(row),
+            ...(replaces ? { replacesExpired: replaces, message: '取代已過期附件 #' + replaces } : {}) };
     });
 }
 
