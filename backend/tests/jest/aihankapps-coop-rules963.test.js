@@ -21,7 +21,8 @@ const EDITIONS = [
   ['v21', '2026-12-26', '5ce7c1ef24c331af'],
   ['v22', '2026-12-26', '4e501367c14d67fc'],
   ['v23', '2026-12-26', 'c2f6f4be33f73a57'],
-  ['v24', '2026-12-30', 'b66a28ca389b1b18']
+  ['v24', '2026-12-30', 'b66a28ca389b1b18'],
+  ['v25', '2026-12-30', '471d4fa26ae7e62e']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -86,6 +87,24 @@ describe('coop rules 963', () => {
         expect([file, typeof dict[text]]).toEqual([file, 'string']);
         expect([file, /30|٣٠/.test(plain(dict[text])) || text === listed]).toEqual([file, true]);
       }
+    }
+  });
+
+  // 看板卡 1395（12/30）：規章補「三題去哪裡補」一句，各語言同步
+  test('三題去哪裡補：規章頁與每種語言都有，意思一致', () => {
+    const key = '補 3 個問題去哪裡補：在社團公告那篇底下留言就可以，寫你的作品連結、想用的社員名稱，並寫同意規章而且已滿 18 歲。';
+    expect(html).toContain('<li>' + key + '</li>');
+    const dir = path.join(pub, 'coop-leaderboard', 'i18n');
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+    expect(files).toHaveLength(14);
+    for (const file of files) {
+      const sandbox = {};
+      // eslint-disable-next-line no-new-func
+      new Function('window', fs.readFileSync(path.join(dir, file), 'utf8'))(sandbox);
+      const [dict] = Object.values(sandbox.COOP_I18N_DICT);
+      expect([file, typeof dict[key]]).toEqual([file, 'string']);
+      expect([file, /18|١٨/.test(dict[key])]).toEqual([file, true]);
+      expect([file, dict[key].length > 20]).toEqual([file, true]);
     }
   });
 
