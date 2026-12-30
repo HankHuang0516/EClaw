@@ -111,8 +111,9 @@ function fakePool(initial = {}) {
             state.pieces = [...(state.pieces || []), args[2]];
             return rows([{ part: row.data ? Buffer.from(row.data).subarray(args[1] - 1, args[1] - 1 + args[2]) : null }]);
         }
-        if (sql.startsWith('SELECT id, uploaded_by FROM aihankapps_hub_task_attachments WHERE task_id = $1 AND sha256 = $2')) {
-            return rows(attachments.filter(row => row.task_id === args[0] && row.sha256 === args[1] && row.mime === 'video/mp4'));
+        if (sql.startsWith('SELECT id, uploaded_by, (data IS NOT NULL) AS here FROM aihankapps_hub_task_attachments WHERE task_id = $1 AND sha256 = $2')) {
+            return rows(attachments.filter(row => row.task_id === args[0] && row.sha256 === args[1] && row.mime === 'video/mp4')
+                .map(row => ({ id: row.id, uploaded_by: row.uploaded_by, here: row.data != null })).sort((a, b) => b.here - a.here || a.id - b.id));
         }
         if (sql.includes('data IS NOT NULL AS stored')) {
             if (!sql.includes("mime = 'video/mp4'")) throw new Error('Expected clips only');
@@ -1410,7 +1411,7 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             expect(pool.data.attachments).toHaveLength(1);
         });
 
-        test('the same clip twice on a card: 409 with the first attachment, also after it was cleared', async () => {
+        test('the same clip twice on a card: 409 while the first file is here; once cleared it may come back, saying what it replaces', async () => {
             const { client, pool } = await routineCard();
             await upload(client, 1, OWN, film()).expect(201);
             const [code, detail] = await errorOf(upload(client, 1, OTHER, film(clip(), 'renamed.mp4')), 409);
@@ -1418,8 +1419,17 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             expect(detail).toMatchObject({ attachmentId: 1, uploadedBy: OWN });
             expect(detail.hint).toContain('已經交過了，是附件 #1');
             Object.assign(pool.data.attachments[0], { data: null, removed_at: new Date(EPOCH) });
-            await upload(client, 1, OWN, film()).expect(409);
-            await upload(client, 1, OWN, film(clip('another'))).expect(201);
+            // two people send it back at the same moment: one gets in, the other is told which attachment it is now
+            const both = await Promise.all([OWN, OTHER].map(who => upload(client, 1, who, film(clip(), 'back.mp4'))));
+            expect(both.map(res => res.status).sort()).toEqual([201, 409]);
+            const back = both.find(res => res.status === 201).body.attachment, refused = both.find(res => res.status === 409).body;
+            expect(back).toMatchObject({ id: 2, replacesExpired: 1, message: '取代已過期附件 #1' });
+            expect(refused.detail).toMatchObject({ reason: 'video_already_submitted', attachmentId: 2 });
+            expect(pool.data.attachments).toHaveLength(2);
+            expect(pool.data.attachments[0]).toMatchObject({ id: 1, data: null }); // the old record stays
+            expect(pool.data.attachments[0].sha256).toBe(pool.data.attachments[1].sha256);
+            const fresh = (await upload(client, 1, OWN, film(clip('another'))).expect(201)).body.attachment;
+            expect(fresh).not.toHaveProperty('replacesExpired');
             pool.data.tasks.push({ ...pool.data.tasks[0], id: 2 });
             await upload(client, 2, OWN, film()).expect(201);
         });

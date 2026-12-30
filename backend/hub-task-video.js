@@ -30,8 +30,11 @@ const VIDEO_SCHEMA = imageRule => [
                     ((${imageRule}) OR (mime = '${VIDEO_MIME}' AND size <= ${VIDEO_MAX_BYTES})));
         END IF;
     END $$`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS ${ATTACHMENT_TABLE}_video_once ON ${ATTACHMENT_TABLE} (task_id, sha256)
-        WHERE mime = '${VIDEO_MIME}'`,
+    // One file of a clip per card, counted only while the file is here: a cleared one may be sent again (#990).
+    // The new index is made before the old one (which counted cleared clips too) goes away.
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${ATTACHMENT_TABLE}_video_here ON ${ATTACHMENT_TABLE} (task_id, sha256)
+        WHERE mime = '${VIDEO_MIME}' AND data IS NOT NULL`,
+    `DROP INDEX IF EXISTS ${ATTACHMENT_TABLE}_video_once`,
 ];
 
 const mb = bytes => (bytes / 1024 / 1024).toFixed(1) + ' MB';
