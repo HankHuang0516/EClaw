@@ -55,6 +55,12 @@
     if (h.failedUnitCount >= 1) add('crit', '系統服務失敗 ' + h.failedUnitCount + ' 個');
     if (h.oomKills24h >= 1) add('warn', '近 24 小時有程式因記憶體不足被強制關掉 ' + h.oomKills24h + ' 次');
     if (h.rebootRequired) add('warn', '需要重開機');
+    ((p.now.services || {}).items || []).forEach(function (sv) {
+      if (sv.memBytes != null && sv.memLimitBytes) {
+        var pct = 100 * sv.memBytes / sv.memLimitBytes;
+        add(level(pct, 80, 90), sv.name + ' 記憶體用了自己上限的 ' + fmtPct(pct));
+      }
+    });
     var missing = (p.now.checks || {}).missingCount;
     if (missing >= 1) add('crit', '名單上的服務少了 ' + missing + ' 個');
     return { lv: lv, text: lv ? '需要注意' : '已取得的主機讀數正常', reasons: reasons };
@@ -197,7 +203,10 @@
       return '<tr><td><span class="pill ' + st[0] + '">' + esc(st[1]) + '</span></td>' +
         '<td><b>' + esc(s.name) + '</b>' + db + '</td>' +
         '<td class="num">' + (s.cpuCores == null ? NA : s.cpuCores.toFixed(2) + ' 核') + '</td>' +
-        '<td class="num">' + fmtMb(s.memBytes) +
+        '<td class="num">' + (memPct != null && level(memPct, 80, 90)
+          ? '<span class="pill ' + level(memPct, 80, 90) + '">' +
+            (level(memPct, 80, 90) === 'crit' ? '警戒' : '注意') + '</span> ' : '') +
+        fmtMb(s.memBytes) +
         (s.memLimitBytes ? '<span class="sub-link">上限 ' + fmtMb(s.memLimitBytes) +
           (memPct == null ? '' : '・' + fmtPct(memPct)) + '</span>' : '') + '</td>' +
         '<td class="num">' + fmtMb(s.rx24hBytes) + '／' + fmtMb(s.tx24hBytes) + '</td>' +
@@ -215,7 +224,12 @@
           '<th class="num">CPU</th><th class="num">記憶體</th><th class="num">近 24 小時收／送</th>' +
           '<th class="num">近 24 小時讀／寫</th><th class="num">重啟</th><th>這一版上線</th></tr></thead>' +
           '<tbody>' + rows + '</tbody></table></div>' +
-          '<p class="hint"><span>其他建置用程式共用 ' + fmtMb(sec.otherMemBytes) +
+          '<p class="hint"><span>記憶體排行第一：' +
+          esc((items.filter(function (x) { return x.memBytes != null; })[0] || {}).name || '讀不到') +
+          '；CPU 排行第一：' +
+          esc((items.filter(function (x) { return x.cpuCores != null; })
+            .slice().sort(function (a, b) { return b.cpuCores - a.cpuCores; })[0] || {}).name || '讀不到') +
+          '（核心數・近 5 分鐘平均）。其他建置用程式共用 ' + fmtMb(sec.otherMemBytes) +
           '，不算在服務裡。CPU 是 5 分鐘平均，單位是核；記憶體扣掉隨時能放掉的檔案快取，' +
           '用到自己上限的 80% 注意、90% 警戒。</span></p>'
         : '<p class="empty">主機服務資料讀不到。</p>') + '</section>';
@@ -263,6 +277,7 @@
       '由外面的監看推手機通知。</span></p></section>';
   }
 
+  if (typeof module !== 'undefined') module.exports = { level: level };
   window.HubHost = { stripHtml: stripHtml, cardHtml: cardHtml,
                      servicesHtml: servicesHtml, checksHtml: checksHtml,
                      healthOf: healthOf, nearest: nearest };

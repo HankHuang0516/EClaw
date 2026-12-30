@@ -1095,9 +1095,13 @@
   const DEPLOY = { SUCCESS: ['ok', '運作中'], SLEEPING: ['info', '休眠中'], FAILED: ['crit', '部署失敗'], CRASHED: ['crit', '當掉了'], EXITED: ['crit', '停了'], MISSING: ['crit', '不見了'], REMOVED: ['info', '已移除'] };
   const infraSum = arr => (arr || []).reduce((t, v) => t + (v || 0), 0);
   const lastOf = arr => { for (let i = (arr || []).length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
+  const railwayOf = r => (window.HubRailway || []).find(e =>
+    e.service === r.name && (!e.project || e.project === r.project)) || null;
   function infraRowsHtml(rows) {
     return rows.map(r => {
-      const h = r.hourly || {}, st = r.deploy ? (DEPLOY[r.deploy.status] || ['info', '部署中']) : ['info', '—'];
+      const h = r.hourly || {}, cfg = railwayOf(r);
+      const st = cfg && cfg.kind === '已停用' ? ['info', '已停用']
+        : r.deploy ? (DEPLOY[r.deploy.status] || ['info', '部署中']) : ['info', '—'];
       const apps = (r.apps || []).map(k => D.BYKEY[k]).filter(Boolean);
       const cpu = lastOf(h.cpu), mem = lastOf(h.memMb), v = r.volume, pctUsed = v && v.sizeMb > 0 ? v.usedMb / v.sizeMb * 100 : null;
       const space = v ? '<span class="meter sm" style="--mc:var(--' + (pctUsed >= 95 ? 'crit' : pctUsed >= 80 ? 'warn' : 'accent') + ')"><i style="width:' + Math.min(100, pctUsed).toFixed(0) + '%"></i></span><span class="lm-n" data-tip="' +
@@ -1115,6 +1119,19 @@
     return '<section class="card">' + cardHead(title, sub + '・近 24 小時上傳 ' + V.fmt('mb', up) + '、下載 ' + V.fmt('mb', down)) +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">近 24 小時<br>上傳／下載</th><th>下載走勢</th><th class="num">CPU</th><th class="num">記憶體</th><th>空間</th></tr></thead><tbody>' +
       infraRowsHtml(sorted) + '</tbody></table></div><p class="hint">' + ico('info') + '<span>上傳是服務收到的資料（使用者上傳照片、刊登圖片），下載是服務送出的資料（看照片、載入頁面）。CPU 與記憶體是最近一小時的平均；空間用到 80% 會出警示。</span></p></section>';
+  }
+  function railwayHtml(rows) {
+    if (!rows.length) return '';
+    const live = [], stopped = [];
+    rows.forEach(r => { const c = railwayOf(r);
+      (c && c.kind === '已停用' ? stopped : live).push(r); });
+    live.sort((a, b) => (railwayOf(a) ? 0 : 1) - (railwayOf(b) ? 0 : 1));
+    return '<details class="card"><summary>Railway 仍在運作（' + live.length + ' 個）</summary>' +
+      infraTableHtml(live, '後台資源', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
+      '</details>' +
+      (stopped.length ? '<details class="card"><summary>Railway 已停用，只留資料（' +
+        stopped.length + ' 個）</summary>' +
+        infraTableHtml(stopped, '已停用服務', '只留資料，滿 7 天沒事故才刪') + '</details>' : '');
   }
   function drawResponse(el) {
     const host = $('#lv-resp', el), list = D.services;
@@ -1246,8 +1263,7 @@
       liveCard('listed', 'Wishlist 上架', (w.cntBucket >= DAY ? '每天' : '每小時') + '第一次公開的紀錄數・虛線是目標') + liveCard('visible', '公開可見商品', 'Wishlist.ai 上現在看得到的商品數') + '</div>' +
       workerTableHtml(o.workers, 'AI worker', '每個 worker 現在的狀態與最近完成的工作') +
       (window.HubHost ? window.HubHost.servicesHtml(D.host) : '') +
-      '<details class="card"><summary>Railway 剩餘服務</summary>' +
-      infraTableHtml(D.infra, '後台資源', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') + '</details>' +
+      railwayHtml(D.infra) +
       (window.HubHost ? window.HubHost.checksHtml(D.host) : '') +
       '<section class="card">' + cardHead('Wishlist.ai 現況', '上架與公開的最新數字') + (o.listing ? '<div class="dm" id="lv-listing">' + listingCells() + '</div>' : '<p class="empty">目前讀不到 Wishlist 的上架報表。</p>') + '</section>';
     mountNow(el);
