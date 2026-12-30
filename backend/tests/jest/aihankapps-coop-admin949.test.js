@@ -28,6 +28,11 @@ function fakePool(fail) {
 }
 const H = identityOfActor('hank'), SUP = identityOfActor('muse-11'),
   MAC = identityOfActor('commander'), M1 = identityOfActor('muse-1');
+// 這裡的資料都寫死在 2026 年 12 月；時鐘也固定在那時候，跨月、跨年、31 號跑結果都一樣（2027/1/1 起原本會失敗 7 項）
+beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-28T12:00:00+08:00'), doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask',
+    'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] }));
+afterEach(() => jest.useRealTimers());
+
 async function setup(fail) {
   const pool = fakePool(fail);
   const store = await createStore({ pool, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
@@ -381,7 +386,7 @@ describe('#949 Dot event23702 三反例', () => {
   test('15 月結後補登上月入會冪等補發，不等下個月、不重複', async () => {
     const { svc, store } = await setup();
     await store.runMonthly(new Date()); // 當月月結已跑
-    const lastMonth = new Date(); lastMonth.setDate(15); lastMonth.setMonth(lastMonth.getMonth() - 1); // 31 號直接減一個月會變成本月 1 號
+    const lastMonth = new Date(); lastMonth.setMonth(lastMonth.getMonth() - 1);
     const at = lastMonth.toISOString();
     const body = { kind: 'join', memberId: 'late', displayName: '晚補', displayNameConsent: true,
       sourceUrl: 'https://example.test/late', occurredAt: at };

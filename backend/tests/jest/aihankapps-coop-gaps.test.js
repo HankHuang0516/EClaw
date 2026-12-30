@@ -18,6 +18,10 @@ const DEPUTY = identityOfActor('muse-7', staffed), AUDITOR = identityOfActor('mu
 const shot = (n) => crypto.createHash('sha256').update(`shot-${n}`).digest('hex');
 const at = (day, hour = '08:00') => ({ sourceUrl: `https://example.invalid/${day}/${hour}`, occurredAt: `2026-12-${day}T${hour}:00+08:00` });
 const NOW = () => Date.parse('2026-12-26T16:00:00+08:00');
+// 資料寫死在 2026 年 12 月，「這個月」也要用那時候算，不然 2027/1/1 起會失敗
+beforeEach(() => jest.useFakeTimers({ now: NOW(), doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask',
+    'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] }));
+afterEach(() => jest.useRealTimers());
 afterAll(closeAdmin);
 
 describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
