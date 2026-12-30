@@ -697,7 +697,7 @@
       if (v && v.sizeMb > 0 && v.usedMb / v.sizeMb >= 0.8) {
         const pct = v.usedMb / v.sizeMb * 100;
         add('space-' + row.id, pct >= 95 ? 'crit' : 'warn', label + ' 的空間用了 ' + Math.round(pct) + '%', '已用 ' + mbText(v.usedMb) + '，上限 ' + mbText(v.sizeMb) + '；滿了之後這個服務會寫不進去，要清理資料或在 Railway 加大空間。',
-          { rule: RULES[10][0], apps: row.apps, go: 'live', source: 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, usedMb: v.usedMb, sizeMb: v.sizeMb, percent: Math.round(pct * 10) / 10 } });
+          { rule: RULES[10][0], apps: row.apps, go: 'live', source: (row.project === '主機' ? '主機' : 'Railway ') + '後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, usedMb: v.usedMb, sizeMb: v.sizeMb, percent: Math.round(pct * 10) / 10 } });
       }
       // 「不在跑」分三種說：有出錯的結束碼才叫當掉；自己結束或被停掉、原因不明的照實寫。note 是主機那邊查好的原因。
       const down = { FAILED: ' 部署失敗', CRASHED: ' 執行中當掉', EXITED: ' 停了（不是當掉）', MISSING: ' 不見了，原因不明' }[st], onHost = row.project === '主機';
