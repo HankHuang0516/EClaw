@@ -28,7 +28,7 @@ const report = items => {
 };
 const normal = report([
     base(),
-    base({ cardId: 'r1-voice', type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, taskId: 1422, verified: true }, payload: { attachmentId: 2, durationSec: 12, transcript: '示意逐字稿', listened: false } }),
+    base({ cardId: 'r1-voice', type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, taskId: 1422, verified: true }, payload: { attachmentId: 2, durationSec: 12, transcript: '示意逐字稿', listened: false, sha256: 'bb' } }),
     base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true }, snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' }, evidence: [{ kind: 'attachment', id: 3, version: 'v2', sha256: 'cc' }], payload: { attachmentId: 3, durationSec: 60, version: 'v2', sha256: 'cc', subtitles: '示意字幕' } }),
     base({ cardId: 'r1-post', type: 'post', keyword: '貼文草稿', entity: { kind: 'board-task', sourceId: 1422, verified: true }, payload: { platform: 'threads', copy: '示意文案', status: '待審', version: 'v1' } }),
     base({ cardId: 'r1-decision', type: 'decision', keyword: '要問 Hank', needsHankDecision: true, entity: { kind: 'decision', sourceId: 'decision-42', verified: true }, payload: { decisionId: 42, question: '示意問題？', options: ['A', 'B'], recommendation: 'A' } }),
@@ -526,7 +526,8 @@ describe('Dot 第二輪複審四組 regression', () => {
             expect(out.items[1].payload).toBeUndefined();
         }
         expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
-        expect(cards.filterForActor(secret, 'admin').items[1].payload).toEqual({ status: 'reviewing' });
+        // admin 僅證明 is_admin、無 Hank 本人可信識別，同樣遮蔽（Dot 第三輪）
+        expect(cards.filterForActor(secret, 'admin').items[1].payload).toBeUndefined();
         // 舊報告無 bodyText：關鍵字到下一事項為範圍，細節同樣不外流
         const legacyShape = structuredClone(secret);
         delete legacyShape.matters[1].bodyText; delete legacyShape.items[1].bodyText;
@@ -539,5 +540,110 @@ describe('Dot 第二輪複審四組 regression', () => {
         const gone = await cards.filterForActorLive(pool({ tasks: [] }), secret, 'muse-17');
         expect(gone.items[0].payload).toBeUndefined();
         expect(JSON.stringify(gone)).not.toContain('PRIVATE-DETAIL-ONLY-IN-BODY');
+    });
+});
+
+describe('Dot 第三輪複審四組 regression', () => {
+    const one = (body, authorSeat = 'muse-11') => buildReport({ reportId: 'r-dot3',
+        generatedAt: '2026-12-31T05:00:00+08:00', authorSeat, body,
+        matters: [{ matterId: 'a', keyword: '第一項', bodyText: '第一項完成',
+            card: base({ keyword: '第一項' }) }] });
+    test('1 標題豁免限開頭固定格式及實際席位，中段標題吞正文被擋', () => {
+        const mid = validateReport(one('第一項完成；【每小時回報】｜在職總指揮：第二項待裁決'), ctx);
+        expect(mid.ok).toBe(false);
+        expect(mid.gaps.some(g => g.field === 'matters' && /第二項待裁決/.test(g.reason))).toBe(true);
+        // 開頭固定格式＋實際席位＋欄位名豁免，事項全覆蓋通過
+        const legit = validateReport(one(
+            '【每小時回報】｜在職總指揮：muse-11\nHank 交代事項：\n- 第一項完成。\n要問 Hank：無'), ctx);
+        expect(legit).toEqual({ ok: true, legacy: false, gaps: [] });
+        const legitTime = validateReport(one(
+            '【每小時回報】2026-12-31 05:00｜在職總指揮：muse-11\nHank 交代事項：\n- 第一項完成。\n要問 Hank：無'), ctx);
+        expect(legitTime.ok).toBe(true);
+        // 席位與 authorSeat 不一致不豁免
+        const wrongSeat = validateReport(one(
+            '【每小時回報】｜在職總指揮：muse-99\nHank 交代事項：\n- 第一項完成。\n要問 Hank：無'), ctx);
+        expect(wrongSeat.ok).toBe(false);
+    });
+    test('2 同小時重送鍵順序變動仍冪等並沿用原歷史快照', async () => {
+        const gaps = [{ cardId: null, field: 'smartCards', reason: '缺卡', owner: 'muse-11' }];
+        const h5 = Date.parse('2026-12-31T05:00:00+08:00');
+        const g1 = cards.gapReport('muse-11', '甲事項完成。', gaps, 'missing', h5);
+        const g1b = cards.gapReport('muse-11', '甲事項完成。', gaps, 'missing', h5 + 1800000);
+        const db = pool();
+        // 模擬 PostgreSQL JSONB 回讀：物件鍵順序重排後存回 history
+        const origQuery = db.query;
+        db.query = async (sql, args) => {
+            const out = await origQuery(sql, args);
+            if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_smart_history')) {
+                const reorder = o => Array.isArray(o) ? o.map(reorder)
+                    : o && typeof o === 'object'
+                        ? Object.fromEntries(Object.entries(o).reverse().map(([k, v]) => [k, reorder(v)])) : o;
+                const row = db.history.get(args[0]);
+                if (row) row.report = reorder(row.report);
+            }
+            return out;
+        };
+        expect((await cards.saveHistory(db, 'muse-11', g1)).saved).toBe(true);
+        const again = await cards.saveHistory(db, 'muse-11', g1b);
+        expect(again.conflict).toBeUndefined();
+        expect(again.idempotent).toBe(true);
+        expect(again.report.generatedAt).toBe(g1.generatedAt);
+        expect(db.history.size).toBe(1);
+        // saveHourly 重送沿用原快照時間，不以新 generatedAt 覆寫目前欄位
+        const saved = await cards.saveHourly(db, { holder: 'muse-11', body: '甲事項完成。',
+            now: h5 + 1800000, report: null, storedCards: g1b });
+        expect(saved.saved.smart_cards.generatedAt).toBe(g1.generatedAt);
+        expect(cards.deepEqual({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 })).toBe(true);
+        expect(cards.deepEqual({ a: 1 }, { a: 2 })).toBe(false);
+    });
+    test('3 語音 snapshot.version 自填無依據被擋，雜湊對上通過', async () => {
+        const voice = over => report([base({ type: 'voice', keyword: '語音成品',
+            entity: { kind: 'attachment', sourceId: 2, taskId: 1422, verified: true },
+            evidence: [], payload: { attachmentId: 2, durationSec: 12, transcript: '示意', listened: true },
+            ...over })]);
+        const invented = voice({ snapshot: { at: '2026-12-31T05:00:00+08:00', version: 'invented-v9' } });
+        const r1 = await cards.checkReport(pool(), invented);
+        expect(r1.ok).toBe(false);
+        expect(r1.gaps.some(g => g.field === 'snapshot.version' && /無正式版本依據/.test(g.reason))).toBe(true);
+        const hashed = voice({ snapshot: { at: '2026-12-31T05:00:00+08:00', version: 'v1' },
+            payload: { attachmentId: 2, durationSec: 12, transcript: '示意', listened: true, sha256: 'bb' } });
+        expect((await cards.checkReport(pool(), hashed)).ok).toBe(true);
+        // 所有附件型別同查：文件型 snapshot 自填同樣被擋
+        const doc = report([base({ type: 'document', keyword: '語音成品',
+            entity: { kind: 'attachment', sourceId: 1, taskId: 1422, verified: true },
+            snapshot: { at: '2026-12-31T05:00:00+08:00', version: 'invented-v9' },
+            evidence: [], payload: { attachmentId: 1, version: 'invented-v9' } })]);
+        const r2 = await cards.checkReport(pool(), doc);
+        expect(r2.ok).toBe(false);
+        expect(r2.gaps.some(g => g.field === 'payload.version' && /無正式版本依據/.test(g.reason))).toBe(true);
+    });
+    test('4 證據附件不存在即時降權；DB 失敗無法核實；admin 遮蔽 hank-only', async () => {
+        const secret = buildReport({ reportId: 'r-dot3-private',
+            generatedAt: '2026-12-31T05:00:00+08:00', authorSeat: 'muse-11',
+            body: '公開事項完成；私密事項細節。',
+            matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                    card: base({ keyword: '公開事項', doneThisHour: 'PRIVATE-SUMMARY-1422' }) },
+                { matterId: 'b', keyword: '私密事項', bodyText: '私密事項細節',
+                    card: base({ cardId: 'r-dot3-secret', keyword: '私密事項',
+                        permission: { scope: 'hank-only', state: 'ok' },
+                        payload: { status: 'reviewing' } }) }] });
+        // 主實體有效、證據附件（id 1）不存在：公開卡也降權，不回摘要與引用
+        const gone = await cards.filterForActorLive(pool({ attachments: [] }), secret, 'muse-17');
+        expect(gone.items[0].payload).toBeUndefined();
+        expect(gone.items[0].doneThisHour).toBeUndefined();
+        expect(gone.items[0].evidence).toBeUndefined();
+        expect(JSON.stringify(gone)).not.toContain('PRIVATE-SUMMARY-1422');
+        // 權限查詢 DB 失敗：明示無法核實、全卡占位，不照舊放行
+        const failed = await cards.filterForActorLive(pool({ fail: true }), secret, 'muse-17');
+        expect(failed.permissionUnverified).toBe(true);
+        expect(failed.items[0].payload).toBeUndefined();
+        expect(failed.items[0].noDataReason).toContain('無法核實');
+        expect(failed.items[0].permission.unverified).toBe(true);
+        expect(JSON.stringify(failed)).not.toContain('PRIVATE-SUMMARY-1422');
+        expect(JSON.stringify(failed)).not.toContain('reviewing');
+        // admin 無 Hank 本人可信識別：遮蔽；hank 本人可見
+        expect(cards.filterForActor(secret, 'admin').items[1].payload).toBeUndefined();
+        expect(cards.filterForActor(secret, 'console').items[1].payload).toBeUndefined();
+        expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
     });
 });

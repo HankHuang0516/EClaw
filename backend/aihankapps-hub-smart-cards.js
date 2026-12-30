@@ -54,15 +54,27 @@ function matterSpan(body, matter) {
     const at = starts[(matter.bodyOccurrence || 1) - 1];
     return at === undefined ? null : { start: at, end: at + matter.bodyText.length };
 }
-const STRUCTURAL_RE = /【每小時回報】(?:[｜|][^\n]*在職總指揮\s*[：:]?\s*\S+)?|Hank\s*交代(?:的)?事項\s*[：:]|要問\s*Hank(?:\s*的問題)?\s*[：:]\s*(?:無|沒有)?/g;
 const GLUE_RE = /^[\s；;。．.，,、：:｜|/／\-—_()（）\[\]【】「」『』"'`~·•*#>＋+＝=]+$/;
+/** 標題豁免只限正文開頭固定格式＋實際席位代號（Dot 第三輪第 1 組）：
+ *  【每小時回報】(日期 時間)?｜在職總指揮：muse-<編號>，席位須與
+ *  authorSeat 一致（有給時）；正文中段出現同樣字樣不豁免、不能吞正文。
+ *  欄位名只認行首的 Hank 交代事項：／要問 Hank：，要問 Hank：無 只在
+ *  「無」單獨成行時豁免。 */
+function markStructural(body, mark, authorSeat) {
+    const title = /^\s*【每小時回報】(?:\s*(?:\d{4}-\d{2}-\d{2}\s+)?\d{1,2}:\d{2})?(?:\s*[｜|]\s*在職總指揮\s*[：:]?\s*(muse-\d+))?/.exec(body);
+    if (title && (!title[1] || !nonEmpty(authorSeat) || title[1] === authorSeat))
+        mark(0, title[0].length);
+    else if (title) mark(0, body.indexOf('】') + 1);
+    for (const hit of body.matchAll(/(?:^|\n)[ \t]*(?:Hank\s*交代(?:的)?事項\s*[：:]|要問\s*Hank(?:\s*的問題)?\s*[：:](?:[ \t]*(?:無|沒有)[ \t]*(?=\n|$))?)/g))
+        mark(hit.index, hit.index + hit[0].length);
+}
 /** 正文未被任何事項 bodyText 涵蓋、也不是固定欄位名／分隔符的片段。 */
-function uncoveredChunks(body, matters) {
+function uncoveredChunks(body, matters, authorSeat) {
     if (!nonEmpty(body)) return [];
     const covered = new Array(body.length).fill(false);
     const mark = (a, b) => { for (let i = Math.max(0, a); i < Math.min(body.length, b); i++) covered[i] = true; };
     for (const m of matters || []) { const span = matterSpan(body, m); if (span) mark(span.start, span.end); }
-    for (const hit of body.matchAll(STRUCTURAL_RE)) mark(hit.index, hit.index + hit[0].length);
+    markStructural(body, mark, authorSeat);
     const chunks = []; let from = null;
     for (let i = 0; i <= body.length; i++) {
         if (i < body.length && !covered[i]) { if (from === null) from = i; continue; }
@@ -97,7 +109,7 @@ function bodyClauses(body) {
         let text = raw.trim().replace(/^[-*•]\s*/, '');
         const start = offset + raw.indexOf(text);
         if (!text) continue;
-        if (/^【每小時回報】/.test(text)) text = text.replace(/^【每小時回報】[｜|]?[^\n]*在職總指揮\s*[：:]?\s*\S+/, '').replace(/^【每小時回報】/, '').trim();
+        if (/^【每小時回報】/.test(text)) text = text.replace(/^【每小時回報】(?:\s*(?:\d{4}-\d{2}-\d{2}\s+)?\d{1,2}:\d{2})?(?:\s*[｜|]\s*在職總指揮\s*[：:]?\s*muse-\d+)?/, '').trim();
         if (!text) continue;
         if (/^Hank\s*交代(?:的)?事項\s*[：:]?$/.test(text)) continue;
         const ask = text.match(/^要問\s*Hank(?:\s*的問題)?\s*[：:]\s*(.*)$/);
@@ -184,7 +196,7 @@ function validateReport(report, ctx = {}) {
             gap(null, 'matters.bodyText', `事項 ${m.matterId} bodyText 第 ${m.bodyOccurrence || 1} 次出現不存在於正文`, report.authorSeat);
     }
     // 正文遺漏獨立檢查：未被任一事項 bodyText 明確涵蓋的片段逐段列缺口
-    for (const chunk of uncoveredChunks(report.body, [...matterById.values()]))
+    for (const chunk of uncoveredChunks(report.body, [...matterById.values()], report.authorSeat))
         gap(null, 'matters', `正文片段未宣告事項、缺卡：「${chunk.text.slice(0, 60)}」`, report.authorSeat);
     if (!Array.isArray(report.items) || report.items.length === 0) {
         gap(null, 'items', '新報告缺結構化智慧卡資料，不可冒充已交付', report.authorSeat);
@@ -339,6 +351,27 @@ function validateReport(report, ctx = {}) {
                             gap(id, 'payload.version', `附件版本 ${item.payload.version} 無正式版本依據可核（附件表無版本欄位、雜湊未對上正式 sha256）`, item.owner);
                         if (claimedHash !== undefined && (!info.sha256 || String(claimedHash).toLowerCase() !== String(info.sha256).toLowerCase()))
                             gap(id, 'payload.sha256', '附件雜湊與正式來源不符或正式來源無雜湊可核，自填雜湊不算數', item.owner);
+                        // snapshot.version 直接檢查所有附件型別（Dot 第三輪第 3 組）：
+                        // 不以選填 payload.version 為觸發；語音等 payload 無 version／
+                        // hash 時，自填 snapshot.version（如 invented-v9）同樣要有
+                        // 正式依據——正式版本欄位對得上，或 payload／同附件證據的
+                        // 雜湊對上正式 sha256。payload.version 與 snapshot 相同時
+                        // 已由上面的 payload.version 缺口涵蓋，不重複列。
+                        if ((ATTACHMENT_MIME[item.type] || (isObj(e) && e.kind === 'attachment'))
+                            && isObj(s) && nonEmpty(s.version)
+                            && !(nonEmpty(item.payload.version) && item.payload.version === s.version)) {
+                            const evidenceHash = (Array.isArray(item.evidence) ? item.evidence : [])
+                                .filter(ev => isObj(ev) && ev.kind === 'attachment'
+                                    && ev.id === item.payload.attachmentId
+                                    && (!nonEmpty(ev.version) || ev.version === s.version))
+                                .map(ev => ev.sha256 || ev.hash).find(Boolean);
+                            const hashBasis = [claimedHash, evidenceHash].some(h => h && info.sha256
+                                && String(h).toLowerCase() === String(info.sha256).toLowerCase());
+                            const versionBasis = info.version !== undefined && info.version !== null
+                                && String(info.version) === String(s.version);
+                            if (!hashBasis && !versionBasis)
+                                gap(id, 'snapshot.version', `附件快照版本 ${s.version} 無正式版本依據可核（附件表無版本欄位、雜湊未對上正式 sha256）`, item.owner);
+                        }
                         if (info.removed_at) gap(id, 'payload.attachmentId', '附件已過期移除，不得當已交付', item.owner);
                     }
                 }
@@ -427,7 +460,16 @@ const DB_SCHEMA = [
         ADD COLUMN IF NOT EXISTS smart_cards JSONB`,
 ];
 const RETRY_MS = 30 * 60000;
-const hashOf = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+/** 鍵順序無關的正規化序列化＋深度比較（Dot 第三輪第 2 組）：PostgreSQL
+ *  JSONB 回讀會重排物件鍵順序，JSON.stringify 直接比較會誤判 conflict。 */
+function canonical(value) {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (isObj(value)) return Object.fromEntries(Object.keys(value).sort()
+        .map(k => [k, canonical(value[k])]));
+    return value;
+}
+const deepEqual = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+const hashOf = value => crypto.createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 
 /** 正式裁決選項格式：TEXT 欄位，JSON 陣列字串或普通文字分隔清單。 */
 function parseDecisionOptions(value) {
@@ -562,14 +604,17 @@ async function saveHistory(pool, holder, report) {
     if (inserted) return { saved: true, hash };
     const existing = (await pool.query(
         `SELECT report_hash, report FROM ${HISTORY_TABLE} WHERE report_id = $1`, [frozen.reportId])).rows[0];
-    if (existing && existing.report_hash === hash) return { saved: false, idempotent: true, hash };
-    // 同小時缺口報告重送：ID 相同、只有 generatedAt 不同，視為同次重送冪等，
-    // 不因時間戳不同衝突；跨小時 ID 已不同，各寫一筆歷史。
     const prev = existing && existing.report;
+    if (existing && existing.report_hash === hash)
+        return { saved: false, idempotent: true, hash, report: prev || frozen };
+    // 同次重送冪等、沿用原歷史快照：鍵順序無關深度比較（JSONB 回讀重排鍵
+    // 順序不算不同內容）；同小時缺口報告只有 generatedAt 不同同樣冪等，
+    // 跨小時 ID 已不同，各寫一筆歷史。
+    if (prev && deepEqual(prev, frozen))
+        return { saved: false, idempotent: true, hash, report: prev };
     if (prev && frozen.state && prev.state === frozen.state && prev.body === frozen.body
-        && JSON.stringify(prev.gaps) === JSON.stringify(frozen.gaps)
-        && JSON.stringify(prev.matters) === JSON.stringify(frozen.matters))
-        return { saved: false, idempotent: true, hash };
+        && deepEqual(prev.gaps, frozen.gaps) && deepEqual(prev.matters, frozen.matters))
+        return { saved: false, idempotent: true, hash, report: prev };
     return { saved: false, conflict: true, hash };
 }
 async function getHistory(pool, reportId) {
@@ -592,6 +637,8 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
                 if (client) await q('ROLLBACK');
                 return { conflict: true };
             }
+            // 同次重送沿用原歷史快照（含原 generatedAt），不以新時間戳覆寫。
+            if (history.idempotent && history.report) storedCards = history.report;
         }
         const saved = (await q(`INSERT INTO aihankapps_hub_commander_hourly (id, holder, body, updated_at, report_id, smart_cards)
             VALUES (1, $1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO UPDATE
@@ -616,10 +663,11 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
  *  scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
 function filterForActor(report, actor, currentPermissions) {
     if (!isObj(report) || !Array.isArray(report.items)) return report;
-    // 只有 Hank 本人（hank，或既有 Hank 本人登入的 admin）看得到 hank-only；
-    // console 是 Mac 輪詢角色、不等同本人，一律遮蔽。讀取當下以目前權限
+    // 只有 Hank 本人（actor hank）看得到 hank-only（Dot 第三輪第 4 組）：
+    // admin 僅證明 is_admin、沒有可信的 Hank 本人識別，console 是 Mac
+    // 輪詢角色，兩者都不等同本人，一律遮蔽。讀取當下以目前權限
     // （currentPermissions 覆寫）為準，不只相信儲存當時的 scope/state。
-    const privileged = actor === 'hank' || actor === 'admin';
+    const privileged = actor === 'hank';
     const permOf = item => {
         const cur = currentPermissions && item && currentPermissions[item.cardId];
         return isObj(cur) ? { ...(isObj(item.permission) ? item.permission : {}), ...cur }
@@ -704,30 +752,41 @@ function filterForActor(report, actor, currentPermissions) {
     scrub(next.matters); scrub(next.gaps);
     for (const item of next.items) {
         if (!restrictedOf(item)) continue;
+        const unverified = permOf(item).unverified === true;
+        if (unverified) next.permissionUnverified = true;
         const keep = { cardId: item.cardId || null, matterId: item.matterId || null,
             type: item.type || null, keyword: '（無權限）',
-            permission: { scope: permOf(item).scope, state: 'no-permission' },
-            noDataReason: '無權限，內容不顯示',
-            currentState: { fetchedAt: null, status: 'unknown', source: null, reason: 'no-permission' } };
+            permission: { scope: permOf(item).scope, state: 'no-permission',
+                ...(unverified ? { unverified: true } : {}) },
+            noDataReason: unverified ? '權限無法核實，內容不顯示' : '無權限，內容不顯示',
+            currentState: { fetchedAt: null, status: 'unknown', source: null,
+                reason: unverified ? 'permission-unverified' : 'no-permission' } };
         for (const k of Object.keys(item)) delete item[k];
         Object.assign(item, keep);
     }
     return next;
 }
 
-/** 讀取時核實目前權限：實體已不存在／附件已移除的卡即時降為無權限占位，
- *  不只相信儲存當時的 scope/state；查不到資料庫時受限卡照樣遮蔽。 */
+/** 讀取時核實目前權限：主實體、證據附件或 payload 附件已不存在／已移除
+ *  的卡即時降為無權限占位（不回私密摘要與附件引用），不只相信儲存當時
+ *  的 scope/state；權限查詢資料庫失敗明示無法核實、全卡占位，不照舊放行。 */
 async function filterForActorLive(pool, report, actor) {
     if (!isObj(report) || !Array.isArray(report.items) || !report.items.length)
         return filterForActor(report, actor);
     const taskIds = new Set(), attachmentIds = new Set(), decisionIds = new Set(), alertIds = new Set();
     for (const item of report.items) {
-        if (!isObj(item) || !isObj(item.entity)) continue;
+        if (!isObj(item)) continue;
         const e = item.entity;
-        if (e.kind === 'board-task' && posInt(e.sourceId)) taskIds.add(e.sourceId);
-        else if (e.kind === 'attachment' && posInt(e.sourceId)) attachmentIds.add(e.sourceId);
-        else if (e.kind === 'decision' && decisionIdOf(e.sourceId)) decisionIds.add(decisionIdOf(e.sourceId));
-        else if (e.kind === 'alert' && nonEmpty(e.sourceId)) alertIds.add(e.sourceId);
+        if (isObj(e)) {
+            if (e.kind === 'board-task' && posInt(e.sourceId)) taskIds.add(e.sourceId);
+            else if (e.kind === 'attachment' && posInt(e.sourceId)) attachmentIds.add(e.sourceId);
+            else if (e.kind === 'decision' && decisionIdOf(e.sourceId)) decisionIds.add(decisionIdOf(e.sourceId));
+            else if (e.kind === 'alert' && nonEmpty(e.sourceId)) alertIds.add(e.sourceId);
+        }
+        if (isObj(item.payload) && posInt(item.payload.attachmentId))
+            attachmentIds.add(item.payload.attachmentId);
+        for (const ev of Array.isArray(item.evidence) ? item.evidence : [])
+            if (isObj(ev) && ev.kind === 'attachment' && posInt(ev.id)) attachmentIds.add(ev.id);
     }
     const alive = new Set();
     try {
@@ -743,14 +802,27 @@ async function filterForActorLive(pool, report, actor) {
         if (alertIds.size) for (const r of (await pool.query(
             'SELECT ref, state FROM aihankapps_hub_notes WHERE ref = ANY($1::text[])', [[...alertIds]])).rows)
             alive.add(`alert:${r.ref}`);
-    } catch (err) { return filterForActor(report, actor); }
+    } catch (err) {
+        const overrides = {};
+        for (const item of report.items)
+            if (isObj(item)) overrides[item.cardId] = { state: 'no-permission', unverified: true };
+        return filterForActor(report, actor, overrides);
+    }
     const overrides = {};
     for (const item of report.items) {
-        if (!isObj(item) || !isObj(item.entity)) continue;
+        if (!isObj(item)) continue;
         const e = item.entity;
-        const key = e.kind === 'decision' ? `decision:${decisionIdOf(e.sourceId)}` : `${e.kind}:${e.sourceId}`;
-        if (['board-task', 'attachment', 'decision', 'alert'].includes(e.kind) && !alive.has(key))
-            overrides[item.cardId] = { state: 'no-permission' };
+        let gone = false;
+        if (isObj(e) && ['board-task', 'attachment', 'decision', 'alert'].includes(e.kind)) {
+            const key = e.kind === 'decision' ? `decision:${decisionIdOf(e.sourceId)}` : `${e.kind}:${e.sourceId}`;
+            if (!alive.has(key)) gone = true;
+        }
+        if (isObj(item.payload) && posInt(item.payload.attachmentId)
+            && !alive.has(`attachment:${item.payload.attachmentId}`)) gone = true;
+        for (const ev of Array.isArray(item.evidence) ? item.evidence : [])
+            if (isObj(ev) && ev.kind === 'attachment' && posInt(ev.id)
+                && !alive.has(`attachment:${ev.id}`)) gone = true;
+        if (gone) overrides[item.cardId] = { state: 'no-permission' };
     }
     return filterForActor(report, actor, overrides);
 }
@@ -803,4 +875,4 @@ async function withLiveState(pool, report, now = Date.now()) {
 module.exports = { SCHEMA, TYPES, STATES, SCOPES, METRIC_SOURCES, bodyClauses, validateReport, buildReport, freezeReport,
     withCurrentState, gapReport, HISTORY_TABLE, REFUSAL_TABLE, DB_SCHEMA, checkReport,
     checkMissing, saveHistory, getHistory, saveHourly, filterForActor, filterForActorLive,
-    parseDecisionOptions, matterSpan, uncoveredChunks, withLiveState };
+    parseDecisionOptions, matterSpan, uncoveredChunks, withLiveState, deepEqual };
