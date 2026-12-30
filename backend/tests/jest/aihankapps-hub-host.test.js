@@ -269,14 +269,30 @@ describe('Mac 對帳三欄位（主機原檔欄位名）', () => {
     expect(b.size).toBe(123456);
     expect(b.restoreAt).toBe(NOW / 1000 - 86400);
   });
-  test('3 回歸 passed/why 對齊送出（通過數與原因）', () => {
+  test('3 回歸只送 name/ok/at/passed，summary 接口自組固定句，why 原文不送', () => {
+    const bad = ['database user QA_PRIVATE_DB', '執行指令 cat /tmp/QA_PRIVATE_CMD',
+      '連線 2001:db8::1', '環境變數 QA_PRIVATE_ENV=VALUE', '登入者 QA_PRIVATE_USER', '連線 db.example'];
     const dir = tmpDir();
     write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1 },
-      checks: { regress: [{ name: 'daily', ok: false, at: NOW / 1000 - 3600, passed: 41, why: '有 2 項失敗' }] } });
+      checks: { regress: [
+        ...bad.map((why, i) => ({ name: 'bad' + i, ok: false, at: NOW / 1000 - 3600, passed: 41, why, summary: why })),
+        { name: 'daily', ok: true, at: NOW / 1000 - 3600, passed: 41, why: '有 2 項失敗', summary: '舊摘要原文' },
+        { name: 'nonum', ok: true, at: NOW / 1000 - 3600, passed: -1 },
+        { name: 'unknown', ok: 'yes', at: NOW / 1000 - 3600, passed: 1.5 },
+      ] } });
     write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
-    const r = hubHost.hostPayload(dir, NOW).now.checks.regress[0];
-    expect(r.passed).toBe(41);
-    expect(r.why).toBe('有 2 項失敗');
-    expect(r.summary).toContain('有 2 項失敗');
+    const p = hubHost.hostPayload(dir, NOW);
+    const out = JSON.stringify(p);
+    for (const s of [...bad, 'QA_PRIVATE', '有 2 項失敗', '舊摘要原文']) expect(out).not.toContain(s);
+    const rows = p.now.checks.regress;
+    for (let i = 0; i < bad.length; i++) {
+      expect(rows[i]).toEqual({ name: 'bad' + i, ok: false, at: NOW / 1000 - 3600, passed: 41,
+        summary: '沒過，原因看主機紀錄' });
+    }
+    expect(rows[6]).toEqual({ name: 'daily', ok: true, at: NOW / 1000 - 3600, passed: 41, summary: '通過 41 項' });
+    expect(rows[7].passed).toBeNull();
+    expect(rows[7].summary).toBe('通過');
+    expect(rows[8].passed).toBeNull();
+    expect(rows[8].summary).toBeNull();
   });
 });

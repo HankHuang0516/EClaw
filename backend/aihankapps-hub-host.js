@@ -18,7 +18,7 @@ const SERVICE_FIELDS = ['name', 'state', 'cpuCores', 'memBytes', 'memLimitBytes'
   'restarts24h', 'restarts', 'cpuPct', 'oomKilled', 'startedAt', 'dbSizeBytes', 'dbConns', 'dbConnLimit', 'dbAt'];
 const CHECK_FIELDS = ['statusAt', 'missing', 'missingCount', 'blackboxAt'];
 const BACKUP_FIELDS = ['name', 'at', 'size', 'restoreAt'];
-const REGRESS_FIELDS = ['name', 'ok', 'summary', 'at', 'passed', 'why'];
+const REGRESS_FIELDS = ['name', 'ok', 'at', 'passed'];
 const MAIN_FIELDS = ['name', 'why', 'sha', 'at'];
 const IMAGE_FIELDS = ['updatedAt', 'imagesBytes', 'imagesReclaimableBytes', 'volumesBytes', 'buildCacheBytes'];
 const EVENT_FIELDS = ['at', 'service', 'text'];
@@ -105,11 +105,15 @@ function cleanNow(d) {
                 otherMemBytes: numOrNull(d.services && d.services.otherMemBytes) },
     checks: { ...pick(d.checks, CHECK_FIELDS), missing,
               backups,
-              regress: pickRows((Array.isArray(d.checks && d.checks.regress) ? d.checks.regress : []).map(r => isObj(r)
-                ? { ...r, summary: r.summary != null ? r.summary
-                    : (typeof r.why === 'string' && r.why ? r.why
-                       : (typeof r.passed === 'number' ? '通過 ' + r.passed : null)) } : r),
-                REGRESS_FIELDS),
+              regress: (Array.isArray(d.checks && d.checks.regress) ? d.checks.regress : [])
+                .filter(isObj).map(r => {
+                  const row = pick(r, REGRESS_FIELDS);
+                  row.passed = (Number.isInteger(r.passed) && r.passed >= 0) ? r.passed : null;
+                  row.summary = r.ok === true
+                    ? (row.passed != null ? '通過 ' + row.passed + ' 項' : '通過')
+                    : r.ok === false ? '沒過，原因看主機紀錄' : null;
+                  return row;
+                }),
               main: pickRows(d.checks && d.checks.main, MAIN_FIELDS) },
     images: pick(d.images, IMAGE_FIELDS),
     events: cleanEvents(d.events, known),
