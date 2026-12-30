@@ -20,7 +20,8 @@ const EDITIONS = [
   ['v20', '2026-12-26', '83e3425074f0c3fb'],
   ['v21', '2026-12-26', '5ce7c1ef24c331af'],
   ['v22', '2026-12-26', '4e501367c14d67fc'],
-  ['v23', '2026-12-26', 'c2f6f4be33f73a57']
+  ['v23', '2026-12-26', 'c2f6f4be33f73a57'],
+  ['v24', '2026-12-30', 'b66a28ca389b1b18']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -60,15 +61,21 @@ describe('coop rules 963', () => {
     }
   });
 
-  // 12/26：總榜只列補齊 3 個問題的社員，30 點也是補齊才有；不可以寫成「看榜就知道有多少人」或「入會就有 30 點」
-  test('補齊 3 個問題才有點數、上總榜：兩頁和每種語言說法一致', () => {
-    const three = /3|ثلاثة/;
+  // 看板卡 1374（12/30 Hank 定案 A）：放行先給 30 點、三題一週補、逾期凍結補齊恢復
+  test('放行先給點、三題一週補、凍結恢復：兩頁和每種語言說法一致', () => {
     const listed = board.match(/<p id="faqCountListed" hidden>(.*?)<\/p>/)[1];
     const join = board.match(/<b class="plus">\+<span data-rule="joinPoints">30<\/span><\/b><strong>.*?<\/strong>/)[0];
     const step = html.match(/<li>(到<a href="\.\.\/#board">公開總榜<\/a>用社員名稱查本人點數。.*?)<\/li>/)[1];
-    const plain = (s) => s.replace(/<span data-rule="joinPoints">30<\/span>/g, '').replace(/<[^>]+>/g, '');
-    for (const text of [listed, join, step]) expect(plain(text)).toContain('補齊');
-    expect(board + html).not.toMatch(/看榜就知道|列出所有社員|入會先給|（入會有 /);
+    const plain = (s) => s.replace(/<[^>]+>/g, '');
+    expect(plain(listed)).toContain('放行');
+    expect(plain(join)).toContain('放行就先給');
+    expect(plain(step)).toContain('放行就先給');
+    for (const text of [board, html]) {
+      expect(text).toContain('一週內補完');
+      expect(text).toContain('點數先凍結');
+      expect(text).toContain('不踢人');
+      expect(text).not.toMatch(/補齊才有點數|補齊後才有|先補齊 3 個問題，再投稿/);
+    }
     const dir = path.join(pub, 'coop-leaderboard', 'i18n');
     for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
       const sandbox = {};
@@ -77,7 +84,7 @@ describe('coop rules 963', () => {
       const [dict] = Object.values(sandbox.COOP_I18N_DICT);
       for (const text of [listed, Object.keys(dict).find((key) => key.startsWith(join)), step]) {
         expect([file, typeof dict[text]]).toEqual([file, 'string']);
-        expect([file, three.test(plain(dict[text]))]).toEqual([file, true]);
+        expect([file, /30|٣٠/.test(plain(dict[text])) || text === listed]).toEqual([file, true]);
       }
     }
   });
@@ -138,20 +145,20 @@ describe('coop rules 963', () => {
     expect(part('<h2>怎麼申訴</h2>', '</section>')).toContain('私訊裡寫明：社員名稱、處置日期、理由、相關連結');
   });
 
-  // 規章 v13（12/25）：「社員有進入連結留言回復, 並且也有在該貼文留言回復」「留言截圖：(不接受連結)」
-  test('一則合格回饋：兩個地方都留言、新格式、核對 4 件事、補件、特殊情況、帳號登記', () => {
+  // 規章 v24（12/30 看板卡 1374）：回饋貼連結不用截圖，看不到留言不算
+  test('一則合格回饋：兩個地方都留言、新格式、核對 3 件事、補件、看不到留言、帳號登記', () => {
     const at = html.indexOf('id="feedback"');
     const block = html.slice(at, html.indexOf('</section>', at)).replace(/<[^>]+>/g, '');
     for (const phrase of ['兩個地方都要留言，才給點。只在社團留言，是 0 點。',
-      '截圖看得到作品、你的帳號、你的留言。', '點進作品連結，找得到同一個帳號、同一段文字的留言。空格、換行、表情符號不一樣沒關係。',
+      '不用截圖', '看不到就不給點', '點進作品連結，找得到同一個帳號、同一段文字的留言。空格、換行、表情符號不一樣沒關係。',
       '那個帳號是你登記的帳號。', '不是你自己的作品。同一個人同一篇只算一次，一天最多 10 則。', '寫得好不好不影響點數',
       '不用另外填表。第一次回報寫的帳號，核對過就登記成你的。', '一個平台帳號只能登記給一位社員', '「舊帳號 → 新帳號」',
       '24 小時內補上就給點，不算違規。', '直接回在同一則回報底下，不用重發。', '只在社團留言的也可以補',
-      '留言被平台藏起來', '截圖要拍到作品，和「不能留言」的地方', '名字和內容都是假的']) expect(block).toContain(phrase);
+      '留言被平台藏起來', '作品不能留言', '名字和內容都是假的']) expect(block).toContain(phrase);
     const f = html.slice(html.indexOf('<h2>回饋格式'));
     const format = f.slice(f.indexOf('<pre>') + 5, f.indexOf('</pre>'));
     expect(format).toBe(['【回饋】', '我在作品底下的帳號：（平台＋帳號名稱）', '我的留言（原文照貼）：',
-      '留言截圖：（貼圖在這則留言裡，一張要同時看得到作品、我的帳號、我的留言；只收截圖，不收連結）',
+      '作品連結：（把你留言的那篇作品連結貼在這裡，不用截圖）',
       '回饋者：本人寫／muse 協助寫／muse 代寫（照實填）'].join('\n'));
     // 範例裡兩邊的帳號、文字真的一樣
     const demo = html.slice(html.indexOf('class="demo"'), html.indexOf('class="demo-key"'));
@@ -229,11 +236,11 @@ describe('coop rules 963', () => {
     // 名冊還不能刪單筆之前，規章不先答應「會刪」
     expect(html).not.toMatch(/我們會刪|其他內容刪掉/);
     for (const phrase of ['哪些作品可以投稿', '這幾種不收：限時動態、私人帳號的貼文、直播、要花錢才看得到的內容、不是你自己做的東西',
-      '各平台去哪裡留、截圖拍什麼', '這些不算作品底下的留言：私訊給作者、回覆限時動態、直播聊天室、只按讚或只轉發',
+      '各平台去哪裡留', '這些不算作品底下的留言：私訊給作者、回覆限時動態、直播聊天室、只按讚或只轉發',
       '同意規章而且已滿 18 歲', '要滿 18 歲', '不私訊其他社員推銷、拉人去別的群組，或要求互相追蹤',
       '有人要你付錢、給密碼或驗證碼（我們不會跟你要這些，遇到就不是我們）', 
       // v20（12/26）需求方：「直接放行」→ 不分誰找來的，前 50 位都是創始成員
-      '前 50 位加入的都是創始成員，永久免費，不用留信用卡，以後也不會跟創始成員收費。我們邀請的、自己來申請的都一樣：放行後就是創始成員。', '3 個問題沒填也可以申請，進社團後再補；補齊才有點數、上總榜。']) {
+      '前 50 位加入的都是創始成員，永久免費，不用留信用卡，以後也不會跟創始成員收費。我們邀請的、自己來申請的都一樣：放行後就是創始成員。', '3 個問題沒填也可以申請，放行就先給 30 點、上總榜，3 個問題一週內補完；一週還沒補，點數先凍結，補了就恢復，不踢人。']) {
       expect(html).toContain(phrase);
     }
     // 後台還沒有「退出」的動作，不寫當天；主辦人是誰要寫清楚，但不放帳號
@@ -285,11 +292,11 @@ describe('coop rules 963', () => {
   });
 
   // Hank 12/26：「個人臉書的公開貼文能不能投稿 可以吧 只要能留言按讚的」。同一天有社員投了社團裡的貼文被退
-  test('v23: 能按讚能留言的公開貼文就能投；社團裡的不行；先補齊 3 題再投稿：兩頁和每種語言都有', () => {
+  test('v24: 能按讚能留言的公開貼文就能投；社團裡的不行；三題一週補、逾期凍結：兩頁和每種語言都有', () => {
     const cfg = loadConfig(configSrc);
     const plain = (s) => s.replace(/<[^>]+>/g, '');
     const li = (page, start) => (page.match(new RegExp(`<(li|p)>(${start}.*?)</\\1>`)) || [])[2];
-    const [group, order] = ['私密社團裡的貼文（包括這個社團）', '順序是先補齊 3 個問題，再投稿。'].map((start) => {
+    const [group, order] = ['私密社團裡的貼文（包括這個社團）', '3 個問題一週內補完就可以；'].map((start) => {
       expect([start, li(html, start)]).toEqual([start, li(board, start)]);
       return li(html, start);
     });
@@ -335,7 +342,7 @@ describe('coop rules 963', () => {
       expect(html).toContain(phrase);
     }
     // 五公開欄位含本月回饋則數（則數不是點數），入會同意同步
-    for (const phrase of ['名次、社員名稱、累積回饋點數、本月回饋則數、目前點數', '本月回饋則數是回饋的則數，不是點數', '同意規章，就是同意公開這五個欄位', '不同意公開名稱的人，可以留在社團，但不記點、不上總榜。', '同意規章，就是同意公開名次、社員名稱、累積回饋點數、本月回饋則數與目前點數五個欄位']) {
+    for (const phrase of ['名次、社員名稱、累積回饋點數、本月回饋則數、目前點數', '本月回饋則數是回饋的則數，不是點數', '同意規章，就是同意公開這五個欄位', '沒填同意公開名稱、或不同意公開名稱的人，用代號顯示，一樣記點、上總榜，不公開他的名字。', '同意規章，就是同意公開名次、社員名稱、累積回饋點數、本月回饋則數與目前點數五個欄位']) {
       expect(html).toContain(phrase);
     }
     // 作品集規章直接可點入口

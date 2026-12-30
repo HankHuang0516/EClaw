@@ -104,7 +104,7 @@
   function memberButton(m) {
     return '<button type="button" class="coop-row' + (m.needsAttention ? ' coop-attn' : '') + '" data-member="' + esc(m.memberId) + '">'
       + '<span class="coop-name">' + esc(m.displayName) + ' <small>' + esc(m.memberCode) + '</small></span>'
-      + '<span>可用 ' + m.available + '・預留 ' + m.reserved + '・回饋賺 ' + m.earned + '</span>'
+      + '<span>可用 ' + m.available + '・預留 ' + m.reserved + '・回饋賺 ' + m.earned + (m.frozen ? '・點數凍結（三題逾期）' : '') + '</span>'
       + (m.attentionReason ? '<span class="coop-reason">' + esc(m.attentionReason) + ' &gt;</span>' : '')
       + '</button>';
   }

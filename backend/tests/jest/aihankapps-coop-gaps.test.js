@@ -24,12 +24,12 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
   let pool, svc, store;
   const real = name !== '假資料庫';
   const call = (id, method, p, body, query) => svc.handle({ identity: id, method, path: p, body, query });
-  const join = (memberId, displayName, over = {}) => call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, ...at('20'), ...over });
-  const post = (over = {}, id = M1) => call(id, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '看過', ...at('20', '09:00'), ...over });
+  const join = (memberId, displayName, over = {}) => call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, displayNameConsent: true, questionsPending: false, ...at('20'), ...over });
+  const post = (over = {}, id = M1) => call(id, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '看過', workUrl: `https://example.invalid/work/${over.workId || 'w1'}`, ...at('20', '09:00'), ...over });
   const feedback = (over = {}, id = M1) => {
     const b = { memberId: 'b', workId: 'w1', commentId: 'c1', reason: '四件都符合', ...at('20', '10:00'), ...over };
     return call(id, 'POST', '/feedback', { platform: 'threads', account: `acc-${b.memberId}`, commentText: '開頭那段很好看', method: 'link',
-      seenAccount: `acc-${b.memberId}`, seenText: '開頭那段很好看', screenshotSha256: shot(b.commentId), ...b });
+      seenAccount: `acc-${b.memberId}`, seenText: '開頭那段很好看', workUrl: `https://example.invalid/work/${b.workId}`, ...b });
   };
   const points = async (id) => (await store.readCoop()).coop.balance(id);
   const board = async () => { const { coop, world } = await store.readCoop(); return publicRows(coop, world.memberMeta); };
@@ -49,7 +49,7 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
   afterEach(async () => { await pool.end(); });
 
   describe('主辦人投稿', () => {
-    const host = (over = {}, id = M1) => call(id, 'POST', '/backfill', { kind: 'host_submission', workId: 'h1', reason: '主辦人的貼文', ...at('20', '09:00'), ...over });
+    const host = (over = {}, id = M1) => call(id, 'POST', '/backfill', { kind: 'host_submission', workId: 'h1', reason: '主辦人的貼文', workUrl: `https://example.invalid/work/${over.workId || 'h1'}`, ...at('20', '09:00'), ...over });
     test('不扣點、不上總榜，社員去回饋照給 3 點', async () => {
       const before = await board();
       const r = await host();
@@ -90,7 +90,7 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
         expect(sourceHistory).toEqual([{ sourceUrl: link(100), replacedAt: new Date(NOW()).toISOString(), by: 'muse-1', reason: '社團那篇重發' }]);
         expect(await points('a')).toEqual(had);
         expect(await actions()).toContain('correct_host_source');
-        expect((await feedback({ workId: 'h1' })).status).toBe(200); // 更正後照樣能回饋給點
+        expect((await feedback({ workId: 'h1', workUrl: 'https://example.com/works/1' })).status).toBe(200); // 更正後照樣能回饋給點
       });
       test('社員的投稿、別篇用過的連結、社團以外的網址、沒寫理由、別的身分，都不改', async () => {
         const good = { sourceUrl: link(101), reason: '重發' };
@@ -289,7 +289,7 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
       await call(M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'c', workId: 'w1', commentId: 'c9', text: '很好看', ...at('20', '10:00') });
       expect((await call(DEPUTY, 'GET', '/pending')).body.pending).toHaveLength(1);
       expect((await call(DEPUTY, 'POST', '/feedback/c9/approve', { reason: '四件都符合', sourceUrl: 'https://example.invalid/c9', platform: 'ig', account: 'cc',
-        commentText: '很好看', screenshotSha256: shot('c9'), method: 'link', seenAccount: 'cc', seenText: '很好看' })).status).toBe(200);
+        commentText: '很好看', method: 'link', workUrl: 'https://example.invalid/work/w1', seenAccount: 'cc', seenText: '很好看' })).status).toBe(200);
     });
     test('只有值班和 Hank 能指定；不能指定自己、muse-1、核對人；一次一位，可以收回', async () => {
       for (const id of [M1, MAC, DEPUTY, AUDITOR]) expect((await staff({ deputy: 'muse-7' }, id)).status).toBe(403);
@@ -428,13 +428,13 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
     });
     test('同一個人在同一個連結的第二次投稿回饋，不再給點；別人可以', async () => {
       await post({ workUrl: link });
-      await feedback();
+      await feedback({ workUrl: link });
       await post({ workId: 'w2', workUrl: link, confirmSameLink: true });
-      refused(await feedback({ workId: 'w2', commentId: 'c2' }), 409, 'already_reviewed');
-      expect((await feedback({ memberId: 'c', workId: 'w2', commentId: 'c3' })).status).toBe(200);
+      refused(await feedback({ workId: 'w2', commentId: 'c2', workUrl: link }), 409, 'already_reviewed');
+      expect((await feedback({ memberId: 'c', workId: 'w2', commentId: 'c3', workUrl: link })).status).toBe(200);
     });
     test('沒填連結照收，但會提醒；亂填的擋下', async () => {
-      expect((await post()).body.reminder).toMatch(/作品連結/);
+      expect((await post({ workUrl: undefined })).body.reminder).toMatch(/作品連結/);
       expect((await post({ workId: 'w2', workUrl: link })).body.reminder).toBeUndefined();
       refused(await post({ workId: 'w4', workUrl: '@someone' }), 400, 'work_url_invalid');
     });
