@@ -64,7 +64,7 @@ function containerScript(script, request) {
     const args = JSON.stringify(['scripts/' + script].concat(arg ? [arg] : []));
     return shellFor(`
 const { spawnSync } = require('child_process');
-const done = spawnSync(process.execPath, ${args}, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+const done = spawnSync(process.execPath, ${args}, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const line = (done.stdout || '').trim().split('\\n').pop() || (done.stderr || '').trim().split('\\n').pop() || '{}';
 let value; try { value = JSON.parse(line); } catch (_error) { value = { success: false, error: 'SCRIPT_OUTPUT' }; }
 console.log('GIFT_RESULT ' + JSON.stringify(value));
@@ -73,7 +73,8 @@ process.exitCode = value.success ? 0 : 1;
 }
 function remote(script, request, { run = runRailway } = {}) {
     const result = run(HUB, containerScript(script, request), { timeoutMs: 240000 });
-    if (!result.value) fail('RAILWAY_NO_RESULT', result.detail);
+    // OUTPUT_TOO_LONG is ours to fix; HUB_NO_RESULT is the line or the server. Neither means "there is nothing".
+    if (!result.value) fail(result.problem === 'OUTPUT_TOO_LONG' ? 'OUTPUT_TOO_LONG' : 'HUB_NO_RESULT', result.detail);
     if (!result.value.success) fail(result.value.error || 'SCRIPT_FAILED');
     return result.value;
 }
