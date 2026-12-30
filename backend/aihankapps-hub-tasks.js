@@ -675,6 +675,41 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
     return { next, message, messages: message ? [message, ...extraMessages] : extraMessages };
 }
 
+// 看板卡 1387: one probe, shared by the card read and the 409 reply. A target is listed in
+// allowedTransitions only when decideTransition itself accepts a bare { to } from this actor;
+// targets that pass once fields are added go to conditionalTransitions with what is missing.
+function transitionOptions(task, actor, holder = null) {
+    const allowed = [], conditional = [], who = new Set();
+    for (const to of [...STATUSES, 'reopened']) {
+        if (to === task.status) continue;
+        try {
+            decideTransition(task, actor, { to, note: null, evidence: null, prUrl: null, mergeSha: null }, holder);
+            allowed.push(to);
+        } catch (error) {
+            const detail = error.detail || {};
+            for (const name of [].concat(detail.whoCanTransition || [])) if (name) who.add(name);
+            if (detail.reason === 'missing_fields' && Array.isArray(detail.missingFields) && detail.missingFields.length) {
+                conditional.push({ to, missingFields: detail.missingFields,
+                    example: { to, ...Object.fromEntries(detail.missingFields.map(f => [f, f === 'mergeSha' ? '<合併後的 commit SHA>' : '…'])) } });
+            }
+        }
+    }
+    return { allowedTransitions: allowed, conditionalTransitions: conditional,
+        ...(who.size ? { whoCanTransition: [...who] } : {}) };
+}
+function plainTransitionHint(task, actor, detail, options) {
+    const can = options.allowedTransitions.length ? options.allowedTransitions.join('、') : '（沒有可以直接轉的）';
+    const cond = options.conditionalTransitions.map(c => `${c.to}（還缺 ${c.missingFields.join('、')}）`).join('、');
+    const missing = detail.missingFields && detail.missingFields.length ? `這次還缺：${detail.missingFields.join('、')}。` : '';
+    const who = detail.whoCanTransition || options.whoCanTransition;
+    const whoText = who ? `該誰轉：${[].concat(who).join('、')}。` : '';
+    const first = options.conditionalTransitions[0];
+    const cmd = first ? `可照抄：POST /tasks/${task.id}/transition ${JSON.stringify(first.example)}`
+        : options.allowedTransitions[0] ? `可照抄：POST /tasks/${task.id}/transition ${JSON.stringify({ to: options.allowedTransitions[0] })}` : '';
+    return `現在是 ${task.status}；你（${actor}）能直接轉到：${can}。` +
+        (cond ? `補齊欄位能轉到：${cond}。` : '') + missing + whoText + cmd;
+}
+
 function isoMs(date) { return date == null ? null : new Date(date).getTime(); }
 function waitingFor(task, holder = null) {
     task = withNamedRoles(task);
@@ -690,7 +725,7 @@ function waitingFor(task, holder = null) {
     if (task.status === 'blocked') return task.waiting_on || task.blocked_by;
     return task.claimed_by;
 }
-function present(task, now, holder = null) {
+function present(task, now, holder = null, actor = null) {
     const lastEventAt = isoMs(task.last_event_at ?? task.updated_at);
     return {
         id: Number(task.id), title: task.title, requirements: task.requirements, acceptance: task.acceptance,
@@ -711,6 +746,7 @@ function present(task, now, holder = null) {
         routine: task.routine === true,
         blockedReason: task.blocked_reason ?? null,
         fromHank: flow.isHankCard(task),
+        ...(actor ? transitionOptions(task, actor, holder) : {}),
     };
 }
 function presentEvent(row) {
@@ -1029,6 +1065,12 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         let decided;
         try { decided = decideTransition(task, actor, input, holder, asDeputy); }
         catch (error) {
+            if (error.detail && error.detail.currentStatus) {
+                const options = transitionOptions(task, actor, holder);
+                error.detail = { ...error.detail, ...options,
+                    ...(error.detail.whoCanTransition ? { whoCanTransition: error.detail.whoCanTransition } : {}),
+                    hint: plainTransitionHint(task, actor, error.detail, options) + (error.detail.hint ? ' ' + error.detail.hint : '') };
+            }
             if (deputy.isDeputy(desk, actor) && error.detail && error.detail.reason === 'transition_not_allowed') error.detail = { ...error.detail, hint: error.detail.hint || DEPUTY_HINT };
             throw error;
         }
@@ -1623,13 +1665,13 @@ async function list(pool, actor, query, now, holder = null) {
     return result.rows.map(task => (full ? present : presentLight)(task, time, holder));
 }
 
-async function detail(pool, id, now, holder = null) {
+async function detail(pool, id, now, holder = null, actor = null) {
     await prepare(pool);
     const task = (await pool.query(`${READ_BASE},
         (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM ${EVENT_TABLE} e WHERE e.task_id = t.id) AS events
         FROM ${TASK_TABLE} t WHERE t.id = $1`, [id])).rows[0];
     if (!task) fail('TASK_NOT_FOUND');
-    return { task: present(task, now(), holder), events: task.events.map(presentEvent),
+    return { task: present(task, now(), holder, actor), events: task.events.map(presentEvent),
         attachments: await listAttachments(pool, id, { clearedVideos: false }),
         clearedVideos: (await pool.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE}
             WHERE task_id = $1 AND mime = '${video.VIDEO_MIME}' AND data IS NULL`, [id])).rows[0].n };
@@ -1770,7 +1812,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/availability', guard(async (_req, res) => { await prepare(getPool()); res.json({ success: true, ...await readAvailability(getPool(), now) }); }));
     api.get('/:id', guard(async (req, res) => {
         const id = taskId(req.params.id), holder = await getHolder(), desk = await getDesk(holder);
-        const card = await detail(getPool(), id, now, holder);
+        const card = await detail(getPool(), id, now, holder, req.taskActor);
         if (desk) {
             const busy = (await deputy.handling(getPool(), desk, id)).get(id);
             if (busy) card.task.handling = busy;
@@ -1843,4 +1885,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 
 module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_UPLOAD_MAX_BYTES, ATTACHMENT_MAX_COUNT,
     attachmentInput, compressAttachment,
-    prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, addPrUrl, compactTask, loadCompact, attachTasks, assignedOf };
+    prepare, decideTransition, transitionOptions, present, mount, updateRoles, roleUpdateInput, addPrUrl, compactTask, loadCompact, attachTasks, assignedOf };

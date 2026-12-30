@@ -445,6 +445,37 @@ describe('task board transition graph', () => {
         expect(() => tasks.decideTransition({ ...unclaimed, reviewer: null }, 'commander', input('verifying'))).toThrow('TASK_TRANSITION');
         expect(() => tasks.decideTransition({ ...unclaimed, reviewer: OTHER, coder: OTHER }, 'commander', input('verifying'))).toThrow('TASK_TRANSITION');
     });
+    // 看板卡 1387: listed transitions must really pass for that actor; field-gated ones are
+    // conditional with the missing fields, never listed as directly allowed.
+    test('transitionOptions: every status × actor, listed passes bare, unlisted refuses bare', () => {
+        const actors = [OWN, OTHER, 'dot', 'console', 'commander', 'admin'];
+        const bare = to => ({ to, note: null, evidence: null, prUrl: null, mergeSha: null });
+        for (const from of tasks.STATUSES) {
+            for (const actor of actors) {
+                const card = { ...task, status: from, reviewer: OTHER };
+                const options = tasks.transitionOptions(card, actor);
+                for (const to of options.allowedTransitions) {
+                    expect(() => tasks.decideTransition(card, actor, bare(to))).not.toThrow();
+                }
+                for (const cond of options.conditionalTransitions) {
+                    expect(options.allowedTransitions).not.toContain(cond.to);
+                    expect(cond.missingFields.length).toBeGreaterThan(0);
+                    expect(cond.example.to).toBe(cond.to);
+                    let error;
+                    try { tasks.decideTransition(card, actor, bare(cond.to)); } catch (e) { error = e; }
+                    expect(error.detail.reason).toBe('missing_fields');
+                }
+                const listed = new Set([...options.allowedTransitions, ...options.conditionalTransitions.map(c => c.to)]);
+                for (const to of tasks.STATUSES) {
+                    if (!listed.has(to)) expect(() => tasks.decideTransition(card, actor, bare(to))).toThrow();
+                }
+            }
+        }
+        // The reported case: coder on a claimed code card must not see verifying/awaiting as direct.
+        const mine = tasks.transitionOptions({ ...task, status: 'claimed', coder: OWN, reviewer: OTHER }, OWN);
+        expect(mine.allowedTransitions).not.toContain('verifying');
+        expect(mine.conditionalTransitions.find(c => c.to === 'verifying')?.missingFields).toContain('mergeSha');
+    });
     test('event schema guards update, delete and truncate', () => {
         expect(tasks.SCHEMA.join(' ')).toContain('BEFORE UPDATE OR DELETE OR TRUNCATE ON aihankapps_hub_task_events');
     });
