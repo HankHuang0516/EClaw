@@ -1,0 +1,157 @@
+'use strict';
+// SEO pages for the public Stray Map cards (board card 1385): one server-rendered
+// page per public ACTIVE card, a sitemap over the same list, and crawlable links
+// on the entrance page. User marks (device-id records) are deliberately excluded:
+// they are not anonymous public data and may carry exact positions.
+// Only coarse region, kind, dates the source actually has, the photo and the
+// source link are rendered. No phone, street address or exact position: text
+// from the source is scrubbed of phone-like digit runs before it is printed.
+const express = require('express');
+const fs = require('node:fs');
+const path = require('node:path');
+const { strayMapApi } = require('./lib/stray-map-api');
+
+const HOME = 'https://eclawbot.com/AiHankApps/stray-map/';
+const ID = /^photo_[a-f0-9]{32}$/;
+const CACHE_MS = 60000;
+const KINDS = { DOG: '狗', CAT: '貓' };
+const TW_REGIONS = { TPE: '台北市', NWT: '新北市', KEE: '基隆市', TAO: '桃園市', HSZ: '新竹市', HSQ: '新竹縣', MIA: '苗栗縣', TXG: '台中市', CHA: '彰化縣', NAN: '南投縣', YUN: '雲林縣', CYI: '嘉義市', CYQ: '嘉義縣', TNN: '台南市', KHH: '高雄市', PIF: '屏東縣', ILA: '宜蘭縣', HUA: '花蓮縣', TTT: '台東縣', PEN: '澎湖縣', KIN: '金門縣', LIE: '連江縣' };
+
+const esc = v => String(v ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+// Drop phone-like runs (9+ digits, allowing spaces/dashes) from source text.
+const scrub = v => (typeof v === 'string' ? v.replace(/\+?\d[\d\s-]{7,}\d/g, '').replace(/\s+/g, ' ').trim() : '');
+const httpsUrl = v => (typeof v === 'string' && /^https:\/\/[^\s"<>]+$/.test(v) ? v : null);
+const cardUrl = id => `${HOME}cards/${id}`;
+const isActive = c => c && ID.test(c.id || '') && c.caseStatus && c.caseStatus.status === 'ACTIVE';
+const regionName = c => {
+    const code = c.location && c.location.regionCode;
+    if (!code) return '地區未提供';
+    if (c.location.countryCode === 'TW' && TW_REGIONS[code]) return TW_REGIONS[code];
+    return [c.location.countryCode, code].filter(Boolean).join(' ');
+};
+const kindName = c => KINDS[c.animalKind] || '動物';
+const photoUrl = c => httpsUrl(c.photo && c.photo.flickr && (c.photo.flickr.url || c.photo.flickr.thumbnailUrl));
+const dayOf = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+
+function cardFacts(c) {
+    const title = scrub(c.title) || `${kindName(c)}協尋`;
+    const seen = dayOf(c.observation && c.observation.value);
+    const checked = dayOf(c.caseStatus && c.caseStatus.checkedAt);
+    return { title, kind: kindName(c), region: regionName(c), seen, checked,
+        description: scrub(c.description), photo: photoUrl(c), source: httpsUrl(c.source && c.source.url) };
+}
+
+function renderCardHtml(c) {
+    const f = cardFacts(c), url = cardUrl(c.id);
+    const heading = `${f.title}｜${f.region}${f.kind}協尋`;
+    const meta = [f.seen ? `看到日期 ${f.seen}` : '日期未提供', f.checked ? `最後確認 ${f.checked}` : '',
+        `${f.region}的${f.kind}協尋照片，公開協尋中。`].filter(Boolean).join('。');
+    const ld = { '@context': 'https://schema.org', '@type': 'WebPage', name: heading, description: meta, url,
+        ...(f.photo ? { primaryImageOfPage: { '@type': 'ImageObject', contentUrl: f.photo } } : {}),
+        ...(f.checked ? { dateModified: f.checked } : {}) };
+    return `<!doctype html>\n<html lang="zh-Hant"><head><meta charset="utf-8">` +
+        `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+        `<title>${esc(heading)}｜浪浪地圖</title><meta name="description" content="${esc(meta)}">` +
+        `<link rel="canonical" href="${url}">` +
+        `<meta property="og:type" content="article"><meta property="og:site_name" content="浪浪地圖">` +
+        `<meta property="og:title" content="${esc(heading)}"><meta property="og:description" content="${esc(meta)}">` +
+        `<meta property="og:url" content="${url}">` +
+        (f.photo ? `<meta property="og:image" content="${esc(f.photo)}">` : '') +
+        `<meta name="twitter:card" content="${f.photo ? 'summary_large_image' : 'summary'}">` +
+        `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>` +
+        `<style>body{font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;background:#fff9ec;color:#2b2118}` +
+        `main{max-width:760px;margin:0 auto;padding:20px 16px 40px}h1{font-size:26px;line-height:1.35;margin:12px 0}` +
+        `img.photo{width:100%;max-width:720px;aspect-ratio:4/3;object-fit:cover;border-radius:16px;display:block}` +
+        `.facts{font-size:17px;line-height:1.7}.back{display:inline-block;min-height:56px;line-height:56px}</style></head><body><main>` +
+        `<a class="back" href="${HOME}">← 回浪浪地圖</a><h1>${esc(heading)}</h1>` +
+        (f.photo ? `<img class="photo" src="${esc(f.photo)}" alt="${esc(f.title)}" width="720" height="540">` : '') +
+        `<div class="facts"><p>種類：${esc(f.kind)}<br>地區：${esc(f.region)}<br>` +
+        `${f.seen ? `看到日期：${f.seen}` : '日期未提供'}${f.checked ? `<br>最後確認：${f.checked}` : ''}</p>` +
+        (f.description ? `<p>${esc(f.description)}</p>` : '') +
+        (f.source ? `<p><a href="${esc(f.source)}" rel="noopener">來源原文</a></p>` : '') +
+        `</div></main></body></html>`;
+}
+
+function renderNotFoundHtml() {
+    return `<!doctype html>\n<html lang="zh-Hant"><head><meta charset="utf-8"><title>找不到這筆協尋｜浪浪地圖</title>` +
+        `<meta name="robots" content="noindex"></head><body><main><h1>找不到這筆協尋</h1>` +
+        `<p>這筆可能已找到或已下架。</p><p><a href="${HOME}">回浪浪地圖</a></p></main></body></html>`;
+}
+
+function renderSitemapXml(cards) {
+    const urls = [`<url><loc>${HOME}</loc></url>`].concat(cards.map(c => {
+        const day = dayOf(c.caseStatus && c.caseStatus.checkedAt);
+        return `<url><loc>${cardUrl(c.id)}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`;
+    }));
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`;
+}
+
+// Entrance page: canonical + ItemList + crawlable per-card links (below the app,
+// so the interactive layout above does not move when JS takes over).
+function injectEntrance(html, cards) {
+    const top = cards.slice(0, 50);
+    const ld = { '@context': 'https://schema.org', '@type': 'ItemList', name: '浪浪地圖公開協尋',
+        itemListElement: top.map((c, i) => ({ '@type': 'ListItem', position: i + 1, url: cardUrl(c.id), name: cardFacts(c).title })) };
+    const links = `<section aria-label="公開協尋列表"><h2>各地公開的協尋照片</h2><ul>` +
+        top.map(c => { const f = cardFacts(c); return `<li><a href="cards/${c.id}">${esc(f.title)}｜${esc(f.region)}${esc(f.kind)}</a></li>`; }).join('') +
+        `</ul></section>`;
+    let out = html;
+    if (!/rel="canonical"/.test(out)) out = out.replace('</head>', `<link rel="canonical" href="${HOME}">` +
+        `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script></head>`);
+    out = out.replace('</main>', `${links}</main>`);
+    return out;
+}
+
+async function fetchAllCards(fetchImpl, upstream) {
+    const cards = []; let cursor = null;
+    for (let page = 0; page < 50; page++) {
+        const url = new URL(upstream);
+        url.searchParams.set('limit', '200');
+        if (cursor) url.searchParams.set('cursor', cursor);
+        const res = await fetchImpl(url.href, { headers: { Accept: 'application/json' }, redirect: 'error' });
+        if (!res.ok) throw new Error(`source ${res.status}`);
+        const body = await res.json();
+        if (!body || body.success !== true || !Array.isArray(body.cards)) throw new Error('source shape');
+        cards.push(...body.cards);
+        cursor = body.nextCursor;
+        if (!cursor) break;
+    }
+    return cards.filter(isActive);
+}
+
+function createRouter({ fetchImpl = globalThis.fetch, upstream = `${strayMapApi()}/external-intake/v1/photo-cards`,
+    indexFile = path.join(__dirname, 'public/AiHankApps/stray-map/index.html'), cacheMs = CACHE_MS, now = Date.now } = {}) {
+    const router = express.Router();
+    let cache = null, pending = null;
+    const list = () => {
+        if (cache && now() - cache.at < cacheMs) return Promise.resolve(cache.cards);
+        if (!pending) pending = fetchAllCards(fetchImpl, upstream)
+            .then(cards => { cache = { at: now(), cards }; return cards; })
+            .catch(err => { if (cache) return cache.cards; throw err; })
+            .finally(() => { pending = null; });
+        return pending;
+    };
+    const fail = res => res.status(503).set('Cache-Control', 'no-store').type('html')
+        .send(renderNotFoundHtml().replace('找不到這筆協尋', '暫時讀不到協尋資料'));
+    router.get('/sitemap.xml', async (_req, res) => {
+        try { res.set('Cache-Control', 'public, max-age=300').type('application/xml').send(renderSitemapXml(await list())); }
+        catch (_) { res.status(503).set('Cache-Control', 'no-store').type('text/plain').send('unavailable'); }
+    });
+    router.get('/cards/:id', async (req, res) => {
+        if (!ID.test(req.params.id)) return res.status(404).type('html').send(renderNotFoundHtml());
+        try {
+            const card = (await list()).find(c => c.id === req.params.id);
+            if (!card) return res.status(404).set('Cache-Control', 'public, max-age=60').type('html').send(renderNotFoundHtml());
+            return res.set('Cache-Control', 'public, max-age=300').type('html').send(renderCardHtml(card));
+        } catch (_) { return fail(res); }
+    });
+    router.get(['/', '/index.html'], async (req, res, next) => {
+        if (req.query.animal || req.query.lang) return next();   // share/lang middleware owns those
+        try {
+            const [cards, html] = await Promise.all([list(), fs.promises.readFile(indexFile, 'utf8')]);
+            return res.set('Cache-Control', 'public, max-age=60').type('html').send(injectEntrance(html, cards));
+        } catch (_) { return next(); }   // never keep the map itself from opening
+    });
+    return router;
+}
+module.exports = { createRouter, renderCardHtml, renderSitemapXml, renderNotFoundHtml, injectEntrance, fetchAllCards, isActive, scrub, HOME };
