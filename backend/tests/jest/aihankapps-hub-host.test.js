@@ -20,7 +20,7 @@ describe('hostPayload', () => {
   test('兩檔新鮮：ok，數字原樣帶出', () => {
     const dir = tmpDir();
     write(dir, 'now.json', { at: NOW / 1000 - 30, host: { cpuPct: 8 } });
-    write(dir, 'history.json', { at: NOW / 1000 - 30, points5m: [], prev: { cpu: [1, 2] }, svcDaily: [] });
+    write(dir, 'history.json', { at: NOW / 1000 - 30, points5m: [], points1h: [], prev: { cpu: [1, 2] }, svcDaily: [] });
     const p = hubHost.hostPayload(dir, NOW);
     expect(p.state).toBe('ok');
     expect(p.stale).toBe(false);
@@ -33,7 +33,7 @@ describe('hostPayload', () => {
   test('資料停 6 分鐘：stale，標明最後時間、數字保留', () => {
     const dir = tmpDir();
     write(dir, 'now.json', { at: NOW / 1000 - 360, host: { cpuPct: 8 } });
-    write(dir, 'history.json', { at: NOW / 1000 - 360, points5m: [] });
+    write(dir, 'history.json', { at: NOW / 1000 - 360, points5m: [], points1h: [] });
     const p = hubHost.hostPayload(dir, NOW);
     expect(p.state).toBe('stale');
     expect(p.stale).toBe(true);
@@ -43,7 +43,7 @@ describe('hostPayload', () => {
 
   test('少一個檔：missing，不假裝有數字', () => {
     const dir = tmpDir();
-    write(dir, 'history.json', { at: NOW / 1000, points5m: [] });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
     const p = hubHost.hostPayload(dir, NOW);
     expect(p.state).toBe('missing');
     expect(p.now).toBeNull();
@@ -54,7 +54,7 @@ describe('hostPayload', () => {
   test('檔案壞掉：corrupt', () => {
     const dir = tmpDir();
     write(dir, 'now.json', '{not json');
-    write(dir, 'history.json', { at: NOW / 1000, points5m: [] });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
     const p = hubHost.hostPayload(dir, NOW);
     expect(p.state).toBe('corrupt');
     expect(p.now).toBeNull();
@@ -64,7 +64,7 @@ describe('hostPayload', () => {
     const dir = tmpDir();
     write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: null },
                              errors: { 'host.cpuPct': '第一次跑' } });
-    write(dir, 'history.json', { at: NOW / 1000, points5m: [] });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
     const p = hubHost.hostPayload(dir, NOW);
     expect(p.now.host.cpuPct).toBeNull();
     expect(p.now.errors['host.cpuPct']).toBe('第一次跑，還沒有上一分鐘');
@@ -74,8 +74,8 @@ describe('hostPayload', () => {
 describe('mount', () => {
   test('GET /host 回 payload；沒登入由主路由閘門擋（掛在 admin 閘門之後）', async () => {
     const dir = tmpDir();
-    write(dir, 'now.json', { at: NOW / 1000, host: {} });
-    write(dir, 'history.json', { at: NOW / 1000, points5m: [] });
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1 } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
     const app = express();
     const api = express.Router();
     hubHost.mount(api, { dir, now: () => NOW });
@@ -102,27 +102,27 @@ describe('Dot 複審 5 點', () => {
     const p = hubHost.hostPayload(dir, NOW);
     expect(p.state).toBe('ok'); expect(p.ageMs).toBe(30_000);
     expect(p.files.history.state).toBe('missing'); expect(p.history).toBeNull();
-    write(dir, 'history.json', { at: NOW / 1000 - 3600, points5m: [] });
+    write(dir, 'history.json', { at: NOW / 1000 - 3600, points5m: [], points1h: [] });
     const p2 = hubHost.hostPayload(dir, NOW);
     expect(p2.state).toBe('ok'); expect(p2.files.history.state).toBe('stale');
   });
   test('2 未來>30秒/非數字/負數時間 corrupt；30秒內容許', () => {
     for (const at of [NOW / 1000 + 31, 'x', -5, null]) {
       const dir = tmpDir();
-      write(dir, 'now.json', { at, host: {} });
-      write(dir, 'history.json', { at: NOW / 1000, points5m: [] });
+      write(dir, 'now.json', { at, host: { cpuPct: 1 } });
+      write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
       expect(hubHost.hostPayload(dir, NOW).state).toBe('corrupt');
     }
     const dir = tmpDir();
-    write(dir, 'now.json', { at: NOW / 1000 + 20, host: {} });
-    write(dir, 'history.json', { at: NOW / 1000, points5m: [] });
+    write(dir, 'now.json', { at: NOW / 1000 + 20, host: { cpuPct: 1 } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
     expect(hubHost.hostPayload(dir, NOW).state).toBe('ok');
   });
   test('3 now 是 null/陣列/只有時間沒 host → corrupt 不丟錯、不影響 history', () => {
     for (const body of ['null', '[]', JSON.stringify({ at: NOW / 1000 })]) {
       const dir = tmpDir();
       write(dir, 'now.json', body);
-      write(dir, 'history.json', { at: NOW / 1000, points5m: [{ at: 1, load1: 1 }] });
+      write(dir, 'history.json', { at: NOW / 1000, points5m: [{ at: 1, load1: 1 }], points1h: [] });
       const p = hubHost.hostPayload(dir, NOW);
       expect(p.state).toBe('corrupt'); expect(p.now).toBeNull();
       expect(p.files.history.state).toBe('ok'); expect(p.history.points5m).toHaveLength(1);
@@ -142,13 +142,13 @@ describe('Dot 複審 5 點', () => {
     const s = JSON.stringify(p);
     for (const k of ['hostAddress', 'providerAccount', 'unknownMetadata', '/secret/path']) expect(s).not.toContain(k);
     expect(p.now.host.cpuPct).toBe(8);
-    expect(Object.values(p.now.errors)).toEqual(expect.arrayContaining(['讀不到', '第一次跑，還沒有上一分鐘']));
+    expect(Object.values(p.now.errors)).toEqual(['讀不到']);
   });
   test('5 實跑：沒登入 /host 401、警示唯讀金鑰讀不到 /host、/data 與 /services 照舊', async () => {
     const { createRouters } = require('../../aihankapps-hub');
     const dir = tmpDir();
-    write(dir, 'now.json', { at: NOW / 1000, host: {} });
-    write(dir, 'history.json', { at: NOW / 1000, points5m: [] });
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1 } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
     const key = 'k'.repeat(40), pool = { query: jest.fn() };
     const routers = createRouters({
       authMiddleware: (req, res, next) => req.get('x-test-role') === 'admin'
@@ -166,5 +166,47 @@ describe('Dot 複審 5 點', () => {
     const admin = { 'x-test-role': 'admin' };
     expect((await request(app).get('/api/aihankapps/hub/host').set(admin)).status).toBe(200);
     expect((await request(app).get('/api/aihankapps/hub/services').set(admin)).status).toBe(200);
+  });
+});
+
+describe('Dot 複審第3、4點', () => {
+  test('3 空 host、history 缺走勢結構 → corrupt；真空走勢 ok；null 欄位保留', () => {
+    let dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: {} });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
+    expect(hubHost.hostPayload(dir, NOW).state).toBe('corrupt');
+    dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: null } });
+    write(dir, 'history.json', { at: NOW / 1000 });
+    let p = hubHost.hostPayload(dir, NOW);
+    expect(p.state).toBe('ok'); expect(p.now.host.cpuPct).toBeNull();
+    expect(p.files.history.state).toBe('corrupt'); expect(p.history).toBeNull();
+    dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1 } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: null, points1h: [] });
+    expect(hubHost.hostPayload(dir, NOW).files.history.state).toBe('corrupt');
+    dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1 } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
+    p = hubHost.hostPayload(dir, NOW);
+    expect(p.files.history.state).toBe('ok'); expect(p.history.points5m).toEqual([]);
+  });
+  test('4 數值欄位只收有限數字/null；errors 鍵只准核准欄位；白話文字清敏感內容', () => {
+    const dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000,
+      host: { cpuPct: 'TEST-PRIVATE-VALUE', load1: 1.5 },
+      services: { items: [{ name: 'svc', memBytes: 'x', cpuCores: 0.5 }] },
+      events: [{ at: 1, service: 'svc', text: '連到 private.hostname.test 失敗' },
+               { at: 2, service: 'svc', text: 'svc 換版上線' }],
+      errors: { 'private.hostname.test': 'secret', 'host.cpuPct': '讀不到' } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [{ at: 1, load1: 'x', cpu: 3 }], points1h: [] });
+    const p = hubHost.hostPayload(dir, NOW);
+    const s = JSON.stringify(p);
+    for (const k of ['TEST-PRIVATE-VALUE', 'private.hostname.test', 'secret']) expect(s).not.toContain(k);
+    expect(p.now.host.cpuPct).toBeNull(); expect(p.now.host.load1).toBe(1.5);
+    expect(p.now.services.items[0].memBytes).toBeNull();
+    expect(p.history.points5m[0].load1).toBeNull(); expect(p.history.points5m[0].cpu).toBe(3);
+    expect(Object.keys(p.now.errors)).toEqual(['host.cpuPct']);
+    expect(p.now.events[1].text).toBe('svc 換版上線');
   });
 });

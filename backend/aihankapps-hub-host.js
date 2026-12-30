@@ -25,14 +25,33 @@ const EVENT_FIELDS = ['at', 'service', 'text'];
 const POINT_FIELDS = ['at', 'cpu', 'load1', 'memAvailPct', 'swapPct', 'diskPct', 'inodePct',
   'diskReadBps', 'diskWriteBps', 'diskBusyPct', 'netRxBps', 'netTxBps',
   'pressureCpuPct', 'pressureMemPct', 'pressureIoPct', 'failedUnits', 'oom'];
+const APPROVED_ERROR_KEYS = new Set(['monitor',
+  ...HOST_FIELDS.map(f => 'host.' + f), ...SERVICE_FIELDS.map(f => 'services.' + f),
+  'services', 'checks', 'images', 'events', 'history']);
 const ERROR_REASONS = ['第一次跑，還沒有上一分鐘', '讀不到', '還沒有資料', '逾時'];
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const scalar = v => (v === null || ['number', 'string', 'boolean'].includes(typeof v)) ? v : undefined;
+const TEXT_FIELDS = new Set(['name', 'state', 'startedAt', 'summary', 'why', 'sha', 'service', 'text']);
+const BOOL_FIELDS = new Set(['rebootRequired', 'oomKilled', 'ok']);
+function cleanText(v) {
+  if (typeof v !== 'string') return null;
+  const t = v.slice(0, 120);
+  // 端點清理：網域名稱、IP、疑似金鑰/密碼字樣整段不送
+  if (/[a-z0-9-]+(\.[a-z0-9-]+){2,}/i.test(t) || /\b\d{1,3}(\.\d{1,3}){3}\b/.test(t) ||
+      /secret|token|password|passwd|api[_-]?key/i.test(t)) return null;
+  return t;
+}
 function pick(obj, fields) {
   const out = {};
   if (!isObj(obj)) return out;
-  for (const f of fields) if (f in obj && scalar(obj[f]) !== undefined) out[f] = obj[f];
+  for (const f of fields) {
+    if (!(f in obj)) continue;
+    const v = obj[f];
+    if (TEXT_FIELDS.has(f)) out[f] = cleanText(v);
+    else if (BOOL_FIELDS.has(f)) out[f] = typeof v === 'boolean' ? v : null;
+    else out[f] = (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+  }
   return out;
 }
 const pickRows = (rows, fields) => Array.isArray(rows) ? rows.filter(isObj).map(r => pick(r, fields)) : [];
@@ -40,7 +59,7 @@ function cleanErrors(errors) {
   const out = {};
   if (!isObj(errors)) return out;
   for (const [k, v] of Object.entries(errors)) {
-    if (!/^[a-zA-Z0-9._-]{1,80}$/.test(k)) continue;
+    if (!APPROVED_ERROR_KEYS.has(k)) continue;
     out[k] = ERROR_REASONS.find(r => typeof v === 'string' && v.includes(r.slice(0, 4))) || '讀不到';
   }
   return out;
@@ -83,7 +102,10 @@ function readOne(dir, name, nowMs, kind) {
   if (typeof data.at !== 'number' || !Number.isFinite(data.at) || data.at < 0) return bad('檔案裡的時間不對');
   const updatedAt = data.at * 1000;
   if (updatedAt - nowMs > FUTURE_MS) return bad('檔案時間在未來');
-  if (kind === 'now' && !isObj(data.host)) return bad('檔案裡沒有主機數值');
+  if (kind === 'now' && (!isObj(data.host) ||
+      !HOST_FIELDS.some(f => f in data.host))) return bad('檔案裡沒有主機數值');
+  if (kind === 'history' && (!Array.isArray(data.points5m) ||
+      !Array.isArray(data.points1h))) return bad('檔案裡沒有走勢結構');
   const ageMs = Math.max(0, nowMs - updatedAt);
   return { state: ageMs > STALE_MS ? 'stale' : 'ok', updatedAt, ageMs,
            data: kind === 'now' ? cleanNow(data) : cleanHistory(data), error: null };
