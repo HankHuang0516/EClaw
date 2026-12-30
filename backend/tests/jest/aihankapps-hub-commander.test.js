@@ -1236,9 +1236,15 @@ describe('commander chat (#43)', () => {
         expect(missing.body.detail.gaps[0].owner).toBe('muse-5');
         expect(pool.data.hourly).toBeNull();
         const passed = await client.post(hourly).set(auth('muse-5')).send({ body: report }).expect(200);
-        expect(passed.body.smartCardsNote).toContain('缺口占位');
+        expect(passed.body.smartCardsNote).toContain('這份沒有智慧卡');
+        // Mac 審查第 1 點：沒附卡正文照原樣存、照原樣回，另標沒有智慧卡
+        expect(passed.body.report.body).toBe(report);
+        expect(passed.body.report.smartCards.body).toBe(report);
+        expect(passed.body.report.smartCards.smartCardsMissing).toBe(true);
         expect(passed.body.report.smartCards.items).toEqual([]);
         expect(passed.body.report.smartCards.gaps).toHaveLength(1);
+        const missingRead = await client.get(hourly).set(auth('muse-6')).expect(200);
+        expect(missingRead.body.report.body).toBe(report);
         // 附了但關鍵字不在正文：擋下並列缺口，欄位不動。
         const badCards = smartCardsFor('正文沒有這句', 'hourly-test-1422-bad');
         const refused = await client.post(hourly).set(auth('muse-5'))

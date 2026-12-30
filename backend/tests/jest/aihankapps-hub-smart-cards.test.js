@@ -194,7 +194,9 @@ describe('接線：出送前檢查、儲存、讀取過濾', () => {
         expect(first.detail.reason).toBe('smart_cards_required');
         expect(first.detail.gaps[0].owner).toBe('muse-11');
         const second = await cards.checkMissing(db, 'muse-11', '正文', now + 60000);
-        expect(second.note).toContain('缺口占位');
+        expect(second.note).toContain('這份沒有智慧卡');
+        expect(second.gapReport.body).toBe('正文');
+        expect(second.gapReport.smartCardsMissing).toBe(true);
         expect(second.gapReport.items).toEqual([]);
         expect(second.gapReport.gaps).toHaveLength(1);
         const third = await cards.checkMissing(db, 'muse-11', '正文', now + 3600000);
@@ -364,7 +366,10 @@ describe('Dot 複審四組反例 regression', () => {
         const out = await cards.saveHourly(db, { holder: 'muse-11', body: g.body,
             now, report: null, storedCards: g });
         expect(out.saved.report_id).toBe(g.reportId);
-        expect((await cards.getHistory(db, g.reportId)).state).toBe('missing');
+        expect(out.saved.body).toBe('甲事項完成；乙事項待辦。');
+        const hist = await cards.getHistory(db, g.reportId);
+        expect(hist.state).toBe('missing');
+        expect(hist.body).toBe('甲事項完成；乙事項待辦。');
     });
     test('3 附件類型／版本／雜湊不符、note ref 當裁決、任意999指標全被擋；decision-42 通過', async () => {
         const badVoice = report([base({ type: 'voice', keyword: '語音成品',
@@ -526,8 +531,10 @@ describe('Dot 第二輪複審四組 regression', () => {
             expect(out.items[1].payload).toBeUndefined();
         }
         expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
-        // admin 僅證明 is_admin、無 Hank 本人可信識別，同樣遮蔽（Dot 第三輪）
-        expect(cards.filterForActor(secret, 'admin').items[1].payload).toBeUndefined();
+        // Mac 審查第 5 點證據：Hank 開中樞頁是管理者登入，正式站認到的
+        // 身分是 admin（chatAuthor 亦把 admin 對應 hank），admin 即 Hank
+        // 本人、可見 hank-only；console 是 Mac 輪詢角色，照遮（上方迴圈）。
+        expect(cards.filterForActor(secret, 'admin').items[1].payload).toEqual({ status: 'reviewing' });
         // 舊報告無 bodyText：關鍵字到下一事項為範圍，細節同樣不外流
         const legacyShape = structuredClone(secret);
         delete legacyShape.matters[1].bodyText; delete legacyShape.items[1].bodyText;
@@ -617,7 +624,7 @@ describe('Dot 第三輪複審四組 regression', () => {
         expect(r2.ok).toBe(false);
         expect(r2.gaps.some(g => g.field === 'payload.version' && /無正式版本依據/.test(g.reason))).toBe(true);
     });
-    test('4 證據附件不存在即時降權；DB 失敗無法核實；admin 遮蔽 hank-only', async () => {
+    test('4 證據附件不存在即時降權；DB 失敗無法核實；admin 即 Hank 本人可見、console 遮蔽', async () => {
         const secret = buildReport({ reportId: 'r-dot3-private',
             generatedAt: '2026-12-31T05:00:00+08:00', authorSeat: 'muse-11',
             body: '公開事項完成；私密事項細節。',
@@ -641,8 +648,8 @@ describe('Dot 第三輪複審四組 regression', () => {
         expect(failed.items[0].permission.unverified).toBe(true);
         expect(JSON.stringify(failed)).not.toContain('PRIVATE-SUMMARY-1422');
         expect(JSON.stringify(failed)).not.toContain('reviewing');
-        // admin 無 Hank 本人可信識別：遮蔽；hank 本人可見
-        expect(cards.filterForActor(secret, 'admin').items[1].payload).toBeUndefined();
+        // admin 是 Hank 中樞頁的正式站身分（Mac 審查第 5 點）：可見；console 遮蔽
+        expect(cards.filterForActor(secret, 'admin').items[1].payload).toEqual({ status: 'reviewing' });
         expect(cards.filterForActor(secret, 'console').items[1].payload).toBeUndefined();
         expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
     });
@@ -677,43 +684,91 @@ describe('Dot 第四輪複審兩組 regression（正向契約＋fail-closed）',
         expect(validateReport(generated, ctx)).toEqual({ ok: true, legacy: false, gaps: [] });
         expect(cards.bodyUnits(generated.body, 'muse-11')).toHaveLength(2);
     });
-    test('4 DB 查詢失敗 gapReport fail-closed：不存不回原正文／事項／缺口原文', async () => {
-        const secretBody = '公開事項完成；PRIVATE-SECRET-1422 細節';
-        const secret = buildReport({ reportId: 'r-dot4-secret',
-            generatedAt: '2026-12-31T05:30:00+08:00', authorSeat: 'muse-11', body: secretBody,
+    // Mac 審查（2026-12-31）取代 Dot 第四輪整份占位：沒附卡或驗證失敗時
+    // 正文整份不見是退步（卡面「正文精簡回報照舊」），原文照存、讀取時
+    // 才依身分遮。以下三種情況各一題；「hank 讀 missing 看得到原文」
+    // 在 Mac 審查的上一版（head 6cf8ffb86）必須失敗、這一版通過。
+    test('4a missing：正文照原樣存、所有人照看，另標這份沒有智慧卡', async () => {
+        const body = '甲事項完成；乙事項待辦。';
+        const db = pool(), now = Date.parse('2026-12-31T06:30:00+08:00');
+        await cards.checkMissing(db, 'muse-11', body, now);
+        const second = await cards.checkMissing(db, 'muse-11', body, now + 60000);
+        const g = second.gapReport;
+        expect(g.state).toBe('missing');
+        expect(g.smartCardsMissing).toBe(true);
+        expect(g.body).toBe(body);
+        expect(g.items).toEqual([]);
+        for (const actor of ['hank', 'admin', 'console', 'muse-17']) {
+            const out = await cards.filterForActorLive(pool(), g, actor);
+            expect(out.body).toBe(body);
+            expect(out.smartCardsMissing).toBe(true);
+        }
+        const saved = await cards.saveHourly(db, { holder: 'muse-11', body,
+            now, report: null, storedCards: g });
+        expect(saved.saved.body).toBe(body);
+    });
+    test('4b unverified：原文存下，Hank 看原文不顯示未驗證卡，其他人只遮 hank-only 段', async () => {
+        const secretBody = '公開事項完成；私密事項 PRIVATE-SECRET-1422 細節';
+        const secret = buildReport({ reportId: 'r-mac-unverified',
+            generatedAt: '2026-12-31T06:30:00+08:00', authorSeat: 'muse-11', body: secretBody,
             matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
-                card: base({ keyword: '公開事項' }) }] });
+                    card: base({ keyword: '公開事項' }) },
+                { matterId: 'b', keyword: '私密事項', bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                    card: base({ cardId: 'r-mac-secret', keyword: '私密事項',
+                        permission: { scope: 'hank-only', state: 'ok' },
+                        payload: { status: 'reviewing' } }) }] });
         const checked = await cards.checkReport(pool({ fail: true }), secret);
         expect(checked.unavailable).toBe(true);
-        const gap = cards.gapReport('muse-11', secretBody,
-            [...checked.gaps, { cardId: 'x', field: 'matters',
-                reason: 'PRIVATE-SECRET-1422', owner: 'muse-11' }], 'unverified');
-        expect(JSON.stringify(gap)).not.toContain('PRIVATE-SECRET-1422');
-        expect(JSON.stringify(gap)).not.toContain('公開事項完成');
+        const gap = cards.gapReport('muse-11', secretBody, checked.gaps, 'unverified',
+            Date.parse('2026-12-31T06:30:00+08:00'), secret);
+        // 原文存下來；未驗證卡不存 payload
+        expect(gap.body).toBe(secretBody);
         expect(gap.items).toEqual([]);
-        expect(gap.matters.every(m => m.keyword === '（未驗證）' && !m.bodyText)).toBe(true);
-        // 存歷史＋目前欄位：兩處都不存原正文
+        expect(JSON.stringify(gap)).not.toContain('reviewing');
+        // Hank 本人（hank／正式站 admin 身分）看得到原文
+        for (const actor of ['hank', 'admin']) {
+            const out = await cards.filterForActorLive(pool(), gap, actor);
+            expect(out.body).toBe(secretBody);
+            expect(out.items).toEqual([]);
+        }
+        // 其他人：hank-only 那段遮掉，其餘照看，缺口原文不外流
+        for (const actor of ['console', 'muse-17', 'commander']) {
+            const out = await cards.filterForActorLive(pool(), gap, actor);
+            expect(out.body).toContain('公開事項完成');
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+            expect(JSON.stringify(out)).not.toContain('私密事項');
+        }
+        // 分不出範圍（沒給事項範圍）：Hank 看原文，其他人整份遮
+        const unknown = cards.gapReport('muse-11', secretBody, checked.gaps, 'unverified');
+        expect(cards.filterForActor(unknown, 'hank').body).toBe(secretBody);
+        expect(cards.filterForActor(unknown, 'muse-17').body)
+            .toBe('（智慧卡未驗證，內容不顯示）');
+    });
+    test('4c 歷史快照保留原文，讀取時才依身分遮', async () => {
+        const secretBody = '公開事項完成；私密事項 PRIVATE-SECRET-1422 細節';
+        const secret = buildReport({ reportId: 'r-mac-history',
+            generatedAt: '2026-12-31T06:30:00+08:00', authorSeat: 'muse-11', body: secretBody,
+            matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                    card: base({ keyword: '公開事項' }) },
+                { matterId: 'b', keyword: '私密事項', bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                    card: base({ cardId: 'r-mac-history-secret', keyword: '私密事項',
+                        permission: { scope: 'hank-only', state: 'ok' } }) }] });
+        const gap = cards.gapReport('muse-11', secretBody,
+            [{ cardId: null, field: 'entity', reason: '驗證讀不到資料庫', owner: 'muse-11' }],
+            'unverified', Date.parse('2026-12-31T06:30:00+08:00'), secret);
         const db = pool();
         const saved = await cards.saveHourly(db, { holder: 'muse-11', body: secretBody,
-            now: Date.parse('2026-12-31T05:30:00+08:00'), report: null, storedCards: gap });
-        expect(JSON.stringify(saved)).not.toContain('PRIVATE-SECRET-1422');
-        expect(saved.saved.body).toBe(gap.body);
-        expect(JSON.stringify(await cards.getHistory(db, gap.reportId)))
-            .not.toContain('PRIVATE-SECRET-1422');
-        // 非 Hank（及任何角色）即時／歷史讀取只回占位；舊版已存原正文同樣遮
-        for (const actor of ['muse-17', 'console', 'admin', 'hank']) {
-            const out = await cards.filterForActorLive(pool({ fail: true }), gap, actor);
-            expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
-            expect(out.body).toBe(gap.body);
-            const legacyStored = { ...gap, body: secretBody,
-                matters: [{ matterId: 'gap-matter-1', keyword: 'PRIVATE-SECRET-1422',
-                    bodyText: secretBody, owner: 'muse-11' }],
-                gaps: [{ cardId: null, field: 'entity',
-                    reason: 'PRIVATE-SECRET-1422', owner: 'muse-11' }] };
-            const scrubbed = await cards.filterForActorLive(pool(), legacyStored, actor);
-            expect(JSON.stringify(scrubbed)).not.toContain('PRIVATE-SECRET-1422');
-            expect(JSON.stringify(scrubbed)).not.toContain('公開事項完成');
-        }
+            now: Date.parse('2026-12-31T06:30:00+08:00'), report: null, storedCards: gap });
+        // 目前欄位與歷史都保留原文，不存占位句
+        expect(saved.saved.body).toBe(secretBody);
+        const hist = await cards.getHistory(db, gap.reportId);
+        expect(hist.body).toBe(secretBody);
+        expect(hist.state).toBe('unverified');
+        // 歷史讀取依身分遮：Hank 原文、其他人只遮 hank-only 段
+        expect((await cards.filterForActorLive(pool(), hist, 'hank')).body).toBe(secretBody);
+        const other = await cards.filterForActorLive(pool(), hist, 'muse-17');
+        expect(other.body).toContain('公開事項完成');
+        expect(JSON.stringify(other)).not.toContain('PRIVATE-SECRET-1422');
     });
 });
 

@@ -1270,9 +1270,12 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
         smartReport = { ...input, body: cleaned, authorSeat: row.holder };
         const checked = await smartCards.checkReport(pool, smartReport);
         if (!checked.ok && checked.unavailable) {
-            // 驗證不可用：只存正文＋缺口占位，未驗證卡絕不存成可連動卡。
-            smartNote = '智慧卡實體驗證讀不到資料庫，只存正文與缺口占位，未假裝驗過。';
-            storedCards = smartCards.gapReport(row.holder, cleaned, checked.gaps, 'unverified');
+            // 驗證不可用（Mac 審查第 2 點）：原文存下來，Hank 本人看得到
+            // 原文、不顯示未驗證的卡；其他人只遮 hank-only 事項段落。
+            // 事項範圍與權限標記一併存，讀取時才依身分遮。
+            smartNote = '智慧卡實體驗證讀不到資料庫，原文照存、未假裝驗過，未驗證卡不顯示。';
+            storedCards = smartCards.gapReport(row.holder, cleaned, checked.gaps, 'unverified',
+                undefined, smartReport);
             smartReport = null;
         } else if (!checked.ok) {
             shapeFail({ field: 'smartCards', reason: 'smart_cards_invalid', gaps: checked.gaps });
@@ -1291,9 +1294,7 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     return {
         holder: row.holder, me: row.holder,
         report: { id: null, author: saved.holder,
-            body: saved.smart_cards && (saved.smart_cards.state === 'missing'
-                || saved.smart_cards.state === 'unverified')
-                ? saved.smart_cards.body : saved.body,
+            body: saved.body,
             createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
             source: 'field', reportId: saved.report_id || null,
             smartCards: saved.smart_cards || null },

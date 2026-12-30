@@ -529,44 +529,129 @@ function withCurrentState(report, currentByCardId) {
     }
     return next;
 }
-/** 缺件／未驗證的安全占位（Dot 第四輪第 4 組，fail-closed）：無法確認
- *  權限範圍時只存／只回安全占位——不存原正文、事項原文或缺口原文，
- *  非 Hank（乃至任何讀者）讀 unverified／missing 報告都拿不到私密文字。
- *  只保留穩定 ID（同小時同內容同 ID 重送冪等、跨小時新 ID）、時間、
- *  逐項占位清單（只留數量與負責人）與缺口欄位／負責人，寫入歷史可追蹤；
- *  state 明示 missing／unverified，不把缺件當已交付。原正文只進雜湊算 ID。 */
+/** 缺件／未驗證報告（Mac 審查 2026-12-31，取代 Dot 第四輪整份占位）：
+ *  正文精簡回報照舊、原文照存，歷史快照同樣保留原文，讀取時才依身分遮。
+ *  1) missing（沒附智慧卡）：正文照原樣存、照原樣給所有人看，跟上線前一樣，
+ *     只是沒有卡可以連動，另標 smartCardsMissing「這份沒有智慧卡」。
+ *  2) unverified（有附卡但驗證讀不到資料庫）：原文存下來，Hank 本人看得到
+ *     原文、不顯示未驗證的卡（items 一律空）；其他人只遮事項標 hank-only
+ *     的那幾段，其餘照看，分不出範圍才整份遮（見 filterGapReport）。
+ *  穩定 ID（同小時同內容同 ID 重送冪等、跨小時新 ID）、時間、逐項事項與
+ *  缺口清單寫入歷史可追蹤；state 明示 missing／unverified，不冒充已交付。
+ *  source 是送出者附的報告（unverified 時）：只留事項的範圍與權限標記
+ *  （matterId／keyword／bodyText／permission），未驗證卡的 payload 不存。
+ *  source 未給且 state=unverified 表示範圍不明（scopeUnknown），非 Hank
+ *  讀取整份遮；source.matters 明確為空陣列表示沒有 hank-only 事項。 */
 const GAP_PLACEHOLDER_BODY = '（智慧卡未驗證，內容不顯示）';
-function gapReport(holder, body, gaps, state = 'missing', now = Date.now()) {
+function gapMatters(holder, body, source) {
     const owner = nonEmpty(holder) ? holder : 'muse-11';
-    const rawGaps = (Array.isArray(gaps) ? gaps : []).map(g => ({
-        cardId: g.cardId || null, field: g.field, reason: g.reason,
-        owner: nonEmpty(g.owner) ? g.owner : owner }));
-    const list = rawGaps.map(g => ({ cardId: null, field: g.field || null,
-        reason: state === 'unverified' ? '驗證無法完成，內容不顯示' : '智慧卡缺件，內容不顯示',
-        owner: g.owner }));
-    const matters = bodyUnits(body, holder).map((u, i) => ({
+    if (isObj(source) && Array.isArray(source.matters)) {
+        const permByMatter = new Map();
+        for (const item of Array.isArray(source.items) ? source.items : [])
+            if (isObj(item) && nonEmpty(item.matterId) && isObj(item.permission))
+                permByMatter.set(item.matterId, item.permission);
+        return source.matters.filter(isObj).map((m, i) => {
+            const perm = isObj(m.permission) ? m.permission : permByMatter.get(m.matterId);
+            return { matterId: nonEmpty(m.matterId) ? m.matterId : 'gap-matter-' + (i + 1),
+                keyword: nonEmpty(m.keyword) ? m.keyword : '（未驗證）',
+                occurrence: posInt(m.occurrence) ? m.occurrence : 1,
+                ...(nonEmpty(m.bodyText) ? { bodyText: m.bodyText } : {}),
+                ...(posInt(m.bodyOccurrence) ? { bodyOccurrence: m.bodyOccurrence } : {}),
+                owner: nonEmpty(m.owner) ? m.owner : owner,
+                ...(isObj(perm) ? { permission: { scope: perm.scope || null,
+                    state: perm.state || null } } : {}) };
+        });
+    }
+    return bodyUnits(body, holder).map((u, i) => ({
         matterId: 'gap-matter-' + (i + 1), keyword: '（未驗證）', occurrence: 1, owner }));
+}
+function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), source) {
+    const owner = nonEmpty(holder) ? holder : 'muse-11';
+    const list = (Array.isArray(gaps) ? gaps : []).map(g => ({
+        cardId: isObj(g) ? g.cardId || null : null,
+        field: isObj(g) ? g.field || null : null,
+        reason: isObj(g) && nonEmpty(g.reason) ? g.reason
+            : state === 'unverified' ? '智慧卡驗證無法完成' : '這份沒有智慧卡',
+        owner: isObj(g) && nonEmpty(g.owner) ? g.owner : owner }));
+    const matters = gapMatters(holder, body, source);
     const hourBucket = Math.floor(now / 3600000);
-    const id = 'gap-' + hashOf({ holder, body, state, gaps: rawGaps, hourBucket }).slice(0, 24);
+    const id = 'gap-' + hashOf({ holder, body, state, gaps: list, matters, hourBucket }).slice(0, 24);
     return { schema: SCHEMA, reportId: id, generatedAt: new Date(now).toISOString(),
-        authorSeat: holder, body: GAP_PLACEHOLDER_BODY, matters, items: [], state, gaps: list };
+        authorSeat: holder, body, matters, items: [], state, gaps: list,
+        ...(state === 'missing' ? { smartCardsMissing: true } : {}),
+        ...(state === 'unverified' ? { permissionUnverified: true,
+            ...(isObj(source) && Array.isArray(source.matters) ? {} : { scopeUnknown: true }) } : {}) };
 }
-/** 已存的缺口報告（舊版可能存了原正文）讀取時一律降為安全占位。 */
-function gapPlaceholder(report) {
-    const owner = nonEmpty(report.authorSeat) ? report.authorSeat : 'muse-11';
-    return { schema: SCHEMA, reportId: report.reportId || null,
-        generatedAt: report.generatedAt || null, authorSeat: report.authorSeat || null,
-        body: GAP_PLACEHOLDER_BODY,
-        matters: (Array.isArray(report.matters) ? report.matters : []).map((m, i) => ({
-            matterId: isObj(m) && nonEmpty(m.matterId) ? m.matterId : 'gap-matter-' + (i + 1),
-            keyword: '（未驗證）', occurrence: 1, owner })),
-        items: [], state: report.state,
-        gaps: (Array.isArray(report.gaps) ? report.gaps : []).map(g => ({
+/** 缺件／未驗證報告讀取過濾（Mac 審查第 1、2、3 點）：missing 正文照原樣
+ *  給所有人；unverified Hank 本人看原文（未驗證卡不顯示），其他人只遮
+ *  hank-only 事項段落、其餘照看，範圍分不出（scopeUnknown、事項缺權限
+ *  標記、受限段落定位不到）才整份遮。no-permission 事項對所有角色遮。
+ *  舊版已存占位正文的報告原文已不在，只能照存的樣子回。 */
+function filterGapReport(report, actor) {
+    const next = structuredClone(report);
+    next.items = [];
+    if (report.state === 'missing') {
+        next.smartCardsMissing = true;
+        return next;
+    }
+    next.permissionUnverified = true;
+    const privileged = actor === 'hank' || actor === 'admin';
+    const matters = Array.isArray(next.matters) ? next.matters : [];
+    const legacyItems = Array.isArray(report.items) ? report.items.filter(isObj) : [];
+    const permOfMatter = m => isObj(m.permission) ? m.permission
+        : (legacyItems.find(i => i.matterId === m.matterId) || {}).permission;
+    const restricted = matters.filter(m => {
+        const perm = permOfMatter(m);
+        return isObj(perm) && (perm.state === 'no-permission'
+            || (!privileged && perm.scope === 'hank-only'));
+    });
+    const scopeKnown = report.scopeUnknown !== true
+        && matters.every(m => isObj(permOfMatter(m)) && nonEmpty(permOfMatter(m).scope));
+    if (!restricted.length && (privileged || scopeKnown)) return next;
+    if (!privileged && !scopeKnown) {
+        next.body = GAP_PLACEHOLDER_BODY;
+        next.matters = matters.map((m, i) => ({ matterId: m.matterId || 'gap-matter-' + (i + 1),
+            keyword: '（無權限）', occurrence: m.occurrence || 1,
+            owner: m.owner || report.authorSeat || 'muse-11' }));
+        next.gaps = (Array.isArray(next.gaps) ? next.gaps : []).map(g => ({
             cardId: null, field: isObj(g) ? g.field || null : null,
-            reason: report.state === 'unverified' ? '驗證無法完成，內容不顯示' : '智慧卡缺件，內容不顯示',
-            owner: isObj(g) && nonEmpty(g.owner) ? g.owner : owner })),
-        permissionUnverified: report.state === 'unverified' };
+            reason: '智慧卡未驗證，內容不顯示',
+            owner: isObj(g) && nonEmpty(g.owner) ? g.owner : report.authorSeat || 'muse-11' }));
+        return next;
+    }
+    const spans = [], tokens = new Set();
+    for (const m of restricted) {
+        const span = matterSpan(next.body, m);
+        if (!span) { // 受限段落分不出範圍：整份遮，不猜
+            next.body = GAP_PLACEHOLDER_BODY;
+            next.matters = matters.map(x => restricted.includes(x)
+                ? { matterId: x.matterId, keyword: '（無權限）', occurrence: x.occurrence || 1,
+                    owner: x.owner || report.authorSeat || 'muse-11' } : x);
+            next.gaps = (Array.isArray(next.gaps) ? next.gaps : []).map(g => ({
+                cardId: null, field: isObj(g) ? g.field || null : null,
+                reason: '智慧卡未驗證，內容不顯示',
+                owner: isObj(g) && nonEmpty(g.owner) ? g.owner : report.authorSeat || 'muse-11' }));
+            return next;
+        }
+        spans.push(span);
+        if (nonEmpty(m.keyword)) tokens.add(m.keyword.trim());
+        if (nonEmpty(m.bodyText)) tokens.add(m.bodyText.trim());
+    }
+    for (const span of spans.sort((a, b) => b.start - a.start))
+        next.body = next.body.slice(0, span.start) + '（無權限）' + next.body.slice(span.end);
+    next.matters = matters.map(m => restricted.includes(m)
+        ? { matterId: m.matterId, keyword: '（無權限）', occurrence: m.occurrence || 1,
+            owner: m.owner || report.authorSeat || 'muse-11',
+            permission: { scope: permOfMatter(m).scope, state: 'no-permission' } } : m);
+    next.gaps = (Array.isArray(next.gaps) ? next.gaps : []).map(g => ({
+        cardId: null, field: isObj(g) ? g.field || null : null,
+        reason: '智慧卡未驗證，內容不顯示',
+        owner: isObj(g) && nonEmpty(g.owner) ? g.owner : report.authorSeat || 'muse-11' }));
+    for (const t of [...tokens].sort((a, b) => b.length - a.length))
+        if (t) next.body = next.body.split(t).join('（無權限）');
+    return next;
 }
+const gapPlaceholder = filterGapReport;
 
 const crypto = require('crypto');
 const HISTORY_TABLE = 'aihankapps_hub_commander_hourly_smart_history';
@@ -692,7 +777,7 @@ async function checkReport(pool, report) {
     return checked;
 }
 
-/** 沒附智慧卡：先退一次列缺口；30 分鐘內同一份再送只存正文＋缺口占位，不冒充交付。 */
+/** 沒附智慧卡：先退一次列缺口；30 分鐘內同一份再送正文照存照看＋標記沒有智慧卡，不冒充交付。 */
 async function checkMissing(pool, holder, body, now = Date.now()) {
     const hash = hashOf({ holder, body });
     const gaps = [{ cardId: null, field: 'smartCards',
@@ -704,15 +789,15 @@ async function checkMissing(pool, holder, body, now = Date.now()) {
         if (row && !row.passed_at && now - new Date(row.refused_at).getTime() <= RETRY_MS) {
             await pool.query(`UPDATE ${REFUSAL_TABLE} SET passed_at = $2 WHERE hash = $1`,
                 [hash, new Date(now)]);
-            return { note: '這份回報沒附結構化智慧卡，第一次已退回列缺口；同一份再送只存正文與缺口占位，不冒充已交付，下次請附 smartCards。',
+            return { note: '這份回報沒附結構化智慧卡，第一次已退回列缺口；同一份再送正文照存照看、標記這份沒有智慧卡，不冒充已交付，下次請附 smartCards。',
                 gapReport: gapReport(holder, body, gaps, 'missing', now) };
         }
         await pool.query(`INSERT INTO ${REFUSAL_TABLE} (hash, holder, refused_at) VALUES ($1, $2, $3)
             ON CONFLICT (hash) DO UPDATE SET refused_at = EXCLUDED.refused_at, passed_at = NULL`,
             [hash, holder, new Date(now)]);
     } catch (err) {
-        return { note: '智慧卡缺件檢查讀不到資料庫，只存正文與缺口占位，未假裝驗過。',
-            gapReport: gapReport(holder, body, gaps, 'unverified', now) };
+        return { note: '智慧卡缺件檢查讀不到資料庫，正文照存、未假裝驗過；這份本來就沒附卡，沒有 hank-only 事項。',
+            gapReport: gapReport(holder, body, gaps, 'unverified', now, { matters: [] }) };
     }
     return { detail: { reason: 'smart_cards_required', field: 'smartCards', gaps } };
 }
@@ -765,10 +850,9 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
             // 同次重送沿用原歷史快照（含原 generatedAt），不以新時間戳覆寫。
             if (history.idempotent && history.report) storedCards = history.report;
         }
-        // 缺口／未驗證 fail-closed：目前欄位也不存原正文，只存安全占位。
-        const effectiveBody = isObj(storedCards)
-            && (storedCards.state === 'missing' || storedCards.state === 'unverified')
-            ? GAP_PLACEHOLDER_BODY : body;
+        // Mac 審查第 1、3 點：missing／unverified 目前欄位與歷史都保留原文，
+        // 讀取時才依身分遮（filterGapReport），原文不因沒附卡或驗證失敗消失。
+        const effectiveBody = body;
         const saved = (await q(`INSERT INTO aihankapps_hub_commander_hourly (id, holder, body, updated_at, report_id, smart_cards)
             VALUES (1, $1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO UPDATE
             SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at,
@@ -792,16 +876,19 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
  *  scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
 function filterForActor(report, actor, currentPermissions) {
     if (!isObj(report)) return report;
-    // 缺口／未驗證報告無法確認權限範圍：任何角色只回安全占位（fail-closed），
-    // 舊版已存的原正文／事項／缺口原文同樣不外流。
+    // 缺件／未驗證：missing 正文照看；unverified Hank 看原文、其他人遮
+    // hank-only 段落（Mac 審查第 1、2 點，filterGapReport）。
     if (report.state === 'missing' || report.state === 'unverified')
-        return gapPlaceholder(report);
+        return filterGapReport(report, actor);
     if (!Array.isArray(report.items)) return report;
-    // 只有 Hank 本人（actor hank）看得到 hank-only（Dot 第三輪第 4 組）：
-    // admin 僅證明 is_admin、沒有可信的 Hank 本人識別，console 是 Mac
-    // 輪詢角色，兩者都不等同本人，一律遮蔽。讀取當下以目前權限
+    // Hank 本人看得到 hank-only。正式站證據（Mac 審查第 5 點）：Hank 開
+    // 中樞頁是 eclaw 管理者登入，who(req) 回 'admin'、hubAdmin 為真，
+    // commanderActor 因此是 'admin' 不是 'hank'，chatAuthor 也把 admin
+    // 對應成 hank（管理者 session 就是 Hank 本人，聊天作者同此認定）。
+    // 只認 actor hank 會讓 Hank 本人看不到 hank-only，故 admin 同 Hank；
+    // console 是 Mac 輪詢角色，不等同本人，照遮。讀取當下以目前權限
     // （currentPermissions 覆寫）為準，不只相信儲存當時的 scope/state。
-    const privileged = actor === 'hank';
+    const privileged = actor === 'hank' || actor === 'admin';
     const permOf = item => {
         const cur = currentPermissions && item && currentPermissions[item.cardId];
         return isObj(cur) ? { ...(isObj(item.permission) ? item.permission : {}), ...cur }
@@ -1010,4 +1097,4 @@ async function withLiveState(pool, report, now = Date.now()) {
 module.exports = { SCHEMA, TYPES, STATES, SCOPES, METRIC_SOURCES, bodyClauses, validateReport, buildReport, freezeReport,
     withCurrentState, gapReport, HISTORY_TABLE, REFUSAL_TABLE, DB_SCHEMA, checkReport,
     checkMissing, saveHistory, getHistory, saveHourly, filterForActor, filterForActorLive,
-    parseDecisionOptions, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, withLiveState, deepEqual };
+    parseDecisionOptions, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, filterGapReport, withLiveState, deepEqual };
