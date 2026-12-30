@@ -201,6 +201,106 @@ describe('看板卡 1374 新人流程', () => {
     expect(c.isFrozen('new1', DAY8)).toBe(true);
     expect(c.completeQuestions('new1', { at: T0, verifiedAt, reason: '補齊', reviewer: 'muse-1' }).ok).toBe(true);
   });
+
+  test('14 Dot剩項1：回執使用時再核對事件時間≤核准時間≤補題期限，四種都擋', () => {
+    const c = createCoop();
+    c.addMember('new1', { at: T0 });
+    c.addMember('author', { at: T0, questionsPending: false });
+    c.registerWork('w1', 'author');
+    const rcpt = (receiptId, kind, eventId, approvedAt = T0) =>
+      c.registerApprovalReceipt({ receiptId, memberId: 'new1', kind, eventId, approvedAt,
+        source: 'https://example.invalid/a', reviewer: 'muse-1' });
+    // 先登記還不存在的投稿、核准寫入會第 1 天，再補登第 8 天才產生的投稿：使用時擋，帳本不動
+    expect(rcpt('rcpt-future-work', 'submission', 'future-work').ok).toBe(true);
+    expect(c.submit({ memberId: 'new1', workId: 'future-work', at: DAY8, recordedAt: DAY8,
+      historicalApproval: { receiptId: 'rcpt-future-work' } }).status).toBe('rejected_frozen');
+    expect(c.balance('new1')).toEqual({ available: 30, reserved: 0 });
+    // 投稿已存在但事件時間在核准之後：核准扣點擋、留原位
+    expect(c.submit({ memberId: 'new1', workId: 'late-work', at: DAY8, recordedAt: T0 }).status).toBe('queued');
+    expect(rcpt('rcpt-late-work', 'submission', 'late-work').ok).toBe(false); // 登記時已看得到事件時間就擋
+    expect(c.approveSubmission('late-work', { reviewer: 'muse-1', reason: 'r', at: DAY8, recordedAt: DAY8,
+      historicalApproval: { receiptId: 'rcpt-future-work' } }).reason).toBe('points_frozen');
+    expect(c.balance('new1')).toEqual({ available: 20, reserved: 10 });
+    // 回饋：還不存在的留言不能先登記回執；第 8 天的留言加點擋
+    expect(rcpt('rcpt-future-c', 'feedback', 'c-future').ok).toBe(false);
+    c.submitFeedback({ memberId: 'new1', workId: 'w1', commentId: 'c-future', text: '好看', at: DAY8 });
+    expect(c.approveFeedback('c-future', 'muse-1', 'r', { at: DAY8, recordedAt: DAY8,
+      historicalApproval: { receiptId: 'rcpt-future-c' } })).toEqual({ ok: false, reason: 'points_frozen' });
+    expect(c.balance('new1')).toEqual({ available: 20, reserved: 10 });
+    // 月加點：核准時間早於該月份開始，登記就擋、使用也擋
+    expect(rcpt('rcpt-feb', 'monthly', '2027-02').ok).toBe(false);
+    expect(c.grantMonthly('new1', '2027-02', { recordedAt: DAY8,
+      historicalApproval: { receiptId: 'rcpt-feb' } }).reason).toBe('points_frozen');
+    // 沖銷：被沖銷的流水事件時間在核准之後，擋、帳本不動
+    const reserve = c.ledger().find(e => e.type === 'reserve' && e.workId === 'late-work');
+    expect(rcpt('rcpt-rev', 'reversal', String(reserve.id)).ok).toBe(false); // 事件已存在，登記就擋
+    const ledgerLen = c.ledger().length;
+    expect(() => c.reverse(reserve.id, '沖銷', 'commander', { recordedAt: DAY8,
+      historicalApproval: { receiptId: 'rcpt-rev' } })).toThrow('points_frozen');
+    expect(c.ledger()).toHaveLength(ledgerLen);
+  });
+
+  test('14b 回執核准晚於期限（期限後來縮短）使用時擋', () => {
+    const c = createCoop();
+    c.addMember('new1', { at: T0 });
+    c.addMember('author', { at: T0, questionsPending: false });
+    c.registerWork('w1', 'author');
+    c.submitFeedback({ memberId: 'new1', workId: 'w1', commentId: 'c1', text: '好看', at: T0 });
+    // 核准 2027-01-05 在原期限（01-06）之前，登記通過；期限縮短到 01-03 後使用要擋
+    expect(c.registerApprovalReceipt({ receiptId: 'rcpt-c1', memberId: 'new1', kind: 'feedback',
+      eventId: 'c1', approvedAt: '2027-01-05T07:00:00+08:00', source: 's', reviewer: 'muse-1' }).ok).toBe(true);
+    const grant = c.ledger().find(e => e.type === 'grant' && e.memberId === 'new1');
+    expect(c.registerApprovalReceipt({ receiptId: 'rcpt-rev', memberId: 'new1', kind: 'reversal',
+      eventId: String(grant.id), approvedAt: '2027-01-05T07:00:00+08:00', source: 's', reviewer: 'muse-1' }).ok)
+      .toBe(true);
+    expect(c.registerApprovalReceipt({ receiptId: 'rcpt-jan', memberId: 'new1', kind: 'monthly',
+      eventId: '2027-01', approvedAt: '2027-01-05T07:00:00+08:00', source: 's', reviewer: 'muse-1' }).ok)
+      .toBe(true);
+    expect(c.setQuestionsDeadline('new1', '2027-01-03T07:00:00+08:00',
+      { reason: '更正期限', reviewer: 'muse-1' }).ok).toBe(true);
+    expect(c.approveFeedback('c1', 'muse-1', 'r', { at: DAY8, recordedAt: DAY8,
+      historicalApproval: { receiptId: 'rcpt-c1' } }).reason).toBe('points_frozen');
+    expect(c.balance('new1').available).toBe(30);
+    // 回執沒被用掉（擋下不作廢）
+    expect(c.approvalReceipts().find(r => r.receiptId === 'rcpt-c1').usedAt).toBeNull();
+    // 沖銷同樣：核准晚於縮短後期限，使用時擋、帳本不動
+    const ledgerLen = c.ledger().length;
+    expect(() => c.reverse(grant.id, '沖銷', 'commander', { recordedAt: DAY8,
+      historicalApproval: { receiptId: 'rcpt-rev' } })).toThrow('points_frozen');
+    expect(c.ledger()).toHaveLength(ledgerLen);
+    // 月加點同樣：核准晚於縮短後期限，使用時擋
+    expect(c.grantMonthly('new1', '2027-01', { recordedAt: DAY8,
+      historicalApproval: { receiptId: 'rcpt-jan' } }).reason).toBe('points_frozen');
+    expect(c.balance('new1').available).toBe(30);
+  });
+
+  test('15 Dot剩項2：日期嚴格驗證，日曆上沒有的日子一律拒絕', () => {
+    const c = createCoop();
+    c.addMember('new1', { at: '2026-11-01T07:00:00+08:00' });
+    // 2026-11-31 會被 Date.parse 進位成 12/1，不得解除凍結
+    for (const bad of ['2026-11-31T07:00:00+08:00', '2026-11-31', '2027-02-29T07:00:00+08:00',
+      '2026-04-31T07:00:00+08:00', '2026-12-30T25:00:00+08:00', '2026-12-30T07:60:00+08:00',
+      '2026-13-01T07:00:00+08:00', '2026-00-10T07:00:00+08:00']) {
+      expect(c.completeQuestions('new1', { at: bad, verifiedAt: '2027-03-01T07:00:00+08:00' }))
+        .toEqual({ ok: false, reason: 'invalid_completed_at' });
+    }
+    expect(c.questionsStatus('new1').pending).toBe(true);
+    // 登記回執、設定期限同樣嚴格
+    const c2 = createCoop();
+    c2.addMember('new2', { at: '2026-11-25T07:00:00+08:00' });
+    expect(c2.registerApprovalReceipt({ receiptId: 'r-bad', memberId: 'new2', kind: 'monthly',
+      eventId: '2026-11', approvedAt: '2026-11-31T07:00:00+08:00', source: 's', reviewer: 'muse-1' }))
+      .toEqual({ ok: false, reason: 'receipt_approved_at_invalid' });
+    const dueBefore = c2.questionsStatus('new2').dueAt;
+    expect(c2.setQuestionsDeadline('new2', '2027-02-29T07:00:00+08:00',
+      { reason: 'r', reviewer: 'muse-1' })).toEqual({ ok: false, reason: 'invalid_due_at' });
+    expect(c2.questionsStatus('new2').dueAt).toBe(dueBefore);
+    // 合法日期照常（閏年 2/29、月底 1/31）
+    expect(c.completeQuestions('new1', { at: '2026-11-30T07:00:00+08:00',
+      verifiedAt: '2026-12-01T07:00:00+08:00', reason: '補齊', reviewer: 'muse-1' }).ok).toBe(true);
+    expect(c2.setQuestionsDeadline('new2', '2028-02-29T07:00:00+08:00',
+      { reason: 'r', reviewer: 'muse-1' }).ok).toBe(true);
+  });
 });
 
 describe('看板卡 1374 新人實際 API 流程（假資料庫）', () => {
@@ -309,5 +409,21 @@ describe('看板卡 1374 新人實際 API 流程（假資料庫）', () => {
       expect(r.status).toBe(200);
     }
     expect((await store.readCoop()).coop.approvalReceipts()).toHaveLength(3);
+  });
+
+  test('16 API 日期嚴格驗證：occurredAt 2026-11-31 不進位、拒絕', async () => {
+    const pool = fakePool();
+    const store = await createStore({ pool, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
+    const svc = createCoopAdmin949({ store, now: () => Date.parse('2026-12-10T07:00:00+08:00') });
+    const bad = await svc.handle({ identity: M1, method: 'POST', path: '/backfill',
+      body: { kind: 'join', memberId: 'new1', sourceUrl: 'https://example.invalid/note',
+        occurredAt: '2026-11-31T07:00:00+08:00' } });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toBe('occurred_at_untrusted_format');
+    expect((await store.readCoop()).coop.memberView('new1')).toBeNull();
+    const good = await svc.handle({ identity: M1, method: 'POST', path: '/backfill',
+      body: { kind: 'join', memberId: 'new1', sourceUrl: 'https://example.invalid/note',
+        occurredAt: '2026-11-30T07:00:00+08:00' } });
+    expect(good.status).toBe(200);
   });
 });

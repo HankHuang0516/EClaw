@@ -58,8 +58,18 @@ const isReviewer = (identity) => !!identity && identity.role === ROLES.REVIEWER;
 // 排給 muse-1 的工作，代班也接得到
 const dutyOf = (identity, assignedId) => (isReviewer(identity) && assignedId === REVIEWER_ID ? identity.id : assignedId);
 // 只收帶時區的時間，不得晚於現在（容忍 5 分鐘時鐘誤差）。回 { ms } 或 { error }。
+// 日期嚴格驗證（看板卡 1374 Dot 剩項2）：2026-11-31 這種日曆上沒有的日子
+// 不得被 Date.parse 進位成 12/1，一律拒絕。
 const parseOccurredAt = (v, nowMs) => {
-  const ms = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v) ? Date.parse(v) : NaN;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.exec(typeof v === 'string' ? v : '');
+  let ms = NaN;
+  if (m) {
+    const year = +m[1], month = +m[2], day = +m[3];
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    if (daysInMonth && day >= 1 && day <= daysInMonth && +m[4] <= 23 && +m[5] <= 59
+      && (m[6] === undefined || +m[6] <= 59)) ms = Date.parse(v);
+  }
   if (Number.isNaN(ms)) return { error: 'occurred_at_untrusted_format' };
   return ms > nowMs + 5 * 60 * 1000 ? { error: 'future_event_not_allowed' } : { ms };
 };

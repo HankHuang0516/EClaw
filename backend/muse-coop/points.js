@@ -51,6 +51,24 @@ function createCoop(saved, config = {}) {
   // 看板卡 1374（Hank 定案 A）：放行先給 30 點，三題一週內補完；逾期未補點數凍結
   // （不可投稿扣點、回饋不給點），補齊自動恢復，不踢人。舊會員無此欄位＝已補齊，不凍結。
   const DAY_MS = 24 * 3600 * 1000;
+  // 日期嚴格驗證（看板卡 1374 Dot 剩項2）：Date.parse 會把 2026-11-31 進位成
+  // 12/1、25:00 進位到隔天。收日期的入口一律先驗日曆：格式對但不存在的
+  // 日子/時間回 NaN 拒絕，不進位。只收 ISO 日期或日期時間。
+  const strictDateMs = (v) => {
+    if (typeof v !== 'string') return NaN;
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(v.trim());
+    if (!m) return NaN;
+    const year = +m[1], month = +m[2], day = +m[3];
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    if (!daysInMonth || day < 1 || day > daysInMonth) return NaN;
+    if (m[4] !== undefined && (+m[4] > 23 || +m[5] > 59 || (m[6] !== undefined && +m[6] > 59))) return NaN;
+    if (m[7] && m[7] !== 'Z') {
+      const tz = /^[+-](\d{2}):(\d{2})$/.exec(m[7]);
+      if (+tz[1] > 14 || +tz[2] > 59) return NaN;
+    }
+    return Date.parse(v.trim());
+  };
   const questionsOf = m => ({
     pending: !!(m && m.questionsDueAt && !m.questionsCompletedAt),
     dueAt: (m && m.questionsDueAt) || null,
@@ -78,9 +96,11 @@ function createCoop(saved, config = {}) {
     return undefined; // monthly：事件就是會員本人的月份，無既有紀錄可對
   };
   const eventAtMs = (kind, eventId) => {
-    if (kind === 'submission') { const x = submissions.get(eventId); return x && x.submittedAt ? Date.parse(x.submittedAt) : null; }
-    if (kind === 'feedback') { const x = feedback.get(eventId); return x && x.at ? Date.parse(x.at) : null; }
-    if (kind === 'reversal') { const x = entries.find(e => e.id === Number(eventId)); return x ? Date.parse(x.at) : null; }
+    if (kind === 'submission') { const x = submissions.get(eventId); return x && x.submittedAt ? strictDateMs(x.submittedAt) : null; }
+    if (kind === 'feedback') { const x = feedback.get(eventId); return x && x.at ? strictDateMs(x.at) : null; }
+    if (kind === 'reversal') { const x = entries.find(e => e.id === Number(eventId)); return x ? strictDateMs(x.at) : null; }
+    if (kind === 'monthly' && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(eventId || '')))
+      return Date.parse(`${eventId}-01T00:00:00.000Z`); // 月加點事件時間＝該月開始
     return null;
   };
   function registerApprovalReceipt({ receiptId, memberId, kind, eventId, approvedAt, source, reviewer } = {}) {
@@ -92,7 +112,7 @@ function createCoop(saved, config = {}) {
     if (approvalReceipts.has(receiptId)) return { ok: false, reason: 'receipt_duplicate' };
     const m = members.get(memberId);
     if (!m) return { ok: false, reason: 'not_active_member' };
-    const approvedMs = Date.parse(approvedAt || '');
+    const approvedMs = strictDateMs(approvedAt || '');
     if (!Number.isFinite(approvedMs)) return { ok: false, reason: 'receipt_approved_at_invalid' };
     if (approvedMs < Date.parse(m.joinedAt)) return { ok: false, reason: 'receipt_before_join' };
     const q = questionsOf(m);
@@ -110,20 +130,32 @@ function createCoop(saved, config = {}) {
     return { ok: true, receipt: { ...receipt } };
   }
   // 凍結中要放行：回執必須存在、未用過、綁的會員/種類/事件都對得上。
-  const receiptFor = (id, kind, eventId, historicalApproval) => {
+  // 使用時再核對一次時序（Dot 剩項1）：事件時間 ≤ 核准時間 ≤ 補題期限。
+  // 登記時事件可能還不存在（先登記投稿/月份、核准寫入會第 1 天，事件第 8 天
+  // 才產生），或期限後來縮短；只在登記時看不夠。事件時間讀不到就擋（預設拒絕），
+  // 擋下不作廢回執、帳本不動。投稿/回饋/月加點/沖銷四種都走這裡。
+  const receiptFor = (id, kind, eventId, historicalApproval, eventAt) => {
     const receiptId = String((historicalApproval || {}).receiptId ?? '').trim();
     if (!receiptId) return null;
     const r = approvalReceipts.get(receiptId);
     if (!r || r.usedAt || r.memberId !== id || r.kind !== kind || r.eventId !== String(eventId ?? ''))
       return null;
+    const m = members.get(id); if (!m) return null;
+    const approvedMs = strictDateMs(r.approvedAt);
+    const evMs = eventAt !== undefined ? strictDateMs(eventAt) : eventAtMs(kind, eventId);
+    if (!Number.isFinite(approvedMs) || !Number.isFinite(evMs)) return null;
+    if (evMs > approvedMs) return null;
+    if (approvedMs < strictDateMs(m.joinedAt)) return null;
+    const q = questionsOf(m);
+    if (q.dueAt && approvedMs > strictDateMs(q.dueAt)) return null;
     return r;
   };
-  const frozenBlocked = (id, kind, eventId, { recordedAt, historicalApproval } = {}) => {
+  const frozenBlocked = (id, kind, eventId, { recordedAt, historicalApproval, eventAt } = {}) => {
     if (!isFrozen(id, recordedAt)) return false;
-    return !receiptFor(id, kind, eventId, historicalApproval);
+    return !receiptFor(id, kind, eventId, historicalApproval, eventAt);
   };
-  const consumeReceipt = (id, kind, eventId, historicalApproval) => {
-    const r = receiptFor(id, kind, eventId, historicalApproval);
+  const consumeReceipt = (id, kind, eventId, historicalApproval, eventAt) => {
+    const r = receiptFor(id, kind, eventId, historicalApproval, eventAt);
     if (r) { r.usedAt = new Date().toISOString(); r.usedFor = `${kind}:${eventId}`; }
     return r ? r.receiptId : null;
   };
@@ -160,7 +192,8 @@ function createCoop(saved, config = {}) {
       if (id === HOST_ID) return { ok: false, reason: 'reserved_id' };
       if (members.has(id)) return { ok: false, reason: 'exists' };
       const joinedAt = at || recordedAt || new Date().toISOString();
-      const due = new Date(Date.parse(joinedAt) + cfg.questionsGraceDays * DAY_MS).toISOString();
+      if (!Number.isFinite(strictDateMs(joinedAt))) return { ok: false, reason: 'invalid_joined_at' };
+      const due = new Date(strictDateMs(joinedAt) + cfg.questionsGraceDays * DAY_MS).toISOString();
       members.set(id, { left: false, grants: [], joinedAt,
         questionsDueAt: questionsPending ? due : null,
         questionsCompletedAt: questionsPending ? null : joinedAt });
@@ -176,13 +209,13 @@ function createCoop(saved, config = {}) {
       // 補齊時間要驗證（Dot 必修）：非法日期、未來時間都不解除凍結；
       // 可信核對時間（verifiedAt，預設現在）與理由、核對人一起留著。
       const nowMs = Date.now();
-      const verifiedMs = verifiedAt ? Date.parse(verifiedAt) : nowMs;
+      const verifiedMs = verifiedAt ? strictDateMs(verifiedAt) : nowMs;
       // 可信核對時間為上限（未來一律拒絕，不留容許分鐘數）、入會時間為下限。
       if (!Number.isFinite(verifiedMs))
         return { ok: false, reason: 'invalid_completed_at' };
-      const completedMs = at ? Date.parse(at) : verifiedMs;
+      const completedMs = at ? strictDateMs(at) : verifiedMs;
       if (!Number.isFinite(completedMs) || completedMs > verifiedMs
-        || completedMs < Date.parse(m.joinedAt))
+        || completedMs < strictDateMs(m.joinedAt))
         return { ok: false, reason: 'invalid_completed_at' };
       m.questionsCompletedAt = new Date(completedMs).toISOString();
       m.questionsCompletedVerifiedAt = new Date(verifiedMs).toISOString();
@@ -196,7 +229,7 @@ function createCoop(saved, config = {}) {
       const m = members.get(memberId);
       if (!m || m.left) return { ok: false, reason: 'not_active_member' };
       if (!reviewer || !String(reason || '').trim()) return { ok: false, reason: 'reason_required' };
-      if (!Number.isFinite(Date.parse(dueAt))) return { ok: false, reason: 'invalid_due_at' };
+      if (!Number.isFinite(strictDateMs(dueAt))) return { ok: false, reason: 'invalid_due_at' };
       m.questionsDueAt = new Date(dueAt).toISOString(); m.questionsCompletedAt = null;
       return { ok: true, questionsDueAt: m.questionsDueAt };
     },
@@ -245,7 +278,7 @@ function createCoop(saved, config = {}) {
       if (!orig) throw new Error('entry not found');
       if (reversed.has(entryId)) throw new Error('already reversed');
       if (!reviewer) throw new Error('reviewer required');
-      if (frozenBlocked(orig.memberId, 'reversal', entryId, { recordedAt, historicalApproval })) throw new Error('points_frozen');
+      if (frozenBlocked(orig.memberId, 'reversal', entryId, { recordedAt, historicalApproval, eventAt: orig.at })) throw new Error('points_frozen');
       const lastForfeit = entries.filter(e => e.type === 'forfeit' && e.memberId === orig.memberId && !reversed.has(e.id)).pop();
       if (lastForfeit && lastForfeit.id > entryId) throw new Error('entry forfeited');
       if (orig.type === 'release') throw new Error('release cannot be reversed directly');
@@ -258,7 +291,7 @@ function createCoop(saved, config = {}) {
         throw new Error('insufficient balance to reverse; approvals halted for reconciliation');
       }
       reversed.add(entryId);
-      consumeReceipt(orig.memberId, 'reversal', entryId, historicalApproval);
+      consumeReceipt(orig.memberId, 'reversal', entryId, historicalApproval, orig.at);
       if (orig.type === 'reserve') {
         const sub = submissions.get(orig.workId);
         if (sub && sub.status === 'queued') {
@@ -301,8 +334,8 @@ function createCoop(saved, config = {}) {
       if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
       if (!active(f.memberId)) return { ok: false, reason: 'member_left' };
-      if (frozenBlocked(f.memberId, 'feedback', commentId, { recordedAt, historicalApproval })) return { ok: false, reason: 'points_frozen' };
-      const receiptId = consumeReceipt(f.memberId, 'feedback', commentId, historicalApproval);
+      if (frozenBlocked(f.memberId, 'feedback', commentId, { recordedAt, historicalApproval, eventAt: f.at })) return { ok: false, reason: 'points_frozen' };
+      const receiptId = consumeReceipt(f.memberId, 'feedback', commentId, historicalApproval, f.at);
       f.status = 'approved'; f.reviewer = reviewer; f.reason = reason || null; f.approvedAt = at || new Date().toISOString();
       append({ type: 'feedback', memberId: f.memberId, workId: f.workId, commentId, authorId: f.authorId, delta: cfg.feedbackPoints, reviewer, reason: reason || null, at, recordedAt, historicalReceiptId: receiptId });
       const ab = entries.filter(e => e.type === 'feedback' && e.memberId === f.memberId && e.authorId === f.authorId).length;
@@ -319,7 +352,8 @@ function createCoop(saved, config = {}) {
     },
     submit({ memberId, workId, at, recordedAt, historicalApproval }) {
       if (!active(memberId)) return { status: 'rejected_left' };
-      if (frozenBlocked(memberId, 'submission', workId, { recordedAt, historicalApproval })) return { status: 'rejected_frozen' };
+      if (frozenBlocked(memberId, 'submission', workId, { recordedAt, historicalApproval,
+        eventAt: at || recordedAt || new Date().toISOString() })) return { status: 'rejected_frozen' };
       const existing = submissions.get(workId);
       if (existing) return existing.memberId === memberId
         ? { status: existing.status, idempotent: true }
@@ -341,14 +375,14 @@ function createCoop(saved, config = {}) {
       if (!String(reason||'').trim()) return { ok: false, reason: 'reason_required' };
       if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
       // 凍結前送出的投稿保留原位（queued），補齊三題後再審，不退件不扣點。
-      if (frozenBlocked(s.memberId, 'submission', workId, { recordedAt, historicalApproval }))
+      if (frozenBlocked(s.memberId, 'submission', workId, { recordedAt, historicalApproval, eventAt: s.submittedAt }))
         return { ok: false, reason: 'points_frozen', status: 'queued' };
       const cost = s.cost ?? COST;
       if (balance(s.memberId).reserved < cost) return { ok: false, reason: 'insufficient_reserved' };
       s.status = 'approved'; s.approvedBy = reviewer; s.approveReason = reason || null;
       s.approvedAt = at || new Date().toISOString();
       const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
-      append({ type: 'spend', memberId: s.memberId, workId, delta: cost, at, recordedAt, historicalReceiptId: consumeReceipt(s.memberId, 'submission', workId, historicalApproval) });
+      append({ type: 'spend', memberId: s.memberId, workId, delta: cost, at, recordedAt, historicalReceiptId: consumeReceipt(s.memberId, 'submission', workId, historicalApproval, s.submittedAt) });
       return { ok: true, status: 'approved', approvedBy: reviewer, approvedAt: s.approvedAt };
     },
     rejectSubmission(workId, { reviewer, reason, at } = {}) {
