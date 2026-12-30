@@ -715,10 +715,10 @@
   // #1282 近 7 天新增明細＋產出趨勢圖：趨勢以交片日算產出支數（橘），
   // 疊該天上線支數（藍，uploaded_count 逐日差），名稱分開寫；點某天篩明細。
   // 還沒上的影片分開算（看板 #990）：數字由總站算好，這裡只顯示。只有第一類能直接拿去上架。
-  const VV_KIND = { ready: '可上架', part: '單段素材，不能單獨上架', judge: '長片，Dot 還沒通過', expired: '檔案已過期', unknown: '看不出來' };
+  const VV_KIND = { ready: '可上架', part: '單段素材，不能單獨上架', judge: '長片，Dot 還沒通過', expired: '檔案已過期', unknown: '看不出來', old: '舊版長片，已有新版，不用上架' };
   function vvKindsText(k) {
     return '可上架完整片 ' + V.fmtInt(k.ready) + '、單段素材 ' + V.fmtInt(k.part) + '、長片未過 Dot ' + V.fmtInt(k.judge) +
-      '、檔案已過期 ' + V.fmtInt(k.expired) + (k.unknown ? '、看不出來 ' + V.fmtInt(k.unknown) : '') +
+      '、檔案已過期 ' + V.fmtInt(k.expired) + (k.old ? '、已被新版取代的舊長片 ' + V.fmtInt(k.old) + '（不算單段素材，也不用上架）' : '') + (k.unknown ? '、看不出來 ' + V.fmtInt(k.unknown) : '') +
       '。長片庫存（Dot 通過才算）' + V.fmtInt(k.stock) + '/' + V.fmtInt(k.goal) + '。';
   }
   function vvWeekPanelHtml(v) {
