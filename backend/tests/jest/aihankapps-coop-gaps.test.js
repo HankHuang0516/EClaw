@@ -24,7 +24,7 @@ describe.each(backends)('共好圈後台補齊（%s）', (name, open) => {
   let pool, svc, store;
   const real = name !== '假資料庫';
   const call = (id, method, p, body, query) => svc.handle({ identity: id, method, path: p, body, query });
-  const join = (memberId, displayName, over = {}) => call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, questionsPending: false, ...at('20'), ...over });
+  const join = (memberId, displayName, over = {}) => call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, displayNameConsent: true, questionsPending: false, ...at('20'), ...over });
   const post = (over = {}, id = M1) => call(id, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '看過', workUrl: `https://example.invalid/work/${over.workId || 'w1'}`, ...at('20', '09:00'), ...over });
   const feedback = (over = {}, id = M1) => {
     const b = { memberId: 'b', workId: 'w1', commentId: 'c1', reason: '四件都符合', ...at('20', '10:00'), ...over };

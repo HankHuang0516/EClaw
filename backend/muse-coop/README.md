@@ -32,7 +32,7 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 ## 回饋給點（規章 v24，看板卡 1374）：給 muse-1 的 API
 
 一則合格回饋 +3 點＝作品底下真的留言，加上把那篇連結貼回社團回報，不用截圖。核對者點進作品親眼看留言，看不到就不給點。留言寫得好不好不是條件。
-新人放行就先給 30 點，三題一週內補完；`kind=join` 漏填 `questionsPending` 一律當還沒補齊，歷史補登已補齊者明寫 `questionsPending:false`。沒填名稱或明寫 `displayNameConsent:false` 用代號顯示、不擋入社；明寫 `rulesAgreed:false`／`ageConfirmed:false` 不入社，漏填記為未確認。逾期未補點數凍結：不能加點、扣點、核准投稿（凍結前送出的投稿保留原位，補齊後再審），判斷看記帳時間不看填的事件時間；真正歷史已核准補登要附 `historicalApproval:{approvedAt,evidence}`（核准在期限前）。補齊打 `POST /members/<id>/questions-complete`（`reason` 必填，`at` 非法/未來會被擋）自動恢復，不踢人。既有未補者重設期限打 `POST /members/<id>/questions-deadline`（`dueAt`＋`reason`）。
+新人放行就先給 30 點，三題一週內補完；`kind=join` 漏填 `questionsPending` 一律當還沒補齊，歷史補登已補齊者明寫 `questionsPending:false`。沒填名稱、漏填或明寫不同意 `displayNameConsent`（只有明寫 `true` 才公開名字）用代號顯示、一樣記點上總榜、不擋入社；明寫 `rulesAgreed:false`／`ageConfirmed:false` 不入社，漏填記為未確認。逾期未補點數凍結：不能加點、扣點、核准投稿（凍結前送出的投稿保留原位，補齊後再審），判斷看記帳時間不看填的事件時間；真正歷史已核准補登要先打 `POST /approval-receipts` 登記可信核准回執（`receiptId/memberId/kind/eventId/approvedAt/source/reason`，核准須在入會與事件之後、期限之前），記帳只帶 `historicalApproval:{receiptId}`；回執綁會員與事件、持久保存、用過作廢不可重用，任意日期加任意字串不算憑證。補齊打 `POST /members/<id>/questions-complete`（`reason` 必填，`at` 非法、晚於可信核對時間或早於入會時間會被擋）自動恢復，不踢人。既有未補者重設期限打 `POST /members/<id>/questions-deadline`（`dueAt`＋`reason`）。
 網址前面都是 `https://eclawbot.com/api/aihankapps/hub/coop-admin`，帶中樞通行碼（`Authorization: Bearer …`）。
 
 `POST /feedback`（只有 muse-1）：核對完就送，一次做完「登記帳號、記核對紀錄、+3」。

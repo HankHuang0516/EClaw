@@ -27,7 +27,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     svc = createCoopAdmin949({ store });
     const at = { sourceUrl: 'https://example.invalid/note', occurredAt: '2026-12-14T08:00:00+08:00' };
     for (const [memberId, displayName] of [['a', '甲'], ['b', '乙'], ['c', '丙'], ['d', '丁']]) {
-      expect((await call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, questionsPending: false, ...at })).status).toBe(200);
+      expect((await call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, displayNameConsent: true, questionsPending: false, ...at })).status).toBe(200);
     }
     await store.withCoop('t', 'seed', (coop) => {
       for (let i = 1; i <= 11; i++) coop.registerWork(`w${i}`, 'a');
@@ -258,7 +258,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
   test('入會補登：名稱是這位社員登記過的帳號就擋下；換成別的名稱可以，原樣重送不受影響', async () => {
     const at = { sourceUrl: 'https://example.invalid/note', occurredAt: `${DAY}T08:00:00+08:00` };
     await pool.query('INSERT INTO muse_coop_accounts(env,platform,account,member_id,basis,registered_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$6)', ['test', 'ig', 'eve.draws', 'e', 'x', 'x']);
-    const join = (displayName) => call(M1, 'POST', '/backfill', { kind: 'join', memberId: 'e', displayName, ...at });
+    const join = (displayName) => call(M1, 'POST', '/backfill', { kind: 'join', memberId: 'e', displayName, displayNameConsent: true, ...at });
     const bad = await join('@Eve.Draws');
     expect([bad.status, bad.body.error]).toEqual([409, 'display_name_is_account']);
     expect(bad.body.message).toContain('請用對方自己取的名稱；沒有就用創始成員加編號');

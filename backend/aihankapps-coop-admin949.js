@@ -424,6 +424,22 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
           return ok({ category: cat.key, length: len });
         });
     }
+    if (path === '/approval-receipts') {
+      // 可信核准回執登記（看板卡 1374 Dot 複審）：凍結中補登歷史核准前，
+      // 核對者先登記回執綁會員/事件/核准時間/來源；回執用過作廢、不可重用。
+      if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role))
+        return deny(identity, 'approval_receipt', 'forbidden');
+      const reason = body && typeof body.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 200) : null;
+      if (!reason) return err(400, 'reason_required');
+      return mutate(identity, 'approval_receipt', { reason, sourceId: body && body.source }, (coop) => {
+        const res = coop.registerApprovalReceipt({ receiptId: body && body.receiptId,
+          memberId: body && body.memberId, kind: body && body.kind, eventId: body && body.eventId,
+          approvedAt: body && body.approvedAt, source: body && body.source, reviewer: identity.id });
+        if (!res.ok) return err(409, res.reason);
+        return ok({ receipt: res.receipt });
+      });
+    }
     if (seg[0] === 'members' && seg[1] && (seg[2] === 'questions-complete' || seg[2] === 'questions-deadline')) {
       if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role))
         return deny(identity, 'questions', 'forbidden');
@@ -798,7 +814,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
             if (b.rulesAgreed === false) return err(400, 'rules_not_agreed');
             if (b.ageConfirmed === false) return err(400, 'age_not_confirmed');
             // 沒填名稱、或沒同意公開名稱：用代號顯示，不擋入社、不公開未同意的名字。
-            const nameConsent = !!joinName && b.displayNameConsent !== false; // 明寫不同意才用代號；舊補登附名稱視為已同意公開
+            const nameConsent = !!joinName && b.displayNameConsent === true; // 漏填同意公開一律用代號，不推定同意（看板卡 1374 Dot 複審）
             const codeName = `社員 ${isId(b.memberCode) ? b.memberCode : String(Object.keys(world.memberMeta).length + 1).padStart(2, '0')}`; // 代號不露內部編號
             const publicName = joinName && nameConsent ? joinName.value : codeName;
             if (named && joinName && nameConsent && joinName.value !== prevMeta.displayName && b.displayName.slice(0, 60) !== prevMeta.displayName)

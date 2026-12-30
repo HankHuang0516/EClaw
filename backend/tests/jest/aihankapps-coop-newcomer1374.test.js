@@ -102,9 +102,11 @@ describe('看板卡 1374 新人流程', () => {
     expect(c.grantMonthly('new1', '2027-01', { recordedAt: DAY8 }).reason).toBe('points_frozen');
     const grant = c.ledger().find(e => e.type === 'grant' && e.memberId === 'new1');
     expect(() => c.reverse(grant.id, '扣回', 'commander', { recordedAt: DAY8 })).toThrow('points_frozen');
-    // 真正歷史已核准（期限前核准＋憑證）照記；憑證缺失或核准在期限後不算
+    // 真正歷史已核准照記：先登記可信回執綁會員/事件/核准時間/來源，記帳只帶 receiptId
+    expect(c.registerApprovalReceipt({ receiptId: 'rcpt-c1', memberId: 'new1', kind: 'feedback',
+      eventId: 'c1', approvedAt: T0, source: 'https://example.invalid/approved/c1', reviewer: 'muse-1' }).ok).toBe(true);
     expect(c.approveFeedback('c1', 'muse-1', '合格', { at: T0, recordedAt: DAY8,
-      historicalApproval: { approvedAt: T0, evidence: 'https://example.invalid/approved/c1' } }).ok).toBe(true);
+      historicalApproval: { receiptId: 'rcpt-c1' } }).ok).toBe(true);
     expect(c.balance('new1').available).toBe(23);
     // 補齊後原投稿可再審核准
     expect(c.completeQuestions('new1', { at: T0, reason: '三題補齊', reviewer: 'muse-1' }).ok).toBe(true);
@@ -135,6 +137,69 @@ describe('看板卡 1374 新人流程', () => {
     const spells = fs.readFileSync(path.join(pub, 'coop-spells.js'), 'utf8');
     expect(spells).toContain('名字旁邊寫「點數凍結」就先不要投');
     expect(spells).toContain('名字旁邊寫「點數凍結」就先不要回饋');
+  });
+
+  test('10 Dot複審1：有名字漏填同意公開用代號，規章15語無矛盾句', () => {
+    const pub = path.join(__dirname, '..', '..', 'public', 'AiHankApps', 'coop-leaderboard');
+    const rules = fs.readFileSync(path.join(pub, 'rules', 'index.html'), 'utf8');
+    expect(rules).not.toContain('不記點、不上總榜');
+    expect(rules).toContain('沒填同意公開名稱、或不同意公開名稱的人，用代號顯示，一樣記點、上總榜');
+    for (const f of fs.readdirSync(path.join(pub, 'i18n'))) {
+      const text = fs.readFileSync(path.join(pub, 'i18n', f), 'utf8');
+      expect(text).not.toContain('不記點、不上總榜');
+      expect(text).toContain('沒填同意公開名稱、或不同意公開名稱的人，用代號顯示，一樣記點、上總榜');
+    }
+    const admin = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-coop-admin949.js'), 'utf8');
+    expect(admin).toContain('b.displayNameConsent === true');
+    expect(admin).not.toContain('b.displayNameConsent !== false');
+  });
+
+  test('11 Dot複審2：假憑證/缺證/錯事件/入會前/重用全擋，真回執照記且持久保存', () => {
+    const c = createCoop();
+    c.addMember('new1', { at: T0 });
+    c.addMember('author', { at: T0, questionsPending: false });
+    c.submit({ memberId: 'new1', workId: 'mine', at: T0, recordedAt: T0 });
+    c.registerWork('w1', 'author');
+    c.submitFeedback({ memberId: 'new1', workId: 'w1', commentId: 'c1', text: '好看', at: T0 });
+    const fake = { approvedAt: '2020-01-01T00:00:00+08:00', evidence: 'x' };
+    // 任意日期＋任意字串（舊洞）投稿扣點、回饋加點都擋，帳本不動
+    expect(c.approveSubmission('mine', { reviewer: 'muse-1', reason: 'r', at: DAY8, recordedAt: DAY8, historicalApproval: fake }).reason).toBe('points_frozen');
+    expect(c.approveFeedback('c1', 'muse-1', 'r', { at: DAY8, recordedAt: DAY8, historicalApproval: fake }).reason).toBe('points_frozen');
+    expect(c.balance('new1')).toEqual({ available: 20, reserved: 10 });
+    // 缺證、錯事件、入會前、期限後、無來源/核對人：登記就擋
+    expect(c.registerApprovalReceipt({ receiptId: 'r0', memberId: 'new1', kind: 'feedback', eventId: 'c1', approvedAt: T0 }).ok).toBe(false);
+    expect(c.registerApprovalReceipt({ receiptId: 'r1', memberId: 'author', kind: 'feedback', eventId: 'c1', approvedAt: T0, source: 's', reviewer: 'muse-1' }).reason).toBe('receipt_event_mismatch');
+    expect(c.registerApprovalReceipt({ receiptId: 'r2', memberId: 'new1', kind: 'feedback', eventId: 'c1', approvedAt: '2020-01-01T00:00:00+08:00', source: 's', reviewer: 'muse-1' }).reason).toBe('receipt_before_join');
+    expect(c.registerApprovalReceipt({ receiptId: 'r3', memberId: 'new1', kind: 'feedback', eventId: 'c1', approvedAt: DAY8, source: 's', reviewer: 'muse-1' }).reason).toBe('receipt_after_deadline');
+    // 真回執：回饋照記；同一回執重用在投稿上擋；登記重號擋
+    expect(c.registerApprovalReceipt({ receiptId: 'rcpt-c1', memberId: 'new1', kind: 'feedback', eventId: 'c1', approvedAt: T0, source: 'https://example.invalid/a', reviewer: 'muse-1' }).ok).toBe(true);
+    expect(c.registerApprovalReceipt({ receiptId: 'rcpt-c1', memberId: 'new1', kind: 'feedback', eventId: 'c1', approvedAt: T0, source: 's', reviewer: 'muse-1' }).reason).toBe('receipt_duplicate');
+    // 錯事件使用（回饋回執拿去核准投稿）擋
+    expect(c.approveSubmission('mine', { reviewer: 'muse-1', reason: 'r', at: DAY8, recordedAt: DAY8, historicalApproval: { receiptId: 'rcpt-c1' } }).reason).toBe('points_frozen');
+    expect(c.approveFeedback('c1', 'muse-1', '合格', { at: T0, recordedAt: DAY8, historicalApproval: { receiptId: 'rcpt-c1' } }).ok).toBe(true);
+    expect(c.balance('new1').available).toBe(23);
+    // 用過作廢：序列化還原後重用仍擋，核對紀錄留存
+    const c2 = createCoop(c.serialize());
+    const used = c2.approvalReceipts().find(r => r.receiptId === 'rcpt-c1');
+    expect(used.usedAt).toBeTruthy(); expect(used.usedFor).toBe('feedback:c1');
+    expect(used.reviewer).toBe('muse-1'); expect(used.source).toContain('example.invalid');
+    c2.registerWork('w2', 'author');
+    c2.submitFeedback({ memberId: 'new1', workId: 'w2', commentId: 'c2', text: '好看', at: T0 });
+    expect(c2.approveFeedback('c2', 'muse-1', 'r', { at: DAY8, recordedAt: DAY8, historicalApproval: { receiptId: 'rcpt-c1' } }).reason).toBe('points_frozen');
+    // 投稿真回執照記扣點
+    expect(c.registerApprovalReceipt({ receiptId: 'rcpt-mine', memberId: 'new1', kind: 'submission', eventId: 'mine', approvedAt: T0, source: 'https://example.invalid/b', reviewer: 'muse-1' }).ok).toBe(true);
+    expect(c.approveSubmission('mine', { reviewer: 'muse-1', reason: '看過', at: T0, recordedAt: DAY8, historicalApproval: { receiptId: 'rcpt-mine' } }).ok).toBe(true);
+    expect(c.balance('new1')).toEqual({ available: 23, reserved: 0 });
+  });
+
+  test('12 Dot複審3：補齊時間未來+2分鐘、入會前都拒絕', () => {
+    const c = createCoop();
+    c.addMember('new1', { at: T0 });
+    const verifiedAt = new Date().toISOString();
+    expect(c.completeQuestions('new1', { at: new Date(Date.now() + 2 * 60 * 1000).toISOString(), verifiedAt }).ok).toBe(false);
+    expect(c.completeQuestions('new1', { at: '2020-01-01T00:00:00+08:00', verifiedAt }).ok).toBe(false);
+    expect(c.isFrozen('new1', DAY8)).toBe(true);
+    expect(c.completeQuestions('new1', { at: T0, verifiedAt, reason: '補齊', reviewer: 'muse-1' }).ok).toBe(true);
   });
 });
 
@@ -184,6 +249,13 @@ describe('看板卡 1374 新人實際 API 流程（假資料庫）', () => {
     const join2 = await call('POST', '/backfill', { kind: 'join', memberId: 'new2', displayName: '真名',
       displayNameConsent: false, ...src });
     expect(join2.body.displayName).toBe('社員 03');
+    // 有名字但漏填同意公開：用代號，不推定同意；明寫同意才公開名字
+    const joinNoConsent = await call('POST', '/backfill', { kind: 'join', memberId: 'new4', displayName: '某創作者', ...src });
+    expect(joinNoConsent.body.displayName).not.toBe('某創作者');
+    expect(joinNoConsent.body.displayName).toMatch(/^社員 /);
+    const joinConsent = await call('POST', '/backfill', { kind: 'join', memberId: 'new5', displayName: '同意公開者',
+      displayNameConsent: true, ...src });
+    expect(joinConsent.body.displayName).toBe('同意公開者');
     expect((await call('POST', '/backfill', { kind: 'join', memberId: 'new3', rulesAgreed: false, ...src })).body.error)
       .toBe('rules_not_agreed');
     expect((await call('POST', '/backfill', { kind: 'join', memberId: 'new3', ageConfirmed: false, ...src })).body.error)

@@ -48,11 +48,11 @@ const call = (svc, identity, method, path, body) => svc.handle({ identity, metho
 describe('#949 管理總表 withCoop 同一本帳', () => {
   test('補登入會/投稿 muse-1 看過扣10/回饋+3 不重複，總表顯示看過時間理由', async () => {
     const { svc } = await setup();
-    let r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    let r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安', displayNameConsent: true });
     expect(r.status).toBe(200);
-    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安', displayNameConsent: true });
     expect(r.body.duplicate).toBe(true);
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝', displayNameConsent: true });
     r = await call(svc, M1, 'POST', '/backfill',
       { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '內容合格' });
     expect(r.body.status).toBe('approved'); expect(r.body.approvedAt).toBeTruthy();
@@ -76,9 +76,9 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
 
   test('三身分驗權：監督、核對人改帳 403 留稽核，Mac 只能扣回，muse-1 看不到總表，公開只白名單', async () => {
     const { svc, pool, store } = await setup();
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安', displayNameConsent: true });
     expect((await call(svc, MAC, 'GET', '/roster')).status).toBe(200);
-    expect((await call(svc, MAC, 'POST', '/backfill', { kind: 'join', memberId: 'z', displayName: '小子' })).status).toBe(403);
+    expect((await call(svc, MAC, 'POST', '/backfill', { kind: 'join', memberId: 'z', displayName: '小子', displayNameConsent: true })).status).toBe(403);
     for (const id of [SUP, identityOfActor('muse-5')]) {
       expect((await call(svc, id, 'GET', '/roster')).status).toBe(200);
       const r = await call(svc, id, 'POST', '/ledger/1/reverse', { reason: 'x' });
@@ -109,18 +109,18 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
     await call(svc, SUP, 'POST', '/ledger/1/reverse', { reason: 'x' });
     expect(pool.db.audit.filter(a => String(a[1]).startsWith('denied:'))).toHaveLength(1);
     // 3) 連續兩次 mutation 都生效（每次取最新）
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝' });
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'c', displayName: '小蔡' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝', displayNameConsent: true });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'c', displayName: '小蔡', displayNameConsent: true });
     expect((await call(svc, H, 'GET', '/summary')).body.summary.members).toBe(3);
     // 1)+5) persist 失敗：503、無成功稽核、讀取仍舊快照
     let failMeta = false;
     const p2 = fakePool(sql => failMeta && /INSERT INTO muse_coop_meta/.test(sql));
     const s2 = await createStore({ pool: p2, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
     const svc3 = createCoopAdmin949({ store: s2 });
-    await call(svc3, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    await call(svc3, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安', displayNameConsent: true });
     const auditBefore = p2.db.audit.length;
     failMeta = true;
-    const r = await call(svc3, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝' });
+    const r = await call(svc3, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝', displayNameConsent: true });
     expect(r.status).toBe(503);
     failMeta = false;
     // fake pool 無真回滾：state 已寫入屬 fake 限制；稽核列在 meta 之後寫入故不應新增成功稽核
@@ -129,7 +129,7 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
 
   test('每月+30 冪等、入會當月不疊加、跨月補跑不重複', async () => {
     const { store, svc } = await setup();
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安', displayNameConsent: true });
     await store.runMonthly(new Date());
     let { coop } = await store.readCoop();
     expect(coop.balance('a').available).toBe(30);
@@ -143,7 +143,7 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
 
   test('投稿核准只有 muse-1 且理由必填；待審回饋指派過濾', async () => {
     const { svc } = await setup();
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安', displayNameConsent: true });
     await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1' });
     expect((await call(svc, H, 'POST', '/submissions/w1/approve', { reason: '好' })).status).toBe(403);
     expect((await call(svc, M1, 'POST', '/submissions/w1/approve', {})).status).toBe(400);
@@ -155,8 +155,8 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
 describe('#949 Dot event21855 五案＋event22382 三案', () => {
   async function seeded() {
     const x = await setup();
-    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲' });
-    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙' });
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', displayNameConsent: true });
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', displayNameConsent: true });
     await call(x.svc, M1, 'POST', '/backfill',
       { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '合格' });
     await call(x.svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
@@ -178,8 +178,8 @@ describe('#949 Dot event21855 五案＋event22382 三案', () => {
   });
   test('3 Hank 補登不可冒充 muse-1 核准；未刊出拒回饋點；退回還預留', async () => {
     const { svc } = await setup();
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲' });
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', displayNameConsent: true });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', displayNameConsent: true });
     let r = await call(svc, H, 'POST', '/backfill',
       { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '代核准' });
     expect(r.status).toBe(403);
@@ -262,10 +262,10 @@ describe('#949 Dot event21855 五案＋event22382 三案', () => {
     const { svc } = await setup();
     let r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', _raw: true });
     expect(r.status).toBe(400);
-    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', displayName: '小名', _raw: true });
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', displayName: '小名', displayNameConsent: true, _raw: true });
     expect(r.status).toBe(400); // 缺 sourceUrl/occurredAt
     const src = { sourceUrl: 'https://example.invalid/note/1', occurredAt: '2026-12-20T10:00:00+08:00' };
-    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', displayName: '小名', ...src });
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', displayName: '小名', displayNameConsent: true, ...src });
     expect(r.status).toBe(200);
     r = await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'n1', workId: 'w9',
       approved: true, reason: '合格', ...src, sourceUrl: 'https://example.invalid/note/2' });
@@ -282,8 +282,8 @@ describe('#949 Dot event23513 四反例', () => {
   const fbText = '這篇整理得很清楚，步驟照做就成功了，謝謝分享';
   async function seed2() {
     const x = await setup();
-    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲' });
-    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙' });
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', displayNameConsent: true });
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', displayNameConsent: true });
     await call(x.svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1',
       approved: true, reason: '合格', sourceUrl: 'https://example.test/original',
       occurredAt: '2026-12-20T10:00:00+08:00' });
@@ -329,9 +329,9 @@ describe('#949 Dot event23513 四反例', () => {
   test('12 歷史入會按原始時間歸月、保留寫入時間、跨月回饋統計正確', async () => {
     const { svc, store } = await setup();
     const nov = { occurredAt: '2026-11-30T10:00:00+08:00', sourceUrl: 'https://example.test/nov' };
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', ...nov });
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', ...nov });
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'c', displayName: '丙', ...nov });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', displayNameConsent: true, ...nov });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', displayNameConsent: true, ...nov });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'c', displayName: '丙', displayNameConsent: true, ...nov });
     await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1',
       approved: true, reason: '合格', ...nov });
     await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
@@ -367,8 +367,8 @@ describe('#949 Dot event23702 三反例', () => {
   test('14 回饋早於入會/刊出拒絕不加點', async () => {
     const { svc } = await setup();
     const dec = { occurredAt: '2026-12-24T10:00:00+08:00', sourceUrl: 'https://example.test/dec' };
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', ...dec });
-    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', ...dec });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', displayNameConsent: true, ...dec });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', displayNameConsent: true, ...dec });
     await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1',
       approved: true, reason: '合格', ...dec });
     const r = await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b',
@@ -383,7 +383,7 @@ describe('#949 Dot event23702 三反例', () => {
     await store.runMonthly(new Date()); // 當月月結已跑
     const lastMonth = new Date(); lastMonth.setMonth(lastMonth.getMonth() - 1);
     const at = lastMonth.toISOString();
-    const body = { kind: 'join', memberId: 'late', displayName: '晚補',
+    const body = { kind: 'join', memberId: 'late', displayName: '晚補', displayNameConsent: true,
       sourceUrl: 'https://example.test/late', occurredAt: at };
     let r = await call(svc, M1, 'POST', '/backfill', body);
     expect(r.status).toBe(200);
