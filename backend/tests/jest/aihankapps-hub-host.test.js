@@ -197,7 +197,7 @@ describe('Dot 複審第3、4點', () => {
       host: { cpuPct: 'TEST-PRIVATE-VALUE', load1: 1.5 },
       services: { items: [{ name: 'svc', memBytes: 'x', cpuCores: 0.5 }] },
       events: [{ at: 1, service: 'svc', text: '連到 private.hostname.test 失敗' },
-               { at: 2, service: 'svc', text: 'svc 換版上線' }],
+               { at: 2, service: 'svc', text: 'svc 換了新版' }],
       errors: { 'private.hostname.test': 'secret', 'host.cpuPct': '讀不到' } });
     write(dir, 'history.json', { at: NOW / 1000, points5m: [{ at: 1, load1: 'x', cpu: 3 }], points1h: [] });
     const p = hubHost.hostPayload(dir, NOW);
@@ -207,6 +207,32 @@ describe('Dot 複審第3、4點', () => {
     expect(p.now.services.items[0].memBytes).toBeNull();
     expect(p.history.points5m[0].load1).toBeNull(); expect(p.history.points5m[0].cpu).toBe(3);
     expect(Object.keys(p.now.errors)).toEqual(['host.cpuPct']);
-    expect(p.now.events[1].text).toBe('svc 換版上線');
+    expect(p.now.events[0].text).toBe('svc 換了新版');
+  });
+});
+
+describe('Dot 資料契約', () => {
+  test('otherMemBytes 數字驗證、事件範本、實際欄位與讀不到原因保留', () => {
+    const dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1, updatedAt: NOW / 1000 },
+      services: { updatedAt: NOW / 1000, otherMemBytes: 'TEST-PRIVATE-VALUE',
+        items: [{ name: 'wishlist-db', state: 'running', memBytes: null, dbAt: NOW / 1000 }] },
+      checks: { blackboxAt: null, missing: ['wishlist-db'], missingCount: 1 },
+      images: { imagesBytes: null, updatedAt: NOW / 1000 },
+      events: [{ at: 1, service: 'wishlist-db', text: 'sample.invalid 2001:db8::1' },
+               { at: 2, service: 'wishlist-db', text: 'wishlist-db 換了新版' }],
+      errors: { 'services.wishlist-db.memBytes': '讀不到 cgroup 記憶體',
+                'checks.blackboxAt': '讀不到', 'images.imagesBytes': 'docker system df 沒有這一項' } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [{ at: 1, cpu: 3, cpuPeak: 9 }], points1h: [] });
+    const p = hubHost.hostPayload(dir, NOW), s = JSON.stringify(p);
+    for (const k of ['TEST-PRIVATE-VALUE', 'sample.invalid', '2001:db8']) expect(s).not.toContain(k);
+    expect(p.now.services.otherMemBytes).toBeNull();
+    expect(p.now.services.items[0].dbAt).toBe(NOW / 1000);
+    expect(p.now.images.updatedAt).toBe(NOW / 1000);
+    expect(p.now.checks.missing).toEqual(['wishlist-db']);
+    expect(p.history.points5m[0].cpuPeak).toBe(9);
+    expect(Object.keys(p.now.errors).sort()).toEqual(
+      ['checks.blackboxAt', 'images.imagesBytes', 'services.wishlist-db.memBytes']);
+    expect(p.now.events).toEqual([{ at: 2, service: 'wishlist-db', text: 'wishlist-db 換了新版' }]);
   });
 });

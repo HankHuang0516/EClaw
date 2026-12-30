@@ -7,7 +7,7 @@ const path = require('path');
 const STALE_MS = 5 * 60 * 1000;
 const FUTURE_MS = 30 * 1000;
 
-const HOST_FIELDS = ['cpuPct', 'cpuPeak10mPct', 'cpus', 'load1', 'load5', 'load15',
+const HOST_FIELDS = ['updatedAt', 'cpuPct', 'cpuPeak10mPct', 'cpus', 'load1', 'load5', 'load15',
   'memTotalBytes', 'memUsedBytes', 'memAvailableBytes', 'swapUsedPct', 'swapTotalBytes',
   'diskTotalBytes', 'diskUsedBytes', 'diskFreeBytes', 'inodeUsedPct', 'diskBusyPct',
   'diskReadBps', 'diskWriteBps', 'netRxBps', 'netTxBps',
@@ -15,14 +15,14 @@ const HOST_FIELDS = ['cpuPct', 'cpuPeak10mPct', 'cpus', 'load1', 'load5', 'load1
   'failedUnitCount', 'oomKills24h', 'oomKillsTotal', 'uptimeSec', 'rebootRequired'];
 const SERVICE_FIELDS = ['name', 'state', 'cpuCores', 'memBytes', 'memLimitBytes',
   'rx24hBytes', 'tx24hBytes', 'diskRead24hBytes', 'diskWrite24hBytes',
-  'restarts24h', 'oomKilled', 'startedAt', 'dbSizeBytes', 'dbConns', 'dbConnLimit'];
+  'restarts24h', 'restarts', 'cpuPct', 'oomKilled', 'startedAt', 'dbSizeBytes', 'dbConns', 'dbConnLimit', 'dbAt'];
 const CHECK_FIELDS = ['statusAt', 'missing', 'missingCount', 'blackboxAt'];
 const BACKUP_FIELDS = ['name', 'at', 'size', 'restoreAt'];
 const REGRESS_FIELDS = ['name', 'ok', 'summary', 'at'];
 const MAIN_FIELDS = ['name', 'why', 'sha', 'at'];
-const IMAGE_FIELDS = ['imagesBytes', 'imagesReclaimableBytes', 'volumesBytes', 'buildCacheBytes'];
+const IMAGE_FIELDS = ['updatedAt', 'imagesBytes', 'imagesReclaimableBytes', 'volumesBytes', 'buildCacheBytes'];
 const EVENT_FIELDS = ['at', 'service', 'text'];
-const POINT_FIELDS = ['at', 'cpu', 'load1', 'memAvailPct', 'swapPct', 'diskPct', 'inodePct',
+const POINT_FIELDS = ['at', 'cpu', 'cpuPeak', 'load1', 'memAvailPct', 'swapPct', 'diskPct', 'inodePct',
   'diskReadBps', 'diskWriteBps', 'diskBusyPct', 'netRxBps', 'netTxBps',
   'pressureCpuPct', 'pressureMemPct', 'pressureIoPct', 'failedUnits', 'oom'];
 const APPROVED_ERROR_KEYS = new Set(['monitor',
@@ -55,34 +55,56 @@ function pick(obj, fields) {
   return out;
 }
 const pickRows = (rows, fields) => Array.isArray(rows) ? rows.filter(isObj).map(r => pick(r, fields)) : [];
-function cleanErrors(errors) {
+function cleanErrors(errors, serviceNames) {
   const out = {};
   if (!isObj(errors)) return out;
+  const approved = new Set(APPROVED_ERROR_KEYS);
+  for (const n of serviceNames || []) {
+    approved.add('services.' + n);
+    for (const f of [...SERVICE_FIELDS, 'db', 'diskIo']) approved.add('services.' + n + '.' + f);
+  }
+  for (const f of CHECK_FIELDS) approved.add('checks.' + f);
+  for (const f of IMAGE_FIELDS) approved.add('images.' + f);
   for (const [k, v] of Object.entries(errors)) {
-    if (!APPROVED_ERROR_KEYS.has(k)) continue;
+    if (!approved.has(k)) continue;
     out[k] = ERROR_REASONS.find(r => typeof v === 'string' && v.includes(r.slice(0, 4))) || '讀不到';
   }
   return out;
 }
+const EVENT_SUFFIXES = [' 因記憶體不足被關掉', ' 停下來了', ' 回來了', ' 換了新版',
+  ' 重啟了', ' 備份完成', ' 備份沒有做成'];
+function cleanEvents(events, known) {
+  if (!Array.isArray(events)) return [];
+  return events.filter(isObj).filter(e => known.has(e.service) &&
+    EVENT_SUFFIXES.some(sfx => e.text === e.service + sfx))
+    .map(e => ({ at: (typeof e.at === 'number' && Number.isFinite(e.at)) ? e.at : null,
+                 service: e.service, text: e.text }));
+}
+const numOrNull = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
 function cleanNow(d) {
+  const items = pickRows(d.services && d.services.items, SERVICE_FIELDS);
+  const backups = pickRows(d.checks && d.checks.backups, BACKUP_FIELDS);
+  const known = new Set([...items.map(i => i.name), ...backups.map(b => b.name)].filter(Boolean));
+  const missing = Array.isArray(d.checks && d.checks.missing)
+    ? d.checks.missing.filter(n => known.has(n)) : null;
   return {
     at: d.at,
     host: pick(d.host, HOST_FIELDS),
-    services: { items: pickRows(d.services && d.services.items, SERVICE_FIELDS),
-                otherMemBytes: scalar(d.services && d.services.otherMemBytes) ?? null },
-    checks: { ...pick(d.checks, CHECK_FIELDS),
-              backups: pickRows(d.checks && d.checks.backups, BACKUP_FIELDS),
+    services: { updatedAt: numOrNull(d.services && d.services.updatedAt), items,
+                otherMemBytes: numOrNull(d.services && d.services.otherMemBytes) },
+    checks: { ...pick(d.checks, CHECK_FIELDS), missing,
+              backups,
               regress: pickRows(d.checks && d.checks.regress, REGRESS_FIELDS),
               main: pickRows(d.checks && d.checks.main, MAIN_FIELDS) },
     images: pick(d.images, IMAGE_FIELDS),
-    events: pickRows(d.events, EVENT_FIELDS),
-    errors: cleanErrors(d.errors),
+    events: cleanEvents(d.events, known),
+    errors: cleanErrors(d.errors, items.map(i => i.name)),
   };
 }
 function cleanHistory(d) {
   return { at: d.at, points5m: pickRows(d.points5m, POINT_FIELDS),
            points1h: pickRows(d.points1h, POINT_FIELDS),
-           events: pickRows(d.events, EVENT_FIELDS) };
+           events: [] };
 }
 
 function readOne(dir, name, nowMs, kind) {
