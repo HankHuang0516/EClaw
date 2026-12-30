@@ -231,7 +231,7 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect(new Set(cards).size).toBe(3);
         expect(cards.every(id => ids.includes(id))).toBe(true);
         expect(got[0].body).toMatchObject({ again: false, card: { work: 'accept' } });
-        expect(cards).not.toContain(ids[3]); // the longest waits went first
+        expect(cards).toContain(ids[0]); // the longest wait goes first; three at the same instant may pass over a card another one is holding
         expect((await post(A, '/desk/next')).body).toMatchObject({ again: true, card: { id: cards[0] } });
         const left = (await get(HOLDER, '/desk/queue')).body.cards.map(c => c.id);
         expect(left).toEqual(ids.filter(id => !cards.includes(id)));
@@ -693,7 +693,10 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         const on = (await get(HOLDER, '/seat/deputies')).body.deputies;
         expect(on.until - on.firstActAt).toBe(3 * 24 * 60 * M);
         expect((await daily()).counted).toBe(true);
-        expect(own(await daily(), 'muse-7')).toMatchObject({ count: 3 }); // earlier test, same day: counted per day, not per roster
+        // Earlier test: counted per day, not per roster. Its clock was moved ahead by up to an hour, so near midnight the three checks belong to the next day.
+        const day = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
+        const checks = (await q("SELECT at FROM aihankapps_hub_commander_desk_actions WHERE actor = 'muse-7' AND action = 'check' AND result = 'ok'")).filter(row => day(new Date(row.at).getTime()) === day(now()));
+        expect(own(await daily(), 'muse-7')).toMatchObject({ count: checks.length });
         await q("UPDATE aihankapps_hub_commander_deputies SET community = 'muse-40'");
         expect(own(await daily(), 'muse-40')).toMatchObject({ count: 0, reason: '一次都沒有來拿卡（排程沒跑，或沒有被叫醒）' });
     });
@@ -750,6 +753,42 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect(list[1].detail).toMatchObject({ reason: 'extra_fields', extraFields: ['card'] });
         expect(JSON.stringify(list.slice(0, 2))).not.toContain('長');
         expect((await get('muse-9', '/desk/refusals?from=' + from)).status).toBe(403);
+    });
+
+    test('看板寫入：讀回來的欄位照抄回去不擋並說明略過什麼；真的要改的照做；退回時每一種都講原因、附照抄能用的範例（12/30）', async () => {
+        await start();
+        const send = (method, path, body) => client[method](API + path).set(auth(HOLDER)).send(body);
+        const base = { title: '每日回報', requirements: '每天回報一次', acceptance: '有回報', kind: 'ops' };
+        const open = async (extra = {}) => { const r = await send('post', '/tasks', { ...base, title: '每日回報 ' + Math.random(), ...extra }); expect([r.status, r.body.error, r.body.detail]).toEqual([201, undefined, undefined]); return r.body; };
+        const made = await open({ assignee: 'muse-9', routine: true, fromHank: true, waitingFor: 'muse-9', claimedBy: null });
+        expect(made.task).toMatchObject({ requirements: '指定：muse-9｜每天回報一次', routine: true, waitingFor: 'muse-9', fromHank: false });
+        expect(Object.keys(made.ignoredFields).sort()).toEqual(['fromHank', 'waitingFor']);
+        expect((await open({ claimedBy: 'muse-9' })).task.requirements).toContain('指定：muse-9');
+        expect((await open({ kind: 'code', assignee: 'muse-9', reviewer: 'muse-8' })).task).toMatchObject({ coder: 'muse-9', reviewer: 'muse-8' });
+        const plain = await open();
+        expect(plain.ignoredFields).toBeUndefined();
+        const bad = async (method, path, body) => { const r = await send(method, path, body); expect([r.status, r.body.error]).toEqual([400, 'TASK_SHAPE']); return r.body.detail; };
+        for (const [extra, field] of [[{ kind: undefined }, 'kind'], [{ kind: 'content' }, 'kind'], [{ priority: 'high' }, 'priority'], [{ coder: 'muse-9' }, 'coder'], [{ kind: 'code', coder: 'muse-9' }, 'reviewer'],
+            [{ kind: 'code', coder: 'muse-9', reviewer: 'muse-9' }, 'reviewer'], [{ kind: 'code', coder: 'x' }, 'coder'], [{ reviewer: 'x' }, 'reviewer'], [{ assignee: 'x' }, 'assignee'], [{ routine: 'yes' }, 'routine'],
+            [{ requirements: '執行：muse-8', assignee: 'muse-9' }, 'assignee'], [{ title: undefined }, 'title']]) {
+            const detail = await bad('post', '/tasks', { ...base, ...extra });
+            expect(detail).toMatchObject({ field, reason: expect.any(String) });
+            if (detail.fix) expect((await send('post', '/tasks', { ...detail.example, title: '照抄 ' + Math.random(), assignAnyway: '測試' })).status).toBe(201);
+        }
+        // Blocked: 「等誰」 written under the printed name is what waitingOn means; the reason becomes the note.
+        const id = made.task.id;
+        await q("UPDATE aihankapps_hub_tasks SET status = 'claimed', claimed_by = 'muse-9' WHERE id = $1", [id]);
+        const stuck = await send('post', '/tasks/' + id + '/transition', { to: 'blocked', waitingFor: 'Mac', blockedReason: '等 Mac 錄音' });
+        expect(stuck.body).toMatchObject({ task: { status: 'blocked', waitingOn: 'mac', blockedReason: '等 Mac 錄音' } });
+        expect(stuck.body.ignoredFields).toBeUndefined();
+        expect((await send('patch', '/tasks/' + id, { waitingFor: 'hank', reason: '改等 Hank' })).body.task).toMatchObject({ waitingOn: 'hank' });
+        const swapped = await send('patch', '/tasks/' + id, { assignee: 'muse-8', waitingFor: 'muse-8', reason: '換人' });
+        expect(swapped.body).toMatchObject({ task: { claimedBy: 'muse-8' }, ignoredFields: { waitingFor: expect.stringContaining('note') } });
+        expect(await bad('patch', '/tasks/' + id, { waitingFor: 'muse-7', reason: '等他' })).toMatchObject({ reason: 'nothing_to_change', fix: expect.stringContaining('waitingOn') });
+        expect((await bad('post', '/tasks/' + id + '/transition', { to: 'blocked', note: 'x', waitingOn: 'muse-7' })).fix).toContain('note');
+        expect((await bad('post', '/tasks/' + id + '/transition', { to: 'claimed', note: 'x', coder: 'muse-7' })).fix).toContain('PATCH');
+        const list = (await get('commander', '/desk/refusals?from=' + encodeURIComponent(new Date(now() - 5 * M).toISOString()))).body.refusals;
+        expect(list.filter(x => x.action === 'create' && x.code === 'TASK_SHAPE').every(x => x.detail.reason && x.detail.field)).toBe(true);
     });
 
     test('Hank 的程式卡送審、程式卡轉等 Mac：狀態照轉，回答裡多一句提醒，每天的數字查得到', async () => {

@@ -588,6 +588,7 @@ Hank：「把警示介面優化到能直接撥放示範影片我再逐一看+給
 - 抽查：`GET /desk/audits`（總指揮每天 10 張副指揮驗過的卡；從開始看到驗收不到 2 分鐘的一定列入，不佔這 10 張）、`POST /desk/cards/:id/audit { passed, reason }`。
 - **Hank 的卡**（12/29，手冊 board-sop 3b；`aihankapps-hub-desk-flow.js`）：卡片多一個 `fromHank`（標題有 Hank，或需求照抄他帶編號或日期的原話；Dot 自修不算）。轉狀態的回答可能多 `reminders`，只是提醒，狀態已經轉好：Hank 的程式卡送審時卡上沒有寫的人的「做完長這樣」（純修錯可用「重現」加截圖）就寫缺哪幾項；程式卡還沒有 PR 就轉「等 Mac」，又不是登入、通行碼、權限、金鑰、付款（錄音、模擬器、商店也不提醒），就提醒由 muse 寫。算不出來就不提醒，不影響轉狀態。`GET /desk/daily` 的 `flow` 是當天結案的四個數字（Hank 卡的時間中位數、被退哪幾張和原因、等 Mac 多久、Dot 自修張數）、當天提醒過的卡號，和 12/28～12/29 的基準。
 - `GET /commands/formats`：每一種中樞指令的必填、選填、字數上限和可以照抄的範例。忘了格式就讀這個，不要送空的指令來問；退回時的 `detail.fix` 也會用一句話寫要改哪裡。
+- 寫法（12/30，`aihankapps-hub-friendly.js`）：只有一種意思的寫法直接收。指令：多包一層 `command`、args 寫在最外層、args 是 JSON 字串、收件人寫成 who／muse／target。看板：讀回來的 `fromHank`、`waitingFor`、`waitingLabel`、`blockedReason` 照抄回去不擋，略過的列在回答的 `ignoredFields`；轉卡住時 `waitingFor` 是 mac 或 hank 當成 `waitingOn`；開卡可帶 `assignee`（非程式卡寫進「指定：」，程式卡是寫的人）和 `routine`（只限總指揮）。其他照退，每一種都有 `reason`、`field`、`fix` 和照抄能用的範例。`GET /seat` 的 `commandFormats` 是每一種指令一行寫法。被退紀錄多 `sent`（只有欄位名）和 `currentStatus`、`targetStatus`、`missingFields`。
 - 每個動作（含被擋的、鎖到期）都在 `aihankapps_hub_commander_desk_actions` 自動留一筆，只能新增。
 
 ## 公開版 Agent 動態（2026-12-15；2026-12-18 看板 #197 更正 #131）

@@ -238,6 +238,9 @@ function aboutShape(detail) {
     if (typeof detail.field === 'string') out.field = name(detail.field);
     if (Array.isArray(detail.extraFields)) out.extraFields = detail.extraFields.slice(0, 8).map(name);
     if (typeof detail.actualType === 'string') out.actualType = name(detail.actualType);
+    if (Array.isArray(detail.missingFields)) out.missingFields = detail.missingFields.slice(0, 8).map(name);
+    for (const key of ['currentStatus', 'targetStatus']) if (typeof detail[key] === 'string') out[key] = name(detail[key]);
+    if (detail.sent) out.sent = detail.sent;   // field names only, see sentNames
     for (const key of ['length', 'maxLength', 'position']) if (Number.isFinite(detail[key])) out[key] = detail[key];
     return out;
 }

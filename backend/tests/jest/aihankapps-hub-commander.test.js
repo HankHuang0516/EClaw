@@ -2680,7 +2680,43 @@ describe('指令格式錯：一次講清楚允許的欄位和完整範例（12/2
         expect((await say({ verb: '__probe__' })).fix).toContain('/commands/formats');
         expect((await say({ verb: 'escalate', args: { text: 'hi', card: 9 } })).fix).toBe('拿掉 card：escalate 的 args 只收 text');
         expect((await say({ verb: 'escalate', args: {} })).fix).toBe('args 少了 text。escalate 必填：text');
-        expect(await say({ verb: 'escalate', text: 'hi' })).toMatchObject({ fix: expect.stringContaining('放進 args'), format: { verb: 'escalate' } });
+        expect(await say({ verb: 'escalate', text: 'hi', bogus: 1 })).toMatchObject({ fix: expect.stringContaining('放進 args'), format: { verb: 'escalate' } });
+    });
+    test('只有一種意思的寫法直接收；認不出來的照樣退，附照抄就能送的一份和這次送了哪些欄位名（12/30）', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const post = body => client.post(API + '/commands').set(auth('muse-5')).send(body), want = { to: 'muse-1', text: '看板 #7：進度' };
+        for (const body of [
+            { command: { verb: 'muse.send', args: want } }, { command: 'muse.send', args: want }, { verb: 'muse.send', ...want },
+            { verb: 'muse.send', card: 7, ...want }, { verb: 'muse.send', args: JSON.stringify(want) },
+            { verb: 'muse.send', args: { target: 'muse-1', text: want.text } }, { verb: 'muse.send', args: { ...want, who: 'muse-1' } },
+        ]) {
+            const made = await post(body).expect(201);
+            expect(made.body.command).toMatchObject({ verb: 'muse.send', args: want });
+        }
+        expect((await post({ verb: 'muse.status', args: { muse: 'muse-1' } }).expect(201)).body.command.args).toEqual({ to: 'muse-1' });
+        const refused = async body => (await post(body).expect(400)).body.detail;
+        // Two different people, a guess at the verb, and an empty body are not guessed at.
+        expect(await refused({ verb: 'muse.send', args: { ...want, who: 'muse-2' } })).toMatchObject({ reason: 'extra_fields', extraFields: ['who'] });
+        expect(await refused({ to: 'muse-1', text: 'hi' })).toMatchObject({ reason: 'extra_fields', sent: { body: ['to', 'text'] } });
+        expect(await refused({ command: { verb: 'constructor' } })).toMatchObject({ field: 'verb', sent: { body: ['command'] } });
+        const empty = await refused({}), bare = await refused({ verb: 'muse.send', args: { text: '不能留下的內容' } });
+        expect(empty).toMatchObject({ reason: 'missing_field', field: 'verb', sent: { body: [] } });
+        expect(bare).toMatchObject({ reason: 'missing_field', field: 'to', sent: { body: ['verb', 'args'], args: ['text'] } });
+        expect(JSON.stringify(bare)).not.toContain('不能留下的內容');
+        for (const detail of [empty, bare]) {
+            expect(Object.keys(detail)[0]).toBe('writeLikeThis');
+            expect(commander.validateCommand(detail.writeLikeThis).verb).toBe('muse.send');
+        }
+    });
+    test('席位頁帶著每一種指令的寫法，每一行照抄都過得了檢查（12/30）', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        const { commandFormats } = (await client.get(API + '/seat').set(auth('muse-5')).expect(200)).body.seat;
+        expect(Object.keys(commandFormats.lines).sort()).toEqual(Object.keys(commander.VERBS).sort());
+        for (const [verb, line] of Object.entries(commandFormats.lines)) expect(commander.validateCommand(JSON.parse(line)).verb).toBe(verb);
+        expect(commandFormats.how).toContain('/commands');
     });
     test('card 放在 args 裡面或外面都收：意思一樣', async () => {
         const { client } = await setup();

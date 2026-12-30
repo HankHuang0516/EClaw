@@ -11,6 +11,7 @@ const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 const video = require('./hub-task-video');
 const regression = require('./aihankapps-hub-regression');
 const deputy = require('./aihankapps-hub-deputy');
+const friendly = require('./aihankapps-hub-friendly');
 const flow = require('./aihankapps-hub-desk-flow');
 const { isSocial } = require('./aihankapps-hub-desk-social');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
@@ -142,15 +143,17 @@ function fail(code, detail) {
     throw Object.assign(new Error(code), { code, status: taskErrors.get(code), detail });
 }
 // #103: shape errors name the offending fields and the allowed shape, without echoing values.
-function shape(body, names) {
+// `example` has to work when it is copied: callers with a real one pass it, the rest only list the allowed fields.
+const ROLE_FIELDS = ['coder', 'reviewer', 'assignee', 'claimedBy'];
+function shape(body, names, example = null) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
         fail('TASK_SHAPE', { reason: 'body_must_be_object', actualType: Array.isArray(body) ? 'array' : typeof body,
-            allowedFields: names, example: Object.fromEntries(names.map(name => [name, '…'])) });
+            allowedFields: names, ...(example ? { example } : {}) });
     }
     const extraFields = Object.keys(body).filter(key => !names.includes(key));
     if (extraFields.length) {
         fail('TASK_SHAPE', { reason: 'extra_fields', extraFields, allowedFields: names,
-            example: Object.fromEntries(names.map(name => [name, '…'])) });
+            fix: '拿掉 ' + extraFields.join('、') + (extraFields.some(field => ROLE_FIELDS.includes(field)) && names.includes('to') ? '。換人是另一個動作：PATCH /tasks/<卡號>' : ''), ...(example ? { example } : {}) });
     }
 }
 // 待接的卡只能由要做的 muse 自己接。寫的人已經指定（coder 是 muse）時，claim 只收那一個人。
@@ -271,26 +274,39 @@ function withNamedRoles(task) {
 }
 function newTask(actor, body, holder = null, desk = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder && !deputy.isDeputy(desk, actor)) fail('TASK_FORBIDDEN');
-    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority', 'coder', 'reviewer', 'assignAnyway', 'reason']);
+    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority', 'coder', 'reviewer', 'assignee', 'routine', 'assignAnyway', 'reason'], friendly.EXAMPLES.create);
+    const example = body.kind === 'code' ? friendly.EXAMPLES.createCode : friendly.EXAMPLES.create;
+    const wrong = (field, reason, fix, extra = {}) => fail('TASK_SHAPE', { reason, field, fix, ...extra, example });
     const priority = body.priority === undefined ? DEFAULT_PRIORITY : body.priority;
-    if (!KINDS.includes(body.kind) || !PRIORITIES.includes(priority)) fail('TASK_SHAPE');
-    const requirements = safeText(body.requirements, { required: true });
+    if (!KINDS.includes(body.kind)) wrong('kind', body.kind == null ? 'missing_field' : 'invalid_value', 'kind 只能填 ' + KINDS.join('、'), { allowed: KINDS });
+    if (!PRIORITIES.includes(priority)) wrong('priority', 'invalid_value', 'priority 只能填 ' + PRIORITIES.join('、') + '，不填就是 ' + DEFAULT_PRIORITY, { allowed: PRIORITIES });
+    if (body.routine !== undefined && typeof body.routine !== 'boolean') wrong('routine', 'wrong_type', 'routine 只能填 true 或 false');
+    if (body.assignee !== undefined && !isMuse(body.assignee)) wrong('assignee', 'invalid_value', 'assignee 要寫 muse-N');
+    let requirements = safeText(body.requirements, { required: true, field: 'requirements' });
     const parsed = parseRoles(requirements);
-    const coder = body.coder === undefined ? parsed.coder : body.coder;
+    let coder = body.coder === undefined ? parsed.coder : body.coder;
     const reviewer = body.reviewer === undefined ? parsed.reviewer : body.reviewer;
-    if (coder !== undefined && coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
-    if (reviewer !== undefined && reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
+    if (body.assignee !== undefined) {
+        if (body.kind !== 'code') {
+            const named = namedExecutor(requirements);
+            if (named && named !== body.assignee) wrong('assignee', 'two_people', '需求前三行寫的是 ' + named + '，assignee 是 ' + body.assignee + '，留一個');
+            requirements = syncRoleLines(requirements, { executor: body.assignee });
+        } else if (coder && coder !== body.assignee) wrong('assignee', 'two_people', '寫的人是 ' + coder + '，assignee 是 ' + body.assignee + '，留一個');
+        else coder = body.assignee;
+    }
+    if (coder !== undefined && coder !== null && coder !== 'dot' && !isMuse(coder)) wrong('coder', 'invalid_value', 'coder 要寫 dot 或 muse-N');
+    if (reviewer !== undefined && reviewer !== null && !isMuse(reviewer)) wrong('reviewer', 'invalid_value', 'reviewer 要寫 muse-N');
     // #141: coder only makes sense on code cards, but every kind may name a reviewer (驗的人)
     // so the checker can note/attach/transition on verify/ops/other cards too. A muse coder
     // must name a different muse to review, so nobody can review their own work by omission.
-    if (coder && body.kind !== 'code') fail('TASK_SHAPE');
-    if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
-    if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
+    if (coder && body.kind !== 'code') wrong('coder', 'coder_is_for_code', '只有 kind 是 code 的卡有寫的人。這張是 ' + body.kind + '：拿掉 coder（需求裡的「寫：」也改掉），要做的人用 assignee，或在第一行寫「執行：muse-N」');
+    if (coder && reviewer && coder === reviewer) wrong('reviewer', 'same_person', '寫的人和驗的人不能都是 ' + coder);
+    if (coder && coder !== 'dot' && !reviewer) wrong('reviewer', 'missing_field', '寫的人是 ' + coder + '，要再寫 reviewer（驗的人，另一個 muse）');
     return {
-        title: safeText(body.title, { required: true, max: 512 }),
+        title: safeText(body.title, { required: true, max: 512, field: 'title' }),
         requirements,
-        acceptance: safeText(body.acceptance, { required: true }),
-        kind: body.kind, priority,
+        acceptance: safeText(body.acceptance, { required: true, field: 'acceptance' }),
+        kind: body.kind, priority, routine: body.routine === true,
         repo: fullRepo(safeText(body.repo, { max: 300 })),
         coder: coder || null, reviewer: reviewer || null,
         assignAnyway: assignReason(body.assignAnyway),
@@ -301,12 +317,13 @@ const WAITING_ON = { mac: 'Mac', hank: 'Hank' };
 function safeWaitingOn(value) {
     if (value === undefined || value === null) return null;
     if (typeof value !== 'string' || !Object.hasOwn(WAITING_ON, value)) {
-        fail('TASK_SHAPE', { reason: 'unknown_waiting_on', field: 'waitingOn', allowed: Object.keys(WAITING_ON), example: { waitingOn: 'mac' } });
+        fail('TASK_SHAPE', { reason: 'unknown_waiting_on', field: 'waitingOn', allowed: Object.keys(WAITING_ON),
+            fix: 'waitingOn 只收 mac 或 hank。在等別的 muse 就不要帶 waitingOn，把等誰寫在 note，並用 muse.send 告訴對方', example: { waitingOn: 'mac' } });
     }
     return value;
 }
 function transitionInput(body) {
-    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence', 'waitingOn', 'seenEvent', 'basis']);
+    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence', 'waitingOn', 'seenEvent', 'basis'], friendly.EXAMPLES.move);
     if (!STATUSES.includes(body.to) && body.to !== 'reopened') {
         fail('TASK_TRANSITION', { reason: 'unknown_status',
             targetStatus: typeof body.to === 'string' && /^[a-z_]{1,30}$/.test(body.to) ? body.to : null,
@@ -316,7 +333,9 @@ function transitionInput(body) {
     const note = safeText(body.note, { field: 'note' }), evidence = safeText(body.evidence, { field: 'evidence' }),
         prUrl = safePrUrl(body.prUrl);
     const mergeSha = body.mergeSha == null ? null : body.mergeSha;
-    if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) fail('TASK_SHAPE');
+    if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) {
+        fail('TASK_SHAPE', { reason: 'invalid_value', field: 'mergeSha', fix: 'mergeSha 是合併後的 commit 編號，7 到 40 個 0-9a-f 字元；沒有就不要帶', example: { to: 'verifying', mergeSha: 'abcdef123' } });
+    }
     const waitingOn = safeWaitingOn(body.waitingOn);
     if (waitingOn && body.to !== 'blocked') {
         fail('TASK_SHAPE', { reason: 'waiting_on_requires_blocked', field: 'waitingOn',
@@ -798,6 +817,7 @@ const kindHint = card => (card.kind !== 'code' || card.repo || NAMES_CODE.test(`
 const DUPLICATE_WINDOW = '10 minutes';
 async function create(pool, actor, body, now, holder = null, desk = null) {
     const input = newTask(actor, body, holder, desk);
+    if (input.routine && deputy.isDeputy(desk, actor)) fail('TASK_FORBIDDEN', { reason: 'routine_is_seat_only', field: 'routine', hint: '副指揮開卡不能標成例行，拿掉 routine；要標請在卡上留言請總指揮標' });   // the same people who may mark it later
     const reason = safeText(body.reason, { field: 'reason', max: 1024 });
     if (deputy.isDeputy(desk, actor) && !reason) deputy.stop('DESK_REASON', { reason: 'reason_required', field: 'reason', hint: '副指揮開卡要帶一句理由（reason）：為什麼要開這張。' });
     await prepare(pool);
@@ -810,10 +830,10 @@ async function create(pool, actor, body, now, holder = null, desk = null) {
         if (same) return { ...present(same, now(), holder), duplicate: true };
         keepDeputyFree(desk, actor, input, designated(input), input.assignAnyway);
         const assigned = await checkAssignee(client, input, designated(input), { actor, holder, now, anyway: input.assignAnyway });
-        const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority, coder, reviewer)
-            VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9) RETURNING *`,
+        const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority, coder, reviewer, routine)
+            VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9, $10) RETURNING *`,
         [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority,
-            input.coder, input.reviewer])).rows[0];
+            input.coder, input.reviewer, input.routine])).rows[0];
         task.last_event_at = await record(client, task.id, actor, null, 'open', [reason, assigned?.note].filter(Boolean).join('\n') || null);
         await deputy.created(client, desk, actor, Number(task.id), reason);
         return withNotice(present(task, now(), holder), assigned);
@@ -1171,9 +1191,13 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
 //   程式卡照舊用 coder。待接的卡帶 assignee 只改需求第一行的「指定：」（急件 1557），由指定的人自己 claim。
 function roleUpdateInput(task, actor, body, holder = null, desk = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder && !deputy.isDeputy(desk, actor)) patchForbidden(task.id);
-    shape(body, ['coder', 'reviewer', 'assignee', 'reason', 'assignAnyway', 'seenEvent', 'basis']);
-    if (body.coder === undefined && body.reviewer === undefined && body.assignee === undefined) fail('TASK_SHAPE');
-    if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+    const example = task.kind === 'code' ? friendly.EXAMPLES.assignCode : friendly.EXAMPLES.assign;
+    const wrong = (field, reason, fix) => fail('TASK_SHAPE', { reason, field, fix, example });
+    shape(body, ['coder', 'reviewer', 'assignee', 'reason', 'assignAnyway', 'seenEvent', 'basis'], example);
+    if (body.coder === undefined && body.reviewer === undefined && body.assignee === undefined) {
+        wrong(task.kind === 'code' ? 'coder' : 'assignee', 'nothing_to_change', 'PATCH 是換人或改卡面，這次沒有寫要換誰。要改「在等誰」：卡住的卡帶 waitingOn（mac 或 hank）和 reason；只是補一句話用 POST /tasks/' + task.id + '/note 帶 note');
+    }
+    if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
     let assignee;
     if (body.assignee !== undefined) {
         if (!isMuse(body.assignee)) fail('TASK_SHAPE', { reason: 'wrong_type', field: 'assignee', example: { assignee: 'muse-26' } });
@@ -1184,14 +1208,14 @@ function roleUpdateInput(task, actor, body, holder = null, desk = null) {
     }
     const coder = body.coder === undefined ? task.coder : body.coder;
     const reviewer = body.reviewer === undefined ? (task.reviewer ?? null) : body.reviewer;
-    if (coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
-    if (reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
+    if (coder !== null && coder !== 'dot' && !isMuse(coder)) wrong('coder', 'invalid_value', 'coder 要寫 dot 或 muse-N');
+    if (reviewer !== null && !isMuse(reviewer)) wrong('reviewer', 'invalid_value', 'reviewer 要寫 muse-N');
     // #141: reviewer may be (re)assigned on any kind; coder stays code-only, and the checker
     // may not be the executor who already claimed the card.
-    if (coder && task.kind !== 'code') fail('TASK_SHAPE');
-    if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
-    if (reviewer && (assignee || task.claimed_by) && reviewer === (assignee || task.claimed_by)) fail('TASK_SHAPE');
-    if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
+    if (coder && task.kind !== 'code') wrong('coder', 'coder_is_for_code', '這張不是程式卡，沒有寫的人。換人用 assignee');
+    if (coder && reviewer && coder === reviewer) wrong('reviewer', 'same_person', '寫的人和驗的人不能都是 ' + coder + '，另一個也要一起換');
+    if (reviewer && (assignee || task.claimed_by) && reviewer === (assignee || task.claimed_by)) wrong('reviewer', 'same_person', '做的人和驗的人不能都是 ' + reviewer + '，另一個也要一起換');
+    if (coder && coder !== 'dot' && !reviewer) wrong('reviewer', 'missing_field', '寫的人是 ' + coder + '，要再寫 reviewer（驗的人，另一個 muse）');
     return { coder, reviewer, assignee, reason: safeText(body.reason), assignAnyway: assignReason(body.assignAnyway) };
 }
 
@@ -1344,7 +1368,7 @@ async function setRoutine(pool, id, actor, body, now, holder = null) {
     const privileged = ['commander', 'console', 'admin'].includes(actor) || actor === holder;
     if (!privileged && !(body && body.routine === false)) fail('TASK_FORBIDDEN');
     shape(body, ['routine', 'reason']);
-    if (typeof body.routine !== 'boolean') fail('TASK_SHAPE');
+    if (typeof body.routine !== 'boolean') fail('TASK_SHAPE', { reason: 'wrong_type', field: 'routine', fix: 'routine 只能填 true 或 false', example: { routine: true, reason: '每天固定做的事' } });
     const reason = safeText(body.reason);
     await prepare(pool);
     return transaction(pool, async client => {
@@ -1361,6 +1385,10 @@ async function setRoutine(pool, id, actor, body, now, holder = null) {
     });
 }
 
+async function isBlocked(pool, id) {
+    await prepare(pool);
+    return (await pool.query(`SELECT 1 FROM ${TASK_TABLE} WHERE id = $1 AND status = 'blocked'`, [id])).rows.length > 0;
+}
 const BLOCKED_REASON = `CASE WHEN t.status = 'blocked' THEN (
     SELECT note FROM ${EVENT_TABLE} WHERE task_id = t.id AND to_status = 'blocked'
         AND from_status IS DISTINCT FROM to_status ORDER BY id DESC LIMIT 1
@@ -1717,6 +1745,7 @@ async function attachTasks(payload, { canReadTasks, load } = {}) {
     return payload;
 }
 
+const leftOut = tidied => (tidied.ignored ? { ignoredFields: tidied.ignored } : {});
 const mimeOf = req => String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version, disabled, now = Date.now,
@@ -1807,10 +1836,11 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/:id/events/:eventId', guard(async (req, res) => res.json({ success: true,
         event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));
     api.post('/', guard(async (req, res) => {
-        const { duplicate, ...task } = await onDesk(req, 'create', (holder, desk) => create(getPool(), req.taskActor, req.body, now, holder, desk));
+        const tidied = friendly.tidyTask('create', req.body), left = leftOut(tidied);
+        const { duplicate, ...task } = await onDesk(req, 'create', (holder, desk) => create(getPool(), req.taskActor, tidied.body, now, holder, desk));
         const tip = kindHint(task);
-        if (!duplicate) return res.status(201).json({ success: true, task, ...(tip ? { hint: tip } : {}) });
-        return res.status(200).json({ success: true, task, duplicate: true,
+        if (!duplicate) return res.status(201).json({ success: true, task, ...left, ...(tip ? { hint: tip } : {}) });
+        return res.status(200).json({ success: true, task, ...left, duplicate: true,
             hint: '10 分鐘內你建過同標題、同需求、還開著的卡，沒有另建，回的是原本那張（#' + task.id + '）' });
     }));
     api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now, await getHolder()) })));
@@ -1848,13 +1878,16 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         });
         return res.send(attachment.data);
     }));
-    api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await onDesk(req, { accepted: 'accept', reopened: 'return', cancelled: 'cancel' }[req.body && req.body.to] || 'move',
+    api.post('/:id/transition', guard(async (req, res) => { const tidied = friendly.tidyTask('move', req.body); req.body = tidied.body; return res.json({ success: true, ...leftOut(tidied), task: await onDesk(req, { accepted: 'accept', reopened: 'return', cancelled: 'cancel' }[req.body && req.body.to] || 'move',
         async (holder, desk) => transition(getPool(), taskId(req.params.id), req.taskActor, req.body, now, sendMessage, holder, desk,
-            desk && req.body && req.body.to === 'accepted' ? await deputy.lookOutside(getPool(), desk, req.taskActor, taskId(req.params.id), typeof req.body.note === 'string' ? req.body.note : '', fetcher) : null)) })));
+            desk && req.body && req.body.to === 'accepted' ? await deputy.lookOutside(getPool(), desk, req.taskActor, taskId(req.params.id), typeof req.body.note === 'string' ? req.body.note : '', fetcher) : null)) }); }));
     api.patch('/:id', guard(async (req, res) => {
+        const waits = req.body && typeof req.body === 'object' && 'waitingFor' in req.body && await isBlocked(getPool(), taskId(req.params.id));
+        const tidied = friendly.tidyTask('assign', req.body, waits);
+        req.body = tidied.body;
         const has = field => !!req.body && typeof req.body === 'object' && Object.prototype.hasOwnProperty.call(req.body, field);
         const run = has('waitingOn') ? setWaitingOn : has('routine') ? setRoutine : Object.keys(TEXT_FIELDS).some(has) ? updateText : updateRoles;
-        return res.json({ success: true, task: await onDesk(req, run === updateRoles ? 'assign' : 'move',
+        return res.json({ success: true, ...leftOut(tidied), task: await onDesk(req, run === updateRoles ? 'assign' : 'move',
             (holder, desk) => run(getPool(), taskId(req.params.id), req.taskActor, req.body, now, holder, desk)) });
     }));
     api.post('/:id/note', guard(async (req, res) => {

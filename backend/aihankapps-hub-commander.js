@@ -18,6 +18,7 @@ const path = require('path');
 const mailbox = require('./aihankapps-hub-mailbox');
 const inbox = require('./aihankapps-hub-inbox');
 const deputy = require('./aihankapps-hub-deputy');
+const friendly = require('./aihankapps-hub-friendly');
 const hourlyAsks = require('./aihankapps-hub-hourly-asks');
 
 const SEAT_TABLE = 'aihankapps_hub_commander_seat';
@@ -199,15 +200,15 @@ function fieldFail(field, reason, extra = {}) {
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const secretPattern = /(?:\bsk-(?=[A-Za-z0-9_-]{12})|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
+// `example` is left to the caller: a list of '…' is refused again when it is copied.
 function shape(body, names) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
         shapeFail({ reason: 'body_must_be_object', actualType: Array.isArray(body) ? 'array' : typeof body,
-            allowedFields: names, example: Object.fromEntries(names.map(name => [name, '…'])) });
+            allowedFields: names });
     }
     const extraFields = Object.keys(body).filter(k => !names.includes(k));
     if (extraFields.length) {
-        shapeFail({ reason: 'extra_fields', extraFields, allowedFields: names,
-            example: Object.fromEntries(names.map(name => [name, '…'])) });
+        shapeFail({ reason: 'extra_fields', extraFields, allowedFields: names });
     }
 }
 function text(value, { required = false, max, field = null }) {
@@ -569,6 +570,9 @@ function verbFormat(verb) {
 const MAX_LENGTH = { 'muse.send': { text: 2000 }, 'dot.send': { title: 80, text: 4000 }, 'review.add': { symptom: 600, cause: 600, fix: 600, check: 600, status: 60 },
     escalate: { text: 500 }, 'alert.raise': { title: 80, ask: 600, note: 300 }, 'alert.working': { note: 300 }, 'alert.resolve': { note: 300 } };
 const FORMATS_AT = 'GET /api/aihankapps/hub/commands/formats';
+// One line per command, on the seat the holder reads at the start of every round: the format is there before it is needed.
+const FORMAT_LINES = () => ({ how: 'POST /api/aihankapps/hub/commands，內容照抄下面一行再改。commandsEnabled 是 true 就送得出去，不用先送空的或假的去試',
+    lines: Object.fromEntries(Object.keys(VERBS).map(verb => [verb, JSON.stringify(verbFormat(verb).example)])) });
 const allFormats = () => Object.keys(VERBS).map(verb => { const { hint: _hint, ...format } = verbFormat(verb); return format; });
 // What to change, in one sentence. Field names only, never what was written in them.
 function howToFix(verb, detail) {
@@ -596,8 +600,9 @@ function validateCommand(body) {
     try { return checkCommand(body); } catch (error) {
         if (error.code !== 'COMMANDER_SHAPE') throw error;
         const verb = body && typeof body.verb === 'string' && Object.hasOwn(VERBS, body.verb) ? body.verb : null;
-        error.detail = verb ? { ...error.detail, fix: error.detail.top ? '最外層只放 verb 和 args，其他欄位放進 args' : howToFix(verb, error.detail), format: verbFormat(verb), formatsAt: FORMATS_AT }
-            : { ...error.detail, fix: 'verb 沒寫或寫錯。要看格式用 ' + FORMATS_AT + '（不會被記成退回），不要送空的來問', formats: allFormats(), formatsAt: FORMATS_AT };
+        // `writeLikeThis` comes first: a reader that shows only the start of the answer still gets something that works.
+        error.detail = verb ? { writeLikeThis: verbFormat(verb).example, ...error.detail, fix: error.detail.top ? '最外層只放 verb 和 args，其他欄位放進 args' : howToFix(verb, error.detail), format: verbFormat(verb), formatsAt: FORMATS_AT }
+            : { writeLikeThis: verbFormat('muse.send').example, ...error.detail, fix: 'verb 沒寫或寫錯。要看格式用 ' + FORMATS_AT + '（不會被記成退回），不要送空的來問', formats: allFormats(), formatsAt: FORMATS_AT };
         delete error.detail.top;
         throw error;
     }
@@ -687,7 +692,7 @@ async function presentSeat(pool, row, now = Date.now) {
         handbookVersion: row.handbook_version ?? null, handbookCurrent: row.handbook_current ?? null,
         version: row.version, commandsEnabled: row.commands_enabled === true,
         eligible: row.holder ? eligible(usage) : null, usage, history, handbookReads, staleQueued: stale ? stale.n : 0,
-        ...(desk ? { deputies: deputy.presentDesk(desk) } : {}),
+        ...(desk ? { deputies: deputy.presentDesk(desk) } : {}), commandFormats: FORMAT_LINES(),
     };
 }
 
@@ -811,11 +816,12 @@ function sendCards(meta, message) {
     return [...new Set([...message.matchAll(/(?:看板|任務|卡片?)\s*[#＃]\s*(\d{1,7})(?!\d)/g)].map(m => Number(m[1])))].sort((a, b) => a - b).slice(0, 10);
 }
 async function createCommand(pool, actor, raw, { now = Date.now } = {}) {
-    const { body, meta } = splitSend(placeCard(raw));
+    const { body, meta } = splitSend(placeCard(friendly.tidyCommand(raw, VERB_HELP, SEND_META)));
+    const check = () => { try { return validateCommand(body); } catch (error) { if (error.code === 'COMMANDER_SHAPE' && error.detail) error.detail.sent = friendly.sentNames(raw); throw error; } };
     const row = await seatRow(pool);
     const desk = await deputy.current(pool, row.holder || null, now);
-    if (!desk || !deputy.roleOf(desk, actor)) return queueCommand(pool, actor, validateCommand(body), row, { now });
-    const send = body && body.verb === 'muse.send', reason = send ? deputy.textOf(meta.reason, 'reason') : null, step = send ? deputy.metaOf(meta) : {};
+    if (!desk || !deputy.roleOf(desk, actor)) return queueCommand(pool, actor, check(), row, { now });
+    const send = !!body && body.verb === 'muse.send', reason = send ? deputy.textOf(meta.reason, 'reason') : null, step = send ? deputy.metaOf(meta) : {};
     const verb = body && typeof body.verb === 'string' ? body.verb.slice(0, 40) : null;
     return deputy.guarded(pool, desk, actor, { action: send ? 'send' : 'command:' + verb, reason, basis: step.basis }, async () => {
         const asDeputy = deputy.isDeputy(desk, actor);
@@ -823,7 +829,7 @@ async function createCommand(pool, actor, raw, { now = Date.now } = {}) {
             deputy.stop('DESK_FORBIDDEN', { reason: 'deputy_verb', verb, allowed: ['muse.send'],
                 hint: '副指揮只能送 muse.send。合併、部署、給 Mac 的急件、發警示、換值班只有總指揮' + (row.holder ? '（' + row.holder + '）' : '') + '能做，請在卡上留言請總指揮送。' });
         }
-        const input = validateCommand(body);
+        const input = check();
         const cards = send ? sendCards(meta, input.args.text) : [];
         if (asDeputy && !cards.length) {
             deputy.stop('DESK_SHAPE', { field: 'card', reason: 'card_required', hint: '副指揮傳話要帶是哪張卡：加 card（卡號數字），或在內容寫「看板 #卡號」。',
