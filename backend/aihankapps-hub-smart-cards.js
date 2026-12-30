@@ -540,9 +540,81 @@ function withCurrentState(report, currentByCardId) {
  *  缺口清單寫入歷史可追蹤；state 明示 missing／unverified，不冒充已交付。
  *  source 是送出者附的報告（unverified 時）：只留事項的範圍與權限標記
  *  （matterId／keyword／bodyText／permission），未驗證卡的 payload 不存。
- *  source 未給且 state=unverified 表示範圍不明（scopeUnknown），非 Hank
- *  讀取整份遮；source.matters 明確為空陣列表示沒有 hank-only 事項。 */
+ *  source 未給、或未通過不依賴資料庫的結構及權限一致性檢查
+ *  （structuralScopeOk：全正文一對一範圍、scope 合法、卡與事項無矛盾）
+ *  時 state=unverified 表示範圍不明（scopeUnknown），非 Hank 讀取整份遮，
+ *  原文仍保存供 Hank 本人恢復；不能信任未驗證輸入自稱的權限範圍
+ *  （matters 漏掉私密項、空陣列、事項與卡 scope 矛盾、未知 scope
+ *  都不能讓非授權讀者讀到私密正文，Dot 2026-12-31 複審第 1 項）。 */
 const GAP_PLACEHOLDER_BODY = '（智慧卡未驗證，內容不顯示）';
+/** 不依賴資料庫的結構及權限一致性檢查：確認 matters 與 items 一對一、
+ *  每個事項恰好涵蓋一個正文單位且全正文無未宣告片段、每張卡的
+ *  permission scope/state 合法、事項與卡的 permission 無矛盾。
+ *  全部成立才准 unverified 部分遮蔽；任一不成立範圍視為不明。
+ *  items 未給（已存的缺口報告）時以 matters 自身的 permission 為準，
+ *  但 matters 仍須逐項有合法 permission 與明確 bodyText 範圍。 */
+function structuralScopeOk(body, authorSeat, matters, items) {
+    if (!nonEmpty(body) || !Array.isArray(matters) || matters.length === 0) return false;
+    if (items !== undefined && (!Array.isArray(items) || items.length !== matters.length)) return false;
+    const matterById = new Map();
+    for (const m of matters) {
+        if (!isObj(m) || !nonEmpty(m.matterId) || !nonEmpty(m.keyword)
+            || !posInt(m.occurrence || 1) || matterById.has(m.matterId)) return false;
+        if (!nonEmpty(m.bodyText) || !m.bodyText.includes(m.keyword)) return false;
+        const span = matterSpan(body, m);
+        if (!span) return false;
+        const at = occurrences(body, m.keyword)[(m.occurrence || 1) - 1];
+        if (at === undefined || at < span.start || at + m.keyword.length > span.end) return false;
+        matterById.set(m.matterId, m);
+    }
+    const units = bodyUnits(body, authorSeat);
+    if (units.length !== matters.length) return false;
+    if (uncoveredChunks(body, matters, authorSeat).length) return false;
+    let prevEnd = -1;
+    for (const m of matters) {
+        const span = matterSpan(body, m);
+        if (span.start < prevEnd) return false;
+        prevEnd = Math.max(prevEnd, span.end);
+        const hit = units.filter(u => span.start < u.end && u.start < span.end);
+        if (hit.length !== 1) return false;
+    }
+    for (const u of units) {
+        const hit = matters.filter(m => {
+            const span = matterSpan(body, m);
+            return span.start < u.end && u.start < span.end;
+        });
+        if (hit.length !== 1) return false;
+    }
+    const permOk = perm => isObj(perm) && SCOPES.includes(perm.scope)
+        && STATES.includes(perm.state || 'ok');
+    if (items === undefined)
+        return matters.every(m => permOk(m.permission));
+    const seenCards = new Set(), covered = new Set();
+    for (const item of items) {
+        if (!isObj(item) || !nonEmpty(item.cardId) || seenCards.has(item.cardId)) return false;
+        seenCards.add(item.cardId);
+        const matter = matterById.get(item.matterId);
+        if (!matter || covered.has(item.matterId)) return false;
+        covered.add(item.matterId);
+        if (item.keyword !== matter.keyword) return false;
+        if (nonEmpty(item.bodyText) && item.bodyText !== matter.bodyText) return false;
+        if (!permOk(item.permission)) return false;
+        if (matter.permission !== undefined
+            && (!permOk(matter.permission)
+                || matter.permission.scope !== item.permission.scope
+                || (matter.permission.state || 'ok') !== (item.permission.state || 'ok')))
+            return false;
+        const ref = item.reference;
+        if (!isObj(ref) || ref.keyword !== item.keyword
+            || ref.occurrence !== (matter.occurrence || 1)) return false;
+        const start = occurrences(body, item.keyword)[ref.occurrence - 1];
+        const span = matterSpan(body, matter);
+        if (start === undefined || ref.start !== start
+            || ref.end !== start + item.keyword.length
+            || ref.start < span.start || ref.end > span.end) return false;
+    }
+    return covered.size === matters.length;
+}
 function gapMatters(holder, body, source) {
     const owner = nonEmpty(holder) ? holder : 'muse-11';
     if (isObj(source) && Array.isArray(source.matters)) {
@@ -550,8 +622,19 @@ function gapMatters(holder, body, source) {
         for (const item of Array.isArray(source.items) ? source.items : [])
             if (isObj(item) && nonEmpty(item.matterId) && isObj(item.permission))
                 permByMatter.set(item.matterId, item.permission);
-        return source.matters.filter(isObj).map((m, i) => {
-            const perm = isObj(m.permission) ? m.permission : permByMatter.get(m.matterId);
+        const declaredMatters = source.matters.filter(isObj);
+        const list = declaredMatters.map((m, i) => {
+            // 事項與卡的權限標記取較嚴格者存：任一標 hank-only／
+            // no-permission／未知 scope，存下的事項就照受限標記，
+            // 不讓事項自稱 hub 蓋掉卡的 hank-only（矛盾另由
+            // structuralScopeOk 判範圍不明、非 Hank 整份遮）。
+            const declared = [m.permission, permByMatter.get(m.matterId)].filter(isObj);
+            const perm = declared.length ? {
+                scope: declared.some(p => p.scope === 'hank-only' || !SCOPES.includes(p.scope))
+                    ? 'hank-only' : declared[0].scope,
+                state: declared.some(p => p.state === 'no-permission')
+                    ? 'no-permission' : (declared[0].state || 'ok'),
+            } : undefined;
             return { matterId: nonEmpty(m.matterId) ? m.matterId : 'gap-matter-' + (i + 1),
                 keyword: nonEmpty(m.keyword) ? m.keyword : '（未驗證）',
                 occurrence: posInt(m.occurrence) ? m.occurrence : 1,
@@ -561,6 +644,27 @@ function gapMatters(holder, body, source) {
                 ...(isObj(perm) ? { permission: { scope: perm.scope || null,
                     state: perm.state || null } } : {}) };
         });
+        // matters 漏掉的卡也留一筆事項紀錄（範圍與權限標記），讓
+        // no-permission 段落對 Hank 也遮得掉、缺口可追蹤；範圍是否
+        // 可信另由 structuralScopeOk 判，漏項一律範圍不明。
+        const declaredIds = new Set(declaredMatters.map(m => m.matterId));
+        for (const item of Array.isArray(source.items) ? source.items : []) {
+            if (!isObj(item) || declaredIds.has(item.matterId)) continue;
+            const perm = isObj(item.permission) ? {
+                scope: item.permission.scope === 'hank-only' || !SCOPES.includes(item.permission.scope)
+                    ? 'hank-only' : item.permission.scope,
+                state: item.permission.state === 'no-permission' ? 'no-permission'
+                    : (item.permission.state || 'ok'),
+            } : undefined;
+            list.push({ matterId: nonEmpty(item.matterId) ? item.matterId : 'gap-matter-orphan',
+                keyword: nonEmpty(item.keyword) ? item.keyword : '（未驗證）',
+                occurrence: isObj(item.reference) && posInt(item.reference.occurrence)
+                    ? item.reference.occurrence : 1,
+                ...(nonEmpty(item.bodyText) ? { bodyText: item.bodyText } : {}),
+                owner: nonEmpty(item.owner) ? item.owner : owner,
+                ...(perm ? { permission: perm } : {}) });
+        }
+        return list;
     }
     return bodyUnits(body, holder).map((u, i) => ({
         matterId: 'gap-matter-' + (i + 1), keyword: '（未驗證）', occurrence: 1, owner }));
@@ -580,7 +684,8 @@ function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), sour
         authorSeat: holder, body, matters, items: [], state, gaps: list,
         ...(state === 'missing' ? { smartCardsMissing: true } : {}),
         ...(state === 'unverified' ? { permissionUnverified: true,
-            ...(isObj(source) && Array.isArray(source.matters) ? {} : { scopeUnknown: true }) } : {}) };
+            ...(isObj(source) && structuralScopeOk(body, holder, source.matters, source.items)
+                ? {} : { scopeUnknown: true }) } : {}) };
 }
 /** 缺件／未驗證報告讀取過濾（Mac 審查第 1、2、3 點）：missing 正文照原樣
  *  給所有人；unverified Hank 本人看原文（未驗證卡不顯示），其他人只遮
@@ -595,18 +700,35 @@ function filterGapReport(report, actor) {
         return next;
     }
     next.permissionUnverified = true;
-    const privileged = actor === 'hank' || actor === 'admin';
+    // Hank 本人只認 actor hank。admin 是管理員角色（auth 只查
+    // user_accounts.is_admin、chatAuthor 只是顯示名稱），不足以證明
+    // 所有 admin 都是 Hank；查無可信 Hank 帳戶識別前 admin 照非 Hank
+    // 遮蔽，不以身分推測放行（Dot 2026-12-31 複審第 2 項，待裁決）。
+    const privileged = actor === 'hank';
     const matters = Array.isArray(next.matters) ? next.matters : [];
     const legacyItems = Array.isArray(report.items) ? report.items.filter(isObj) : [];
-    const permOfMatter = m => isObj(m.permission) ? m.permission
-        : (legacyItems.find(i => i.matterId === m.matterId) || {}).permission;
+    const permOfMatter = m => {
+        const declared = [m.permission,
+            (legacyItems.find(i => i.matterId === m.matterId) || {}).permission].filter(isObj);
+        if (!declared.length) return undefined;
+        return {
+            scope: declared.some(p => p.scope === 'hank-only' || !SCOPES.includes(p.scope))
+                ? 'hank-only' : declared[0].scope,
+            state: declared.some(p => p.state === 'no-permission')
+                ? 'no-permission' : (declared[0].state || 'ok'),
+        };
+    };
     const restricted = matters.filter(m => {
         const perm = permOfMatter(m);
-        return isObj(perm) && (perm.state === 'no-permission'
-            || (!privileged && perm.scope === 'hank-only'));
+        return !isObj(perm) ? !privileged
+            : perm.state === 'no-permission'
+                || (!privileged && perm.scope === 'hank-only');
     });
+    // 讀取時再驗一次結構一致性（已存報告也一樣）：範圍不明只准
+    // Hank 本人看原文（no-permission 段仍遮），其他人整份遮。
     const scopeKnown = report.scopeUnknown !== true
-        && matters.every(m => isObj(permOfMatter(m)) && nonEmpty(permOfMatter(m).scope));
+        && structuralScopeOk(report.body, report.authorSeat, matters,
+            legacyItems.length ? legacyItems : undefined);
     if (!restricted.length && (privileged || scopeKnown)) return next;
     if (!privileged && !scopeKnown) {
         next.body = GAP_PLACEHOLDER_BODY;
@@ -796,8 +918,11 @@ async function checkMissing(pool, holder, body, now = Date.now()) {
             ON CONFLICT (hash) DO UPDATE SET refused_at = EXCLUDED.refused_at, passed_at = NULL`,
             [hash, holder, new Date(now)]);
     } catch (err) {
-        return { note: '智慧卡缺件檢查讀不到資料庫，正文照存、未假裝驗過；這份本來就沒附卡，沒有 hank-only 事項。',
-            gapReport: gapReport(holder, body, gaps, 'unverified', now, { matters: [] }) };
+        // 這份本來就沒附卡、沒有任何 hank-only 宣告：照 missing 存，
+        // 正文照原樣給所有人看並標這份沒有智慧卡，不因缺件檢查讀不到
+        // 資料庫就把正文遮掉（Mac 審查第 1 點）。
+        return { note: '智慧卡缺件檢查讀不到資料庫，正文照存照看、標記這份沒有智慧卡，未假裝驗過。',
+            gapReport: gapReport(holder, body, gaps, 'missing', now) };
     }
     return { detail: { reason: 'smart_cards_required', field: 'smartCards', gaps } };
 }
@@ -881,22 +1006,30 @@ function filterForActor(report, actor, currentPermissions) {
     if (report.state === 'missing' || report.state === 'unverified')
         return filterGapReport(report, actor);
     if (!Array.isArray(report.items)) return report;
-    // Hank 本人看得到 hank-only。正式站證據（Mac 審查第 5 點）：Hank 開
-    // 中樞頁是 eclaw 管理者登入，who(req) 回 'admin'、hubAdmin 為真，
-    // commanderActor 因此是 'admin' 不是 'hank'，chatAuthor 也把 admin
-    // 對應成 hank（管理者 session 就是 Hank 本人，聊天作者同此認定）。
-    // 只認 actor hank 會讓 Hank 本人看不到 hank-only，故 admin 同 Hank；
-    // console 是 Mac 輪詢角色，不等同本人，照遮。讀取當下以目前權限
-    // （currentPermissions 覆寫）為準，不只相信儲存當時的 scope/state。
-    const privileged = actor === 'hank' || actor === 'admin';
+    // Hank 本人只認 actor hank。Hank 開中樞頁正式站身分是 admin
+    // （Mac 審查第 5 點），但 admin 是管理員角色：auth 只查
+    // user_accounts.is_admin、chatAuthor 把 admin 對應 hank 只是顯示
+    // 名稱，都不足以證明所有 admin 都是 Hank 本人。查無可信 Hank
+    // 帳戶識別或專屬登入判定前，admin／console 一律照非 Hank 遮蔽，
+    // 不以身分推測放行（Dot 2026-12-31 複審第 2 項，待 Mac／Hank
+    // 裁決是否所有管理員皆可看 hank-only）。讀取當下以目前權限
+    // （currentPermissions 覆寫）為準，不只相信儲存當時的 scope/state；
+    // permission 缺失或 scope/state 不合法照受限處理，不照舊放行。
+    const privileged = actor === 'hank';
     const permOf = item => {
         const cur = currentPermissions && item && currentPermissions[item.cardId];
         return isObj(cur) ? { ...(isObj(item.permission) ? item.permission : {}), ...cur }
             : (isObj(item) ? item.permission : null);
     };
-    const restrictedOf = item => isObj(item) && isObj(permOf(item))
-        && (permOf(item).state === 'no-permission'
-            || (!privileged && permOf(item).scope === 'hank-only'));
+    const restrictedOf = item => {
+        if (!isObj(item)) return false;
+        const perm = permOf(item);
+        if (!isObj(perm) || !SCOPES.includes(perm.scope)
+            || !STATES.includes(perm.state || 'ok'))
+            return !privileged || (isObj(perm) && perm.state === 'no-permission');
+        return perm.state === 'no-permission'
+            || (!privileged && perm.scope === 'hank-only');
+    };
     if (!report.items.some(restrictedOf)) return report;
     const next = structuredClone(report);
     const sensitive = new Set();
@@ -1097,4 +1230,4 @@ async function withLiveState(pool, report, now = Date.now()) {
 module.exports = { SCHEMA, TYPES, STATES, SCOPES, METRIC_SOURCES, bodyClauses, validateReport, buildReport, freezeReport,
     withCurrentState, gapReport, HISTORY_TABLE, REFUSAL_TABLE, DB_SCHEMA, checkReport,
     checkMissing, saveHistory, getHistory, saveHourly, filterForActor, filterForActorLive,
-    parseDecisionOptions, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, filterGapReport, withLiveState, deepEqual };
+    parseDecisionOptions, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, filterGapReport, withLiveState, deepEqual, structuralScopeOk };

@@ -531,10 +531,12 @@ describe('Dot 第二輪複審四組 regression', () => {
             expect(out.items[1].payload).toBeUndefined();
         }
         expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
-        // Mac 審查第 5 點證據：Hank 開中樞頁是管理者登入，正式站認到的
-        // 身分是 admin（chatAuthor 亦把 admin 對應 hank），admin 即 Hank
-        // 本人、可見 hank-only；console 是 Mac 輪詢角色，照遮（上方迴圈）。
-        expect(cards.filterForActor(secret, 'admin').items[1].payload).toEqual({ status: 'reviewing' });
+        // Dot 2026-12-31 複審第 2 項：admin 是管理員角色（auth 只查
+        // is_admin、chatAuthor 只是顯示名稱），不足以證明所有 admin
+        // 都是 Hank 本人；查無可信識別前 admin 照非 Hank 遮蔽。
+        expect(cards.filterForActor(secret, 'admin').items[1].payload).toBeUndefined();
+        expect(JSON.stringify(cards.filterForActor(secret, 'admin')))
+            .not.toContain('PRIVATE-DETAIL-ONLY-IN-BODY');
         // 舊報告無 bodyText：關鍵字到下一事項為範圍，細節同樣不外流
         const legacyShape = structuredClone(secret);
         delete legacyShape.matters[1].bodyText; delete legacyShape.items[1].bodyText;
@@ -624,7 +626,7 @@ describe('Dot 第三輪複審四組 regression', () => {
         expect(r2.ok).toBe(false);
         expect(r2.gaps.some(g => g.field === 'payload.version' && /無正式版本依據/.test(g.reason))).toBe(true);
     });
-    test('4 證據附件不存在即時降權；DB 失敗無法核實；admin 即 Hank 本人可見、console 遮蔽', async () => {
+    test('4 證據附件不存在即時降權；DB 失敗無法核實；admin 非 Hank 本人照遮、console 遮蔽', async () => {
         const secret = buildReport({ reportId: 'r-dot3-private',
             generatedAt: '2026-12-31T05:00:00+08:00', authorSeat: 'muse-11',
             body: '公開事項完成；私密事項細節。',
@@ -648,8 +650,8 @@ describe('Dot 第三輪複審四組 regression', () => {
         expect(failed.items[0].permission.unverified).toBe(true);
         expect(JSON.stringify(failed)).not.toContain('PRIVATE-SUMMARY-1422');
         expect(JSON.stringify(failed)).not.toContain('reviewing');
-        // admin 是 Hank 中樞頁的正式站身分（Mac 審查第 5 點）：可見；console 遮蔽
-        expect(cards.filterForActor(secret, 'admin').items[1].payload).toEqual({ status: 'reviewing' });
+        // admin 不等同 Hank 本人（Dot 複審第 2 項）：照遮；console 遮蔽
+        expect(cards.filterForActor(secret, 'admin').items[1].payload).toBeUndefined();
         expect(cards.filterForActor(secret, 'console').items[1].payload).toBeUndefined();
         expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
     });
@@ -725,12 +727,13 @@ describe('Dot 第四輪複審兩組 regression（正向契約＋fail-closed）',
         expect(gap.body).toBe(secretBody);
         expect(gap.items).toEqual([]);
         expect(JSON.stringify(gap)).not.toContain('reviewing');
-        // Hank 本人（hank／正式站 admin 身分）看得到原文
-        for (const actor of ['hank', 'admin']) {
-            const out = await cards.filterForActorLive(pool(), gap, actor);
-            expect(out.body).toBe(secretBody);
-            expect(out.items).toEqual([]);
-        }
+        // Hank 本人看得到原文；admin 非本人證明，只遮 hank-only 段
+        const hankOut = await cards.filterForActorLive(pool(), gap, 'hank');
+        expect(hankOut.body).toBe(secretBody);
+        expect(hankOut.items).toEqual([]);
+        const adminOut = await cards.filterForActorLive(pool(), gap, 'admin');
+        expect(adminOut.body).toContain('公開事項完成');
+        expect(JSON.stringify(adminOut)).not.toContain('PRIVATE-SECRET-1422');
         // 其他人：hank-only 那段遮掉，其餘照看，缺口原文不外流
         for (const actor of ['console', 'muse-17', 'commander']) {
             const out = await cards.filterForActorLive(pool(), gap, actor);
@@ -829,5 +832,84 @@ describe('Dot 第五輪複審第1組 regression（一對一連動一般規則）
         const r2 = validateReport(refSwapped, ctx);
         expect(r2.ok).toBe(false);
         expect(r2.gaps.some(g => g.field === 'reference' && /不在自己事項/.test(g.reason))).toBe(true);
+    });
+});
+
+describe('Dot 2026-12-31 複審兩項 regression（unverified 結構檢查＋admin 身分）', () => {
+    const secretBody = '公開事項完成；私密事項 PRIVATE-SECRET-1422 細節';
+    const secret = () => buildReport({ reportId: 'r-dot6-unverified',
+        generatedAt: '2026-12-31T07:00:00+08:00', authorSeat: 'muse-11', body: secretBody,
+        matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                card: base({ keyword: '公開事項' }) },
+            { matterId: 'b', keyword: '私密事項', bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                card: base({ cardId: 'r-dot6-secret', keyword: '私密事項',
+                    permission: { scope: 'hank-only', state: 'ok' },
+                    payload: { status: 'reviewing' } }) }] });
+    // 修前（head 3819417cf）四反例 muse-17 全讀到私密正文；修後
+    // 結構檢查不過、範圍不明，非 Hank 整份遮，原文保存供 Hank 恢復。
+    test('1 matters 漏項／空陣列／scope 矛盾／未知 scope：非 Hank 整份遮、Hank 看原文', async () => {
+        const variants = {
+            omitMatter: s => { s.matters = s.matters.filter(m => m.matterId !== 'b'); },
+            emptyMatters: s => { s.matters = []; },
+            scopeConflict: s => { s.matters[1].permission = { scope: 'hub', state: 'ok' }; },
+            unknownScope: s => { s.items[1].permission = { scope: 'everyone-please', state: 'ok' }; },
+        };
+        for (const mutate of Object.values(variants)) {
+            const src = secret(); mutate(src);
+            const checked = await cards.checkReport(pool({ fail: true }), src);
+            expect(checked.unavailable).toBe(true);
+            const gap = cards.gapReport('muse-11', secretBody, checked.gaps, 'unverified',
+                Date.parse('2026-12-31T07:00:00+08:00'), src);
+            expect(gap.scopeUnknown).toBe(true);
+            expect(gap.body).toBe(secretBody); // 原文保存，不丟棄
+            for (const actor of ['muse-17', 'admin', 'console', 'commander']) {
+                const out = await cards.filterForActorLive(pool(), gap, actor);
+                expect(out.body).toBe('（智慧卡未驗證，內容不顯示）');
+                expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+                expect(JSON.stringify(out)).not.toContain('私密事項');
+            }
+            expect(cards.filterForActor(gap, 'hank').body).toBe(secretBody);
+        }
+    });
+    test('1 正常混合公開與 hank-only 只遮私密段不退步；no-permission 一律遮', async () => {
+        const src = secret();
+        const checked = await cards.checkReport(pool({ fail: true }), src);
+        const gap = cards.gapReport('muse-11', secretBody, checked.gaps, 'unverified',
+            Date.parse('2026-12-31T07:00:00+08:00'), src);
+        expect(gap.scopeUnknown).toBeUndefined();
+        for (const actor of ['muse-17', 'admin', 'console']) {
+            const out = cards.filterForActor(gap, actor);
+            expect(out.body).toContain('公開事項完成');
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+        }
+        expect(cards.filterForActor(gap, 'hank').body).toBe(secretBody);
+        // 明確 no-permission：結構不一致時 Hank 也遮該段，其餘照看
+        const noPerm = secret();
+        noPerm.items[1].permission = { scope: 'hank-only', state: 'no-permission' };
+        noPerm.matters = noPerm.matters.filter(m => m.matterId !== 'b');
+        const gap2 = cards.gapReport('muse-11', secretBody, checked.gaps, 'unverified',
+            Date.parse('2026-12-31T07:00:00+08:00'), noPerm);
+        const hankOut = cards.filterForActor(gap2, 'hank');
+        expect(hankOut.body).toContain('公開事項完成');
+        expect(JSON.stringify(hankOut)).not.toContain('PRIVATE-SECRET-1422');
+        expect(cards.filterForActor(gap2, 'muse-17').body)
+            .toBe('（智慧卡未驗證，內容不顯示）');
+        // missing 與歷史原文保留不改回整份占位
+        const missing = cards.gapReport('muse-11', secretBody, [], 'missing',
+            Date.parse('2026-12-31T07:00:00+08:00'));
+        for (const actor of ['hank', 'admin', 'muse-17'])
+            expect(cards.filterForActor(missing, actor).body).toBe(secretBody);
+    });
+    test('2 合成管理員負控看不到 hank-only；Hank 本人正例看得到', () => {
+        const verified = secret();
+        // 另一個管理員（actor admin）不是 Hank 本人證明：看不到
+        const adminOut = cards.filterForActor(verified, 'admin');
+        expect(adminOut.items[1].payload).toBeUndefined();
+        expect(JSON.stringify(adminOut)).not.toContain('PRIVATE-SECRET-1422');
+        expect(adminOut.body).toContain('公開事項完成');
+        // Hank 真正登入（actor hank，只回身分名稱）：看得到
+        const hankOut = cards.filterForActor(verified, 'hank');
+        expect(hankOut.items[1].payload).toEqual({ status: 'reviewing' });
+        expect(hankOut.body).toBe(secretBody);
     });
 });
