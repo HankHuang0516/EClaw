@@ -20,6 +20,7 @@ const inbox = require('./aihankapps-hub-inbox');
 const deputy = require('./aihankapps-hub-deputy');
 const friendly = require('./aihankapps-hub-friendly');
 const hourlyAsks = require('./aihankapps-hub-hourly-asks');
+const smartCards = require('./aihankapps-hub-smart-cards');
 
 const SEAT_TABLE = 'aihankapps_hub_commander_seat';
 const COMMAND_TABLE = 'aihankapps_hub_commands';
@@ -148,6 +149,7 @@ const SCHEMA = [
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL, body TEXT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
     ...hourlyAsks.SCHEMA,
+    ...smartCards.DB_SCHEMA,
 ];
 
 // §1 eligibility: muse-1…50, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
@@ -1212,13 +1214,19 @@ function hourlyBody(value, holder) {
 }
 async function readHourly(pool, actor) {
     const row = await seatRow(pool);
-    const stored = (await pool.query(`SELECT holder, body, updated_at FROM ${HOURLY_TABLE} WHERE id = 1`)).rows[0];
+    const stored = (await pool.query(
+        `SELECT holder, body, updated_at, report_id, smart_cards FROM ${HOURLY_TABLE} WHERE id = 1`)).rows[0];
     if (stored) {
+        // 看板卡 1422：智慧卡歷史快照照存的樣子回，現在狀態另讀即時任務表，
+        // hank-only 卡對非 Hank 讀者不帶 payload；舊報告沒有智慧卡就回 null，不猜歷史。
+        const storedCards = stored.smart_cards
+            ? await smartCards.withLiveState(pool, smartCards.filterForActor(stored.smart_cards, actor))
+            : null;
         return {
             holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
             report: { id: null, author: stored.holder, body: stored.body,
                 createdAt: isoMs(stored.updated_at), updatedAt: isoMs(stored.updated_at),
-                source: 'field' },
+                source: 'field', reportId: stored.report_id || null, smartCards: storedCards },
         };
     }
     const msg = (await pool.query(`SELECT id, author, body, created_at FROM ${CHAT_TABLE}
@@ -1231,7 +1239,7 @@ async function readHourly(pool, actor) {
     };
 }
 async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
-    shape(body, ['body']);
+    shape(body, ['body', 'smartCards']);
     const row = await seatRow(pool);
     // Only the current seat holder writes the field — not admin, commander,
     // console, a former holder, or any other muse (Hank #321: 值班自己更新欄位).
@@ -1240,16 +1248,49 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     // 12/29：要問 Hank 的每一題都要是警示頁上他還沒回答的
     const asks = await hourlyAsks.check(pool, row.holder, body.body, now());
     if (asks && asks.detail) shapeFail(asks.detail);
-    const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at)
-        VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE
-        SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at
-        RETURNING holder, body, updated_at`, [row.holder, cleaned, new Date(now())])).rows[0];
+    // 看板卡 1422（Hank：寫回報時有意識地把有效資訊推送到智慧卡內）：
+    // 附了 smartCards 就出送前逐項檢查（缺欄位／無效引用／附件未交／一般數字
+    // 誤連都擋下並列缺口與負責人，不填假資料）；沒附先退一次列缺口，同一份
+    // 正文 30 分鐘內再送照 hourlyAsks 慣例放行留紀錄，不讓回報卡死。
+    // 正文以欄位版 cleaned 為準，智慧卡 body 必須與出送正文一致，關鍵字才對得上。
+    let smartNote = null, smartReport = null;
+    if (body.smartCards === undefined || body.smartCards === null) {
+        const missing = await smartCards.checkMissing(pool, row.holder, cleaned, now());
+        if (missing && missing.detail) shapeFail(missing.detail);
+        smartNote = missing && missing.note;
+    } else {
+        smartReport = { ...body.smartCards, body: cleaned, authorSeat: row.holder };
+        const checked = await smartCards.checkReport(pool, smartReport);
+        if (!checked.ok && checked.unavailable) {
+            smartNote = '智慧卡實體驗證讀不到資料庫，照慣例放行並留紀錄，未假裝驗過。';
+        } else if (!checked.ok) {
+            shapeFail({ field: 'smartCards', reason: 'smart_cards_invalid', gaps: checked.gaps });
+        } else {
+            const history = await smartCards.saveHistory(pool, row.holder, smartReport);
+            if (history.conflict) {
+                shapeFail({ field: 'smartCards', reason: 'smart_cards_history_conflict',
+                    gaps: [{ cardId: null, field: 'reportId',
+                        reason: '同一 reportId 已有不同內容的歷史快照，歷史不被新狀態覆寫，請換新 reportId',
+                        owner: row.holder }] });
+            }
+        }
+    }
+    const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at, report_id, smart_cards)
+        VALUES (1, $1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO UPDATE
+        SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at,
+            report_id = EXCLUDED.report_id, smart_cards = EXCLUDED.smart_cards
+        RETURNING holder, body, updated_at, report_id, smart_cards`,
+        [row.holder, cleaned, new Date(now()),
+            smartReport ? smartReport.reportId : null,
+            smartReport ? JSON.stringify(smartReport) : null])).rows[0];
     return {
         holder: row.holder, me: row.holder,
         report: { id: null, author: saved.holder, body: saved.body,
             createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
-            source: 'field' },
+            source: 'field', reportId: saved.report_id || null,
+            smartCards: saved.smart_cards || null },
         ...(asks && asks.note ? { asksNote: asks.note } : {}),
+        ...(smartNote ? { smartCardsNote: smartNote } : {}),
     };
 }
 // 看板 #1341: 編號撞號唯讀查詢。看板卡、指令、Hank 訊息共用 #數字，舊訊息的裸編號

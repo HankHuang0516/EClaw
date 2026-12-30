@@ -14,11 +14,25 @@ const EPOCH = Date.parse('2026-12-15T12:00:00Z');
 const bearer = actor => ({ Authorization: 'Bearer ' + mailbox.passcode(SECRET, actor, '1') });
 const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN } : bearer(actor);
 
+// 看板卡 1422：每小時回報附一張最小合格智慧卡（關鍵字逐字在正文裡）。
+const smartCardsFor = (keyword, reportId) => ({
+    schema: 'hourly-report-smart-cards/v1', reportId,
+    generatedAt: '2026-12-15T20:00:00+08:00', authorSeat: 'muse-5', body: '',
+    items: [{ cardId: reportId + '-card', type: 'metric', keyword,
+        entity: { kind: 'metric', sourceId: 'test-metric', verified: true },
+        snapshot: { at: '2026-12-15T20:00:00+08:00', version: 'v1' },
+        owner: 'muse-5', reviewer: 'muse-6', doneThisHour: '示意',
+        judgement: { reason: '示意' }, remaining: '無', nextStep: '無',
+        needsHankDecision: false, evidence: [],
+        permission: { scope: 'hub', state: 'ok' },
+        payload: { value: 1, unit: '件', source: '示意來源' } }],
+});
+
 // In-memory pool emulating only the commander module's statement shapes.
 function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 }, 'muse-8': { leftPct: 90, extraLeft: 0 } }, collectedAt = new Date(EPOCH) } = {}) {
     const data = {
         seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, handbook_current: null, version: 0, commands_enabled: false },
-        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0, hourly: null,
+        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0, hourly: null, smartHistory: {}, smartRefusals: {},
     };
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
@@ -164,15 +178,43 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
                 created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null, quote_id: args[6] || null, quote_author: args[7] || null, quote_excerpt: args[8] || null };
             data.chat.push(m); return rows([m]);
         }
-        if (sql.startsWith('SELECT holder, body, updated_at FROM aihankapps_hub_commander_hourly')) {
+        if (sql.startsWith('SELECT holder, body, updated_at, report_id, smart_cards FROM aihankapps_hub_commander_hourly')) {
             return rows(data.hourly ? [data.hourly] : []);
+        }
+        if (sql.startsWith('SELECT id FROM aihankapps_hub_tasks WHERE id = ANY')) {
+            return rows(data.tasks.filter(t => args[0].includes(t.id)).map(t => ({ id: t.id })));
+        }
+        if (sql.startsWith('SELECT id, status FROM aihankapps_hub_tasks WHERE id = ANY')) {
+            return rows(data.tasks.filter(t => args[0].includes(t.id)).map(t => ({ id: t.id, status: t.status })));
+        }
+        if (sql.startsWith('SELECT id FROM aihankapps_hub_task_attachments WHERE id = ANY')) {
+            return rows((data.attachments || []).filter(id => args[0].includes(id)).map(id => ({ id })));
+        }
+        if (sql.startsWith('SELECT refused_at, passed_at FROM aihankapps_hub_commander_hourly_smart_refusals')) {
+            return rows(data.smartRefusals[args[0]] ? [data.smartRefusals[args[0]]] : []);
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_smart_refusals')) {
+            data.smartRefusals[args[0]] = { refused_at: args[2], passed_at: null }; return rows([]);
+        }
+        if (sql.startsWith('UPDATE aihankapps_hub_commander_hourly_smart_refusals')) {
+            data.smartRefusals[args[0]].passed_at = args[1]; return rows([]);
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_smart_history')) {
+            if (data.smartHistory[args[0]]) return rows([]);
+            data.smartHistory[args[0]] = { report_hash: args[5] };
+            return rows([{ report_id: args[0] }]);
+        }
+        if (sql.startsWith('SELECT report_hash FROM aihankapps_hub_commander_hourly_smart_history')) {
+            return rows(data.smartHistory[args[0]] ? [data.smartHistory[args[0]]] : []);
         }
         if (sql.startsWith('SELECT n.ref, n.state, n.title')) return rows(data.alerts || []);
         if (sql.startsWith('SELECT refused_at, passed_at FROM aihankapps_hub_commander_hourly_asks')) return rows(data.asks && data.asks.hash === args[0] ? [data.asks] : []);
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_asks')) { data.asks = { hash: args[0], refused_at: args[2], passed_at: null }; return rows([]); }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_hourly_asks')) { data.asks.passed_at = args[1]; return rows([]); }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly (')) {
-            data.hourly = { holder: args[0], body: args[1], updated_at: args[2] };
+            data.hourly = { holder: args[0], body: args[1], updated_at: args[2],
+                report_id: args[3] || null,
+                smart_cards: args[4] ? JSON.parse(args[4]) : null };
             return rows([data.hourly]);
         }
         if (sql.includes("body ~ '^\\s*【每小時回報】'")) {
@@ -1123,7 +1165,8 @@ describe('commander chat (#43)', () => {
         expect(legacy.body.report.body).toContain('舊對話事項');
         // Holder writes the field: chat does not grow.
         const chatBefore = pool.data.chat.length;
-        const written = await client.post(hourly).set(auth('muse-5')).send({ body: report }).expect(200);
+        const written = await client.post(hourly).set(auth('muse-5'))
+            .send({ body: report, smartCards: smartCardsFor('欄位事項', 'hourly-test-473') }).expect(200);
         expect(written.body.report).toMatchObject({ source: 'field', author: 'muse-5', id: null });
         expect(written.body.report.updatedAt).toBe(EPOCH);
         expect(pool.data.chat.length).toBe(chatBefore);
@@ -1145,7 +1188,8 @@ describe('commander chat (#43)', () => {
     test('12/29 每小時回報：他答過的題目退回、欄位不動；沒代號退一次、第二次放行', async () => {
         const { client, pool } = await seatedChat(); // holder muse-5
         const hourly = API + '/commander/hourly', put = ask => client.post(hourly).set(auth('muse-5'))
-            .send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：' + ask });
+            .send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：' + ask,
+                smartCards: smartCardsFor('事項一', 'hourly-test-asks-' + ask.length) });
         pool.data.alerts = [{ ref: 'human-settings-tabs-1229', state: 'done', title: '設定頁上面的三個頁籤要不要拿掉', note: '照舊', updated_at: new Date(EPOCH), plan: 'B', plan_at: new Date(EPOCH) }];
         const refused = await put('設定頁三頁籤要不要拿掉（human-settings-tabs-1229）').expect(400);
         expect(refused.body.detail).toMatchObject({ reason: 'hourly_asks', questions: [{ reason: 'answered', answer: 'B' }] });
@@ -1156,6 +1200,39 @@ describe('commander chat (#43)', () => {
         expect(pool.data.hourly.body).toContain('要不要換字型');
     });
 
+    test('看板卡 1422 智慧卡：沒附先退一次、同一份再送放行；不合格擋下；合格存欄位讀得回', async () => {
+        const { client, pool } = await seatedChat(); // holder muse-5
+        const hourly = API + '/commander/hourly';
+        const report = '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 智慧卡事項。\n要問 Hank：無';
+        const missing = await client.post(hourly).set(auth('muse-5')).send({ body: report }).expect(400);
+        expect(missing.body.detail).toMatchObject({ field: 'smartCards', reason: 'smart_cards_required' });
+        expect(missing.body.detail.gaps[0].owner).toBe('muse-5');
+        expect(pool.data.hourly).toBeNull();
+        const passed = await client.post(hourly).set(auth('muse-5')).send({ body: report }).expect(200);
+        expect(passed.body.smartCardsNote).toContain('放行');
+        expect(passed.body.report.smartCards).toBeNull();
+        // 附了但關鍵字不在正文：擋下並列缺口，欄位不動。
+        const badCards = smartCardsFor('正文沒有這句', 'hourly-test-1422-bad');
+        const refused = await client.post(hourly).set(auth('muse-5'))
+            .send({ body: report, smartCards: badCards }).expect(400);
+        expect(refused.body.detail).toMatchObject({ field: 'smartCards', reason: 'smart_cards_invalid' });
+        expect(refused.body.detail.gaps.some(g => g.field === 'keyword')).toBe(true);
+        expect(pool.data.hourly.smart_cards).toBeNull();
+        // 合格：存進欄位，讀回帶 reportId 與智慧卡。
+        const good = await client.post(hourly).set(auth('muse-5'))
+            .send({ body: report, smartCards: smartCardsFor('智慧卡事項', 'hourly-test-1422') }).expect(200);
+        expect(good.body.report.reportId).toBe('hourly-test-1422');
+        expect(good.body.report.smartCards.items).toHaveLength(1);
+        const read = await client.get(hourly).set(auth('muse-6')).expect(200);
+        expect(read.body.report.reportId).toBe('hourly-test-1422');
+        expect(read.body.report.smartCards.items[0].keyword).toBe('智慧卡事項');
+        // 同 reportId 不同內容：歷史快照不被覆寫。
+        const changed = report.replace('智慧卡事項', '智慧卡事項二');
+        const conflict = await client.post(hourly).set(auth('muse-5'))
+            .send({ body: changed, smartCards: smartCardsFor('智慧卡事項', 'hourly-test-1422') }).expect(400);
+        expect(conflict.body.detail.reason).toBe('smart_cards_history_conflict');
+    });
+
     test('#929 hourly report cap: 500 chars writes whole, 501 refused with counts, stored report untouched', async () => {
         const { client, pool } = await seatedChat(); // holder muse-5
         const hourly = API + '/commander/hourly';
@@ -1164,7 +1241,8 @@ describe('commander chat (#43)', () => {
         const sized = total => head + '事'.repeat(total - [...head].length - [...tail].length) + tail;
         const exact = sized(500);
         expect([...exact].length).toBe(500);
-        const written = await client.post(hourly).set(auth('muse-5')).send({ body: exact }).expect(200);
+        const written = await client.post(hourly).set(auth('muse-5'))
+            .send({ body: exact, smartCards: smartCardsFor('交代事項', 'hourly-test-929') }).expect(200);
         expect(written.body.report.body).toBe(exact);
         expect(pool.data.hourly.body).toBe(exact);
         const over = sized(501);
@@ -1180,7 +1258,8 @@ describe('commander chat (#43)', () => {
         const emoji = head + '🙂'.repeat(500 - [...head].length - [...tail].length) + tail;
         expect([...emoji].length).toBe(500);
         expect(emoji.length).toBeGreaterThan(500);
-        await client.post(hourly).set(auth('muse-5')).send({ body: emoji }).expect(200);
+        await client.post(hourly).set(auth('muse-5'))
+            .send({ body: emoji, smartCards: smartCardsFor('交代事項', 'hourly-test-929-emoji') }).expect(200);
         expect(pool.data.hourly.body).toBe(emoji);
     });
 

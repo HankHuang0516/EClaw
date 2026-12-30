@@ -1,0 +1,184 @@
+/* global describe, test, expect */
+'use strict';
+// 看板卡 1422（qa-playbook issue 335 之1）：每小時回報智慧卡資料契約與出送前檢查。
+// 內容是假的範例；正常六型別、無資料、無權限各一，五種反例要擋下並列缺口。
+const cards = require('../../aihankapps-hub-smart-cards');
+const { SCHEMA, validateReport, freezeReport, withCurrentState } = cards;
+
+const base = (over = {}) => ({
+    cardId: 'r1-task', type: 'task', keyword: '智慧卡契約',
+    entity: { kind: 'board-task', sourceId: 1422, verified: true },
+    snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v1' },
+    owner: 'muse-17', reviewer: 'muse-37',
+    doneThisHour: '定契約與出送前檢查', judgement: { reason: '測試原文通過' },
+    remaining: '接線與核對', nextStep: 'Dot 核對範例',
+    needsHankDecision: false, evidence: [{ kind: 'attachment', id: 1, version: 'v1' }],
+    permission: { scope: 'hub', state: 'ok' }, payload: { status: 'claimed' }, ...over,
+});
+const report = items => ({
+    schema: SCHEMA, reportId: 'hourly-20261230-2100', generatedAt: '2026-12-30T21:00:00+08:00',
+    authorSeat: 'muse-11',
+    body: '智慧卡契約已定版；語音成品可播；影片成品可播；貼文草稿待審；要問 Hank 一題；庫存數字 35。',
+    items,
+});
+const normal = report([
+    base(),
+    base({ cardId: 'r1-voice', type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, verified: true }, payload: { attachmentId: 2, durationSec: 12, transcript: '示意逐字稿', listened: false } }),
+    base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, verified: true }, payload: { attachmentId: 3, durationSec: 60, version: 'v2', subtitles: '示意字幕' } }),
+    base({ cardId: 'r1-post', type: 'post', keyword: '貼文草稿', entity: { kind: 'post-draft', sourceId: 'draft-1', verified: true }, payload: { platform: 'threads', copy: '示意文案', status: '待審', version: 'v1' } }),
+    base({ cardId: 'r1-decision', type: 'decision', keyword: '要問 Hank', needsHankDecision: true, entity: { kind: 'alert', sourceId: 'human-demo-1230', verified: true }, payload: { alertId: 'human-demo-1230', question: '示意問題？', options: ['A', 'B'], recommendation: 'A' } }),
+    base({ cardId: 'r1-metric', type: 'metric', keyword: '庫存數字', entity: { kind: 'metric', sourceId: 'video-stock', verified: true }, payload: { value: 35, unit: '支', source: '示意來源' } }),
+]);
+const ctx = {
+    resolveEntity: e => !(e.kind === 'board-task' && e.sourceId === 999999),
+    attachmentExists: id => [1, 2, 3].includes(id),
+};
+
+function pool({ tasks = [1422], attachments = [1, 2, 3], fail = false } = {}) {
+    const history = new Map(), refusals = new Map();
+    return { history, refusals, query: async (sql, args = []) => {
+        if (fail) throw new Error('db down');
+        if (sql.includes('FROM aihankapps_hub_tasks')) {
+            return { rows: tasks.filter(id => args[0].includes(id))
+                .map(id => ({ id, status: 'reviewing' })) };
+        }
+        if (sql.includes('FROM aihankapps_hub_task_attachments')) {
+            return { rows: attachments.filter(id => args[0].includes(id)).map(id => ({ id })) };
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_smart_history')) {
+            if (history.has(args[0])) return { rows: [] };
+            history.set(args[0], { report_hash: args[5] });
+            return { rows: [{ report_id: args[0] }] };
+        }
+        if (sql.startsWith('SELECT report_hash')) {
+            return { rows: history.has(args[0]) ? [history.get(args[0])] : [] };
+        }
+        if (sql.startsWith('SELECT refused_at')) {
+            return { rows: refusals.has(args[0]) ? [refusals.get(args[0])] : [] };
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_smart_refusals')) {
+            refusals.set(args[0], { refused_at: args[2], passed_at: null });
+            return { rows: [] };
+        }
+        if (sql.startsWith('UPDATE aihankapps_hub_commander_hourly_smart_refusals')) {
+            refusals.get(args[0]).passed_at = args[1];
+            return { rows: [] };
+        }
+        throw new Error('unmocked SQL: ' + sql);
+    } };
+}
+
+describe('每小時回報智慧卡契約', () => {
+    test('正例六型別通過（語音／影片／貼文／任務／待裁決／一般數字）', () => {
+        const r = validateReport(normal, ctx);
+        expect(r).toEqual({ ok: true, legacy: false, gaps: [] });
+    });
+    test('無資料卡通過且明示原因；沒寫原因被擋', () => {
+        const ok = validateReport(report([base({
+            permission: { scope: 'hub', state: 'no-data' },
+            noDataReason: '附件尚未提供', payload: undefined })]), ctx);
+        expect(ok.ok).toBe(true);
+        const bad = validateReport(report([base({
+            permission: { scope: 'hub', state: 'no-data' }, payload: undefined })]), ctx);
+        expect(bad.ok).toBe(false);
+        expect(bad.gaps.some(g => g.field === 'noDataReason')).toBe(true);
+    });
+    test('無權限卡不帶 payload 通過；帶 payload 被擋', () => {
+        const ok = validateReport(report([base({
+            permission: { scope: 'hank-only', state: 'no-permission' }, payload: undefined })]), ctx);
+        expect(ok.ok).toBe(true);
+        const bad = validateReport(report([base({
+            permission: { scope: 'hank-only', state: 'no-permission' } })]), ctx);
+        expect(bad.ok).toBe(false);
+        expect(bad.gaps.some(g => g.field === 'payload')).toBe(true);
+    });
+    test('反例1 缺欄位被擋並列缺口與負責人', () => {
+        const item = base(); delete item.owner;
+        const r = validateReport(report([item]), ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'owner')).toBe(true);
+    });
+    test('反例2 無效引用被擋（關鍵字不在正文＋實體查無）', () => {
+        const r = validateReport(report([base({ keyword: '正文沒有這句',
+            entity: { kind: 'board-task', sourceId: 999999, verified: true } })]), ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'keyword')).toBe(true);
+        expect(r.gaps.some(g => g.field === 'entity')).toBe(true);
+    });
+    test('反例3 附件未交被擋', () => {
+        const r = validateReport(report([base({ type: 'video', keyword: '影片成品',
+            payload: { attachmentId: 404, durationSec: 60, version: 'v1' },
+            evidence: [{ kind: 'attachment', id: 404 }] })]), ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => /未交/.test(g.reason))).toBe(true);
+    });
+    test('反例4 一般數字誤連任務卡被擋', () => {
+        const r = validateReport(report([base({ type: 'metric', keyword: '35',
+            entity: { kind: 'board-task', sourceId: 35, verified: true },
+            payload: { value: 35, unit: '支', source: 'x' } })]), ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => /誤連|裸數字/.test(g.reason))).toBe(true);
+    });
+    test('反例5 新報告無結構化資料被擋；舊報告 legacy 正常顯示不猜歷史', () => {
+        const fresh = validateReport({ schema: SCHEMA, reportId: 'r2',
+            generatedAt: '2026-12-30T21:00:00+08:00', body: '純文字', items: [] }, ctx);
+        expect(fresh.ok).toBe(false);
+        const legacy = validateReport({ legacy: true, body: '舊報告純文字' }, ctx);
+        expect(legacy).toEqual({ ok: true, legacy: true, gaps: [] });
+    });
+    test('歷史快照凍結，現在狀態另讀不覆寫歷史欄位', () => {
+        const frozen = freezeReport(normal);
+        expect(() => { frozen.items[0].doneThisHour = '改掉'; }).toThrow(TypeError);
+        const merged = withCurrentState(frozen, { 'r1-task': {
+            fetchedAt: '2026-12-31T09:00:00+08:00', status: 'reviewing', source: 'hub' } });
+        expect(merged.items[0].currentState.status).toBe('reviewing');
+        expect(merged.items[0].doneThisHour).toBe(frozen.items[0].doneThisHour);
+        expect(merged.items[0].snapshot).toEqual(frozen.items[0].snapshot);
+        expect(frozen.items[0].currentState).toBeUndefined();
+    });
+});
+
+describe('接線：出送前檢查、儲存、讀取過濾', () => {
+    test('checkReport 查任務與附件表，正例通過、查無實體被擋', async () => {
+        expect((await cards.checkReport(pool(), normal)).ok).toBe(true);
+        const bad = report([base({ entity: { kind: 'board-task', sourceId: 999999, verified: true } })]);
+        const r = await cards.checkReport(pool(), bad);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'entity')).toBe(true);
+    });
+    test('checkReport 讀不到資料庫回 unavailable，不假裝驗過', async () => {
+        const r = await cards.checkReport(pool({ fail: true }), normal);
+        expect(r.ok).toBe(false);
+        expect(r.unavailable).toBe(true);
+    });
+    test('沒附智慧卡先退一次列缺口，30 分鐘內同一份再送放行留紀錄', async () => {
+        const db = pool(), now = Date.parse('2026-12-31T01:00:00+08:00');
+        const first = await cards.checkMissing(db, 'muse-11', '正文', now);
+        expect(first.detail.reason).toBe('smart_cards_required');
+        expect(first.detail.gaps[0].owner).toBe('muse-11');
+        const second = await cards.checkMissing(db, 'muse-11', '正文', now + 60000);
+        expect(second.note).toContain('放行');
+        const third = await cards.checkMissing(db, 'muse-11', '正文', now + 3600000);
+        expect(third.detail.reason).toBe('smart_cards_required');
+    });
+    test('歷史快照只增不改：同 reportId 同內容冪等、不同內容 conflict', async () => {
+        const db = pool();
+        expect((await cards.saveHistory(db, 'muse-11', normal)).saved).toBe(true);
+        expect((await cards.saveHistory(db, 'muse-11', normal)).idempotent).toBe(true);
+        const changed = { ...normal, body: normal.body + '改過' };
+        expect((await cards.saveHistory(db, 'muse-11', changed)).conflict).toBe(true);
+    });
+    test('hank-only 卡對非 Hank 讀者不帶 payload', () => {
+        const secret = report([base({ permission: { scope: 'hank-only', state: 'ok' } })]);
+        const filtered = cards.filterForActor(secret, 'muse-17');
+        expect(filtered.items[0].payload).toBeUndefined();
+        expect(filtered.items[0].permission.state).toBe('no-permission');
+        expect(cards.filterForActor(secret, 'hank').items[0].payload).toEqual({ status: 'claimed' });
+    });
+    test('withLiveState 現在狀態即時讀，歷史快照不變', async () => {
+        const merged = await cards.withLiveState(pool(), normal, Date.parse('2026-12-31T09:00:00+08:00'));
+        expect(merged.items[0].currentState.status).toBe('reviewing');
+        expect(merged.items[0].doneThisHour).toBe(normal.items[0].doneThisHour);
+        expect(normal.items[0].currentState).toBeUndefined();
+    });
+});
