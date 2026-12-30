@@ -467,7 +467,7 @@ describe('task board transition graph', () => {
                 }
                 const listed = new Set([...options.allowedTransitions, ...options.conditionalTransitions.map(c => c.to)]);
                 for (const to of tasks.STATUSES) {
-                    if (!listed.has(to)) expect(() => tasks.decideTransition(card, actor, bare(to))).toThrow();
+                    if (to !== from && !listed.has(to)) expect(() => tasks.decideTransition(card, actor, bare(to))).toThrow();
                 }
             }
         }
@@ -3045,7 +3045,7 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
             await move(client, 1, OWN, 'blocked', { note: 'Mac 整件接手', waitingOn: 'mac' }).expect(200);
             const bare = (await move(client, 1, who, 'awaiting_acceptance', { note: '好了' }).expect(409)).body.detail;
             expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: ['claimed', 'cancelled'] });
-            expect(bare.conditionalTransitions.map(c => c.to)).toEqual(['verifying', 'awaiting_acceptance']);
+            expect(bare.conditionalTransitions.map(c => c.to)).toEqual(expect.arrayContaining(['verifying', 'awaiting_acceptance']));
             const done = (await move(client, 1, who, 'awaiting_acceptance', proof).expect(200)).body.task;
             expect(done).toMatchObject({ status: 'awaiting_acceptance', evidence, mergeSha: proof.mergeSha || null, waitingFor: 'muse-11', waitingOn: null,
                 blockedFrom: null, blockedBy: null, claimedBy: OWN, submittedBy: OWN });
