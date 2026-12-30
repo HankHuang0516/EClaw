@@ -1,0 +1,23 @@
+/* 看板卡 1398：主機監控（Dot 定稿 v1）。顏色沿用 hub.css 變數，淺深色自動跟隨。 */
+.host-strip{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;text-decoration:none;color:inherit}
+.host-strip-h{display:flex;gap:8px;align-items:center}
+.host-card.is-stale,.host-strip.is-stale{opacity:.55}
+.host-caps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.host-cap{border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
+.host-cap-h{display:flex;justify-content:space-between;align-items:baseline}
+.host-cap-n{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.host-meter{position:relative;display:block;height:8px;margin:8px 0;background:var(--accent-soft);border-radius:99px}
+.host-meter i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.host-meter i.is-warn{background:var(--warn)}
+.host-meter i.is-crit{background:var(--crit)}
+.host-meter em{position:absolute;top:-2px;width:2px;height:12px;background:var(--muted,#888)}
+.host-row{display:grid;grid-template-columns:minmax(140px,1fr) auto minmax(120px,260px);gap:10px;align-items:center;padding:5px 0;border-top:1px solid var(--line)}
+.host-row b{font-variant-numeric:tabular-nums;text-align:right}
+.host-spark{width:100%;height:40px;color:var(--accent)}
+.host-h3{margin:14px 0 4px;font-size:14px}
+.host-facts,.host-near{margin:0}
+@media (max-width:700px){
+  .host-caps{grid-template-columns:1fr}
+  .host-row{grid-template-columns:1fr auto}
+  .host-row .host-spark{grid-column:1/-1}
+}

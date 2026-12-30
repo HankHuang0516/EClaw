@@ -1237,13 +1237,18 @@
   function viewLive(el) {
     const o = D.ops, w = LIVE_WIN[S.win];
     el.innerHTML = head('即時監控', '後台服務每分鐘檢查一次；AI worker 與 Wishlist 的讀數每 5 分鐘送來一批。這一頁每分鐘更新。', seg('win', S.win, Object.keys(LIVE_WIN).map(k => [k, LIVE_WIN[k].name])) + '<button type="button" class="btn" data-act="live-toggle" id="live-btn"></button>') +
+      (window.HubHost ? window.HubHost.stripHtml(D.host) : '') +
       nowStripHtml() +
+      (window.HubHost ? window.HubHost.cardHtml(D.host, S.win) : '') +
       (o.ok ? '' : '<p class="note">' + ico('warn') + '營運數據目前讀不到，下面的圖表與表格會是空的。其他頁面不受影響。</p>') +
       serviceTableHtml(D.services, '後台服務', 'EClaw 主站每分鐘問一次各後台的健康檢查網址，記下有沒有回應、花了多久；沒人用時會睡眠的遊戲後台每 6 小時才問一次，免得把它叫醒') +
       '<div class="grid">' + liveCard('resp', '後台回應時間', (S.win === '24h' ? '每 5 分鐘' : '每天') + '的平均回應時間，一個服務一條線') + liveCard('cpu', 'AI worker CPU', '每個 worker 用了幾顆核心・' + (w.cpuBucket >= DAY ? '每日平均' : w.cpuBucket >= HOUR ? '每小時平均' : '每 10 分鐘平均')) + liveCard('work', 'AI 完成工作', (w.cntBucket >= DAY ? '每天' : '每小時') + '完成的件數，依 worker 疊在一起') +
       liveCard('listed', 'Wishlist 上架', (w.cntBucket >= DAY ? '每天' : '每小時') + '第一次公開的紀錄數・虛線是目標') + liveCard('visible', '公開可見商品', 'Wishlist.ai 上現在看得到的商品數') + '</div>' +
       workerTableHtml(o.workers, 'AI worker', '每個 worker 現在的狀態與最近完成的工作') +
-      infraTableHtml(D.infra, '後台資源', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
+      (window.HubHost ? window.HubHost.servicesHtml(D.host) : '') +
+      '<details class="card"><summary>Railway 剩餘服務</summary>' +
+      infraTableHtml(D.infra, '後台資源', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') + '</details>' +
+      (window.HubHost ? window.HubHost.checksHtml(D.host) : '') +
       '<section class="card">' + cardHead('Wishlist.ai 現況', '上架與公開的最新數字') + (o.listing ? '<div class="dm" id="lv-listing">' + listingCells() + '</div>' : '<p class="empty">目前讀不到 Wishlist 的上架報表。</p>') + '</section>';
     mountNow(el);
     syncLiveUi();

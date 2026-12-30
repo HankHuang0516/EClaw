@@ -242,7 +242,8 @@
     D.services.forEach(svc => { if (byId[svc.id]) svc.now = byId[svc.id]; });
   }
   D.load = async function () {
-    const got = await Promise.all([getJson(API + '/data'), getJson(OPS + '/catalog').catch(() => null), readOpsLatest(), getJson(API + '/services').catch(() => null)]);
+    const got = await Promise.all([getJson(API + '/data'), getJson(OPS + '/catalog').catch(() => null), readOpsLatest(), getJson(API + '/services').catch(() => null), getJson(API + '/host').catch(() => null)]);
+    D.host = got[4];
     applyHub(got[0]);
     applyOps(got[1], got[2]);
     applyServices(got[3]);
@@ -251,7 +252,8 @@
   };
   // 每分鐘：worker 狀態與 Wishlist 現況
   D.refreshLive = async function () {
-    const got = await Promise.all([readOpsLatest(), getJson(API + '/services').catch(() => null)]);
+    const got = await Promise.all([readOpsLatest(), getJson(API + '/services').catch(() => null), getJson(API + '/host').catch(() => null)]);
+    if (got[2]) D.host = got[2];
     applyOps(null, got[0]);
     applyServices(got[1]);
     computeAlerts(Date.now());

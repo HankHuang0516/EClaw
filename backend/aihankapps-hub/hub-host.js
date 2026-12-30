@@ -1,0 +1,269 @@
+'use strict';
+/* 看板卡 1398 第二段：主機（VPS）監控畫面，照 Dot 定稿 v1。
+   資料來自 GET /api/aihankapps/hub/host（vps-monitor 每分鐘寫的 now/history）。
+   讀不到寫「讀不到」不寫 0；超過 5 分鐘整塊「資料停了」變淡、取消正常標籤。 */
+(function () {
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var NA = '<span class="muted">讀不到</span>';
+  function gb(b) { return b == null ? null : (b / 1073741824); }
+  function fmtGb(b) { var v = gb(b); return v == null ? NA : (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' GB'; }
+  function fmtMb(b) { return b == null ? NA : b >= 1073741824 ? fmtGb(b) : Math.round(b / 1048576) + ' MB'; }
+  function fmtPct(v) { return v == null ? NA : (Math.round(v * 10) / 10) + '%'; }
+  function fmtBps(v) { return v == null ? NA : (v / 1048576).toFixed(2) + ' MB/s'; }
+  function ago(ms) {
+    if (ms == null) return '讀不到';
+    var s = Math.round(ms / 1000);
+    if (s < 90) return s + ' 秒前';
+    if (s < 5400) return Math.round(s / 60) + ' 分鐘前';
+    return Math.round(s / 3600) + ' 小時前';
+  }
+  function stamp(ms) {
+    if (!ms) return '';
+    var d = new Date(ms);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
+      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  // 門檻判定：回 '' | 'warn' | 'crit'
+  function level(v, warn, crit) { return v == null ? '' : v >= crit ? 'crit' : v >= warn ? 'warn' : ''; }
+  function meter(pct, warn, crit) {
+    if (pct == null) return '';
+    var lv = level(pct, warn, crit);
+    return '<span class="meter host-meter"><i class="' + (lv ? 'is-' + lv : '') +
+      '" style="width:' + Math.min(100, Math.max(0, pct)).toFixed(0) + '%"></i>' +
+      '<em style="left:' + warn + '%"></em><em style="left:' + crit + '%"></em></span>';
+  }
+  function healthOf(p) {
+    if (!p || p.state === 'missing' || p.state === 'corrupt' || !p.now)
+      return { lv: 'crit', text: '主機資料讀不到', reasons: [] };
+    if (p.state === 'stale')
+      return { lv: 'warn', text: '資料停了', reasons: ['上次更新 ' + ago(p.ageMs) + '，現在待確認'] };
+    var h = p.now.host || {}, reasons = [], lv = '';
+    var add = function (l, t) { if (l) { reasons.push(t); if (l === 'crit' || !lv) lv = l; } };
+    add(level(h.cpuPct, 80, 95), 'CPU ' + fmtPct(h.cpuPct));
+    add(level(h.load1, 4, 8), '平均負載 ' + (h.load1 == null ? '讀不到' : h.load1));
+    var memUsed = h.memTotalBytes ? 100 * h.memUsedBytes / h.memTotalBytes : null;
+    add(level(memUsed, 80, 90), '記憶體用了 ' + fmtPct(memUsed));
+    add(level(h.swapUsedPct, 50, 80), '備用空間用了 ' + fmtPct(h.swapUsedPct));
+    var diskPct = h.diskTotalBytes ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
+    add(level(diskPct, 80, 90), '磁碟用了 ' + fmtPct(diskPct));
+    add(level(h.inodeUsedPct, 80, 90), '檔案數量用了 ' + fmtPct(h.inodeUsedPct));
+    add(level(h.diskBusyPct, 60, 90), '磁碟忙碌 ' + fmtPct(h.diskBusyPct));
+    add(level(h.pressureCpuPct, 20, 50), 'CPU 等待 ' + fmtPct(h.pressureCpuPct));
+    add(level(h.pressureMemPct, 20, 50), '記憶體等待 ' + fmtPct(h.pressureMemPct));
+    add(level(h.pressureIoPct, 20, 50), '磁碟等待 ' + fmtPct(h.pressureIoPct));
+    if (h.failedUnitCount >= 1) add('crit', '系統服務失敗 ' + h.failedUnitCount + ' 個');
+    if (h.oomKills24h >= 1) add('warn', '近 24 小時有程式因記憶體不足被強制關掉 ' + h.oomKills24h + ' 次');
+    if (h.rebootRequired) add('warn', '需要重開機');
+    var missing = (p.now.checks || {}).missingCount;
+    if (missing >= 1) add('crit', '名單上的服務少了 ' + missing + ' 個');
+    return { lv: lv, text: lv ? '需要注意' : '已取得的主機讀數正常', reasons: reasons };
+  }
+  function nearest(p) {
+    var h = (p && p.now && p.now.host) || {};
+    var memUsed = h.memTotalBytes ? 100 * h.memUsedBytes / h.memTotalBytes : null;
+    var diskPct = h.diskTotalBytes ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
+    var rows = [
+      ['CPU', h.cpuPct, 80, 95], ['記憶體', memUsed, 80, 90], ['磁碟', diskPct, 80, 90],
+      ['備用空間', h.swapUsedPct, 50, 80], ['檔案數量', h.inodeUsedPct, 80, 90],
+      ['磁碟忙碌', h.diskBusyPct, 60, 90], ['CPU 等待', h.pressureCpuPct, 20, 50],
+      ['記憶體等待', h.pressureMemPct, 20, 50], ['磁碟等待', h.pressureIoPct, 20, 50]
+    ].filter(function (r) { return r[1] != null; })
+     .map(function (r) { return { name: r[0], pct: r[1], warn: r[2], crit: r[3],
+       lv: level(r[1], r[2], r[3]), ratio: r[1] / r[2] }; })
+     .sort(function (a, b) {
+       var rank = { crit: 2, warn: 1, '': 0 };
+       return rank[b.lv] - rank[a.lv] || b.ratio - a.ratio;
+     });
+    return rows[0] || null;
+  }
+  function biggestService(p) {
+    var items = ((p && p.now && p.now.services) || {}).items || [];
+    var known = items.filter(function (s) { return s.memBytes != null; });
+    if (!known.length) return null;
+    return known.slice().sort(function (a, b) { return b.memBytes - a.memBytes; })[0];
+  }
+  function staleCls(p) { return p && p.state === 'stale' ? ' is-stale' : ''; }
+  function updatedLine(p) {
+    if (!p || !p.updatedAt) return '更新時間讀不到';
+    return ago(p.ageMs) + '更新（' + stamp(p.updatedAt) + '）';
+  }
+
+  function stripHtml(p) {
+    var health = healthOf(p), near = nearest(p), big = biggestService(p);
+    return '<a class="card host-strip' + staleCls(p) + '" href="#host-monitor">' +
+      '<span class="host-strip-h"><b>主機</b><span class="pill ' +
+      (health.lv === 'crit' ? 'crit' : health.lv === 'warn' ? 'warn' : 'ok') + '">' +
+      esc(health.text) + '</span><span class="muted">' + esc(updatedLine(p)) + '</span></span>' +
+      '<span class="host-strip-i">最接近上限：' + (near
+        ? esc(near.name) + ' ' + fmtPct(near.pct) + '（注意 ' + near.warn + '%）' : NA) + '</span>' +
+      '<span class="host-strip-i">吃最多的服務：' + (big
+        ? esc(big.name) + ' ' + fmtMb(big.memBytes) : NA) + '</span></a>';
+  }
+
+  function capCard(title, pct, warn, crit, lines) {
+    return '<div class="host-cap"><div class="host-cap-h"><b>' + title + '</b>' +
+      '<span class="host-cap-n">' + fmtPct(pct) + '</span></div>' + meter(pct, warn, crit) +
+      '<p class="muted">' + lines + '</p></div>';
+  }
+  function spark(points, key, fmt) {
+    var vals = points.map(function (pt) { return pt[key]; });
+    var known = vals.filter(function (v) { return v != null; });
+    if (!known.length) return '<span class="muted">還沒有走勢</span>';
+    var max = Math.max.apply(null, known.concat([1])), w = 260, h = 40;
+    var step = vals.length > 1 ? w / (vals.length - 1) : w;
+    var d = '', pen = false;
+    vals.forEach(function (v, i) {
+      if (v == null) { pen = false; return; }
+      d += (pen ? 'L' : 'M') + (i * step).toFixed(1) + ' ' + (h - v / max * (h - 4) - 2).toFixed(1);
+      pen = true;
+    });
+    return '<svg class="host-spark" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' +
+      esc(fmt) + '走勢"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+  }
+  function detailRow(label, value, points, key, fmt) {
+    return '<div class="host-row"><span>' + label + '</span><b>' + value + '</b>' +
+      spark(points, key, fmt || label) + '</div>';
+  }
+
+  function cardHtml(p, win) {
+    var health = healthOf(p), near = nearest(p), big = biggestService(p);
+    var h = (p && p.now && p.now.host) || {};
+    var memUsed = h.memTotalBytes ? 100 * h.memUsedBytes / h.memTotalBytes : null;
+    var memAvail = h.memTotalBytes ? 100 * h.memAvailableBytes / h.memTotalBytes : null;
+    var diskPct = h.diskTotalBytes ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
+    var hist = (p && p.history) || {};
+    var points = win === '30d' ? (hist.points1h || [])
+      : win === '7d' ? (hist.points1h || []).slice(-168) : (hist.points5m || []);
+    var up = h.uptimeSec == null ? NA
+      : Math.floor(h.uptimeSec / 86400) + ' 天 ' + Math.floor(h.uptimeSec % 86400 / 3600) + ' 小時';
+    return '<section class="card host-card' + staleCls(p) + '" id="host-monitor">' +
+      '<header class="card-h"><div class="card-t"><h2>主機監控</h2>' +
+      '<p class="sub">' + esc(health.text) +
+      (health.reasons.length ? '・' + esc(health.reasons.join('；')) : '') +
+      '・' + esc(updatedLine(p)) + '</p></div></header>' +
+      '<p class="host-near">最接近上限：' + (near
+        ? '<b>' + esc(near.name) + ' ' + fmtPct(near.pct) + '</b>，注意 ' + near.warn +
+          '%、警戒 ' + near.crit + '%' : NA) +
+      '；吃最多的服務：' + (big ? '<b>' + esc(big.name) + '</b> ' + fmtMb(big.memBytes) : NA) + '</p>' +
+      '<div class="host-caps">' +
+      capCard('CPU', h.cpuPct, 80, 95, '近 10 分鐘最高 ' + fmtPct(h.cpuPeak10mPct) +
+        '・' + (h.cpus || '—') + ' 核心') +
+      capCard('記憶體', memUsed, 80, 90, '已用 ' + fmtGb(h.memUsedBytes) + '／' +
+        fmtGb(h.memTotalBytes) + '，還可用 ' + fmtGb(h.memAvailableBytes) +
+        '（' + fmtPct(memAvail) + '）') +
+      capCard('磁碟', diskPct, 80, 90, '已用 ' + fmtGb(h.diskUsedBytes) + '／' +
+        fmtGb(h.diskTotalBytes) + '，剩 ' + fmtGb(h.diskFreeBytes)) +
+      '</div>' +
+      '<p class="host-facts">系統服務失敗 ' + (h.failedUnitCount == null ? NA : h.failedUnitCount + ' 個') +
+      '・名單缺少 ' + (((p && p.now && p.now.checks) || {}).missingCount == null ? NA
+        : p.now.checks.missingCount + ' 個') +
+      '・連續開機 ' + up + (h.rebootRequired ? '・<b>需要重開機</b>' : '') + '</p>' +
+      '<details class="host-details"><summary>主機細項與走勢</summary>' +
+      detailRow('平均負載（1 分鐘，' + (h.cpus || '—') + ' 核心）',
+        h.load1 == null ? NA : h.load1, points, 'load1') +
+      detailRow('記憶體不足時的備用空間', fmtPct(h.swapUsedPct), points, 'swapPct') +
+      detailRow('近 24 小時因記憶體不足被強制關掉',
+        h.oomKills24h == null ? NA : h.oomKills24h + ' 次（開機至今 ' +
+          (h.oomKillsTotal == null ? '讀不到' : h.oomKillsTotal) + ' 次）', points, 'oom') +
+      detailRow('磁碟可用檔案數量上限', fmtPct(h.inodeUsedPct), points, 'inodePct') +
+      detailRow('磁碟讀速度', fmtBps(h.diskReadBps), points, 'diskReadBps') +
+      detailRow('磁碟寫速度', fmtBps(h.diskWriteBps), points, 'diskWriteBps') +
+      detailRow('磁碟忙碌度', fmtPct(h.diskBusyPct), points, 'diskBusyPct') +
+      detailRow('網路接收速度', fmtBps(h.netRxBps), points, 'netRxBps') +
+      detailRow('網路送出速度', fmtBps(h.netTxBps), points, 'netTxBps') +
+      detailRow('CPU 等待時間比例', fmtPct(h.pressureCpuPct), points, 'pressureCpuPct') +
+      detailRow('記憶體等待時間比例', fmtPct(h.pressureMemPct), points, 'pressureMemPct') +
+      detailRow('磁碟等待時間比例', fmtPct(h.pressureIoPct), points, 'pressureIoPct') +
+      detailRow('系統服務失敗數', h.failedUnitCount == null ? NA : h.failedUnitCount,
+        points, 'failedUnits') +
+      '</details></section>';
+  }
+
+  var STATE = { running: ['ok', '運作中'], exited: ['crit', '停了'], dead: ['crit', '當掉了'],
+    restarting: ['warn', '重啟中'], paused: ['warn', '暫停'], created: ['info', '未啟動'] };
+  function servicesHtml(p) {
+    var sec = (p && p.now && p.now.services) || {};
+    var items = (sec.items || []).slice().sort(function (a, b) {
+      return (b.memBytes || 0) - (a.memBytes || 0);
+    });
+    var rows = items.map(function (s) {
+      var st = STATE[s.state] || ['info', s.state || '讀不到'];
+      var memPct = s.memBytes != null && s.memLimitBytes
+        ? 100 * s.memBytes / s.memLimitBytes : null;
+      var db = s.dbSizeBytes === undefined ? ''
+        : '<span class="sub-link">資料 ' + fmtMb(s.dbSizeBytes) + '・連線 ' +
+          (s.dbConns == null ? '讀不到' : s.dbConns + '／' + s.dbConnLimit) + '</span>';
+      return '<tr><td><span class="pill ' + st[0] + '">' + esc(st[1]) + '</span></td>' +
+        '<td><b>' + esc(s.name) + '</b>' + db + '</td>' +
+        '<td class="num">' + (s.cpuCores == null ? NA : s.cpuCores.toFixed(2) + ' 核') + '</td>' +
+        '<td class="num">' + fmtMb(s.memBytes) +
+        (s.memLimitBytes ? '<span class="sub-link">上限 ' + fmtMb(s.memLimitBytes) +
+          (memPct == null ? '' : '・' + fmtPct(memPct)) + '</span>' : '') + '</td>' +
+        '<td class="num">' + fmtMb(s.rx24hBytes) + '／' + fmtMb(s.tx24hBytes) + '</td>' +
+        '<td class="num">' + fmtMb(s.diskRead24hBytes) + '／' + fmtMb(s.diskWrite24hBytes) + '</td>' +
+        '<td class="num">' + (s.restarts24h == null ? NA : s.restarts24h) +
+        (s.oomKilled ? '<span class="sub-link">曾因記憶體不足被關</span>' : '') + '</td>' +
+        '<td class="muted">' + (s.startedAt ? esc(stamp(Date.parse(s.startedAt))) : NA) + '</td></tr>';
+    }).join('');
+    return '<section class="card host-card' + staleCls(p) + '">' +
+      '<header class="card-h"><div class="card-t"><h2>後台資源</h2>' +
+      '<p class="sub">主機上每個服務的 CPU、記憶體、近 24 小時流量與讀寫・' +
+      esc(updatedLine(p)) + '</p></div></header>' +
+      (items.length
+        ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th>' +
+          '<th class="num">CPU</th><th class="num">記憶體</th><th class="num">近 24 小時收／送</th>' +
+          '<th class="num">近 24 小時讀／寫</th><th class="num">重啟</th><th>這一版上線</th></tr></thead>' +
+          '<tbody>' + rows + '</tbody></table></div>' +
+          '<p class="hint"><span>其他建置用程式共用 ' + fmtMb(sec.otherMemBytes) +
+          '，不算在服務裡。CPU 是 5 分鐘平均，單位是核；記憶體扣掉隨時能放掉的檔案快取，' +
+          '用到自己上限的 80% 注意、90% 警戒。</span></p>'
+        : '<p class="empty">主機服務資料讀不到。</p>') + '</section>';
+  }
+
+  function checksHtml(p) {
+    var c = (p && p.now && p.now.checks) || {};
+    var img = (p && p.now && p.now.images) || {};
+    var events = ((p && p.now) || {}).events || [];
+    var backups = (c.backups || []).map(function (b) {
+      var stale = b.at && Date.now() - b.at * 1000 > 26 * 3600 * 1000;
+      return '<div class="host-row"><span>' + esc(b.name || '備份') + ' 備份</span><b>' +
+        (stale ? '備份沒有做成' : b.at ? stamp(b.at * 1000) : NA) + '</b><span class="muted">' +
+        (b.size != null ? fmtMb(b.size) : '') +
+        (b.restoreAt ? '・上次還原演練 ' + stamp(b.restoreAt * 1000) : '') + '</span></div>';
+    }).join('');
+    var regress = (c.regress || []).map(function (r) {
+      return '<div class="host-row"><span>' + esc(r.name || '回歸測試') + '</span><b>' +
+        esc(r.ok === false ? '有失敗' : r.summary || '全過') + '</b><span class="muted">' +
+        (r.at ? stamp(r.at * 1000) : '') + '</span></div>';
+    }).join('');
+    var main = (c.main || []).map(function (m) {
+      return '<div class="host-row"><span>' + esc(m.name || '') + ' 主線</span><b>' +
+        esc(m.why || '已上線') + '</b><span class="muted">' + esc(m.sha || '') + '</span></div>';
+    }).join('');
+    var ev = events.map(function (e) {
+      return '<div class="host-row"><span>' + esc(stamp(e.at * 1000)) + '</span><b>' +
+        esc(e.text || '') + '</b><span></span></div>';
+    }).join('');
+    return '<section class="card host-card' + staleCls(p) + '">' +
+      '<header class="card-h"><div class="card-t"><h2>保險與自動檢查</h2>' +
+      '<p class="sub">備份、回歸測試、主線上線・' + esc(updatedLine(p)) + '</p></div></header>' +
+      backups + regress + main +
+      '<div class="host-row"><span>黑盒子紀錄</span><b>' +
+      (c.blackboxAt ? ago(Date.now() - c.blackboxAt * 1000) + '有在寫' : NA) + '</b><span></span></div>' +
+      '<div class="host-row"><span>名單上的服務</span><b>' +
+      (c.missingCount == null ? NA : c.missingCount + ' 個不見') + '</b><span></span></div>' +
+      '<h3 class="host-h3">磁碟空間整理</h3>' +
+      '<div class="host-row"><span>映像</span><b>' + fmtGb(img.imagesBytes) + '</b>' +
+      '<span class="muted">可清 ' + fmtGb(img.imagesReclaimableBytes) + '</span></div>' +
+      '<div class="host-row"><span>資料磁碟</span><b>' + fmtGb(img.volumesBytes) + '</b><span></span></div>' +
+      '<div class="host-row"><span>建置暫存</span><b>' + fmtGb(img.buildCacheBytes) + '</b><span></span></div>' +
+      '<h3 class="host-h3">最近發生的事</h3>' + (ev || '<p class="empty">最近沒有事件。</p>') +
+      '<p class="hint"><span>中樞本身跑在這台主機上；主機整台掛掉時這一頁也打不開，' +
+      '由外面的監看推手機通知。</span></p></section>';
+  }
+
+  window.HubHost = { stripHtml: stripHtml, cardHtml: cardHtml,
+                     servicesHtml: servicesHtml, checksHtml: checksHtml,
+                     healthOf: healthOf, nearest: nearest };
+})();
