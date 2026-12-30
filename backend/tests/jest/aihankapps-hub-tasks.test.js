@@ -426,6 +426,43 @@ describe('task board transition graph', () => {
     test.each(['ops', 'verify', 'other'])('%s tasks cannot enter coding', kind => {
         expect(() => tasks.decideTransition({ ...task, kind, status: 'claimed' }, OWN, input('coding'))).toThrow('TASK_TRANSITION');
     });
+    test('a card waiting on the Mac in batches goes back to coding for one batch, and only the seat may do it (escalate-8600)', () => {
+        const HOLDER = 'muse-10', waits = { ...task, status: 'blocked', coder: OWN, reviewer: OTHER, blocked_from: 'awaiting_acceptance', waiting_on: 'mac', merge_sha: SHA, submitted_by: OWN, submitted_coder: OWN };
+        const go = (card, actor, to, note = '本批：正式站 abc1234 的 650 句') => tasks.decideTransition(card, actor, { to, note, evidence: null, prUrl: null, mergeSha: null, waitingOn: null }, HOLDER);
+        for (const actor of [HOLDER, 'commander', 'admin']) {
+            const { next, message } = go(waits, actor, 'coding');
+            expect(next).toMatchObject({ status: 'coding', claimed_by: OWN, coder: OWN, reviewer: OTHER, blocked_from: null, blocked_by: null, waiting_on: null, submitted_by: null, submitted_coder: null });
+            expect(message.to).toBe(OWN);
+        }
+        for (const note of [null, '可以做了']) expect(() => go(waits, HOLDER, 'coding', note)).toThrow(expect.objectContaining({ code: 'TASK_TRANSITION', detail: expect.objectContaining({ reason: 'missing_fields', missingFields: ['note'] }) }));
+        for (const actor of [OWN, OTHER, 'dot', 'console']) expect(() => go(waits, actor, 'coding')).toThrow('TASK_TRANSITION');
+        for (const card of [{ ...waits, waiting_on: 'hank' }, { ...waits, waiting_on: null }, { ...waits, kind: 'ops' }, { ...waits, claimed_by: null }]) expect(() => go(card, HOLDER, 'coding')).toThrow('TASK_TRANSITION');
+        // It opens no shortcut: finished still needs evidence, a submission and somebody else's acceptance.
+        const batch = go(waits, HOLDER, 'coding').next;
+        for (const from of [waits, batch]) for (const actor of [HOLDER, 'commander', OWN, OTHER]) expect(() => go(from, actor, 'accepted')).toThrow('TASK_TRANSITION');
+        expect(() => go(waits, HOLDER, 'awaiting_acceptance')).not.toThrow();   // restoring where it came from, as before
+        expect(() => go(batch, OWN, 'awaiting_acceptance')).toThrow('TASK_TRANSITION');
+        // Done with this batch: blocked again with a new reason, and the next batch opens the same way.
+        const again = go(batch, HOLDER, 'blocked', '等剩下 5 支，01/01 18:00 再看').next;
+        expect(again).toMatchObject({ status: 'blocked', blocked_from: 'coding' });
+    });
+    test('a second batch replaces the blocked reason; the answer says when a date is missing (escalate-8600)', async () => {
+        const HOLDER = 'muse-10', { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: OWN, reviewer: OTHER }).expect(201);
+        await claim(client, 1, OWN).expect(200);
+        await move(client, 1, OWN, 'coding').expect(200);
+        await move(client, 1, OWN, 'reviewing', { prUrl: PR }).expect(200);
+        const bare = await move(client, 1, HOLDER, 'blocked', { note: '等 Mac 錄音', waitingOn: 'mac' }).expect(200);
+        expect(bare.body.task.reminders).toContainEqual(expect.objectContaining({ code: 'no_date', text: expect.stringContaining('哪天再看') }));
+        expect((await move(client, 1, OWN, 'coding', { note: '本批：650 句' }).expect(409)).body.detail.whoCanTransition).toEqual([HOLDER]);
+        const asked = await move(client, 1, HOLDER, 'coding').expect(409);
+        expect(asked.body.detail).toMatchObject({ missingFields: ['note'], example: { to: 'coding', note: expect.stringContaining('本批：') } });
+        expect((await move(client, 1, HOLDER, 'coding', { note: '本批：650 句' }).expect(200)).body.task).toMatchObject({ status: 'coding', waitingFor: OWN, blockedReason: null });
+        const again = await move(client, 1, HOLDER, 'blocked', { note: '等剩下 5 支，01/01 18:00 再看', waitingOn: 'mac' }).expect(200);
+        expect(again.body.task).toMatchObject({ status: 'blocked', blockedReason: '等剩下 5 支，01/01 18:00 再看' });
+        expect(again.body.task.reminders).toBeUndefined();
+        await move(client, 1, HOLDER, 'accepted').expect(409);
+    });
     test('a blocked card with a merge SHA goes to the verifier, unblocked; who may do it depends on what it waits for (escalate-6878)', () => {
         const blocked = { ...task, status: 'blocked', reviewer: OTHER, blocked_from: 'claimed', waiting_on: 'mac' };
         for (const actor of ['console', 'commander', OWN, OTHER, 'dot']) {
