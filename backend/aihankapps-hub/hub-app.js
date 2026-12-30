@@ -714,6 +714,13 @@
 
   // #1282 近 7 天新增明細＋產出趨勢圖：趨勢以交片日算產出支數（橘），
   // 疊該天上線支數（藍，uploaded_count 逐日差），名稱分開寫；點某天篩明細。
+  // 還沒上的影片分開算（看板 #990）：數字由總站算好，這裡只顯示。只有第一類能直接拿去上架。
+  const VV_KIND = { ready: '可上架', part: '單段素材，不能單獨上架', judge: '長片，Dot 還沒通過', expired: '檔案已過期', unknown: '看不出來' };
+  function vvKindsText(k) {
+    return '可上架完整片 ' + V.fmtInt(k.ready) + '、單段素材 ' + V.fmtInt(k.part) + '、長片未過 Dot ' + V.fmtInt(k.judge) +
+      '、檔案已過期 ' + V.fmtInt(k.expired) + (k.unknown ? '、看不出來 ' + V.fmtInt(k.unknown) : '') +
+      '。長片庫存（Dot 通過才算）' + V.fmtInt(k.stock) + '/' + V.fmtInt(k.goal) + '。';
+  }
   function vvWeekPanelHtml(v) {
     if (!S.vvWeekOpen) return '';
     const detail = v.weekDetail || [];
@@ -771,11 +778,12 @@
           : t.result === 'rejected' ? '叫了被拒（' + reasonZh(t.reason) + '）'
           : t.result === 'called' ? '叫了沒交' : t.result === 'not_called' ? '沒叫到' : '未知'; })() + '</td><td>' + esc(vqText(r.producer)) + '</td><td>' + esc(r.lastDeliveredDate ? r.lastDeliveredDate.slice(5).replace('-', '/') : '還沒交過') + '</td></tr>').join('') +
       '</tbody></table>' +
-      '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploadedWaiting) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>' + (p.unuploaded.length > 50 ? '<p class="vv-missing">只列最近 50 支。</p>' : '') +
+      (p.kinds ? '<h4>還沒上架的影片（可上架完整片 ' + V.fmtInt(p.kinds.ready) + ' 支）</h4><p class="vv-missing">' + vvKindsText(p.kinds) + '</p>'
+        : '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploadedWaiting) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>') + (p.unuploaded.length > 50 ? '<p class="vv-missing">只列最近 50 支。</p>' : '') +
       '<table class="tbl vv-roster is-up"><thead><tr><th>檔案</th><th>產出者</th><th>交片日</th><th>狀態</th></tr></thead><tbody>' +
       (p.unuploaded.slice(-50).map(d => '<tr><td class="vv-title">' + (d.url ? '<a href="' + esc(d.url) + '">' + esc(d.title || d.filename || '（附件已過期）') + '</a>' : esc(d.title || d.filename || '（附件已過期）')) +
         '</td><td>' + esc(d.producer || '未記錄') + '</td><td>' + esc(d.producedDate.slice(5).replace('-', '/')) + '</td><td>' +
-        (d.status === 'dropped' ? '已淘汰' + (d.dropReason ? '：' + esc(d.dropReason) : '') : d.status === 'scheduled' ? '已排上傳' : d.ageDays > 3 ? '待上超過 3 天，請統籌排入或寫明淘汰' : '待上') + '</td></tr>').join('') ||
+        (d.status === 'dropped' ? '已淘汰' + (d.dropReason ? '：' + esc(d.dropReason) : '') : d.status === 'scheduled' ? '已排上傳' : d.kind ? VV_KIND[d.kind] || '看不出來' : d.ageDays > 3 ? '待上超過 3 天，請統籌排入或寫明淘汰' : '待上') + '</td></tr>').join('') ||
         '<tr><td colspan="4" class="muted">沒有待上交片。</td></tr>') + '</tbody></table>' : '';
     const range = v.daily.length ? v.daily[0].date.slice(5).replace('-', '/') + '–' + v.daily[v.daily.length - 1].date.slice(5).replace('-', '/') : '';
     return '<div class="vv-week-panel" id="vv-week-panel">' +
@@ -874,16 +882,17 @@
     // #1325 (Hank #622): 第一屏四個數字同一口徑 (舊兒童片 + 每日交片全算)，
     // 恆等式寫在畫面上；舊版已上線/待補傳只算舊片，與產出趨勢對不起來。
     const acc = v.accounting || null;
+    const kinds = v.pipeline && v.pipeline.kinds || null;
     const accHtml = acc ? '<p class="vv-missing">產出 ' + V.fmtInt(acc.producedTotal) +
-      ' 支＝已上線 ' + V.fmtInt(acc.uploadedTotal) + '＋待上 ' + V.fmtInt(acc.waitingTotal) +
+      ' 支＝已上線 ' + V.fmtInt(acc.uploadedTotal) + (kinds ? '＋還沒上 ' : '＋待上 ') + V.fmtInt(acc.waitingTotal) +
       '＋淘汰 ' + V.fmtInt(acc.droppedTotal) +
       (acc.diff ? '，差 ' + V.fmtInt(Math.abs(acc.diff)) + ' 支，處理中' : '，對得上') +
-      (acc.legacyPending > 0 ? '。待上裡有 ' + V.fmtInt(acc.legacyPending) + ' 支是舊片' : '') + '。</p>' : '';
+      (acc.legacyPending > 0 ? (kinds ? '。還沒上的裡面有 ' : '。待上裡有 ') + V.fmtInt(acc.legacyPending) + ' 支是舊片' : '') + '。' + (kinds ? '每日影片還沒上的：' + vvKindsText(kinds) : '') + '</p>' : '';
     return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
       '<div class="vv-stats">' +
       (acc ? '<div class="vv-stat"><span>產出總數</span><b>' + V.fmtInt(acc.producedTotal) + ' 支</b></div>' : '') +
       '<div class="vv-stat"><span>已上線</span><b>' + num(acc ? acc.uploadedTotal : v.uploadedCount) + ' 支</b></div>' +
-      (acc ? '<div class="vv-stat"><span>待上</span><b>' + V.fmtInt(acc.waitingTotal) + ' 支</b></div>' +
+      (acc ? '<div class="vv-stat"><span>' + (kinds ? '可上架完整片' : '待上') + '</span><b>' + V.fmtInt(kinds ? kinds.ready : acc.waitingTotal) + ' 支</b></div>' +
         '<div class="vv-stat"><span>淘汰</span><b>' + V.fmtInt(acc.droppedTotal) + ' 支</b></div>'
         : (v.pendingCount != null ? '<div class="vv-stat"><span>待補傳</span><b>' + V.fmtInt(v.pendingCount) + ' 支</b></div>' : '')) +
       '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + (v.unaccountedCount > 0 ? '（未含待統計 ' + V.fmtInt(v.unaccountedCount) + ' 支）' : '') + '</em></div>' +
