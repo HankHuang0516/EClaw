@@ -86,6 +86,24 @@ describe('the note script (railway ssh)', () => {
         await expect(noteScript.run(pool, { action: 'delete', ref: 'x' }, { appIds: APPS })).rejects.toMatchObject({ code: 'NOTE_ACTION' });
         await expect(noteScript.run(pool, [], { appIds: APPS })).rejects.toMatchObject({ code: 'NOTE_SHAPE' });
     });
+
+    test('the list stays small: history only when asked for, IDs alone for "used before?", and it says when it was cut', async () => {
+        const history = Array.from({ length: 20 }, (_, i) => ({ at: 'T' + i, by: 'x', state: 'human', note: `看板 #${i} ` + '長'.repeat(900) }));
+        const row = i => ({ ref: 'human-commander-escalate-' + i, app_id: null, state: 'done', title: 't', note: 'n', ask: null, standalone: true, by_who: 'x', created_at: new Date(NOW), updated_at: new Date(NOW), history });
+        const pool = recordingPool({ 'FROM aihankapps_hub_notes': Array.from({ length: 500 }, (_, i) => row(i)) });
+        const run = more => noteScript.run(pool, { action: 'list', ...more }, { appIds: APPS });
+        const small = await run();
+        expect(small.truncated).toBe(false);
+        expect(Buffer.byteLength(JSON.stringify(small))).toBeLessThan(600 * 1024);
+        expect(small.notes[0].history).toHaveLength(1);
+        expect(small.notes[0].history[0].note).toMatch(/^看板 #0 長+…$/);
+        expect((await run({ full: true })).notes[0].history).toEqual(history);
+        const refs = await run({ refs: true });
+        expect(refs.notes[0]).toEqual({ ref: 'human-commander-escalate-0', state: 'done', updatedAt: NOW });
+        expect(pool.direct.at(-1).sql).not.toMatch(/WHERE|history/);
+        const many = recordingPool({ 'FROM aihankapps_hub_notes': Array.from({ length: 2000 }, (_, i) => row(i)) });
+        expect((await noteScript.run(many, { action: 'list' }, { appIds: APPS })).truncated).toBe(true);
+    });
 });
 
 describe('imported reports (拾光AI雲端相簿)', () => {

@@ -14,7 +14,8 @@
 //   node triage.js note <ID> --state human --note "…" --ask "…" [--title "…"]   only Hank can clear it: say what he must do
 //   node triage.js raise <slug> --title "…" --ask "…" --note "…" [--app <id>]   a problem no rule shows (ID human-<slug>)
 //   node triage.js resolve <ID> --note "…"                               close a note (e.g. the problem is gone)
-//   node triage.js notes [--all]       the schedule's notes
+//   node triage.js notes [--all] [--full]   the schedule's notes: open and closed in the last 7 days (--all: every one; --full: with history)
+//   node triage.js notes --refs        every note ever written, only its ID and state (was this ID used before?)
 //   node triage.js acks               what Hank confirmed on the page, and the countermeasures (對策) he wrote
 //   node triage.js kick <job>          restart one of this Mac's own hub jobs (collector, collector-hourly, report-watchdog)
 //   node triage.js pull                read 拾光AI雲端相簿's App and LINE problem reports and import them (no model needed)
@@ -574,7 +575,7 @@ async function main(argv = process.argv.slice(2), options = {}) {
             return remote('aihankapps-hub-note.js', noteRequest(target, argv, 'done'), options);
         }
         case 'acks': return { acks: alerts(options).acks || [] };
-        case 'notes': return remote('aihankapps-hub-note.js', { action: 'list', ...(argv.includes('--all') ? { all: true } : {}) }, options);
+        case 'notes': return remote('aihankapps-hub-note.js', { action: 'list', ...Object.fromEntries(['all', 'full', 'refs'].filter(name => argv.includes('--' + name)).map(name => [name, true])) }, options);
         case 'kick': return kick(target, options);
         case 'pull': return pull(options);
         case 'decide': return decide(alerts(options), Date.now(), options);
