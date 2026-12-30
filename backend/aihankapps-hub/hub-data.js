@@ -106,7 +106,13 @@
     try { return await getJson(API + '/host'); }
     catch (e) {
       if (e && (e.status === 401 || e.status === 403)) { D.host = null; return null; }
-      if (D.host) D.host = Object.assign({}, D.host, { state: 'stale', stale: true });
+      if (D.host) {
+        // 沿用最後一份有效資料時，ageMs 要用真實現在減最後有效時間，不能停在上次成功時的年齡。
+        const ageMs = D.host.updatedAt ? Math.max(0, Date.now() - D.host.updatedAt) : null;
+        let files = D.host.files;
+        if (files && files.now) files = Object.assign({}, files, { now: Object.assign({}, files.now, { ageMs }) });
+        D.host = Object.assign({}, D.host, { state: 'stale', stale: true, ageMs, files });
+      }
       return undefined;
     }
   }
