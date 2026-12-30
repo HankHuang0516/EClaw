@@ -24,10 +24,14 @@ const httpsUrl = v => (typeof v === 'string' && /^https:\/\/[^\s"<>]+$/.test(v) 
 const cardUrl = id => `${HOME}cards/${id}`;
 const isActive = c => c && ID.test(c.id || '') && c.caseStatus && c.caseStatus.status === 'ACTIVE';
 const regionName = c => {
-    const code = c.location && c.location.regionCode;
-    if (!code) return '地區未提供';
-    if (c.location.countryCode === 'TW' && TW_REGIONS[code]) return TW_REGIONS[code];
-    return [c.location.countryCode, code].filter(Boolean).join(' ');
+    const raw = c.location && c.location.regionCode;
+    if (!raw) return '地區未提供';
+    // Real codes carry the country prefix (TW-YUN, AT-9); strip it before
+    // lookup so Taiwan cards show the county, not "TW TW-YUN".
+    const country = c.location.countryCode;
+    const code = country && raw.startsWith(`${country}-`) ? raw.slice(country.length + 1) : raw;
+    if (country === 'TW' && TW_REGIONS[code]) return TW_REGIONS[code];
+    return [country, code].filter(Boolean).join(' ');
 };
 const kindName = c => KINDS[c.animalKind] || '動物';
 const photoUrl = c => httpsUrl(c.photo && c.photo.flickr && (c.photo.flickr.url || c.photo.flickr.thumbnailUrl));

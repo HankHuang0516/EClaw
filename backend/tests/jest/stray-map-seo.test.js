@@ -9,7 +9,7 @@ const { createRouter, renderCardHtml, scrub } = require('../../aihankapps-stray-
 const card = (n, status = 'ACTIVE') => ({
     id: `photo_${String(n).padStart(32, '0')}`, animalKind: 'DOG', title: `協尋犬 ${n}`,
     description: '在公園附近看到，聯絡 0912-345-678', observation: { value: null },
-    location: { countryCode: 'TW', regionCode: 'TPE', coordinates: null },
+    location: { countryCode: 'TW', regionCode: 'TW-TPE', coordinates: null },
     caseStatus: { status, checkedAt: '2026-12-30T00:00:00.000Z' },
     source: { url: 'https://example.org/post' },
     photo: { flickr: { url: 'https://live.staticflickr.com/x.jpg' } },
@@ -49,6 +49,8 @@ test('entrance gains canonical, ItemList and crawlable links', async () => {
     expect(res.text).toContain('rel="canonical"');
     expect(res.text).toContain('ItemList');
     expect(res.text).toContain(`href="cards/${card(1).id}"`);
+    expect(res.text).toContain('台北市');
+    expect(res.text).not.toContain('TW-');
     expect(res.text).not.toContain(card(3).id);
 });
 test('scrub removes phone-like runs, render escapes html', () => {
