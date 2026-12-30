@@ -875,6 +875,7 @@ app.use('/api/app-bot/ads', dreamBuddyAds);
 // to the install's official bot; the other app personas keep their own routing.
 const dreamBuddyInference = require('./dream-buddy-inference')({
     getDevices: () => devices,
+    saveDevice: async (id) => Object.hasOwn(devices, id) && db.saveDeviceData(id, devices[id]),
     getPool: () => db._getPool(),
     isReady: () => persistenceReady,
     getPersona,
