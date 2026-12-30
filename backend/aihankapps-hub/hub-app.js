@@ -1092,19 +1092,22 @@
     return '<section class="card">' + cardHead(title, sub) + (list.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">回應時間</th><th>近 24 小時回應</th><th class="num">24 小時可用率</th><th>近 30 天可用率</th></tr></thead><tbody data-services="' + esc(list.map(x => x.id).join(',')) + '">' + serviceRowsHtml(list) + '</tbody></table></div>' +
       '<p class="hint">' + ico('info') + '<span>近 30 天那一排每一格是一天，灰色是那天還沒有檢查紀錄。可用率從開始檢查那天算起，不是從服務上線那天。</span></p>' : '<p class="empty">還沒有服務檢查的紀錄；伺服器啟動後一分鐘內會有第一筆。</p>') + '</section>';
   }
-  // ---- 後台資源（Railway）：每個服務的上傳／下載、CPU、記憶體、空間、部署 ----------------
+  // ---- 後台資源（新主機、Railway 分開列）：每個服務的上傳／下載、CPU、記憶體、空間、部署 ----------------
   const DEPLOY = { SUCCESS: ['ok', '運作中'], SLEEPING: ['info', '休眠中'], FAILED: ['crit', '部署失敗'], CRASHED: ['crit', '當掉了'], EXITED: ['crit', '停了'], MISSING: ['crit', '不見了'], REMOVED: ['info', '已移除'] };
   const infraSum = arr => (arr || []).reduce((t, v) => t + (v || 0), 0);
   const lastOf = arr => { for (let i = (arr || []).length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
+  const onHost = r => r.project === '主機';
   const railwayOf = r => (window.HubRailway || []).find(e =>
     e.service === r.name && (!e.project || e.project === r.project)) || null;
   function infraRowsHtml(rows) {
     return rows.map(r => {
       const h = r.hourly || {}, cfg = railwayOf(r);
-      const st = cfg && cfg.kind === '已停用' ? ['info', '已停用']
+      let st = cfg && cfg.kind === '已停用' ? ['info', '已停用']
         : r.deploy ? (DEPLOY[r.deploy.status] || ['info', '部署中']) : ['info', '—'];
       const apps = (r.apps || []).map(k => D.BYKEY[k]).filter(Boolean);
-      const cpu = lastOf(h.cpu), mem = lastOf(h.memMb), v = r.volume, pctUsed = v && v.sizeMb > 0 ? v.usedMb / v.sizeMb * 100 : null;
+      const cpu = lastOf(h.cpu), mem = lastOf(h.memMb), v = r.volume, idle = !onHost(r) && st[0] === 'ok' && cpu == null && mem == null;
+      if (idle) st = ['info', '沒在跑'];
+      const pctUsed = v && v.sizeMb > 0 ? v.usedMb / v.sizeMb * 100 : null;
       const space = v ? '<span class="meter sm" style="--mc:var(--' + (pctUsed >= 95 ? 'crit' : pctUsed >= 80 ? 'warn' : 'accent') + ')"><i style="width:' + Math.min(100, pctUsed).toFixed(0) + '%"></i></span><span class="lm-n" data-tip="' +
         esc('已用 ' + V.fmt('mb', v.usedMb) + '，上限 ' + V.fmt('mb', v.sizeMb)) + '">' + pctUsed.toFixed(0) + '%</span>' : '<span class="muted">—</span>';
       return '<tr><td' + (r.deploy && r.deploy.at ? ' data-tip="' + esc('最新部署 ' + V.fStamp(r.deploy.at)) + '"' : '') + '>' + pill(st[0], st[1]) + '</td><td><b>' + esc(r.name) + '</b><span class="sub-link">' + esc(r.project) +
@@ -1113,22 +1116,27 @@
         '<td class="num">' + (cpu == null ? '—' : cpu.toFixed(2) + ' 核') + '</td><td class="num">' + (mem == null ? '—' : V.fmt('mb', mem)) + '</td><td>' + space + '</td></tr>';
     }).join('');
   }
-  function infraTableHtml(rows, title, sub) {
+  function infraTableHtml(rows, title, sub, more) {
     if (!rows.length) return '';
     const sorted = rows.slice().sort((a, b) => (infraSum(b.hourly && b.hourly.netInMb) + infraSum(b.hourly && b.hourly.netOutMb)) - (infraSum(a.hourly && a.hourly.netInMb) + infraSum(a.hourly && a.hourly.netOutMb)));
     const up = rows.reduce((t, r) => t + infraSum(r.hourly && r.hourly.netInMb), 0), down = rows.reduce((t, r) => t + infraSum(r.hourly && r.hourly.netOutMb), 0);
     return '<section class="card">' + cardHead(title, sub + '・近 24 小時上傳 ' + V.fmt('mb', up) + '、下載 ' + V.fmt('mb', down)) +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">近 24 小時<br>上傳／下載</th><th>下載走勢</th><th class="num">CPU</th><th class="num">記憶體</th><th>空間</th></tr></thead><tbody>' +
-      infraRowsHtml(sorted) + '</tbody></table></div><p class="hint">' + ico('info') + '<span>上傳是服務收到的資料（使用者上傳照片、刊登圖片），下載是服務送出的資料（看照片、載入頁面）。CPU 與記憶體是最近一小時的平均；空間用到 80% 會出警示。</span></p></section>';
+      infraRowsHtml(sorted) + '</tbody></table></div><p class="hint">' + ico('info') + '<span>上傳是服務收到的資料（使用者上傳照片、刊登圖片），下載是服務送出的資料（看照片、載入頁面）。CPU 與記憶體是最近一小時的平均；空間用到 80% 會出警示。' + (more || '') + '</span></p></section>';
+  }
+  function infraSplitHtml(rows, lead) {
+    return infraTableHtml(rows.filter(onHost), lead + '新主機', '現在提供服務的主機，每小時更新', '服務之間互傳（例如網站讀資料庫）兩邊都會算，合計會比實際對外的流量大。') +
+      infraTableHtml(rows.filter(r => !onHost(r)), lead + 'Railway', '還沒搬走的，和給舊版 App 轉接用的，每小時更新');
   }
   function railwayHtml(rows) {
+    rows = rows.filter(r => !onHost(r));  // 新主機有自己的主機服務表，Railway 區塊只放 Railway、加總不算新主機
     if (!rows.length) return '';
     const live = [], stopped = [], unclassified = [];
     rows.forEach(r => { const c = railwayOf(r);
       (!c ? unclassified : c.kind === '已停用' ? stopped : live).push(r); });
     live.sort((a, b) => (railwayOf(a) ? 0 : 1) - (railwayOf(b) ? 0 : 1));
     return '<details class="card"><summary>Railway 仍在運作（' + live.length + ' 個）</summary>' +
-      infraTableHtml(live, '後台資源', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
+      infraTableHtml(live, '後台資源：Railway', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
       '</details>' +
       (unclassified.length ? '<details class="card"><summary>Railway 還沒分類（' + unclassified.length + ' 個）</summary>' + infraTableHtml(unclassified, '還沒分類', '不在名單上，不算仍在運作') + '</details>' : '') +
       (stopped.length ? '<details class="card"><summary>Railway 已停用，只留資料（' +
@@ -1466,7 +1474,7 @@
     if (a.key === D.WISHLIST && window.HubRelay) extra += foldHtml('ws-relay', '代問紀錄', '買家問題、原貼文留言與賣家回覆的完整對話', '<div id="ws-relay"></div>');
     const svcs = D.serviceFor(a);
     let resources = svcs.length ? serviceTableHtml(svcs, '這款 APP 的後台服務', '每分鐘檢查一次') : '';
-    resources += infraTableHtml(D.infraFor(a), '這款 APP 的後台資源', 'Railway 量測，每小時更新');
+    resources += infraSplitHtml(D.infraFor(a), '這款 APP 的後台資源：');
     if (workers.length) resources += workerTableHtml(workers, '這款 APP 的 AI worker', '每分鐘檢查一次');
     extra += a.key === D.WISHLIST ? foldHtml('ws-resources', '服務與資源', '健康狀態、部署、流量與 worker 明細', resources) : resources;
     if (!cells && !extra) return '<section class="card">' + cardHead('後台數據') + '<p class="empty">' + (a.stage === 'dev' ? '這款還沒有接上後台數據。' : '這款 APP 的後台還沒有接進管理中樞，目前只有商店與作品集的數據。可以到「資料來源」看還缺哪些。') + '</p></section>';
