@@ -1,4 +1,4 @@
-/* eslint-env browser */
+/* global window */
 'use strict';
 /* 看板卡 1398：Railway 名單設定檔（Mac 2026-12-30 貼卡）。
    用「專案＋服務」辨認；專案留空表示名單未給專案、只用服務名比對。

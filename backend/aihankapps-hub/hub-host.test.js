@@ -186,7 +186,7 @@ const d1=fresh(); d1.now.host.diskUsedBytes=850;
 const strip1=stripHtml(d1);
 eq(strip1.includes('href="#host-monitor"'),false,'Dot1 主機條不改路由');
 eq(strip1.includes('data-host-jump'),true,'Dot1 主機條同頁定位');
-eq(strip1.includes('最接近上限')&&strip1.includes('吃最多的服務')&&strip1.includes('涵蓋'),true,'Dot1 首屏瓶頸最大服務覆蓋');
+eq(strip1.includes('最接近上限')&&strip1.includes('吃最多的服務')&&strip1.includes('已量測覆蓋'),true,'Dot1 首屏瓶頸最大服務覆蓋');
 const dStale=fresh(); dStale.state='stale'; dStale.ageMs=720000;
 eq(stripHtml(dStale).includes('資料停了'),true,'Dot1 停12分標資料停了');
 eq(stripHtml({state:'missing',now:null}).includes('正常'),false,'Dot1 缺檔0/14不正常');
@@ -207,8 +207,50 @@ const dEvH=checksHtml(dEv);
 eq(count(dEvH,'>事件')===10 && !dEvH.includes('>事件1<'),true,'Dot7 事件去重取10最新');
 eq(dEvH.indexOf('事件10')<dEvH.indexOf('事件9'),true,'Dot7 事件最新至舊');
 const app2=require('fs').readFileSync(require('path').join(__dirname,'hub-app.js'),'utf8');
-eq(app2.includes('id="host-live"')&&app2.includes('paintHost()'),true,'Dot回歸 refresh更新主機區塊');
+eq(app2.includes('id="host-card-live"')&&app2.includes('paintHost()'),true,'Dot回歸 refresh更新主機區塊');
 eq(/viewLive[\s\S]*refreshLive\(\)/.test(app2.slice(app2.indexOf('function viewLive'),app2.indexOf('function viewLive')+3000)),true,'Dot回歸 進頁立即讀Host');
+
+// ---- Dot 6834 四項 ----
+// 1) 核准順序 + 4 個原位容器，不塞 #host-live
+const vl = app2.slice(app2.indexOf('function viewLive'), app2.indexOf('// ---- 績效指標'));
+const order = ['host-strip-live','nowStripHtml()','host-card-live','serviceTableHtml','liveCard(','workerTableHtml','host-services-live','railwayHtml(D.infra)','host-checks-live','Wishlist.ai 現況'];
+eq(order.every((k,i)=> i===0 || vl.indexOf(order[i-1]) < vl.indexOf(k)), true, 'Dot6834-1 核准區塊順序');
+eq(vl.includes('id="host-live"'), false, 'Dot6834-1 不用單一host-live');
+// 2) 缺檔服務讀不到；OOM 逐欄時數對回服務；次數 tooltip 原平均
+const missStrip = stripHtml({state:'missing',now:null});
+eq(missStrip.includes('服務讀不到') && !missStrip.includes('服務 0/14'), true, 'Dot6834-2 缺檔服務讀不到');
+eq(missStrip.includes('已量測覆蓋 0/14'), true, 'Dot6834-2 0/14只作已量測覆蓋');
+const oomP=fresh(); oomP.now.services.items=[{name:'svc-x',state:'running',memBytes:1,cpuCores:.1,diskRead24hBytes:1,diskWrite24hBytes:1,restarts24h:0,oomKilled:null}];
+oomP.now.errors={'services.svc-x.oomKilled':'已累積 6.0 小時，滿 23 小時才算近 24 小時'};
+const oomH=servicesHtml(oomP);
+eq(oomH.includes('6.0 小時') && oomH.includes('svc-x'), true, 'Dot6834-2 OOM累積時數對回服務');
+eq(d3.includes('原平均 0.2'), true, 'Dot6834-2 次數tooltip原平均');
+// 3) 空走勢 + history stale 先判來源
+const emptyStale=fresh(); emptyStale.files={history:{state:'stale',updatedAt:Date.now()-720000,ageMs:720000}}; emptyStale.history={points5m:[]};
+eq(cardHtml(emptyStale,'24h').includes('走勢資料停了'), true, 'Dot6834-3 空走勢stale標停了');
+// 4) 穩定鍵 + repaint 互動（假 DOM 真跑 repaint 邏輯）
+eq(cardHtml(fresh(),'24h').includes('data-host-key="host-details-summary"'), true, 'Dot6834-4 summary穩定鍵');
+eq(servicesHtml(oomP).includes('data-host-key="sort-mem"'), true, 'Dot6834-4 排序穩定鍵');
+eq(typeof global.window.HubHost.repaint, 'function', 'Dot6834-4 repaint存在');
+if (typeof global.window.HubHost.repaint === 'function') {
+  const mkEl = key => ({ key, open:false, focused:false,
+    getAttribute(n){ return n==='data-host-key'?this.key:null; },
+    focus(){ this.focused=true; } });
+  const mkRoot = html => { const root={ els:[], contains(el){ return root.els.includes(el); },
+    querySelectorAll(sel){ return sel.includes('details') ? root.els.filter(e=>e.isDetails) : root.els; },
+    querySelector(sel){ const m=sel.match(/data-host-key="([^"]+)"/); return root.els.find(e=>e.key===(m&&m[1]))||null; } };
+    Object.defineProperty(root,'innerHTML',{ set(v){ root.els=[...v.matchAll(/data-host-key="([^"]+)"/g)].map(m=>{const e=mkEl(m[1]); e.isDetails=m[1]==='host-details'; return e;}); }, get(){return '';} });
+    root.innerHTML=html; return root; };
+  const r1=mkRoot('<details data-host-key="host-details"><summary data-host-key="host-details-summary">x</summary></details>');
+  r1.els[0].open=true;
+  global.document={ activeElement:r1.els[1] };
+  global.window.HubHost.repaint([{el:r1,html:'<details data-host-key="host-details"><summary data-host-key="host-details-summary">y</summary></details>'}]);
+  eq(r1.els[0].open, true, 'Dot6834-4 repaint保留展開');
+  eq(r1.els[1].focused, true, 'Dot6834-4 repaint還原summary焦點');
+  delete global.document;
+}
+eq(app2.includes("document.addEventListener('hub-host-rerender', () => paintHost())"), true, 'Dot6834-4 排序展開只局部重畫');
+eq(app2.includes('document.activeElement === document.body'), true, 'Dot6834-4 五分鐘刷新有焦點不整頁重畫');
 
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
 (async () => {

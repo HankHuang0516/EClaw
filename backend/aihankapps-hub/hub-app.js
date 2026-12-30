@@ -90,7 +90,7 @@
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
   let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {};
   const openFolds = new Set(['al-fyi']);   // 「讓你知道」預設展開：收起來就等於沒告訴他
-  document.addEventListener('hub-host-rerender', () => render(true));
+  document.addEventListener('hub-host-rerender', () => paintHost());
   document.addEventListener('toggle', event => {
     const target = event.target;
     if (target.matches && target.matches('details[data-hub-fold]')) {
@@ -1249,22 +1249,20 @@
       threshold: perBucket == null ? null : { value: perBucket, kind: 'target', label: '目標 ' + V.fmtInt(perBucket) + (w.cntBucket >= DAY ? '／天' : '／小時') }, label: 'Wishlist 上架' });
     draw('visible', { x: xOf(cntFrom, w.cntBucket, cntN), step: w.cntBucket, series: [{ key: 'visible', name: '公開可見商品', color: 'var(--s1)', style: 'line', values: D.bucketize(pts(got[1], 'wishlist.visible'), cntFrom, w.cntBucket, cntN, 'gauge') }], fmt: v => V.fmtInt(v) + ' 件', axisFmt: V.axisFmt('int'), zero: false, integer: true, label: '公開可見商品' });
   }
-  function hostHtml() {
-    return window.HubHost ? window.HubHost.stripHtml(D.host) + window.HubHost.cardHtml(D.host, S.win) +
-      window.HubHost.servicesHtml(D.host) + window.HubHost.checksHtml(D.host) : '';
+  // 主機四塊各放原位容器（核准順序），每分鐘只換容器內容，不搬位置。
+  function hostParts() {
+    if (!window.HubHost) return [];
+    return [
+      { el: $('#host-strip-live'), html: window.HubHost.stripHtml(D.host) },
+      { el: $('#host-card-live'), html: window.HubHost.cardHtml(D.host, S.win) },
+      { el: $('#host-services-live'), html: window.HubHost.servicesHtml(D.host) },
+      { el: $('#host-checks-live'), html: window.HubHost.checksHtml(D.host) }
+    ];
   }
-  // 每分鐘只換主機區塊：數值變、403 清資料、失效/恢復都即時反映，保留展開與焦點。
+  // 每分鐘只換主機區塊：數值變、403 清資料、失效/恢復都即時反映，展開與焦點以穩定鍵保留。
   function paintHost() {
-    const box = $('#host-live'); if (!box || !window.HubHost) return;
-    const open = Array.from(box.querySelectorAll('details')).map(d => d.open);
-    const a = document.activeElement;
-    const focusSel = a && box.contains(a)
-      ? (a.getAttribute('onclick') ? 'button[onclick="' + a.getAttribute('onclick') + '"]'
-        : a.classList && a.classList.contains('host-pt') ? 'circle.host-pt[aria-label="' + (a.getAttribute('aria-label') || '') + '"]'
-        : a.hasAttribute && a.hasAttribute('data-host-jump') ? '[data-host-jump]' : null) : null;
-    box.innerHTML = hostHtml();
-    box.querySelectorAll('details').forEach((d, i) => { if (open[i]) d.open = true; });
-    if (focusSel) { const f = box.querySelector(focusSel); if (f) f.focus({ preventScroll: true }); }
+    if (!window.HubHost || !$('#host-card-live')) return;
+    window.HubHost.repaint(hostParts());
   }
   function paintLiveNumbers() {
     paintHost();
@@ -1282,14 +1280,17 @@
   function viewLive(el) {
     const o = D.ops, w = LIVE_WIN[S.win];
     el.innerHTML = head('即時監控', '後台服務每分鐘檢查一次；AI worker 與 Wishlist 的讀數每 5 分鐘送來一批。這一頁每分鐘更新。', seg('win', S.win, Object.keys(LIVE_WIN).map(k => [k, LIVE_WIN[k].name])) + '<button type="button" class="btn" data-act="live-toggle" id="live-btn"></button>') +
+      '<div id="host-strip-live">' + (window.HubHost ? window.HubHost.stripHtml(D.host) : '') + '</div>' +
       nowStripHtml() +
-      '<div id="host-live">' + hostHtml() + '</div>' +
+      '<div id="host-card-live">' + (window.HubHost ? window.HubHost.cardHtml(D.host, S.win) : '') + '</div>' +
       (o.ok ? '' : '<p class="note">' + ico('warn') + '營運數據目前讀不到，下面的圖表與表格會是空的。其他頁面不受影響。</p>') +
       serviceTableHtml(D.services, '後台服務', 'EClaw 主站每分鐘問一次各後台的健康檢查網址，記下有沒有回應、花了多久；沒人用時會睡眠的遊戲後台每 6 小時才問一次，免得把它叫醒') +
       '<div class="grid">' + liveCard('resp', '後台回應時間', (S.win === '24h' ? '每 5 分鐘' : '每天') + '的平均回應時間，一個服務一條線') + liveCard('cpu', 'AI worker CPU', '每個 worker 用了幾顆核心・' + (w.cpuBucket >= DAY ? '每日平均' : w.cpuBucket >= HOUR ? '每小時平均' : '每 10 分鐘平均')) + liveCard('work', 'AI 完成工作', (w.cntBucket >= DAY ? '每天' : '每小時') + '完成的件數，依 worker 疊在一起') +
       liveCard('listed', 'Wishlist 上架', (w.cntBucket >= DAY ? '每天' : '每小時') + '第一次公開的紀錄數・虛線是目標') + liveCard('visible', '公開可見商品', 'Wishlist.ai 上現在看得到的商品數') + '</div>' +
       workerTableHtml(o.workers, 'AI worker', '每個 worker 現在的狀態與最近完成的工作') +
+      '<div id="host-services-live">' + (window.HubHost ? window.HubHost.servicesHtml(D.host) : '') + '</div>' +
       railwayHtml(D.infra) +
+      '<div id="host-checks-live">' + (window.HubHost ? window.HubHost.checksHtml(D.host) : '') + '</div>' +
       '<section class="card">' + cardHead('Wishlist.ai 現況', '上架與公開的最新數字') + (o.listing ? '<div class="dm" id="lv-listing">' + listingCells() + '</div>' : '<p class="empty">目前讀不到 Wishlist 的上架報表。</p>') + '</section>';
     mountNow(el);
     syncLiveUi();
@@ -1816,7 +1817,7 @@
     liveHooks.forEach(fn => fn());
     tickAgo();
   }
-  const idle = () => Date.now() - lastInput > 20000 && $('#overlay').hidden && $('#pop').hidden && !$('.tc.is-pinned');
+  const idle = () => Date.now() - lastInput > 20000 && $('#overlay').hidden && $('#pop').hidden && !$('.tc.is-pinned') && (!document.activeElement || document.activeElement === document.body);
 
   // ---- 狀態變更 ------------------------------------------------------------------
   function setRange(v) { S.range = v; S.custom = null; store.set('range', v); closePop(); render(true); }

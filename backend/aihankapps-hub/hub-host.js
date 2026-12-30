@@ -1,4 +1,4 @@
-/* eslint-env browser */
+/* global window, document, Event */
 'use strict';
 /* 看板卡 1398 第二段：主機（VPS）監控畫面，照 Dot 定稿 v1。
    資料來自 GET /api/aihankapps/hub/host（vps-monitor 每分鐘寫的 now/history）。
@@ -57,7 +57,6 @@
     var add = function (l, t) { if (l) { reasons.push(t); if (l === 'crit' || !lv) lv = l; } };
     add(level(h.cpuPct, 80, 95), 'CPU ' + fmtPct(h.cpuPct));
     add(level(h.load1, 4, 8), '平均負載 ' + (h.load1 == null ? '讀不到' : h.load1));
-    var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
     var memAvailPct = h.memTotalBytes && h.memAvailableBytes != null
       ? 100 * h.memAvailableBytes / h.memTotalBytes : null;
     if (memLevel(memAvailPct))
@@ -89,10 +88,10 @@
   }
   function nearest(p) {
     var h = (p && p.now && p.now.host) || {};
-    var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
     var memAvailPct = h.memTotalBytes && h.memAvailableBytes != null
       ? 100 * h.memAvailableBytes / h.memTotalBytes : null;
     var diskPct = h.diskTotalBytes && h.diskUsedBytes != null ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
+    var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
     var rows = [
       ['CPU', h.cpuPct, 80, 95], ['記憶體', memUsed, 80, 90], ['磁碟', diskPct, 80, 90],
       ['備用空間', h.swapUsedPct, 50, 80], ['檔案數量', h.inodeUsedPct, 80, 90],
@@ -130,14 +129,15 @@
     var total = Math.max(14, items.length);
     var pill = !p || p.state === 'missing' || p.state === 'corrupt' || !p.now ? '讀不到'
       : p.state === 'stale' ? '資料停了' : health.lv ? '注意' : '正常';
-    return '<button type="button" class="card host-strip' + staleCls(p) + '" data-host-jump>' +
+    var svcMissing = !p || !p.now || !items.length;
+    return '<button type="button" class="card host-strip' + staleCls(p) + '" data-host-jump data-host-key="host-strip">' +
       '<b>主機</b><span class="pill ' +
       (health.lv === 'crit' ? 'crit' : health.lv === 'warn' ? 'warn' : 'ok') + '">' + pill + '</span>' +
       '<span>磁碟 ' + fmtPct(diskPct) + '</span>' +
-      '<span>服務 ' + running + '/' + total + '</span>' +
+      '<span>' + (svcMissing ? '服務讀不到' : '服務 ' + running + '/' + total) + '</span>' +
       '<span>最接近上限：' + (near ? esc(near.name) + ' ' + fmtPct(near.pct) : '讀不到') + '</span>' +
       '<span>吃最多的服務：' + (big ? esc(plainName(big.name)) + ' ' + fmtMb(big.memBytes) : '讀不到') + '</span>' +
-      '<span>涵蓋 ' + measured + '/' + total + '</span></button>';
+      '<span>已量測覆蓋 ' + measured + '/' + total + '</span></button>';
   }
 
   function capCard(title, pct, warn, crit, lines, lvOverride) {
@@ -187,7 +187,8 @@
       var y = max ? h - v / max * (h - 4) - 2 : h - 2;
       d += (pen ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
       pen = true; prevAt = at;
-      var label = fmt + ' ' + (at ? stamp(at * 1000) : '') + '：' + fmtVal(v);
+      var label = fmt + ' ' + (at ? stamp(at * 1000) : '') + '：' + fmtVal(v) +
+        (isCount ? '（原平均 ' + (Math.round(v * 100) / 100) + '，向上取整）' : '');
       dots += '<circle class="host-pt" role="img" tabindex="-1" data-i="' + (ptIdx++) +
         '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4" fill="transparent" aria-label="' +
         esc(label) + '"><title>' + esc(label) + '</title></circle>';
@@ -207,9 +208,7 @@
       if (pt && typeof pt.at === 'number' && isFinite(pt.at) &&
           (firstAt == null || pt.at < firstAt)) firstAt = pt.at;
     });
-    var startNote = firstAt != null && from != null && firstAt > from + cfg.bucket * 1.5
-      ? '・從 ' + stamp(firstAt * 1000) + ' 開始記錄' : '';
-    return '<span class="host-spark-w"><svg tabindex="0" class="host-spark" data-bucket="' + cfg.bucket +
+    return '<span class="host-spark-w"><svg tabindex="0" class="host-spark" data-host-key="spark-' + key + '" data-bucket="' + cfg.bucket +
       '" data-span="' + cfg.span + '" viewBox="0 0 ' + w + ' 60' +
       '" role="group" aria-label="' + esc(fmt + '走勢，' + maxLabel + fmtVal(max) +
         '，用左右方向鍵逐點查看，點按或觸控任一點顯示數值') + '">' +
@@ -270,16 +269,21 @@
   function sparkNote(points, p) {
     var cfg = sparkCfg, ats = points.filter(function (pt) {
       return pt && typeof pt.at === 'number' && isFinite(pt.at); }).map(function (pt) { return pt.at; });
-    if (!ats.length) return '<p class="muted host-spark-note">還沒有走勢・涵蓋 0/' + cfg.den + ' 點</p>';
+    var hf0 = p && p.files && p.files.history;
+    var stale0 = hf0 && (hf0.state === 'stale' || hf0.state === 'missing' || hf0.state === 'corrupt' ||
+      (hf0.ageMs != null && hf0.ageMs > 5 * 60 * 1000) ||
+      (hf0.updatedAt && Date.now() - hf0.updatedAt > 5 * 60 * 1000));
+    if (!ats.length) return '<p class="muted host-spark-note">' + (stale0 ? '走勢資料停了・' : '') +
+      '還沒有走勢・涵蓋 0/' + cfg.den + ' 點</p>';
     var to = Math.max.apply(null, ats) + cfg.bucket, from = to - cfg.span;
     var inWin = ats.filter(function (at) { return at >= from && at < to; });
     var firstAt = Math.min.apply(null, inWin.length ? inWin : ats);
-    var startNote = firstAt > from + cfg.bucket * 1.5
-      ? '・從 ' + stamp(firstAt * 1000) + ' 開始記錄' : '';
     var hf = p && p.files && p.files.history;
     var histStale = hf && (hf.state === 'stale' || hf.state === 'missing' || hf.state === 'corrupt' ||
       (hf.ageMs != null && hf.ageMs > 5 * 60 * 1000) ||
       (hf.updatedAt && Date.now() - hf.updatedAt > 5 * 60 * 1000));
+    var startNote = firstAt > from + cfg.bucket * 1.5
+      ? '・從 ' + stamp(firstAt * 1000) + ' 開始記錄' : '';
     return '<p class="muted host-spark-note">' + (histStale ? '走勢資料停了・' : '') + esc(stamp(from * 1000)) + '～' +
       esc(stamp(to * 1000)) + '・涵蓋 ' + inWin.length + '/' + cfg.den + ' 點' +
       esc(startNote) + '</p>';
@@ -287,8 +291,8 @@
   function cardHtml(p, win) {
     var health = healthOf(p), near = nearest(p), big = biggestService(p);
     var h = (p && p.now && p.now.host) || {};
-    var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
     var memAvail = h.memTotalBytes && h.memAvailableBytes != null ? 100 * h.memAvailableBytes / h.memTotalBytes : null;
+    var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
     var diskPct = h.diskTotalBytes && h.diskUsedBytes != null ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
     var hist = (p && p.history) || {};
     sparkCfg = WINCFG[win] || WINCFG['24h'];
@@ -318,7 +322,7 @@
       '・名單缺少 ' + (((p && p.now && p.now.checks) || {}).missingCount == null ? NA
         : p.now.checks.missingCount + ' 個') +
       '・連續開機 ' + up + (h.rebootRequired ? '・<b>需要重開機</b>' : '') + '</p>' +
-       '<details class="host-details"><summary>主機細項與走勢（走勢資料 ' + (p && p.files && p.files.history && p.files.history.updatedAt ? esc(stamp(p.files.history.updatedAt)) : '讀不到') + '）</summary>' +
+       '<details class="host-details" data-host-key="host-details"><summary data-host-key="host-details-summary">主機細項與走勢（走勢資料 ' + (p && p.files && p.files.history && p.files.history.updatedAt ? esc(stamp(p.files.history.updatedAt)) : '讀不到') + '）</summary>' +
       sparkNote(points, p) +
       detailRow('CPU 使用率', fmtPct(h.cpuPct), points, 'cpu', null, '%') +
       detailRow('記憶體還可用', fmtPct(memAvail), points, 'memAvailPct', null, '%') +
@@ -393,7 +397,7 @@
             if (v != null) return fmtMb(v);
             var a = accumOf(s.name, [f]);
             if (a == null) return NA;
-            var note = label + '已累積 ' + a + ' 小時，滿 23 小時才顯示';
+            var note = plainName(s.name) + ' ' + label + '已累積 ' + a + ' 小時，滿 23 小時才顯示';
             if (accumNotes.indexOf(note) < 0) accumNotes.push(note);
             return '累積中';
           };
@@ -404,13 +408,16 @@
           if (s.restarts24h != null) return s.restarts24h;
           var a = accumOf(s.name, ['restarts24h']);
           if (a == null) return NA;
-          var note = '重啟已累積 ' + a + ' 小時，滿 23 小時才顯示';
+          var note = plainName(s.name) + ' 重啟已累積 ' + a + ' 小時，滿 23 小時才顯示';
           if (accumNotes.indexOf(note) < 0) accumNotes.push(note);
           return '累積中';
         })() +
         (s.oomKilled ? '<span class="sub-link">曾因記憶體不足被關</span>'
           : s.oomKilled == null && accumOf(s.name, ['oomKilled']) != null
-            ? '<span class="sub-link">因記憶體不足被關掉：累積中</span>' : '') + '</td>' +
+            ? (function () { var a = accumOf(s.name, ['oomKilled']);
+                var note = plainName(s.name) + ' 因記憶體不足被關掉已累積 ' + a + ' 小時，滿 23 小時才顯示';
+                if (accumNotes.indexOf(note) < 0) accumNotes.push(note);
+                return '<span class="sub-link">因記憶體不足被關掉：累積中（已累積 ' + a + ' 小時）</span>'; })() : '') + '</td>' +
         '<td class="muted c-started">' + (s.startedAt ? esc(stamp(Date.parse(s.startedAt))) : NA) + '<span class="sub-link">重啟 '+(s.restarts==null?'讀不到':s.restarts)+'・CPU '+(s.cpuPct==null?'讀不到':fmtPct(s.cpuPct))+'</span></td></tr>';
     }).join('');
     return '<section class="card host-card' + (staleCls(p) || (secStale ? ' is-stale' : '')) + '">' +
@@ -423,7 +430,7 @@
       '</p></div></header>' +
       '<p class="host-svc-ctl">排序：<span class="seg" role="group" aria-label="服務排序">' +
       [['mem', '記憶體'], ['cpu', 'CPU'], ['limit', '限額比例'], ['name', '名稱']].map(function (o) {
-        return '<button type="button" aria-pressed="' + (svcSort === o[0]) +
+        return '<button type="button" data-host-key="sort-' + o[0] + '" aria-pressed="' + (svcSort === o[0]) +
           '" onclick="HubHost.svcSort(\'' + o[0] + '\')">' + o[1] + '</button>';
       }).join('') + '</span></p>' +
       (items.length
@@ -431,7 +438,7 @@
           '<th class="num">CPU</th><th class="num">記憶體</th><th class="num">近 24 小時收／送</th>' +
           '<th class="num">近 24 小時讀／寫</th><th class="num">重啟</th><th>這一版上線</th></tr></thead>' +
           '<tbody>' + rows + '</tbody></table></div>' +
-          (items.length > 3 ? '<p class="host-svc-more"><button type="button" class="btn" aria-expanded="' + svcAll +
+          (items.length > 3 ? '<p class="host-svc-more"><button type="button" class="btn" data-host-key="svc-toggle" aria-expanded="' + svcAll +
             '" onclick="HubHost.svcToggle()">' + (svcAll ? '只看前 3 列' : '展開全部 ' + items.length + ' 列') +
             '</button></p>' : '') +
           (accumNotes.length ? '<p class="hint"><span>' + esc(accumNotes.join('；')) +
@@ -518,10 +525,34 @@
       '由外面的監看推手機通知。</span></p></section>';
   }
 
-  if (typeof module !== 'undefined') module.exports = { level: level, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml };
+  // 局部重畫：4 個原位容器各自換內容，展開與焦點以穩定鍵保留（每分鐘/排序/展開/失權清畫面都不跳走）。
+  function repaint(parts) {
+    var roots = parts.map(function (x) { return x.el; }).filter(Boolean);
+    if (!roots.length) return;
+    var open = {};
+    roots.forEach(function (r) {
+      r.querySelectorAll('details[data-host-key]').forEach(function (d) {
+        open[d.getAttribute('data-host-key')] = !!d.open; });
+    });
+    var a = typeof document !== 'undefined' ? document.activeElement : null;
+    var key = a && a.getAttribute && roots.some(function (r) { return r.contains(a); })
+      ? a.getAttribute('data-host-key') : null;
+    parts.forEach(function (x) { if (x.el) x.el.innerHTML = x.html; });
+    roots.forEach(function (r) {
+      r.querySelectorAll('details[data-host-key]').forEach(function (d) {
+        if (open[d.getAttribute('data-host-key')]) d.open = true; });
+    });
+    if (key) {
+      for (var i = 0; i < roots.length; i++) {
+        var f = roots[i].querySelector('[data-host-key="' + key + '"]');
+        if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } break; }
+      }
+    }
+  }
+  if (typeof module !== 'undefined') module.exports = { level: level, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml, repaint: repaint };
   window.HubHost = { stripHtml: stripHtml, cardHtml: cardHtml,
                      svcSort: function (k) { svcSort = k; document.dispatchEvent(new Event('hub-host-rerender')); },
                      svcToggle: function () { svcAll = !svcAll; document.dispatchEvent(new Event('hub-host-rerender')); },
-                     servicesHtml: servicesHtml, checksHtml: checksHtml,
+                     servicesHtml: servicesHtml, checksHtml: checksHtml, repaint: repaint,
                      healthOf: healthOf, nearest: nearest };
 })();
