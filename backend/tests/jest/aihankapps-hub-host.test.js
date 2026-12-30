@@ -235,4 +235,12 @@ describe('Dot 資料契約', () => {
       ['checks.blackboxAt', 'images.imagesBytes', 'services.wishlist-db.memBytes']);
     expect(p.now.events).toEqual([{ at: 2, service: 'wishlist-db', text: 'wishlist-db 換了新版' }]);
   });
+  test('契約負控：services.net24h 錯誤原因保留、未知鍵剔除', () => {
+    const dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1 },
+      errors: { 'services.net24h': '讀不到', 'services.otherMemBytes': '讀不到', 'x.unknown': '讀不到' } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
+    const p = hubHost.hostPayload(dir, NOW);
+    expect(p.now.errors).toEqual({ 'services.net24h': '讀不到', 'services.otherMemBytes': '讀不到' });
+  });
 });

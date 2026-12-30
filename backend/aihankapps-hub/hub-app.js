@@ -1123,16 +1123,17 @@
   }
   function railwayHtml(rows) {
     if (!rows.length) return '';
-    const live = [], stopped = [];
+    const live = [], stopped = [], unclassified = [];
     rows.forEach(r => { const c = railwayOf(r);
-      (c && c.kind === '已停用' ? stopped : live).push(r); });
+      (!c ? unclassified : c.kind === '已停用' ? stopped : live).push(r); });
     live.sort((a, b) => (railwayOf(a) ? 0 : 1) - (railwayOf(b) ? 0 : 1));
     return '<details class="card"><summary>Railway 仍在運作（' + live.length + ' 個）</summary>' +
       infraTableHtml(live, '後台資源', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
       '</details>' +
+      (unclassified.length ? '<details class="card"><summary>Railway 還沒分類（' + unclassified.length + ' 個）</summary>' + infraTableHtml(unclassified, '還沒分類', '不在名單上，不算仍在運作') + '</details>' : '') +
       (stopped.length ? '<details class="card"><summary>Railway 已停用，只留資料（' +
         stopped.length + ' 個）</summary>' +
-        infraTableHtml(stopped, '已停用服務', '只留資料，滿 7 天沒事故才刪') + '</details>' : '');
+        infraTableHtml(stopped, '已停用服務', '只留資料，滿 7 天沒事故才刪・停用日期 2026-12-30（Mac 名單）') + '</details>' : '');
   }
   function drawResponse(el) {
     const host = $('#lv-resp', el), list = D.services;

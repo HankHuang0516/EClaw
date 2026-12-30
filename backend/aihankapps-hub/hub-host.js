@@ -44,7 +44,6 @@
     add(level(h.cpuPct, 80, 95), 'CPU ' + fmtPct(h.cpuPct));
     add(level(h.load1, 4, 8), '平均負載 ' + (h.load1 == null ? '讀不到' : h.load1));
     var memUsed = h.memTotalBytes && h.memUsedBytes != null ? 100 * h.memUsedBytes / h.memTotalBytes : null;
-    add(level(memUsed, 80, 90), '記憶體用了 ' + fmtPct(memUsed));
     var memAvailPct = h.memTotalBytes && h.memAvailableBytes != null
       ? 100 * h.memAvailableBytes / h.memTotalBytes : null;
     if (memAvailPct != null && memAvailPct < 20)
@@ -66,6 +65,10 @@
         add(level(pct, 80, 90), sv.name + ' 記憶體用了自己上限的 ' + fmtPct(pct));
       }
     });
+    var core = [h.cpuPct,h.load1,h.memTotalBytes,h.memAvailableBytes,h.diskTotalBytes,h.diskUsedBytes];
+    if (core.every(function(v){return v==null;})) return {lv:'crit',text:'主機指標讀不到',reasons:['全部主機指標讀不到']};
+    var svcAt=(p.now.services||{}).updatedAt;
+    if (svcAt && Date.now()-svcAt*1000>5*60*1000) add('warn','服務資料停了（'+ago(Date.now()-svcAt*1000)+'）');
     var missing = (p.now.checks || {}).missingCount;
     if (missing >= 1) add('crit', '名單上的服務少了 ' + missing + ' 個');
     return { lv: lv, text: lv ? '需要注意' : '已取得的主機讀數正常', reasons: reasons };
@@ -81,7 +84,7 @@
       ['記憶體等待', h.pressureMemPct, 20, 50], ['磁碟等待', h.pressureIoPct, 20, 50]
     ].filter(function (r) { return r[1] != null; })
      .map(function (r) { return { name: r[0], pct: r[1], warn: r[2], crit: r[3],
-       lv: level(r[1], r[2], r[3]), ratio: r[1] / r[2] }; })
+       lv: r[0]==='記憶體' ? (100-r[1]<10?'crit':100-r[1]<20?'warn':'') : level(r[1], r[2], r[3]), ratio: r[1] / r[2] }; })
      .sort(function (a, b) {
        var rank = { crit: 2, warn: 1, '': 0 };
        return rank[b.lv] - rank[a.lv] || b.ratio - a.ratio;
@@ -108,7 +111,7 @@
       esc(health.text) + '</span><span class="muted">' + esc(updatedLine(p)) + '</span></span>' +
       '<span class="host-strip-i">最接近上限：' + (near
         ? esc(near.name) + ' ' + fmtPct(near.pct) + '（注意 ' + near.warn + '%）' : NA) + '</span>' +
-      '<span class="host-strip-i">吃最多的服務：' + (big
+      '<span class="host-strip-i">已知服務 '+(((p&&p.now&&p.now.services)||{}).items||[]).length+'/14 個</span>'+'<span class="host-strip-i">吃最多的服務：' + (big
         ? esc(big.name) + ' ' + fmtMb(big.memBytes) : NA) + '</span>' +
       (health.reasons.length ? '<span class="host-strip-i">' + esc(health.reasons.join('；')) + '</span>' : '') +
       (p && p.files && p.files.history && p.files.history.state !== 'ok'
@@ -124,12 +127,12 @@
     var vals = points.map(function (pt) { return pt[key]; });
     var known = vals.filter(function (v) { return v != null; });
     if (!known.length) return '<span class="muted">還沒有走勢</span>';
-    var max = Math.max.apply(null, known.concat([1])), w = 260, h = 40;
+    var max = Math.max.apply(null, known), w = 260, h = 40; if(max===0) max=0;
     var step = vals.length > 1 ? w / (vals.length - 1) : w;
     var d = '', pen = false, dots = '';
     vals.forEach(function (v, i) {
       if (v == null) { pen = false; return; }
-      var x = i * step, y = h - v / max * (h - 4) - 2;
+      if(i&&points[i].at&&points[i-1].at&&points[i].at-points[i-1].at>900) pen=false; var x = i * step, y = max? h - v / max * (h - 4) - 2 : h-2;
       d += (pen ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
       pen = true;
       var at = points[i].at ? stamp(points[i].at * 1000) : '';
@@ -139,11 +142,11 @@
     var t0 = points[0] && points[0].at ? stamp(points[0].at * 1000) : '';
     var t1 = points[points.length - 1] && points[points.length - 1].at
       ? stamp(points[points.length - 1].at * 1000) : '';
-    return '<span class="host-spark-w"><svg class="host-spark" viewBox="0 0 ' + w + ' ' + h +
+    return '<span class="host-spark-w"><svg tabindex="0" class="host-spark" viewBox="0 0 ' + w + ' ' + h +
       '" role="img" aria-label="' + esc(fmt) + '走勢，最高 ' + (Math.round(max*100)/100) + esc(unit || '') + '">' +
-      '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' + dots + '</svg>' +
+      '<text x="0" y="9" font-size="8">'+(Math.round(max*100)/100)+'</text><text x="0" y="40" font-size="8">0</text><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' + dots + '</svg>' +
       '<span class="muted host-spark-t">' + esc(t0) + '～' + esc(t1) + '・最高 ' + (Math.round(max*100)/100) +
-      esc(unit || '') + '</span></span>';
+      esc(unit || '') + '・涵蓋 '+known.length+'/'+vals.length+' 點</span></span>';
   }
   function detailRow(label, value, points, key, fmt, unit) {
     return '<div class="host-row"><span>' + label + '</span><b>' + value + '</b>' +
@@ -184,6 +187,9 @@
         : p.now.checks.missingCount + ' 個') +
       '・連續開機 ' + up + (h.rebootRequired ? '・<b>需要重開機</b>' : '') + '</p>' +
        '<details class="host-details"><summary>主機細項與走勢（走勢資料 ' + (p && p.files && p.files.history && p.files.history.updatedAt ? esc(stamp(p.files.history.updatedAt)) : '讀不到') + '）</summary>' +
+      detailRow('CPU 使用率', fmtPct(h.cpuPct), points, 'cpu', null, '%') +
+      detailRow('記憶體還可用', fmtPct(memAvail), points, 'memAvailPct', null, '%') +
+      detailRow('磁碟已用', fmtPct(diskPct), points, 'diskPct', null, '%') +
       detailRow('平均負載（1 分鐘，' + (h.cpus || '—') + ' 核心）',
         h.load1 == null ? NA : h.load1, points, 'load1', null, '') +
       detailRow('記憶體不足時的備用空間', fmtPct(h.swapUsedPct), points, 'swapPct', null, '%') +
@@ -208,8 +214,8 @@
     restarting: ['warn', '重啟中'], paused: ['warn', '暫停'], created: ['info', '未啟動'] };
   function servicesHtml(p) {
     var sec = (p && p.now && p.now.services) || {};
-    var sortKey = { mem: 'memBytes', cpu: 'cpuCores', name: 'name' }[svcSort] || 'memBytes';
-    var items = (sec.items || []).slice().sort(function (a, b) {
+    var sortKey = { mem: 'memBytes', cpu: 'cpuCores', name: 'name', limit: 'memPct' }[svcSort] || 'memBytes';
+    var items = (sec.items || []).map(function(x){var y=Object.assign({},x); y.memPct=x.memBytes!=null&&x.memLimitBytes?100*x.memBytes/x.memLimitBytes:null; return y;}).sort(function (a, b) {
       if (sortKey === 'name') return String(a.name).localeCompare(String(b.name));
       var av = a[sortKey], bv = b[sortKey];
       if (av == null && bv == null) return String(a.name).localeCompare(String(b.name));
@@ -238,7 +244,7 @@
         '<td class="num">' + fmtMb(s.diskRead24hBytes) + '／' + fmtMb(s.diskWrite24hBytes) + '</td>' +
         '<td class="num">' + (s.restarts24h == null ? NA : s.restarts24h) +
         (s.oomKilled ? '<span class="sub-link">曾因記憶體不足被關</span>' : '') + '</td>' +
-        '<td class="muted">' + (s.startedAt ? esc(stamp(Date.parse(s.startedAt))) : NA) + '</td></tr>';
+        '<td class="muted">' + (s.startedAt ? esc(stamp(Date.parse(s.startedAt))) : NA) + '<span class="sub-link">重啟 '+(s.restarts==null?'讀不到':s.restarts)+'・CPU '+(s.cpuPct==null?'讀不到':fmtPct(s.cpuPct))+'</span></td></tr>';
     }).join('');
     return '<section class="card host-card' + staleCls(p) + '">' +
       '<header class="card-h"><div class="card-t"><h2>後台資源</h2>' +
@@ -246,7 +252,7 @@
       (sec.updatedAt ? esc(stamp(sec.updatedAt * 1000)) : '讀不到') + '・' +
       esc(updatedLine(p)) + '</p></div></header>' +
       '<p class="host-svc-ctl">排序：' +
-      [['mem', '記憶體'], ['cpu', 'CPU'], ['name', '名稱']].map(function (o) {
+      [['mem', '記憶體'], ['cpu', 'CPU'], ['limit', '限額比例'], ['name', '名稱']].map(function (o) {
         return '<button type="button" class="btn-ghost" aria-pressed="' + (svcSort === o[0]) +
           '" onclick="HubHost.svcSort(\'' + o[0] + '\')">' + o[1] + '</button>';
       }).join('') +
@@ -258,8 +264,8 @@
           '<th class="num">CPU</th><th class="num">記憶體</th><th class="num">近 24 小時收／送</th>' +
           '<th class="num">近 24 小時讀／寫</th><th class="num">重啟</th><th>這一版上線</th></tr></thead>' +
           '<tbody>' + rows + '</tbody></table></div>' +
-          '<p class="hint"><span>記憶體排行第一：' +
-          esc((items.filter(function (x) { return x.memBytes != null; })[0] || {}).name || '讀不到') +
+          '<p class="hint"><span>涵蓋 '+items.filter(function(x){return x.memBytes!=null;}).length+'/'+items.length+' 個服務有記憶體數值；記憶體排行第一：' +
+          esc((items.filter(function (x) { return x.memBytes != null; }).slice().sort(function(a,b){return b.memBytes-a.memBytes;})[0] || {}).name || '讀不到') +
           '；CPU 排行第一：' +
           esc((items.filter(function (x) { return x.cpuCores != null; })
             .slice().sort(function (a, b) { return b.cpuCores - a.cpuCores; })[0] || {}).name || '讀不到') +
@@ -298,7 +304,7 @@
        '<p class="sub">備份、回歸測試、主線上線・檢查資料 ' + (c.statusAt ? esc(stamp(c.statusAt * 1000)) : '讀不到') + '・映像盤點 ' + (img.updatedAt ? esc(stamp(img.updatedAt * 1000)) : '讀不到') + '・' + esc(updatedLine(p)) + '</p></div></header>' +
       backups + regress + main +
       '<div class="host-row"><span>黑盒子紀錄</span><b>' +
-      (c.blackboxAt ? ago(Date.now() - c.blackboxAt * 1000) + '有在寫' : NA) + '</b><span></span></div>' +
+      (c.blackboxAt ? (Date.now()-c.blackboxAt*1000>5*60*1000 ? '中斷（'+ago(Date.now()-c.blackboxAt*1000)+'）' : ago(Date.now() - c.blackboxAt * 1000) + '有在寫') : NA) + '</b><span></span></div>' +
       '<div class="host-row"><span>名單上的服務</span><b>' +
       (c.missingCount == null ? NA : c.missingCount + ' 個不見') + '</b><span></span></div>' +
       '<h3 class="host-h3">磁碟空間整理</h3>' +
@@ -306,12 +312,12 @@
       '<span class="muted">可清 ' + fmtGb(img.imagesReclaimableBytes) + '</span></div>' +
       '<div class="host-row"><span>資料磁碟</span><b>' + fmtGb(img.volumesBytes) + '</b><span></span></div>' +
       '<div class="host-row"><span>建置暫存</span><b>' + fmtGb(img.buildCacheBytes) + '</b><span></span></div>' +
-      '<h3 class="host-h3">最近發生的事</h3>' + (ev || '<p class="empty">最近沒有事件。</p>') +
+      '<h3 class="host-h3">最近發生的事</h3>' + (ev || '<p class="empty">'+(((p&&p.now&&p.now.errors&&Object.keys(p.now.errors).length)||!p||!p.now||p.state!=='ok')?'事件來源讀不到，不能當作沒有事件。':'最近沒有事件。')+'</p>') +
       '<p class="hint"><span>中樞本身跑在這台主機上；主機整台掛掉時這一頁也打不開，' +
       '由外面的監看推手機通知。</span></p></section>';
   }
 
-  if (typeof module !== 'undefined') module.exports = { level: level, servicesHtml: servicesHtml, cardHtml: cardHtml };
+  if (typeof module !== 'undefined') module.exports = { level: level, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml };
   window.HubHost = { stripHtml: stripHtml, cardHtml: cardHtml,
                      svcSort: function (k) { svcSort = k; document.dispatchEvent(new Event('hub-host-rerender')); },
                      svcToggle: function () { svcAll = !svcAll; document.dispatchEvent(new Event('hub-host-rerender')); },
