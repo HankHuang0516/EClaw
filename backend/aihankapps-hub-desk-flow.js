@@ -40,12 +40,21 @@ const SAYS_MAC = /[等請]\s*Mac|Mac\s*正在|→\s*Mac|waiting(?:On|For)\s*[=:]
 const saysMac = note => SAYS_MAC.test(note || '');
 const musesWork = (task, note) => task.kind === 'code' && !(task.pr_urls || []).length && !FOR_MAC.test((task.title || '') + '\n' + (note || ''));
 
+// 12/31 escalate-8600: a card put on hold without saying until when lost 65 points overnight before anyone was told. Say it at once,
+// in the answer to the move itself. A date, a time or the card it waits for is enough; waiting on Hank has its own list.
+const SAYS_WHEN = /\d{1,2}\/\d{1,2}|20\d\d-\d{1,2}-\d{1,2}|\d{1,2}[:：]\d{2}|今天|今晚|明天|後天|#\d{2,}|看板卡?\s*#?\d{2,}/;
+const onCard = (task, actor) => [task.claimed_by, task.coder, task.reviewer].includes(actor);
+const lacksDate = (task, actor, step) => step.to === 'blocked' && step.waitingOn !== 'hank' && !SAYS_WHEN.test(step.note || '') &&
+    !(onCard(task, actor) && (step.waitingOn === 'mac' || saysMac(step.note)));   // the person doing it cannot know when the Mac is done
+const NO_DATE = { code: 'no_date', text: '缺「哪天再看」：留一則寫「緩辦，MM/DD HH:MM 再看」，或寫在等哪張看板卡。有寫就不扣分，沒寫會一直扣。狀態已經轉好，不用重送。' };
+
 const TEXT = {
     looks_like: missing => 'Hank 的卡，卡上還缺：' + missing.join('、') + '。補一則留言就好（純修錯的改貼「重現」加截圖）。狀態已經轉好，不用停、不用重送。',
     mac_work: () => '程式由 muse 寫、另一個 muse 審，Mac 只做最後審和合併。這張不像登入、通行碼、權限、金鑰、付款：能寫就轉回寫程式中開 PR；真的只有 Mac 能做，在卡上寫一句是哪一件。狀態已經轉好，不用停。',
 };
 // before: the card as it was; step: { from, to, note, waitingOn }. Returns the reminders to hand back, or null.
 async function remind(pool, before, actor, step, log = console) {
+    const dated = lacksDate(before, actor, step) ? [NO_DATE] : [];
     try {
         const marks = [], muse = /^muse-\d+$/.test(actor);
         if (step.to === 'reviewing' && ['coding', 'claimed'].includes(step.from) && before.kind === 'code' && isHankCard(before)) {
@@ -59,14 +68,14 @@ async function remind(pool, before, actor, step, log = console) {
             marks.push({ kind: 'waits_mac', missing: null });
             if (muse && ['open', 'claimed', 'coding', 'blocked'].includes(step.from) && musesWork(before, step.note)) marks.push({ kind: 'mac_work', missing: null });
         }
-        if (!marks.length) return null;
+        if (!marks.length) return dated.length ? dated : null;
         await prepare(pool);
         for (const mark of marks) await pool.query(`INSERT INTO ${MARK_TABLE} (task_id, actor, kind, missing) VALUES ($1, $2, $3, $4)`, [before.id, actor, mark.kind, mark.missing]);
-        const told = marks.filter(mark => TEXT[mark.kind]).map(mark => ({ code: mark.kind, ...(mark.missing ? { missing: mark.missing } : {}), text: TEXT[mark.kind](mark.missing) }));
+        const told = dated.concat(marks.filter(mark => TEXT[mark.kind]).map(mark => ({ code: mark.kind, ...(mark.missing ? { missing: mark.missing } : {}), text: TEXT[mark.kind](mark.missing) })));
         return told.length ? told : null;
     } catch (error) {
         log.error('[AiHankAppsHub] flow reminder failed');
-        return null;
+        return dated.length ? dated : null;
     }
 }
 

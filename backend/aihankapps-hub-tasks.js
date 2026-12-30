@@ -352,6 +352,12 @@ const CHECKED_CLEAN = /未解釋\s*(?:數|項)?\s*(?:[:：=]|為|是)?\s*0(?![\d
 const hasPr = task => (Array.isArray(task.pr_urls) && task.pr_urls.length > 0) || !!task.merge_sha;
 const namedChecker = (task, actor) => isMuse(actor) && actor === task.reviewer && actor !== (task.coder || 'dot') && actor !== task.claimed_by;
 
+// A card waiting on the Mac for work that arrives in batches (escalate-8600).
+const BATCH_NOTE = /本批\s*[:：]\s*\S/;
+const BATCH_HINT = '分批的卡：note 寫「本批：這次要做的範圍」。做完這批再轉 blocked，note 寫在等什麼、哪天再看；全部做完照常驗證、等驗收';
+const batchResume = (task, from, to) => from === 'blocked' && to === 'coding' && task.kind === 'code' &&
+    task.waiting_on === 'mac' && !!task.claimed_by && !!task.coder;
+
 // Decide without side effects; persistence below owns the concurrency and audit trail.
 // `asDeputy`: a deputy accepting or returning a finished card (transition() below decides when that applies).
 function decideTransition(task, actor, input, holder = null, asDeputy = false) {
@@ -406,6 +412,17 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // checker both got a 409 and the cards sat until the seat noticed. Whoever is on the card can put it back once the Mac
         // is done. Waiting on Hank stays with the person who blocked it and the supervisors: his answer may not be in yet.
         // No new evidence here: restoring a blocked state is not a new workflow step.
+    } else if (batchResume(task, from, to) && maySupervise && !asDeputy) {
+        // 12/31 escalate-8600: #996 waits for recordings the Mac delivers in batches. One batch was ready, but the card had been
+        // blocked from awaiting_acceptance, so going back to work was a 409 and it stayed blocked on an old reason. The seat puts
+        // it back to coding for this batch only; blocking it again gives a new reason. Nothing is submitted or accepted here.
+        if (!BATCH_NOTE.test(note || '')) {
+            fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: ['note'], example: { to, note: '本批：這次要做的範圍' }, hint: BATCH_HINT }));
+        }
+        next.submitted_by = null;   // a new round: whoever submits this batch is recorded again
+        next.submitted_coder = null;
+        message = toCoder('這一批可以做了，範圍請看任務紀錄');
     } else if (from === 'blocked' && to === 'awaiting_acceptance' && task.claimed_by &&
         (actor === 'commander' || actor === 'console' || (holder !== null && actor === holder))) {
         // 12/26 escalate-5795: the Mac took #1151 over while it was blocked (waiting on the Mac) and shipped it, and the
@@ -637,6 +654,8 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
                 ? { hint: 'claimed 轉審查中限 coder、接手者或值班席位現任並帶 prUrl；驗的人與非參與者不能代轉，請通知接手者掛 PR' }
                 : from === 'blocked' && to === 'blocked'
                     ? { hint: '這張卡已經是卡住。只改在等誰：PATCH /tasks/' + task.id + ' 帶 { waitingOn: "mac"／"hank"／null, reason }；補說明用留言' }
+                : batchResume(task, from, to)
+                    ? { whoCanTransition: [holder || 'commander'], hint: '分批的卡由值班轉回寫程式中，note 寫「本批：這次要做的範圍」；請留言告訴值班' }
                 : from === 'blocked' && to === 'verifying'
                     ? { hint: task.claimed_by || namesVerifier(task)
                         ? '卡住直接轉驗證中要帶 mergeSha，限值班席位現任、總指揮和 console；在等 Mac 的卡，接手、寫、驗的人也可以'
