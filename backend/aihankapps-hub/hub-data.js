@@ -418,7 +418,7 @@
     ['商店報表超過一週沒更新', '商店報表', '報表產生時間距今超過 8 天', 'warn'],
     ['評分低於 4.0', '每一款 APP', 'Google Play 評分低於 4.0', 'warn'],
     ['後台服務沒有回應', '每一個後台服務', '健康檢查連續失敗 90 秒以上；每幾小時才檢查一次的後台，最近一次失敗就算', 'crit'],
-    ['後台數據超過一天沒更新', '遊戲伺服器、Wishlist 後台、Railway 後台資源', '上一次匯入距今超過 36 小時', 'warn'],
+    ['後台數據超過一天沒更新', '遊戲伺服器、Wishlist 後台、後台資源（新主機與 Railway）', '上一次匯入距今超過 36 小時', 'warn'],
     ['後台空間快滿', '每一個有空間的後台服務', '用量超過 80%（95% 以上算嚴重）', 'warn'],
     ['後台部署失敗', '每一個後台服務', '最新一次部署失敗、執行中當掉，或應該在跑卻不在', 'crit'],
     ['需要人為介入', 'Wishlist.ai 上架排程', '排程回報它自己解不了的問題（要重新登入、手動通過驗證、金鑰失效、需要決定）', 'crit'],
@@ -450,7 +450,7 @@
     // 第四項是「沒有其他備註時」顯示的說明；帳戶明細不是只有彙總數字，要照實寫
     'wishlist-users': ['Wishlist.ai 帳戶明細', 'Wishlist.ai', '帳戶智慧數據庫：每個帳戶的願望、刊登、對話、面交、付費與近 30 天活動', '每個帳戶的數量與時間，加上顯示名稱與遮蔽過的登入信箱；不含密碼、訊息或任何內容'],
     'wishlist-relay': ['Wishlist.ai 代問紀錄', 'Wishlist.ai', '代問紀錄：每間代問房的買家問題、在原貼文的留言、賣家回覆與核准紀錄', '對話文字（買家的問題、賣家的回覆）、商品名稱與原貼文網址，加上買家顯示名稱與遮蔽過的登入信箱'],
-    railway: ['Railway 後台資源', '所有放在 Railway 的後台服務', '每個服務的上傳／下載流量、CPU、記憶體、空間、部署狀態'],
+    railway: ['後台資源', '新主機和 Railway 上的所有後台服務', '每個服務的上傳／下載流量、CPU、記憶體、空間、部署狀態'],
     timehut: ['時光相簿伺服器', '時光相簿', '帳號總數、近 7／30 天新註冊、已刪除帳號；每位用戶的 LINE 辨識各階段、相簿與照片／影片數、上傳與下載流量（伺服器 1.0.118 起）；上傳額度與被伺服器拒收的次數和原因（1.0.126 起）；每小時更新'],
     attention: ['上架警示板', 'Wishlist.ai', '上架排程回報的問題：需要人為介入的、自動處理中的'],
     'claude-usage': ['Claude 用量', '所有 Claude 排程與工作階段', 'Claude 訂閱方案的每週用量百分比與重置時間（右上角的電池）', '由這台 Mac 的 Claude CLI 本機指令讀出，不呼叫模型、不耗 token'],
@@ -697,7 +697,7 @@
       if (v && v.sizeMb > 0 && v.usedMb / v.sizeMb >= 0.8) {
         const pct = v.usedMb / v.sizeMb * 100;
         add('space-' + row.id, pct >= 95 ? 'crit' : 'warn', label + ' 的空間用了 ' + Math.round(pct) + '%', '已用 ' + mbText(v.usedMb) + '，上限 ' + mbText(v.sizeMb) + '；滿了之後這個服務會寫不進去，要清理資料或在 Railway 加大空間。',
-          { rule: RULES[10][0], apps: row.apps, go: 'live', source: 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, usedMb: v.usedMb, sizeMb: v.sizeMb, percent: Math.round(pct * 10) / 10 } });
+          { rule: RULES[10][0], apps: row.apps, go: 'live', source: (row.project === '主機' ? '主機' : 'Railway ') + '後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, usedMb: v.usedMb, sizeMb: v.sizeMb, percent: Math.round(pct * 10) / 10 } });
       }
       // 「不在跑」分三種說：有出錯的結束碼才叫當掉；自己結束或被停掉、原因不明的照實寫。note 是主機那邊查好的原因。
       const down = { FAILED: ' 部署失敗', CRASHED: ' 執行中當掉', EXITED: ' 停了（不是當掉）', MISSING: ' 不見了，原因不明' }[st], onHost = row.project === '主機';
