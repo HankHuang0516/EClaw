@@ -122,6 +122,11 @@ describe('#1325 olderTotals 選填欄位', () => {
         expect(out.kinds).toEqual(kinds);
         expect(out.deliveries[0].kind).toBe('part');
         expect(line.cleanVideoLine(body())).not.toHaveProperty('kinds');
+        // a long film that a newer version replaced is its own kind, not a single segment; an older Mac leaves it out
+        const old = line.cleanVideoLine(body({ kinds: { ...kinds, old: 1 }, deliveries: [delivery({ kind: 'old' })] }));
+        expect(old.kinds).toEqual({ ...kinds, old: 1 });
+        expect(old.deliveries[0].kind).toBe('old');
+        expect(() => line.cleanVideoLine(body({ kinds: { ...kinds, old: 'x' } }))).toThrow('OPS_SHAPE');
         for (const extra of [{ kinds: { ...kinds, ready: '42' } }, { kinds: { ready: 1 } }, { deliveries: [delivery({ kind: 'other' })] }]) {
             expect(() => line.cleanVideoLine(body(extra))).toThrow('OPS_SHAPE');
         }
