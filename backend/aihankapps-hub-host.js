@@ -27,7 +27,8 @@ const POINT_FIELDS = ['at', 'cpu', 'cpuPeak', 'load1', 'memAvailPct', 'swapPct',
   'pressureCpuPct', 'pressureMemPct', 'pressureIoPct', 'failedUnits', 'oom'];
 const APPROVED_ERROR_KEYS = new Set(['monitor',
   ...HOST_FIELDS.map(f => 'host.' + f), ...SERVICE_FIELDS.map(f => 'services.' + f),
-  'services', 'checks', 'images', 'events', 'history']);
+  'services', 'services.net24h', 'services.otherMemBytes', 'host.failedUnits',
+  'checks', 'images', 'events', 'history']);
 const ERROR_REASONS = ['第一次跑，還沒有上一分鐘', '讀不到', '還沒有資料', '逾時'];
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
