@@ -100,6 +100,22 @@
   // 兩次失敗隔了超過 OPS_FAIL_GAP_MAX：中間這個頁面沒有在讀（背景分頁、睡眠、暫停），那段時間不能算成來源停擺，重新起算。
   const NO_ANSWER = { noAnswer: true };
   const OPS_COPY_MAX = 90 * 1000, OPS_FAIL_GAP_MAX = 5 * MIN;
+  const onLivePage = () => !global.location || /#live|#monitor/.test(global.location.hash || '');
+  async function readHost() {
+    if (!onLivePage()) return undefined;
+    try { return await getJson(API + '/host'); }
+    catch (e) {
+      if (e && (e.status === 401 || e.status === 403)) { D.host = null; return null; }
+      if (D.host) {
+        // 沿用最後一份有效資料時，ageMs 要用真實現在減最後有效時間，不能停在上次成功時的年齡。
+        const ageMs = D.host.updatedAt ? Math.max(0, Date.now() - D.host.updatedAt) : null;
+        let files = D.host.files;
+        if (files && files.now) files = Object.assign({}, files, { now: Object.assign({}, files.now, { ageMs }) });
+        D.host = Object.assign({}, D.host, { state: 'stale', stale: true, ageMs, files });
+      }
+      return undefined;
+    }
+  }
   const readOpsLatest = () => getJson(OPS + '/latest').catch(e => (e && e.status ? null : NO_ANSWER));
 
   // ---- 套用伺服器的回答 -------------------------------------------------------
@@ -242,7 +258,8 @@
     D.services.forEach(svc => { if (byId[svc.id]) svc.now = byId[svc.id]; });
   }
   D.load = async function () {
-    const got = await Promise.all([getJson(API + '/data'), getJson(OPS + '/catalog').catch(() => null), readOpsLatest(), getJson(API + '/services').catch(() => null)]);
+    const got = await Promise.all([getJson(API + '/data'), getJson(OPS + '/catalog').catch(() => null), readOpsLatest(), getJson(API + '/services').catch(() => null), readHost()]);
+    if (got[4] !== undefined) D.host = got[4];
     applyHub(got[0]);
     applyOps(got[1], got[2]);
     applyServices(got[3]);
@@ -251,7 +268,8 @@
   };
   // 每分鐘：worker 狀態與 Wishlist 現況
   D.refreshLive = async function () {
-    const got = await Promise.all([readOpsLatest(), getJson(API + '/services').catch(() => null)]);
+    const got = await Promise.all([readOpsLatest(), getJson(API + '/services').catch(() => null), readHost()]);
+    if (got[2] !== undefined) D.host = got[2];
     applyOps(null, got[0]);
     applyServices(got[1]);
     computeAlerts(Date.now());

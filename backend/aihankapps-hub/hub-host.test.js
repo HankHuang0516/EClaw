@@ -1,0 +1,228 @@
+'use strict';
+/* 看板卡 1398 Dot 第5項：服務記憶體 80/90、負載 4/8 邊界測試。node hub-host.test.js */
+global.window = {};
+const { level, servicesHtml, healthOf, cardHtml, checksHtml, stripHtml } = require('./hub-host.js');
+let fail = 0;
+const eq = (got, want, name) => {
+  console.log((got === want ? 'PASS ' : 'FAIL ') + name + ' got=' + JSON.stringify(got));
+  if (got !== want) fail++;
+};
+[[79.99, ''], [80, 'warn'], [89.99, 'warn'], [90, 'crit']].forEach(([v, w]) =>
+  eq(level(v, 80, 90), w, '服務記憶體 ' + v + '%'));
+[[3.99, ''], [4, 'warn'], [7.99, 'warn'], [8, 'crit']].forEach(([v, w]) =>
+  eq(level(v, 4, 8), w, '平均負載 ' + v));
+eq(level(null, 80, 90), '', '缺值不當 0、不警示');
+const svc = { state:'ok', updatedAt:Date.now(), ageMs:0, now:{ services:{ updatedAt:1700000000, items:[
+ {name:'a',state:'running',memBytes:100,cpuCores:0.1},{name:'b',state:'running',memBytes:300,cpuCores:0.2},
+ {name:'c',state:'running',memBytes:null,cpuCores:0.3},{name:'d',state:'running',memBytes:200,cpuCores:0.4}]}}};
+const html = servicesHtml(svc);
+eq((html.match(/<tr><td[ >]/g)||[]).length, 3, '服務表預設3列');
+eq(html.indexOf('>b<') < html.indexOf('>d<') && html.indexOf('>d<') < html.indexOf('>a<'), true, '預設記憶體排序缺值最後');
+eq(html.includes('展開全部 4 列'), true, '展開按鈕');
+eq(html.includes('服務資料'), true, '來源時間');
+
+const base={state:'ok',ageMs:0,updatedAt:Date.now(),files:{history:{state:'ok'}},history:{points5m:[{at:1,cpu:0},{at:2000,cpu:0}]},now:{host:{cpuPct:1,load1:1,memTotalBytes:100,memUsedBytes:80,memAvailableBytes:20,diskTotalBytes:100,diskUsedBytes:10},services:{updatedAt:Date.now()/1000-720,items:[{name:'a',memBytes:100,cpuCores:9},{name:'b',memBytes:300,cpuCores:1}]},checks:{blackboxAt:Date.now()/1000-720},events:[],errors:{events:'讀不到'}}};
+eq(healthOf(base).reasons.some(x=>x.includes('記憶體')),false,'可用20%不注意');
+base.now.host.memAvailableBytes=10; eq(healthOf(base).lv,'warn','可用10%注意不警戒'); base.now.host.memAvailableBytes=20;
+eq(healthOf(base).reasons.some(x=>x.includes('服務資料停了')),true,'服務單停12分');
+eq(stripHtml(base).includes('服務 0/14'),true,'頂部條服務數（無running狀態）');
+eq(cardHtml(base,'24h').includes('最高 0'),true,'走勢兩點0最高0');
+eq(checksHtml(base).includes('中斷'),true,'黑盒子中斷');
+eq(checksHtml(base).includes('事件來源讀不到'),true,'來源缺失不寫無事件');
+const allNull=JSON.parse(JSON.stringify(base)); allNull.now.host={}; allNull.now.services.updatedAt=Date.now()/1000;
+eq(healthOf(allNull).text,'主機指標讀不到','全讀不到不正常');
+// ---- Dot 五項（先失敗後修）----
+// 1) 已知服務顯示已量測數/14：14 列只有 1 列有記憶體值 → 1/14，不是 14/14
+const fourteen = JSON.parse(JSON.stringify(base));
+fourteen.now.services.items = Array.from({length:14}, (_,i)=>({name:'s'+i,state:'running',memBytes:i===0?100:null,cpuCores:0.1}));
+eq(stripHtml(fourteen).includes('服務 14/14'), true, 'Mac2 頂部條服務 14/14（運作中/名單）');
+
+// 2) 記憶體量表/文字色與健康判定統一嚴格邊界：可用 20% 不警示、10% 注意不警戒
+const fresh = () => { const p = JSON.parse(JSON.stringify(base));
+  p.now.services.updatedAt = Date.now()/1000; p.now.checks = {missingCount:0,statusAt:Date.now()/1000,blackboxAt:Date.now()/1000}; return p; };
+const count = (s, sub) => s.split(sub).length - 1;
+let mp = fresh(); mp.now.host.memUsedBytes = 80; mp.now.host.memAvailableBytes = 20;
+eq(healthOf(mp).lv, '', '2 可用20%健康不警示');
+eq(count(cardHtml(mp,'24h'),'is-warn') + count(cardHtml(mp,'24h'),'is-crit'), 0, '2 可用20%量表與文字不警示');
+mp = fresh(); mp.now.host.memUsedBytes = 90; mp.now.host.memAvailableBytes = 10;
+eq(healthOf(mp).lv, 'warn', '2 可用10%健康注意不警戒');
+eq(count(cardHtml(mp,'24h'),'is-warn'), 2, '2 可用10%量表+文字色同為注意');
+eq(count(cardHtml(mp,'24h'),'is-crit'), 0, '2 可用10%不警戒色');
+mp = fresh(); mp.now.host.memUsedBytes = 85; mp.now.host.memAvailableBytes = 20;
+eq(global.window.HubHost.nearest(mp).lv, '', '2 最接近上限照可用20%不警示（已用85%）');
+mp.now.host.memAvailableBytes = 10;
+eq(global.window.HubHost.nearest(mp).lv, 'warn', '2 最接近上限照可用10%注意不警戒（已用85%）');
+
+// 3) 服務單停 12 分鐘：服務表獨立停擺狀態；檢查來源標待確認
+const sp = fresh(); sp.now.services.updatedAt = Date.now()/1000 - 720;
+sp.now.services.items = [{name:'a',state:'running',memBytes:100,cpuCores:0.1}];
+const sHtml = servicesHtml(sp);
+eq(sHtml.includes('<section class="card host-card is-stale">'), true, '3 服務表獨立 is-stale');
+eq(sHtml.includes('服務資料停了') && sHtml.includes('12 分鐘前') && sHtml.includes('待確認'), true, '3 服務表停擺標示待確認');
+eq(sHtml.includes('>運作中<'), false, '3 服務停擺不宣稱運作中');
+const sFresh = servicesHtml(fresh());
+eq(sFresh.includes('服務資料停了'), false, '3 服務新鮮不標停擺');
+const cp = fresh(); cp.now.checks.statusAt = Date.now()/1000 - 720;
+eq(checksHtml(cp).includes('檢查來源待確認'), true, '3 檢查來源停12分標待確認');
+eq(checksHtml(fresh()).includes('檢查來源待確認'), false, '3 檢查來源新鮮不標待確認');
+const cp2 = fresh(); delete cp2.now.checks.statusAt;
+eq(checksHtml(cp2).includes('檢查來源待確認'), true, '3 檢查來源時間讀不到標待確認');
+
+// 4) 走勢缺桶按實際粒度、讀速單位、時間軸/固定分母/逐點鍵盤觸控
+const t0 = 1700000000;
+const sparkP = (points5m, points1h) => { const p = fresh();
+  p.history = {points5m: points5m||[], points1h: points1h||[]};
+  p.now.host.diskReadBps = 1048576; return p; };
+const firstPath = html => (html.match(/<path d="([^"]+)"/)||[])[1] || '';
+let html24 = cardHtml(sparkP([{at:t0,cpu:1,diskReadBps:1048576},{at:t0+300,cpu:2,diskReadBps:1048576},{at:t0+900,cpu:3,diskReadBps:1048576}]), '24h');
+eq(count(firstPath(html24),'M'), 2, '4 24h缺一桶(600秒)斷線');
+eq(html24.includes('涵蓋 3/288 點'), true, '4 24h固定覆蓋分母288');
+eq(html24.includes('data-bucket="300"'), true, '4 24h粒度300秒');
+let html24b = cardHtml(sparkP([{at:t0,cpu:1},{at:t0+300,cpu:2}]), '24h');
+eq(count(firstPath(html24b),'M'), 1, '4 24h連續桶不斷線');
+let html7 = cardHtml(sparkP(null,[{at:t0,cpu:1},{at:t0+3600,cpu:2},{at:t0+7200,cpu:3}]), '7d');
+eq(count(firstPath(html7),'M'), 1, '4 7d連續1小時桶不斷線');
+eq(html7.includes('涵蓋 3/168 點'), true, '4 7d固定覆蓋分母168');
+eq(html7.includes('data-bucket="3600"'), true, '4 7d粒度3600秒');
+let html7b = cardHtml(sparkP(null,[{at:t0,cpu:1},{at:t0+7200,cpu:2}]), '7d');
+eq(count(firstPath(html7b),'M'), 2, '4 7d缺一桶斷線');
+let html30 = cardHtml(sparkP(null,[{at:t0,cpu:1},{at:t0+3600,cpu:2}]), '30d');
+eq(count(firstPath(html30),'M'), 1, '4 30d連續1小時桶不斷線');
+eq(html30.includes('涵蓋 2/720 點'), true, '4 30d固定覆蓋分母720');
+eq(/1048576\s*MB\/s/.test(html24), false, '4 讀速浮窗不寫1048576 MB/s');
+eq(/1(\.00)? MB\/s/.test(html24), true, '4 讀速1048576B/s=1MB/s');
+eq(html24.includes('host-spark-axis'), true, '4 時間軸刻度');
+eq(html24.includes('class="host-pt"'), true, '4 逐點可操作');
+eq(html24.includes('aria-live="polite"'), true, '4 逐點讀值播報區');
+eq(/<circle class="host-pt"[^>]*aria-label="[^"]*CPU/.test(html24), true, '4 逐點aria-label');
+eq(html24.includes('左右'), true, '4 鍵盤左右逐點說明');
+
+
+// ---- Mac 真資料 8 點（先失敗後修）----
+const mac = fresh();
+mac.now.host.diskTotalBytes = 1000; mac.now.host.diskUsedBytes = 451;
+mac.now.services.items = [
+  {name:'eclaw-db',state:'running',memBytes:440,cpuCores:0.045,dbSizeBytes:100,dbConns:9,dbConnLimit:100},
+  {name:'wishlist-db',state:'running',memBytes:495,cpuCores:0.05},
+  {name:'wishlist',state:'running',memBytes:255,cpuCores:0.017}]
+  .concat(Array.from({length:11},(_,i)=>({name:'s'+i,state:'running',memBytes:10,cpuCores:0.01})));
+mac.now.checks = {statusAt:Date.now()/1000,missingCount:0,blackboxAt:Date.now()/1000,
+  backups:[{name:'eclaw',at:Date.now()/1000,size:1024,restoreAt:Date.now()/1000}],
+  regress:[{name:'wishlist',ok:true,summary:'通過 41 項',at:Date.now()/1000}],
+  main:[{name:'eclaw',why:'',sha:'abc1234',at:Date.now()/1000},
+        {name:'wishlist',why:'QA_PRIVATE_WHY_TEXT',sha:'def5678',at:Date.now()/1000}]};
+const macChecks = checksHtml(mac);
+eq(macChecks.includes('已是最新版'), true, 'Mac1 why空顯示已是最新版');
+eq(macChecks.includes('還沒上線'), true, 'Mac1 why有內容顯示還沒上線');
+eq(macChecks.includes('QA_PRIVATE_WHY_TEXT'), false, 'Mac1 why原文不顯示');
+const macMainNull = JSON.parse(JSON.stringify(mac));
+macMainNull.now.checks.main = [{name:'eclaw',why:null,sha:'abc'}];
+eq(checksHtml(macMainNull).includes('已是最新版'), false, 'Mac1 why讀不到不假裝最新版');
+const macStrip = stripHtml(mac);
+eq(macStrip.includes('data-host-jump') && macStrip.includes('正常') &&
+   macStrip.includes('磁碟 45.1%') && macStrip.includes('服務 14/14'), true, 'Mac2 頂部條一行：正常/磁碟%/服務14/14/點擊跳下');
+eq(macStrip.includes('最接近上限') && macStrip.includes('吃最多的服務'), true, 'Dot1 首屏保留瓶頸最大服務');
+const macWarn = JSON.parse(JSON.stringify(mac)); macWarn.now.host.diskUsedBytes = 850;
+eq(stripHtml(macWarn).includes('注意'), true, 'Mac2 有警示顯示注意');
+const macSvc = servicesHtml(mac);
+eq(macSvc.includes('class="seg"') && /aria-pressed="true"[^>]*>記憶體</.test(macSvc), true, 'Mac3 排序seg按鈕樣式標選中');
+eq(macSvc.indexOf('展開全部 14 列') > macSvc.indexOf('</table>'), true, 'Mac3 展開全部移表格下面');
+eq(macChecks.includes('host-row is-check') && macChecks.includes('host-check-v'), true, 'Mac4 保險檢查值靠右對齊結構');
+eq(macSvc.includes('EClaw 資料庫') && macSvc.includes('>eclaw-db<') &&
+   macSvc.includes('Wishlist 資料庫') && macSvc.includes('>wishlist-db<') &&
+   macSvc.includes('Wishlist 網站') && macSvc.includes('>wishlist<'), true, 'Mac5 白話名+小字原名');
+eq(macChecks.includes('Wishlist 每日回歸'), true, 'Mac5 回歸寫Wishlist每日回歸');
+const macSpark = cardHtml(sparkP([{at:t0,cpu:1},{at:t0+300,cpu:2}]), '24h');
+const stamp0 = '11/15 06:13';
+eq(macSpark.includes('從 '+stamp0+' 開始記錄'), true, 'Mac6 走勢寫開始記錄時間');
+const css = require('fs').readFileSync(require('path').join(__dirname,'hub-host.css'),'utf8');
+eq(/\.host-strip\{[^}]*flex-direction:row/.test(css) && /\.host-strip\{[^}]*justify-content:flex-start/.test(css), true, 'Mac2 頂部條靠左CSS');
+eq(/\.host-check-v\{[^}]*text-align:right/.test(css), true, 'Mac4 值靠右CSS');
+
+
+// ---- Mac 真資料重拍 8 點（先失敗後修）----
+const m2 = fresh();
+m2.now.services.items = [{name:'eclaw-db',state:'running',memBytes:440,cpuCores:0.045,
+  rx24hBytes:1048576,tx24hBytes:2097152,diskRead24hBytes:null,diskWrite24hBytes:null,
+  restarts24h:null,oomKilled:null,startedAt:new Date().toISOString()}];
+m2.now.errors = {'services.eclaw-db.diskRead24hBytes':'已累積 3.0 小時，滿 23 小時才算近 24 小時',
+  'services.eclaw-db.diskWrite24hBytes':'已累積 3.0 小時，滿 23 小時才算近 24 小時',
+  'services.eclaw-db.restarts24h':'已累積 3.0 小時，滿 23 小時才算近 24 小時'};
+const m2svc = servicesHtml(m2);
+eq(m2svc.includes('累積中'), true, 'Mac重拍2 讀寫重啟空值查errors寫累積中');
+eq(m2svc.includes('讀取已累積 3.0 小時') && m2svc.includes('重啟已累積 3.0 小時'), true, 'Mac重拍2 表下累積句逐欄');
+eq(m2svc.indexOf('讀取已累積') > m2svc.indexOf('</table>'), true, 'Mac重拍2 累積句在表格下面');
+const m2noerr = fresh(); m2noerr.now.services.items = m2.now.services.items; m2noerr.now.errors = {};
+eq(servicesHtml(m2noerr).includes('累積中'), false, 'Mac重拍2 查不到原因才讀不到');
+const m2card = cardHtml(sparkP([{at:t0,cpu:1,diskWriteBps:17.41*1048576,failedUnits:0.2},
+  {at:t0+300,cpu:2,diskWriteBps:3.45*1048576,failedUnits:0.2}]), '24h');
+eq(m2card.includes('5 分鐘平均最高'), true, 'Mac重拍3 走勢最高寫5分鐘平均最高');
+eq(m2card.includes('最高 0.2') || m2card.includes('最高 0.2 個'), false, 'Mac重拍4 失敗數最高不寫0.2');
+eq(m2card.includes('平均向上取整） 1 個'), true, 'Dot4 失敗數明標向上取整');
+eq(count(m2card, '涵蓋'), 1, 'Mac重拍5 涵蓋句只出現一次');
+eq(count(m2card, '開始記錄'), 1, 'Mac重拍5 開始記錄只出現一次');
+const m2chkP = fresh();
+m2chkP.now.checks = {statusAt:Date.now()/1000,missingCount:0,blackboxAt:Date.now()/1000,
+  backups:[{name:'eclaw',at:Date.now()/1000,size:1024},{name:'wishlist',at:Date.now()/1000,size:1024},
+    {name:'rebound',at:Date.now()/1000,size:1024},{name:'stray-map',at:Date.now()/1000,size:1024},
+    {name:'summit-battle',at:Date.now()/1000,size:1024}], regress:[], main:[]};
+m2chkP.now.events = [{at:Date.now()/1000, text:'eclaw 換了新版'}];
+const m2chk = checksHtml(m2chkP);
+eq(m2chk.includes('EClaw 換了新版') && !m2chk.includes('>eclaw 換了新版<'), true, 'Mac重拍7 事件eclaw寫EClaw');
+eq(['EClaw 備份','Wishlist 備份','REBOUND 備份','浪浪地圖 備份','巔峰之戰 備份']
+  .every(x=>m2chk.includes(x)), true, 'Mac重拍7 備份名稱白話');
+eq(/最近發生的事[\s\S]*host-row is-check/.test(m2chk), true, 'Mac重拍7 最近發生的事靠右結構');
+const css2 = require('fs').readFileSync(require('path').join(__dirname,'hub-host.css'),'utf8');
+eq(/\.host-strip\{[^}]*flex-direction:row/.test(css2), true, 'Mac重拍1 主機條flex-direction row');
+eq(/@media \(max-width:700px\)\{[\s\S]*\.host-svc-tbl/.test(css2), true, 'Mac重拍6 手機服務一塊CSS');
+const rw = require('fs').readFileSync(require('path').join(__dirname,'hub-railway.js'),'utf8');
+eq((rw.match(/stoppedAt: '2026-12-28'/g)||[]).length, 5, 'Mac重拍8 五筆stoppedAt改12/28');
+eq(rw.includes('Mac 名單') && rw.includes('stoppedSource'), false, 'Mac重拍8 不寫Mac名單');
+const appJs = require('fs').readFileSync(require('path').join(__dirname,'hub-app.js'),'utf8');
+eq(appJs.includes('12/28 停用，1/4 起可刪') && !appJs.includes('停用日期 2026-12-30'), true, 'Mac重拍8 停用日期文字');
+
+// ---- Dot 42764 必修（先失敗後修）----
+const d1=fresh(); d1.now.host.diskUsedBytes=850;
+const strip1=stripHtml(d1);
+eq(strip1.includes('href="#host-monitor"'),false,'Dot1 主機條不改路由');
+eq(strip1.includes('data-host-jump'),true,'Dot1 主機條同頁定位');
+eq(strip1.includes('最接近上限')&&strip1.includes('吃最多的服務')&&strip1.includes('涵蓋'),true,'Dot1 首屏瓶頸最大服務覆蓋');
+const dStale=fresh(); dStale.state='stale'; dStale.ageMs=720000;
+eq(stripHtml(dStale).includes('資料停了'),true,'Dot1 停12分標資料停了');
+eq(stripHtml({state:'missing',now:null}).includes('正常'),false,'Dot1 缺檔0/14不正常');
+const d2=fresh(); d2.now.services.items=[{name:'x',state:'running',memBytes:1,cpuCores:.1,diskRead24hBytes:null,diskWrite24hBytes:null,restarts24h:null,oomKilled:null}];
+d2.now.errors={'services.x.diskRead24hBytes':'已累積 3.0 小時，滿 23 小時才算近 24 小時','services.x.diskWrite24hBytes':'讀不到','services.x.restarts24h':'已累積 5.0 小時，滿 23 小時才算近 24 小時','services.x.oomKilled':'讀不到'};
+const d2h=servicesHtml(d2);
+eq(count(d2h,'累積中'),2,'Dot2 逐欄原因只累積中2欄');
+eq(d2h.includes('3.0 小時')&&d2h.includes('5.0 小時'),true,'Dot2 不同時數不覆蓋');
+const d3=cardHtml(sparkP([{at:t0,cpu:1,failedUnits:0.2},{at:t0+300,cpu:2,failedUnits:0.2}]),'24h');
+eq(d3.includes('平均向上取整'),true,'Dot4 次數明標平均向上取整');
+const dHist=fresh(); dHist.files={history:{state:'stale',updatedAt:Date.now()-720000,ageMs:720000}}; dHist.history={points5m:[{at:t0,cpu:1}]};
+eq(cardHtml(dHist,'24h').includes('走勢資料停了'),true,'Dot5 history停標資料停了');
+eq(d3.includes('font-size="12"')&&!d3.includes('font-size="8"'),true,'Dot5 SVG字至少12px');
+// 台北時間：t0=2023-11-14T22:13:20Z 台北 11/15 06:13
+eq(d3.includes('11/15 06:13'),true,'Dot5 軸固定台北時間');
+const dEv=fresh(); dEv.now.events=Array.from({length:12},(_,i)=>({at:1700000000+i*60,text:'事件'+(i%11)}));
+const dEvH=checksHtml(dEv);
+eq(count(dEvH,'>事件')===10 && !dEvH.includes('>事件1<'),true,'Dot7 事件去重取10最新');
+eq(dEvH.indexOf('事件10')<dEvH.indexOf('事件9'),true,'Dot7 事件最新至舊');
+const app2=require('fs').readFileSync(require('path').join(__dirname,'hub-app.js'),'utf8');
+eq(app2.includes('id="host-live"')&&app2.includes('paintHost()'),true,'Dot回歸 refresh更新主機區塊');
+eq(/viewLive[\s\S]*refreshLive\(\)/.test(app2.slice(app2.indexOf('function viewLive'),app2.indexOf('function viewLive')+3000)),true,'Dot回歸 進頁立即讀Host');
+
+// 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
+(async () => {
+  const fs = require('fs'), vm = require('vm'), path = require('path');
+  const sandbox = { console, window: { location: { hash: '#live' } },
+    fetch: async (url) => { const e = new Error('HTTP 500'); e.status = 500; throw e; } };
+  sandbox.window.window = sandbox.window;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'hub-data.js'), 'utf8'), sandbox);
+  const D = sandbox.window.HubData;
+  const lastValid = Date.now() - 720000;
+  D.host = { state:'ok', stale:false, updatedAt:lastValid, ageMs:30000, now:{host:{cpuPct:1}} };
+  await D.refreshLive();
+  eq(D.host.state, 'stale', '5 hub-data失敗標stale');
+  eq(D.host.ageMs >= 719000 && D.host.ageMs <= 725000, true, '5 ageMs=現在-最後有效時間 got=' + D.host.ageMs);
+  console.log(fail ? fail + ' FAIL' : 'ALL PASS');
+  process.exit(fail ? 1 : 0);
+})();
