@@ -489,6 +489,8 @@ app.use('/AiHankApps', createLangHead({
 app.use('/AiHankApps', require('./aihankapps-stray-map-share').createSharePage({
     dir: path.join(PUBLIC_DIR, 'AiHankApps'), stamp: assetVersions.stamp, setHeaders: setAiHankAppsCacheHeaders, find: id => strayMapApp.animal(id)
 }));
+// Stray Map SEO (board card 1385): per-card pages, sitemap, crawlable entrance links.
+app.use('/AiHankApps/stray-map', require('./aihankapps-stray-map-seo').createRouter({ stamp: assetVersions.stamp, setHeaders: setAiHankAppsCacheHeaders }));
 app.use('/AiHankApps', assetVersions.pages(path.join(PUBLIC_DIR, 'AiHankApps'), setAiHankAppsCacheHeaders));
 app.use('/AiHankApps', express.static(path.join(__dirname, 'public/AiHankApps'), {
     etag: true,
