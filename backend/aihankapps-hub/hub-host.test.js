@@ -25,7 +25,7 @@ const base={state:'ok',ageMs:0,updatedAt:Date.now(),files:{history:{state:'ok'}}
 eq(healthOf(base).reasons.some(x=>x.includes('記憶體')),false,'可用20%不注意');
 base.now.host.memAvailableBytes=10; eq(healthOf(base).lv,'warn','可用10%注意不警戒'); base.now.host.memAvailableBytes=20;
 eq(healthOf(base).reasons.some(x=>x.includes('服務資料停了')),true,'服務單停12分');
-eq(stripHtml(base).includes('已知服務 2/14'),true,'已知服務數');
+eq(stripHtml(base).includes('服務 0/14'),true,'頂部條服務數（無running狀態）');
 eq(cardHtml(base,'24h').includes('最高 0'),true,'走勢兩點0最高0');
 eq(checksHtml(base).includes('中斷'),true,'黑盒子中斷');
 eq(checksHtml(base).includes('事件來源讀不到'),true,'來源缺失不寫無事件');
@@ -35,8 +35,7 @@ eq(healthOf(allNull).text,'主機指標讀不到','全讀不到不正常');
 // 1) 已知服務顯示已量測數/14：14 列只有 1 列有記憶體值 → 1/14，不是 14/14
 const fourteen = JSON.parse(JSON.stringify(base));
 fourteen.now.services.items = Array.from({length:14}, (_,i)=>({name:'s'+i,state:'running',memBytes:i===0?100:null,cpuCores:0.1}));
-eq(stripHtml(fourteen).includes('已知服務 1/14'), true, '1 已知服務已量測 1/14');
-eq(stripHtml(fourteen).includes('已知服務 14/14'), false, '1 已知服務不寫 14/14');
+eq(stripHtml(fourteen).includes('服務 14/14'), true, 'Mac2 頂部條服務 14/14（運作中/名單）');
 
 // 2) 記憶體量表/文字色與健康判定統一嚴格邊界：可用 20% 不警示、10% 注意不警戒
 const fresh = () => { const p = JSON.parse(JSON.stringify(base));
@@ -97,6 +96,49 @@ eq(html24.includes('class="host-pt"'), true, '4 逐點可操作');
 eq(html24.includes('aria-live="polite"'), true, '4 逐點讀值播報區');
 eq(/<circle class="host-pt"[^>]*aria-label="[^"]*CPU/.test(html24), true, '4 逐點aria-label');
 eq(html24.includes('左右'), true, '4 鍵盤左右逐點說明');
+
+
+// ---- Mac 真資料 8 點（先失敗後修）----
+const mac = fresh();
+mac.now.host.diskTotalBytes = 1000; mac.now.host.diskUsedBytes = 451;
+mac.now.services.items = [
+  {name:'eclaw-db',state:'running',memBytes:440,cpuCores:0.045,dbSizeBytes:100,dbConns:9,dbConnLimit:100},
+  {name:'wishlist-db',state:'running',memBytes:495,cpuCores:0.05},
+  {name:'wishlist',state:'running',memBytes:255,cpuCores:0.017}]
+  .concat(Array.from({length:11},(_,i)=>({name:'s'+i,state:'running',memBytes:10,cpuCores:0.01})));
+mac.now.checks = {statusAt:Date.now()/1000,missingCount:0,blackboxAt:Date.now()/1000,
+  backups:[{name:'eclaw',at:Date.now()/1000,size:1024,restoreAt:Date.now()/1000}],
+  regress:[{name:'wishlist',ok:true,summary:'通過 41 項',at:Date.now()/1000}],
+  main:[{name:'eclaw',why:'',sha:'abc1234',at:Date.now()/1000},
+        {name:'wishlist',why:'QA_PRIVATE_WHY_TEXT',sha:'def5678',at:Date.now()/1000}]};
+const macChecks = checksHtml(mac);
+eq(macChecks.includes('已是最新版'), true, 'Mac1 why空顯示已是最新版');
+eq(macChecks.includes('還沒上線'), true, 'Mac1 why有內容顯示還沒上線');
+eq(macChecks.includes('QA_PRIVATE_WHY_TEXT'), false, 'Mac1 why原文不顯示');
+const macMainNull = JSON.parse(JSON.stringify(mac));
+macMainNull.now.checks.main = [{name:'eclaw',why:null,sha:'abc'}];
+eq(checksHtml(macMainNull).includes('已是最新版'), false, 'Mac1 why讀不到不假裝最新版');
+const macStrip = stripHtml(mac);
+eq(macStrip.includes('href="#host-monitor"') && macStrip.includes('正常') &&
+   macStrip.includes('磁碟 45.1%') && macStrip.includes('服務 14/14'), true, 'Mac2 頂部條一行：正常/磁碟%/服務14/14/點擊跳下');
+eq(macStrip.includes('最接近上限') || macStrip.includes('吃最多的服務'), false, 'Mac2 頂部條不重複下面卡片');
+const macWarn = JSON.parse(JSON.stringify(mac)); macWarn.now.host.diskUsedBytes = 850;
+eq(stripHtml(macWarn).includes('注意'), true, 'Mac2 有警示顯示注意');
+const macSvc = servicesHtml(mac);
+eq(macSvc.includes('class="seg"') && /aria-pressed="true"[^>]*>記憶體</.test(macSvc), true, 'Mac3 排序seg按鈕樣式標選中');
+eq(macSvc.indexOf('展開全部 14 列') > macSvc.indexOf('</table>'), true, 'Mac3 展開全部移表格下面');
+eq(macChecks.includes('host-row is-check') && macChecks.includes('host-check-v'), true, 'Mac4 保險檢查值靠右對齊結構');
+eq(macSvc.includes('EClaw 資料庫') && macSvc.includes('>eclaw-db<') &&
+   macSvc.includes('Wishlist 資料庫') && macSvc.includes('>wishlist-db<') &&
+   macSvc.includes('Wishlist 網站') && macSvc.includes('>wishlist<'), true, 'Mac5 白話名+小字原名');
+eq(macChecks.includes('Wishlist 每日回歸'), true, 'Mac5 回歸寫Wishlist每日回歸');
+const macSpark = cardHtml(sparkP([{at:t0,cpu:1},{at:t0+300,cpu:2}]), '24h');
+const d0 = new Date(t0*1000);
+const stamp0 = (d0.getMonth()+1)+'/'+d0.getDate()+' '+String(d0.getHours()).padStart(2,'0')+':'+String(d0.getMinutes()).padStart(2,'0');
+eq(macSpark.includes('從 '+stamp0+' 開始記錄'), true, 'Mac6 走勢寫開始記錄時間');
+const css = require('fs').readFileSync(require('path').join(__dirname,'hub-host.css'),'utf8');
+eq(/\.host-strip\{[^}]*flex-wrap:nowrap/.test(css) && /\.host-strip\{[^}]*justify-content:flex-start/.test(css), true, 'Mac2 頂部條一行靠左CSS');
+eq(/\.host-check-v\{[^}]*text-align:right/.test(css), true, 'Mac4 值靠右CSS');
 
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
 (async () => {

@@ -29,3 +29,11 @@
   .host-row{grid-template-columns:1fr auto}
   .host-row .host-spark{grid-column:1/-1}
 }
+/* Mac 真資料 8 點：頂部條一行靠左、排序 seg、展開鈕、檢查值靠右、白話名原名小字 */
+.host-strip{flex-wrap:nowrap;justify-content:flex-start;white-space:nowrap;overflow:hidden}
+.host-strip b{flex:none}
+.host-svc-ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.host-svc-more{margin:8px 0 0}
+.host-row.is-check{grid-template-columns:minmax(140px,1fr) auto}
+.host-check-v{display:flex;flex-direction:column;align-items:flex-end;text-align:right;font-variant-numeric:tabular-nums}
+.host-orig{font-size:12px}

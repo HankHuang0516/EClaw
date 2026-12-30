@@ -25,6 +25,15 @@
     return (d.getMonth() + 1) + '/' + d.getDate() + ' ' +
       String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
+  // 白話名（Mac 真資料第 5 點）：畫面主名用白話，原名小字保留在服務表。
+  var PLAIN = { 'eclaw-db': 'EClaw 資料庫', 'wishlist-db': 'Wishlist 資料庫',
+                'wishlist': 'Wishlist 網站' };
+  function plainName(name) { return PLAIN[name] || name || ''; }
+  function nameHtml(name) {
+    return PLAIN[name]
+      ? '<b>' + esc(PLAIN[name]) + '</b> <span class="muted host-orig">' + esc(name) + '</span>'
+      : '<b>' + esc(name || '') + '</b>';
+  }
   // 門檻判定：回 '' | 'warn' | 'crit'
   function level(v, warn, crit) { return v == null ? '' : v >= crit ? 'crit' : v >= warn ? 'warn' : ''; }
   // 記憶體照「還可用」嚴格邊界判定，健康/量表/文字色/最接近上限共用：可用 20% 不警示、10% 注意不警戒。
@@ -66,7 +75,7 @@
     ((p.now.services || {}).items || []).forEach(function (sv) {
       if (sv.memBytes != null && sv.memLimitBytes) {
         var pct = 100 * sv.memBytes / sv.memLimitBytes;
-        add(level(pct, 80, 90), sv.name + ' 記憶體用了自己上限的 ' + fmtPct(pct));
+        add(level(pct, 80, 90), plainName(sv.name) + ' 記憶體用了自己上限的 ' + fmtPct(pct));
       }
     });
     var core = [h.cpuPct,h.load1,h.memTotalBytes,h.memAvailableBytes,h.diskTotalBytes,h.diskUsedBytes];
@@ -110,19 +119,21 @@
   }
 
   function stripHtml(p) {
-    var health = healthOf(p), near = nearest(p), big = biggestService(p);
+    // Mac 真資料第 2 點：頂部主機條收成一行靠左，只留正常／注意、磁碟%、服務數，
+    // 細節在下面「主機監控」卡，不重複講；整條可點跳到下面。
+    var health = healthOf(p);
+    var h = (p && p.now && p.now.host) || {};
+    var diskPct = h.diskTotalBytes && h.diskUsedBytes != null
+      ? 100 * h.diskUsedBytes / h.diskTotalBytes : null;
+    var items = ((p && p.now && p.now.services) || {}).items || [];
+    var running = items.filter(function (sv) { return sv.state === 'running'; }).length;
+    var total = Math.max(14, items.length);
     return '<a class="card host-strip' + staleCls(p) + '" href="#host-monitor">' +
-      '<span class="host-strip-h"><b>主機</b><span class="pill ' +
+      '<b>主機</b><span class="pill ' +
       (health.lv === 'crit' ? 'crit' : health.lv === 'warn' ? 'warn' : 'ok') + '">' +
-      esc(health.text) + '</span><span class="muted">' + esc(updatedLine(p)) + '</span></span>' +
-      '<span class="host-strip-i">最接近上限：' + (near
-        ? esc(near.name) + ' ' + fmtPct(near.pct) + '（注意 ' + near.warn + '%）' : NA) + '</span>' +
-      '<span class="host-strip-i">已知服務 '+(((p&&p.now&&p.now.services)||{}).items||[])
-        .filter(function (s) { return s.memBytes != null; }).length+'/14 個</span>'+'<span class="host-strip-i">吃最多的服務：' + (big
-        ? esc(big.name) + ' ' + fmtMb(big.memBytes) : NA) + '</span>' +
-      (health.reasons.length ? '<span class="host-strip-i">' + esc(health.reasons.join('；')) + '</span>' : '') +
-      (p && p.files && p.files.history && p.files.history.state !== 'ok'
-        ? '<span class="host-strip-i">走勢資料停了</span>' : '') + '</a>';
+      (health.lv ? '注意' : '正常') + '</span>' +
+      '<span>磁碟 ' + fmtPct(diskPct) + '</span>' +
+      '<span>服務 ' + running + '/' + total + '</span></a>';
   }
 
   function capCard(title, pct, warn, crit, lines, lvOverride) {
@@ -184,15 +195,23 @@
       '<text x="' + (w / 2) + '" y="51" font-size="8" text-anchor="middle">' + esc(tm) + '</text>' +
       '<text x="' + w + '" y="51" font-size="8" text-anchor="end">' + esc(t1) + '</text></g>';
     var maxText = isBps ? (max / 1048576).toFixed(2) : (Math.round(max * 100) / 100);
+    // Mac 真資料第 6 點：記錄還沒滿一個窗時寫開始記錄時間，不讓人以為前面是空的。
+    var firstAt = null;
+    known.forEach(function (pt) {
+      if (pt && typeof pt.at === 'number' && isFinite(pt.at) &&
+          (firstAt == null || pt.at < firstAt)) firstAt = pt.at;
+    });
+    var startNote = firstAt != null && from != null && firstAt > from + cfg.bucket * 1.5
+      ? '・從 ' + stamp(firstAt * 1000) + ' 開始記錄' : '';
     return '<span class="host-spark-w"><svg tabindex="0" class="host-spark" data-bucket="' + cfg.bucket +
       '" data-span="' + cfg.span + '" viewBox="0 0 ' + w + ' 52' +
       '" role="group" aria-label="' + esc(fmt + '走勢，最高 ' + fmtVal(max) + '，涵蓋 ' +
-        known.length + '/' + cfg.den + ' 點，用左右方向鍵逐點查看，點按或觸控任一點顯示數值') + '">' +
+        known.length + '/' + cfg.den + ' 點' + startNote + '，用左右方向鍵逐點查看，點按或觸控任一點顯示數值') + '">' +
       '<text x="0" y="9" font-size="8">' + maxText + '</text>' +
       '<text x="0" y="40" font-size="8">0</text>' +
       '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' + dots + axis + '</svg>' +
       '<span class="muted host-spark-t">' + esc(t0) + '～' + esc(t1) + '・最高 ' + esc(fmtVal(max)) +
-      '・涵蓋 ' + known.length + '/' + cfg.den + ' 點</span>' +
+      '・涵蓋 ' + known.length + '/' + cfg.den + ' 點' + esc(startNote) + '</span>' +
       '<span class="muted host-spark-v" aria-live="polite"></span></span>';
   }
   // 逐點鍵盤（左右/Home/End）與點按/觸控：顯示該點數值，不靠 hover title。
@@ -259,7 +278,7 @@
       '<p class="host-near">最接近上限：' + (near
         ? '<b>' + esc(near.name) + ' ' + fmtPct(near.pct) + '</b>，注意 ' + near.warn +
           '%、警戒 ' + near.crit + '%' : NA) +
-      '；吃最多的服務：' + (big ? '<b>' + esc(big.name) + '</b> ' + fmtMb(big.memBytes) : NA) + '</p>' +
+      '；吃最多的服務：' + (big ? nameHtml(big.name) + ' ' + fmtMb(big.memBytes) : NA) + '</p>' +
       '<div class="host-caps">' +
       capCard('CPU', h.cpuPct, 80, 95, '近 10 分鐘最高 ' + fmtPct(h.cpuPeak10mPct) +
         '・' + (h.cpus || '—') + ' 核心') +
@@ -322,7 +341,7 @@
         : '<span class="sub-link">資料 ' + fmtMb(s.dbSizeBytes) + '・連線 ' +
           (s.dbConns == null ? '讀不到' : s.dbConns + '／' + s.dbConnLimit) + '</span>';
       return '<tr><td><span class="pill ' + st[0] + '">' + esc(st[1]) + '</span></td>' +
-         '<td><b>' + esc(s.name) + '</b>' + db + (s.dbAt ? '<span class="sub-link">資料時間 ' + esc(stamp(s.dbAt * 1000)) + '</span>' : '') + '</td>' +
+         '<td>' + nameHtml(s.name) + db + (s.dbAt ? '<span class="sub-link">資料時間 ' + esc(stamp(s.dbAt * 1000)) + '</span>' : '') + '</td>' +
         '<td class="num">' + (s.cpuCores == null ? NA : s.cpuCores.toFixed(2) + ' 核') + '</td>' +
         '<td class="num">' + (memPct != null && level(memPct, 80, 90)
           ? '<span class="pill ' + level(memPct, 80, 90) + '">' +
@@ -344,24 +363,24 @@
       (secStale ? '・<span class="pill warn">服務資料停了（' +
         (secAge == null ? '時間讀不到' : ago(secAge)) + '）・待確認</span>' : '') +
       '</p></div></header>' +
-      '<p class="host-svc-ctl">排序：' +
+      '<p class="host-svc-ctl">排序：<span class="seg" role="group" aria-label="服務排序">' +
       [['mem', '記憶體'], ['cpu', 'CPU'], ['limit', '限額比例'], ['name', '名稱']].map(function (o) {
-        return '<button type="button" class="btn-ghost" aria-pressed="' + (svcSort === o[0]) +
+        return '<button type="button" aria-pressed="' + (svcSort === o[0]) +
           '" onclick="HubHost.svcSort(\'' + o[0] + '\')">' + o[1] + '</button>';
-      }).join('') +
-      (items.length > 3 ? '<button type="button" class="btn-ghost" aria-expanded="' + svcAll +
-        '" onclick="HubHost.svcToggle()">' + (svcAll ? '只看前 3 列' : '展開全部 ' + items.length + ' 列') +
-        '</button>' : '') + '</p>' +
+      }).join('') + '</span></p>' +
       (items.length
         ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th>' +
           '<th class="num">CPU</th><th class="num">記憶體</th><th class="num">近 24 小時收／送</th>' +
           '<th class="num">近 24 小時讀／寫</th><th class="num">重啟</th><th>這一版上線</th></tr></thead>' +
           '<tbody>' + rows + '</tbody></table></div>' +
+          (items.length > 3 ? '<p class="host-svc-more"><button type="button" class="btn" aria-expanded="' + svcAll +
+            '" onclick="HubHost.svcToggle()">' + (svcAll ? '只看前 3 列' : '展開全部 ' + items.length + ' 列') +
+            '</button></p>' : '') +
           '<p class="hint"><span>涵蓋 '+items.filter(function(x){return x.memBytes!=null;}).length+'/14 個服務有記憶體數值；記憶體排行第一：' +
-          esc((items.filter(function (x) { return x.memBytes != null; }).slice().sort(function(a,b){return b.memBytes-a.memBytes;})[0] || {}).name || '讀不到') +
+          esc(plainName((items.filter(function (x) { return x.memBytes != null; }).slice().sort(function(a,b){return b.memBytes-a.memBytes;})[0] || {}).name) || '讀不到') +
           '；CPU 排行第一：' +
-          esc((items.filter(function (x) { return x.cpuCores != null; })
-            .slice().sort(function (a, b) { return b.cpuCores - a.cpuCores; })[0] || {}).name || '讀不到') +
+          esc(plainName((items.filter(function (x) { return x.cpuCores != null; })
+            .slice().sort(function (a, b) { return b.cpuCores - a.cpuCores; })[0] || {}).name) || '讀不到') +
           '（核心數・近 5 分鐘平均）。其他建置用程式共用 ' + fmtMb(sec.otherMemBytes) +
           '，不算在服務裡。CPU 是 5 分鐘平均，單位是核；記憶體扣掉隨時能放掉的檔案快取，' +
           '用到自己上限的 80% 注意、90% 警戒。</span></p>'
@@ -374,21 +393,34 @@
     var chkStale = chkAge == null || chkAge > 5 * 60 * 1000;
     var img = (p && p.now && p.now.images) || {};
     var events = ((p && p.now) || {}).events || [];
+    // Mac 真資料第 4 點：保險與自動檢查的值統一靠右對齊，時間/附註在值下面同靠右。
+    var checkRow = function (label, value, meta) {
+      return '<div class="host-row is-check"><span>' + label + '</span>' +
+        '<span class="host-check-v"><b>' + value + '</b>' +
+        (meta ? '<span class="muted">' + meta + '</span>' : '') + '</span></div>';
+    };
     var backups = (c.backups || []).map(function (b) {
       var stale = b.at && Date.now() - b.at * 1000 > 26 * 3600 * 1000;
-      return '<div class="host-row"><span>' + esc(b.name || '備份') + ' 備份</span><b>' +
-        (stale ? '備份沒有做成' : b.at ? stamp(b.at * 1000) : NA) + '</b><span class="muted">' +
+      return checkRow(esc(b.name || '備份') + ' 備份',
+        stale ? '備份沒有做成' : b.at ? stamp(b.at * 1000) : NA,
         (b.size != null ? fmtMb(b.size) : '') +
-        (b.restoreAt ? '・上次還原演練 ' + stamp(b.restoreAt * 1000) : '') + '</span></div>';
+        (b.restoreAt ? (b.size != null ? '・' : '') + '上次還原演練 ' + stamp(b.restoreAt * 1000) : ''));
     }).join('');
     var regress = (c.regress || []).map(function (r) {
-      return '<div class="host-row"><span>' + esc(r.name || '回歸測試') + '</span><b>' +
-        esc(r.ok === false ? '有失敗' : r.ok === true ? (r.summary || '全過') : '讀不到') + '</b><span class="muted">' +
-        (r.at ? stamp(r.at * 1000) : '') + '</span></div>';
+      var label = /回歸/.test(r.name || '') ? esc(r.name)
+        : esc(r.name === 'wishlist' ? 'Wishlist' : r.name === 'eclaw' ? 'EClaw' : (r.name || ''))
+          + ' 每日回歸';
+      return checkRow(label,
+        esc(r.ok === false ? '有失敗' : r.ok === true ? (r.summary || '全過') : '讀不到'),
+        r.at ? stamp(r.at * 1000) : '');
     }).join('');
     var main = (c.main || []).map(function (m) {
-      return '<div class="host-row"><span>' + esc(m.name || '') + ' 主線</span><b>' +
-        esc(m.why || '讀不到') + '</b><span class="muted">' + esc(m.sha || '') + '</span></div>';
+      // Mac 真資料第 1 點：主線沒有 ok 欄，why 空字串=已是最新版、有內容=還沒上線，
+      // why 原文不顯示；why 讀不到（null/缺）不假裝最新版。
+      var v = m.why === '' ? '已是最新版'
+        : typeof m.why === 'string' && m.why ? '還沒上線' : NA;
+      return checkRow(esc(m.name || '') + ' 主線', v,
+        (m.at ? stamp(m.at * 1000) : '') + (m.sha ? (m.at ? '・' : '') + esc(m.sha) : ''));
     }).join('');
     var ev = events.map(function (e) {
       return '<div class="host-row"><span>' + esc(stamp(e.at * 1000)) + '</span><b>' +
@@ -400,15 +432,13 @@
        (chkStale ? '・<span class="pill warn">檢查來源待確認（' +
          (chkAge == null ? '時間讀不到' : ago(chkAge)) + '）</span>' : '') + '</p></div></header>' +
       backups + regress + main +
-      '<div class="host-row"><span>黑盒子紀錄</span><b>' +
-      (c.blackboxAt ? (Date.now()-c.blackboxAt*1000>5*60*1000 ? '中斷（'+ago(Date.now()-c.blackboxAt*1000)+'）' : ago(Date.now() - c.blackboxAt * 1000) + '有在寫') : NA) + '</b><span></span></div>' +
-      '<div class="host-row"><span>名單上的服務</span><b>' +
-      (c.missingCount == null ? NA : c.missingCount + ' 個不見') + '</b><span></span></div>' +
+      checkRow('黑盒子紀錄',
+        c.blackboxAt ? (Date.now()-c.blackboxAt*1000>5*60*1000 ? '中斷（'+ago(Date.now()-c.blackboxAt*1000)+'）' : ago(Date.now() - c.blackboxAt * 1000) + '有在寫') : NA, '') +
+      checkRow('名單上的服務', c.missingCount == null ? NA : c.missingCount + ' 個不見', '') +
       '<h3 class="host-h3">磁碟空間整理</h3>' +
-      '<div class="host-row"><span>映像</span><b>' + fmtGb(img.imagesBytes) + '</b>' +
-      '<span class="muted">可清 ' + fmtGb(img.imagesReclaimableBytes) + '</span></div>' +
-      '<div class="host-row"><span>資料磁碟</span><b>' + fmtGb(img.volumesBytes) + '</b><span></span></div>' +
-      '<div class="host-row"><span>建置暫存</span><b>' + fmtGb(img.buildCacheBytes) + '</b><span></span></div>' +
+      checkRow('映像', fmtGb(img.imagesBytes), '可清 ' + fmtGb(img.imagesReclaimableBytes)) +
+      checkRow('資料磁碟', fmtGb(img.volumesBytes), '') +
+      checkRow('建置暫存', fmtGb(img.buildCacheBytes), '') +
       '<h3 class="host-h3">最近發生的事</h3>' + (ev || '<p class="empty">'+(((p&&p.now&&p.now.errors&&Object.keys(p.now.errors).length)||!p||!p.now||p.state!=='ok')?'事件來源讀不到，不能當作沒有事件。':'最近沒有事件。')+'</p>') +
       '<p class="hint"><span>中樞本身跑在這台主機上；主機整台掛掉時這一頁也打不開，' +
       '由外面的監看推手機通知。</span></p></section>';
