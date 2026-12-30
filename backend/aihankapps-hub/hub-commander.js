@@ -397,7 +397,8 @@
     }
     const onOverlayKey = event => {
       if (!event || event.key !== 'Escape') return;
-      if (!chatSheetWrap.hidden) closeSheet();
+      if (typeof closeExpand === 'function' && expandOpen()) closeExpand();
+      else if (!chatSheetWrap.hidden) closeSheet();
       else if (!adminBox.hidden) closeAdmin();
     };
     document.addEventListener('keydown', onOverlayKey);
@@ -435,11 +436,95 @@
     chatInput.setAttribute('maxlength', '2000');
     chatInput.setAttribute('aria-label', '傳訊息給值班總指揮');
     chatInput.setAttribute('placeholder', '跟總指揮說…');
-    const chatSend = node('button', 'btn commander-chat-send', '➤');
+    const chatSend = node('button', 'btn commander-chat-send', '送出 ↑');
     chatSend.type = 'button'; chatSend.setAttribute('aria-label', '送出');
     const chatAttach = node('button', 'commander-chat-attach', '＋');
     chatAttach.type = 'button'; chatAttach.setAttribute('aria-label', '新增附件');
-    chatForm.append(chatAttach, chatInput, chatSend);
+    // 看板卡 1418 After: editor card — line count + 展開 on top, attach/status/send
+    // fixed at the bottom; the textarea grows upward with visual lines.
+    const chatEditorHead = node('div', 'commander-chat-editor-head');
+    const chatLineCount = node('span', 'commander-chat-linecount', '1 行');
+    const chatExpandBtn = node('button', 'commander-chat-expand', '⤢ 展開');
+    chatExpandBtn.type = 'button'; chatExpandBtn.setAttribute('aria-label', '展開編輯');
+    chatEditorHead.append(chatLineCount, chatExpandBtn);
+    const chatEditorActions = node('div', 'commander-chat-editor-actions');
+    const chatDraftStatus = node('span', 'commander-chat-draft-status', '草稿已保留');
+    chatEditorActions.append(chatAttach, chatDraftStatus, chatSend);
+    chatForm.append(chatEditorHead, chatInput, chatEditorActions);
+    // Near-fullscreen expand editor: same draft, cursor/scroll carried both ways;
+    // quote/attachment context stays in the composer underneath, untouched.
+    const chatExpand = node('div', 'commander-chat-expand-overlay'); chatExpand.hidden = true;
+    chatExpand.setAttribute('role', 'dialog'); chatExpand.setAttribute('aria-label', '編輯訊息草稿');
+    const chatExpandHead = node('div', 'commander-chat-expand-head');
+    const chatExpandTitle = node('span', '', '編輯訊息草稿');
+    const chatCollapseBtn = node('button', 'commander-chat-expand', '⤡ 收合');
+    chatCollapseBtn.type = 'button'; chatCollapseBtn.setAttribute('aria-label', '收合編輯');
+    chatExpandHead.append(chatExpandTitle, chatCollapseBtn);
+    const chatExpandInput = node('textarea', 'commander-chat-expand-input');
+    chatExpandInput.id = 'commander-chat-expand-input';
+    chatExpandInput.setAttribute('maxlength', '2000');
+    chatExpandInput.setAttribute('aria-label', '展開編輯訊息');
+    const chatExpandFoot = node('div', 'commander-chat-expand-foot');
+    const chatExpandCount = node('span', 'commander-chat-linecount', '1 行');
+    const chatExpandSend = node('button', 'btn commander-chat-send', '送出 ↑');
+    chatExpandSend.type = 'button'; chatExpandSend.setAttribute('aria-label', '送出');
+    chatExpandFoot.append(chatExpandCount, chatExpandSend);
+    chatExpand.append(chatExpandHead, chatExpandInput, chatExpandFoot);
+    const expandOpen = () => !chatExpand.hidden;
+    // Auto-grow by visual lines: reset then read scrollHeight (wrap included).
+    // Min 44px; cap at ~54% of the chat box height, then internal scroll.
+    function autoGrowChatInput() {
+      if (!chatInput.style) chatInput.style = {};
+      const boxH = chatBox.clientHeight || window.innerHeight || 800;
+      const max = Math.max(44, Math.min(Math.floor(boxH * 0.54), boxH - 320)); // 矮視窗（手機鍵盤）再扣固定列，送出列不被擠出
+      chatInput.style.height = 'auto';
+      const natural = chatInput.scrollHeight || 44;
+      const h = Math.max(44, Math.min(natural, max));
+      chatInput.style.height = h + 'px';
+      chatInput.style.overflowY = natural > max ? 'auto' : 'hidden';
+      const lines = Math.max(1, Math.round((natural - 24) / 24));
+      const label = lines + ' 行' + (natural > max ? ' · 可展開' : '');
+      chatLineCount.textContent = label;
+      chatExpandCount.textContent = lines + ' 行 · 草稿同步保留';
+      return { height: h, max, natural, lines };
+    }
+    function syncExpandToInput() {
+      chatInput.value = chatExpandInput.value;
+      drafts.set('commander-chat', chatExpandInput.value);
+      autoGrowChatInput();
+    }
+    function openExpand() {
+      chatExpandInput.value = chatInput.value;
+      chatExpand.hidden = false;
+      autoGrowChatInput();
+      if (chatExpandInput.focus) chatExpandInput.focus();
+      const at = chatInput.selectionStart != null ? chatInput.selectionStart : chatInput.value.length;
+      const end = chatInput.selectionEnd != null ? chatInput.selectionEnd : at;
+      if (chatExpandInput.setSelectionRange) { try { chatExpandInput.setSelectionRange(at, end); } catch (_) {} }
+      chatExpandInput.scrollTop = chatInput.scrollTop || 0;
+    }
+    function closeExpand() {
+      if (chatExpand.hidden) return;
+      syncExpandToInput();
+      const at = chatExpandInput.selectionStart;
+      const end = chatExpandInput.selectionEnd;
+      const top = chatExpandInput.scrollTop;
+      chatExpand.hidden = true;
+      if (chatInput.focus) chatInput.focus();
+      if (at != null && chatInput.setSelectionRange) { try { chatInput.setSelectionRange(at, end); } catch (_) {} }
+      chatInput.scrollTop = top || 0;
+    }
+    chatExpandBtn.addEventListener('click', openExpand);
+    chatCollapseBtn.addEventListener('click', closeExpand);
+    chatExpandInput.addEventListener('input', syncExpandToInput);
+    chatExpandInput.addEventListener('compositionend', syncExpandToInput);
+    chatInput.addEventListener('input', autoGrowChatInput);
+    chatInput.addEventListener('compositionend', autoGrowChatInput);
+    chatInput.addEventListener('paste', () => { if (window.setTimeout) window.setTimeout(autoGrowChatInput, 0); });
+    if (window.addEventListener) window.addEventListener('resize', autoGrowChatInput);
+    if (typeof window.ResizeObserver === 'function') {
+      try { new window.ResizeObserver(() => autoGrowChatInput()).observe(chatBox); } catch (_) {}
+    }
     const chatQuick = node('div', 'commander-chat-quick');
     [['＋ 新增任務','新增任務：'],['查進度','請查詢任務進度：'],['待裁決',null],['引用卡片',null]].forEach(([label,prefix]) => {
       const b = node('button', 'commander-chat-quickbtn', label); b.type = 'button';
@@ -460,12 +545,14 @@
             return ['看板卡 ' + id + (known && known.title ? '｜' + known.title : ''), () => {
               chatInput.value = '引用看板卡 ' + id + '：' +
                 chatInput.value.replace(/^引用看板卡\s*\d*：/, '');
+              autoGrowChatInput();
               if (chatInput.focus) chatInput.focus();
             }];
           }) : [['最近對話沒有提到看板卡', null]]);
           return;
         }
         else chatInput.value = prefix + chatInput.value;
+        autoGrowChatInput();
         if (chatInput.focus) chatInput.focus();
       });
       chatQuick.append(b);
@@ -515,7 +602,7 @@
     const hourlyHead = node('div', 'commander-hourly-head');
     hourlyHead.append(hourlyTitle, hourlyToggle);
     hourly.append(hourlyHead, hourlyMeta, hourlyBody);
-    chatBox.append(hourly, chatFilters, chatList, chatReceipt, chatNewBtn, chatResize, chatNote, chatComposer, chatSheetWrap);
+    chatBox.append(hourly, chatFilters, chatList, chatReceipt, chatNewBtn, chatResize, chatNote, chatComposer, chatSheetWrap, chatExpand);
     seatBox.append(heading, status, stale, chatResetSize);
     queueBox.append(list, more);
     historyBox.append(history);
@@ -1020,7 +1107,8 @@
     // photos go as consecutive image messages (text rides the first) so
     // every photo is attached to a message and survives refresh. A failure
     // keeps the text and the not-yet-sent photos for "重新傳送".
-    chatSend.addEventListener('click', async () => {
+    const sendChat = async () => {
+      if (expandOpen()) syncExpandToInput();
       const body = chatInput.value.trim();
       const ready = chatPhoto.ready();
       if (chatPhoto.processing()) { chatNote.textContent = '照片還在處理中，處理好再送出'; return; }
@@ -1029,7 +1117,7 @@
         return;
       }
       const epoch = chatEpoch;
-      chatSend.disabled = true;
+      chatSend.disabled = true; chatExpandSend.disabled = true;
       chatSending++;
       let sent = 0;
       try {
@@ -1050,7 +1138,10 @@
           }
         }
         chatInput.value = '';
+        chatExpandInput.value = '';
         drafts.set('commander-chat', '');
+        autoGrowChatInput();
+        if (expandOpen()) chatExpand.hidden = true;
         setPendingQuote(null);
         chatPhoto.consume(sent);
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
@@ -1059,15 +1150,18 @@
         renderChat(false, { stick: true }); // own send always goes to bottom
       } catch (error) {
         chatPhoto.consume(sent);
-        if (sent > 0) { chatInput.value = ''; drafts.set('commander-chat', ''); }
+        if (sent > 0) { chatInput.value = ''; chatExpandInput.value = ''; drafts.set('commander-chat', ''); autoGrowChatInput(); }
         if (!error || !error.stale) chatNote.textContent = sent > 0
           ? '已送出 ' + sent + ' 張，剩下的照片還在上面，按「送出」重新傳送'
           : '送出失敗，文字和照片都還在，按「送出」重新傳送';
       } finally {
         chatSending--;
       }
-      chatSend.disabled = false;
-    });
+      chatSend.disabled = false; chatExpandSend.disabled = false;
+    };
+    chatSend.addEventListener('click', sendChat);
+    chatExpandSend.addEventListener('click', sendChat);
+    autoGrowChatInput();
     let disposed = false;
     const thisChat = {
       holding: () => editingId !== null || !!pendingQuote
@@ -1077,7 +1171,7 @@
     mountedChat = thisChat;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
-    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; setPendingQuote(null); chatInput.value = ''; drafts.set('commander-chat', ''); chatPhoto.clear(); renderChat(true); };
+    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; setPendingQuote(null); chatInput.value = ''; chatExpandInput.value = ''; chatExpand.hidden = true; drafts.set('commander-chat', ''); autoGrowChatInput(); chatPhoto.clear(); renderChat(true); };
     document.addEventListener('hub-chat-forbidden', onForbidden);
     const offClear = drafts.onClear ? drafts.onClear(() => {
       chatEpoch++;

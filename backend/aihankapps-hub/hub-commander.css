@@ -354,3 +354,32 @@
 .commander-admin-notice { color:var(--cc-soft); padding:24px 4px; }
 .commander-admin-notice[hidden], .commander-admin-seat[hidden],
 .commander-admin-queue[hidden], .commander-admin-history[hidden] { display:none; }
+
+/* 看板卡 1418 After: 輸入框依視覺行數自動增高＋展開編輯（照核准原型） */
+.commander-after .commander-chat-form { display:block; border:1px solid var(--cc-fill); border-radius:10px;
+  background:var(--cc-bar); box-shadow:0 0 0 2px rgba(31,99,80,.07); overflow:hidden; }
+.commander-chat-editor-head { display:flex; align-items:center; justify-content:space-between;
+  padding:2px 10px 0; color:var(--cc-soft); font-size:11px; }
+.commander-chat-expand { border:0; background:none; color:var(--cc-link); font-weight:700;
+  min-height:44px; min-width:44px; cursor:pointer; font:inherit; font-size:12px; }
+.commander-after .commander-chat-input { display:block; width:100%; box-sizing:border-box;
+  padding:10px 11px; border:0; border-radius:0; background:var(--cc-bar); color:var(--cc-ink);
+  resize:none; font-size:16px; line-height:1.5; min-height:44px; max-height:none; overflow-y:hidden;
+  scrollbar-width:thin; outline:none; }
+.commander-chat-editor-actions { display:flex; align-items:center; gap:8px; padding:6px 8px;
+  border-top:1px solid var(--cc-line); }
+.commander-chat-draft-status { flex:1; min-width:0; color:var(--cc-soft); font-size:11px; }
+.commander-after .commander-chat-editor-actions .commander-chat-send { padding:8px 13px; min-height:44px; }
+.commander-chat-expand-overlay { position:absolute; inset:6px; z-index:40; border:1px solid var(--cc-fill);
+  background:var(--cc-bar); color:var(--cc-ink); border-radius:11px; padding:12px;
+  display:flex; flex-direction:column; gap:10px; box-shadow:0 4px 24px rgba(20,43,49,.13); box-sizing:border-box; }
+.commander-chat-expand-overlay[hidden] { display:none; }
+.commander-chat-expand-head { display:flex; align-items:center; justify-content:space-between;
+  font-size:15px; font-weight:700; flex:none; }
+.commander-chat-expand-input { flex:1; min-height:0; width:100%; box-sizing:border-box; resize:none;
+  padding:12px; border:1px solid var(--cc-edge); border-radius:9px; background:var(--cc-bar);
+  color:var(--cc-ink); font:inherit; font-size:16px; line-height:1.7; outline:none; }
+.commander-chat-expand-foot { display:flex; justify-content:space-between; align-items:center;
+  color:var(--cc-soft); font-size:11px; flex:none; }
+.commander-chat-expand-foot .commander-chat-send { padding:8px 13px; min-height:44px; }
+@media (max-height:560px){ .commander-after{ min-height:0; height:calc(100dvh - var(--top-h,52px) - 8px); } }
