@@ -2084,7 +2084,9 @@ describe('#103 structured 409/400 detail (409/429/COMMANDER_SHAPE說明)', () =>
         expect(res.body.detail).toMatchObject({ currentStatus: 'reviewing', targetStatus: 'awaiting_acceptance',
             reason: 'missing_fields', missingFields: ['evidence'], waitingFor: HOLDER });
         expect(res.body.detail.example).toEqual({ to: 'awaiting_acceptance', evidence: '…' });
-        expect(res.body.detail.allowedTransitions).toContain('awaiting_acceptance');
+        expect(res.body.detail.allowedTransitions).not.toContain('awaiting_acceptance');
+        expect(res.body.detail.conditionalTransitions).toContainEqual(expect.objectContaining({ to: 'awaiting_acceptance', missingFields: ['evidence'] }));
+        expect(res.body.detail.hint).toContain('現在是 reviewing');
     });
 
     test('open/cancelled cannot jump to awaiting; 409 lists allowed transitions', async () => {
@@ -2092,7 +2094,8 @@ describe('#103 structured 409/400 detail (409/429/COMMANDER_SHAPE說明)', () =>
         await create(client).expect(201);
         const open = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
         expect(open.body.detail).toMatchObject({ currentStatus: 'open', reason: 'transition_not_allowed' });
-        expect(open.body.detail.allowedTransitions).toEqual(['blocked', 'cancelled']);
+        expect(open.body.detail.allowedTransitions).toEqual(['cancelled']);
+        expect(open.body.detail.conditionalTransitions.map(c => c.to)).toEqual(['blocked']);
         // Listing claimed here made people retry a move that is always refused; the hint names the claim route instead.
         const claimed = await move(client, 1, HOLDER, 'claimed', {}).expect(409);
         expect(claimed.body.detail.allowedTransitions).not.toContain('claimed');
@@ -2642,7 +2645,8 @@ describe('12/19 escalate-1309: roles below 「照共用設計手冊」, legacy n
         await claim(client, 1, 'muse-27').expect(200);
         await move(client, 1, 'muse-27', 'verifying', { note: '做完了' }).expect(200);
         const refused = await move(client, 1, 'muse-3', 'coding', { note: '路人' }).expect(409);
-        expect(refused.body.detail.allowedTransitions).toEqual(['claimed', 'awaiting_acceptance', 'blocked', 'cancelled']);
+        expect(refused.body.detail.allowedTransitions).toEqual([]);
+        expect(refused.body.detail.conditionalTransitions.map(c => c.to)).toContain('awaiting_acceptance');
         const noNote = await move(client, 1, 'muse-18', 'coding');
         expect([400, 409]).toContain(noNote.status);
         const back = await move(client, 1, 'muse-18', 'coding', { note: '第 6 條筆誤：上2、下2' }).expect(200);
@@ -2657,7 +2661,8 @@ describe('12/19 escalate-1309: roles below 「照共用設計手冊」, legacy n
         await claim(client, 1, 'muse-2').expect(200);
         await move(client, 1, 'muse-2', 'verifying', { mergeSha: SHA, prUrl: PR }).expect(200);
         const refused = await move(client, 1, 'muse-3', 'coding', { note: '路人' }).expect(409);
-        expect(refused.body.detail.allowedTransitions).toEqual(['coding', 'awaiting_acceptance', 'blocked', 'cancelled']);
+        expect(refused.body.detail.allowedTransitions).toEqual([]);
+        expect(refused.body.detail.conditionalTransitions.map(c => c.to)).toContain('awaiting_acceptance');
         const back = await move(client, 1, 'muse-10', 'coding', { note: 'E2E 第 3 條失敗' }).expect(200);
         expect(back.body.task).toMatchObject({ status: 'coding', waitingFor: 'muse-2' });
     });
@@ -3039,7 +3044,8 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
             const { client, pool } = await board();
             await move(client, 1, OWN, 'blocked', { note: 'Mac 整件接手', waitingOn: 'mac' }).expect(200);
             const bare = (await move(client, 1, who, 'awaiting_acceptance', { note: '好了' }).expect(409)).body.detail;
-            expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: ['claimed', 'verifying', 'awaiting_acceptance', 'cancelled'] });
+            expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: ['claimed', 'cancelled'] });
+            expect(bare.conditionalTransitions.map(c => c.to)).toEqual(['verifying', 'awaiting_acceptance']);
             const done = (await move(client, 1, who, 'awaiting_acceptance', proof).expect(200)).body.task;
             expect(done).toMatchObject({ status: 'awaiting_acceptance', evidence, mergeSha: proof.mergeSha || null, waitingFor: 'muse-11', waitingOn: null,
                 blockedFrom: null, blockedBy: null, claimedBy: OWN, submittedBy: OWN });
