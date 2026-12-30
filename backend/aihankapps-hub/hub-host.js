@@ -1,3 +1,4 @@
+/* eslint-env browser */
 'use strict';
 /* 看板卡 1398 第二段：主機（VPS）監控畫面，照 Dot 定稿 v1。
    資料來自 GET /api/aihankapps/hub/host（vps-monitor 每分鐘寫的 now/history）。
