@@ -198,7 +198,7 @@ function fieldFail(field, reason, extra = {}) {
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
+const secretPattern = /(?:\bsk-(?=[A-Za-z0-9_-]{12})|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
 function shape(body, names) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
         shapeFail({ reason: 'body_must_be_object', actualType: Array.isArray(body) ? 'array' : typeof body,
