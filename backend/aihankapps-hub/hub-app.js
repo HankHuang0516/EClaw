@@ -280,7 +280,7 @@
     const w = q.windows.find(x => x.id === 'week') || q.windows[0];
     const left = Math.max(0, Math.min(100, Math.round(100 - w.usedPct)));
     const reset = quotaReset(w, now);
-    return { q: q, w: w, now: now, reset: reset, left: left, lvl: reset ? 'reset' : left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: !q.at || now - q.at > QUOTA_STALE };
+    return { q: q, w: w, now: now, reset: reset, left: left, lvl: reset ? 'reset' : left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: !q.at || (D.hubAt || Date.now()) - q.at > QUOTA_STALE };
   }
   function syncQuota() {
     const b = $('#quota'), v = quotaView();
