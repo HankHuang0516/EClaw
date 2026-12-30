@@ -873,7 +873,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             ['ops-stale', 'warn', null], ['listing-rate', 'warn', 'weesh'], ['chat-pending', 'info', 'weesh'], ['rating-alpha', 'warn', 'alpha']]);
         expect(noisy.D.appState(noisy.D.APP.weesh)).toBe('crit');
         expect(noisy.D.appState(noisy.D.APP.alpha)).toBe('warn');
-        expect(noisy.D.RULES).toHaveLength(30);
+        expect(noisy.D.RULES).toHaveLength(31);
     });
 
     // 2026-12-23 (Hank「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」): from 12/22 the collector left Muses
@@ -994,7 +994,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             page.D.computeAlerts(NOW);
             expect(sm()).toEqual([]);
         }
-        expect(page.D.RULES.slice(-9, -1).map(r => r[3])).toEqual(['crit', 'warn', 'warn', 'warn', 'warn', 'info', 'warn', 'warn']);
+        expect(page.D.RULES.slice(-10, -2).map(r => r[3])).toEqual(['crit', 'warn', 'warn', 'warn', 'warn', 'info', 'warn', 'warn']);
     });
 
     test('拾光 LINE inbox (server 1.0.118 fields): photos waiting over an hour and photos the flow cannot move raise alerts; fresh, missing or older data does not', async () => {
@@ -1590,7 +1590,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(page.D.RULES.slice(13).map(r => [r[0], r[3]])).toEqual([['新的問題回饋', 'warn'], ['排程請你處理', 'crit'], ['已略過的類似警告', 'info'], ['拾光帳號空間快滿', 'warn'], ['拾光上傳被伺服器拒收', 'warn'],
             ['拾光 LINE 收件卡住', 'warn'], ['拾光 LINE 收件無法處理', 'warn'], ['拾光 LINE 收件失敗', 'warn'],
             ['浪浪地圖嚴重檢舉', 'crit'], ['浪浪地圖檢舉', 'warn'], ['浪浪地圖照片沒通過審核', 'warn'], ['浪浪地圖照片自動審核卡住', 'warn'], ['浪浪地圖大量張貼', 'warn'], ['浪浪地圖疑似重複標記', 'info'],
-            ['浪浪地圖照片等 Mac 判斷超過一天', 'warn'], ['浪浪地圖 Mac 可能判錯', 'warn'], ['Agent 動態少畫了 Muse', 'warn']]);
+            ['浪浪地圖照片等 Mac 判斷超過一天', 'warn'], ['浪浪地圖 Mac 可能判錯', 'warn'], ['Agent 動態少畫了 Muse', 'warn'], ['主機往外的線路不穩', 'warn']]);
         // once the schedule closes the escalation, it is gone
         // the page lists what needs Hank first, then severe, warning, information
         expect(page.D.byUrgency(page.D.ALERTS).slice(0, 3).map(a => a.ref)).toEqual(['rating-alpha', 'fb-timehut-line-L1', 'human-line-quota']);
@@ -1978,7 +1978,7 @@ describe('admin hub: notification IDs and the alert lookup', () => {
         const run = async rows => {
             const pool = fakePool(), probed = [], asked = [];
             const query = pool.query;
-            pool.query = async (sql, values) => { if (sql.includes('FROM aihankapps_hub_probes WHERE service')) { asked.push(values[0]); return { rows }; } return query(sql, values); };
+            pool.query = async (sql, values) => { if (sql.includes('FROM aihankapps_hub_probes WHERE service')) { if (values[0] === '_line') return { rows: [] }; asked.push(values[0]); return { rows }; } return query(sql, values); };
             const answer = await script.compute({ pool, now: () => NOW, fetchOps: opsWith([]), portfolioDir: portfolioFixture(), services: [sleeper],
                 probe: async service => { probed.push(service.id); return { ok: true, status: 200, ms: 5, at: NOW }; } });
             return { probed, asked, down: answer.alerts.some(a => a.type === 'svc-down-rebound') };

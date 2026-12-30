@@ -461,6 +461,7 @@
     ['浪浪地圖 Mac 可能判錯', '浪浪地圖', '前 24 小時 Mac 判斷是色情、沒通過的照片超過 3 張；3 張以下不提醒', 'warn'],
     // Hank 2026-12-23「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」：少畫的 Muse 不能只寫在 Mac 的收集紀錄裡
     ['Agent 動態少畫了 Muse', 'Agent 動態（中樞與公開頁）', '收集工具這次有 Muse 沒送上來（超過中樞一份快照能收的 agent 數上限）；快照上限本來就跟著 agent 數量增加，正常不會發生', 'warn'],
+    ['主機往外的線路不穩', '每一個不在同一台主機上的後台服務', '服務完全連不上，而且同一時間主機連大型網站也失敗（最近 3 次檢查過半）；線路正常時照舊算服務沒有回應', 'warn']
   ];
   const COLLECTORS = { rebound: ['REBOUND 遊戲伺服器', 'REBOUND'], summit: ['活字戰紀伺服器', '雙城烽火、巔峰之戰'], wishlist: ['Wishlist.ai 後台', 'Wishlist.ai'],
     'stray-map': ['浪浪地圖通報統計', '浪浪地圖', '既有地圖通報、類型、狀態與建立趨勢；外部匯入尚未接通', '只讀彙總；不含個資或位置，也不回推原生／外部或 QA 來源'],
@@ -701,15 +702,23 @@
       if (a && r && r.value < 4) add('rating-' + a.id, 'warn', a.short + ' 的評分是 ' + r.value.toFixed(1), 'Google Play 評分低於 4.0。', { rule: RULES[7][0], app: k,
         source: '商店報表 reports/data.js（googleRating）', basis: { appKey: k, rating: r.value, date: r.date || null } });
     });
+    const unreached = [];
     D.services.forEach(svc => {
       const c = svc.now;
       if (!c || c.ok !== false) return;
       // 一次檢查失敗不算數：這一串失敗從第一次（failingSince，伺服器記的）到最近一次滿 DOWN_AFTER 才發，表格上那一列照樣馬上顯示沒有回應。
       // 每幾小時才問一次的後台等不到下一次，一次就發；回答裡沒有 failingSince 的（排程腳本只問一輪，失敗時它自己會再問一次）也是。
       if (c.failingSince && !(c.everyMinutes > 1) && c.at - c.failingSince < DOWN_AFTER) return;
+      // 同一時間主機連大型網站也連不到（line，伺服器對照過）：是主機往外的線路，不是這個服務壞了，全部併成一則。
+      if (c.line) { unreached.push(svc); return; }
       add('svc-down-' + svc.id, 'crit', svc.name + ' 沒有回應', '最近一次健康檢查' + (c.status ? '回了 ' + c.status : '連不上或逾時') + '。', { rule: RULES[8][0], apps: svc.apps, since: c.failingSince || c.at, go: 'live',
         source: '後台服務檢查 /api/aihankapps/hub/services', basis: { serviceId: svc.id, ok: false, status: c.status == null ? null : c.status, ms: c.ms == null ? null : c.ms, checkedAt: c.at || null, firstFailedAt: c.failingSince || null } });
     });
+    if (unreached.length) {
+      const since = Math.min.apply(null, unreached.map(svc => svc.now.failingSince || svc.now.at));
+      add('host-line', 'warn', '主機往外的線路不穩', unreached.map(svc => svc.name).join('、') + '：從主機連不到。同一時間主機連大型網站也失敗，所以是線路的問題，不能說是這些服務壞了。線路好了還連不到，會馬上另外發一則嚴重警示。', { rule: '主機往外的線路不穩',
+        apps: Array.from(new Set([].concat.apply([], unreached.map(svc => svc.apps)))), since: since, go: 'live', source: '後台服務檢查 /api/aihankapps/hub/services', basis: { services: unreached.map(svc => svc.id).join(','), firstFailedAt: since } });
+    }
     D.infra.forEach(row => {
       const v = row.volume, label = row.project + ' ' + row.name, st = row.deploy && row.deploy.status;
       if (v && v.sizeMb > 0 && v.usedMb / v.sizeMb >= 0.8) {

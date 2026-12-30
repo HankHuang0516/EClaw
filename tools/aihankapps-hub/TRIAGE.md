@@ -132,6 +132,8 @@ Hank 在中樞每則警示上可以按「確認」，旁邊可以寫一段**對�
   - 兩則都在 → 伺服器本身的問題，照上一條寫 `svc-down-timehut`；`svc-down-timehut-public` 寫 `auto`：「和 svc-down-timehut 同一件事，伺服器恢復後會一起解除。」
   - 只有 `svc-down-timehut-public` → 伺服器沒事，問題在新網址到伺服器之間（DNS、Cloudflare 或憑證）。寫 `human`，`--ask`：「拾光新網址從 <時間> 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。請把這則 ID 貼給 Claude。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。」不要寫「請到 Railway 看部署與日誌」。
 
+**主機往外的線路不穩（`host-line`）** → 一直 `auto`：是主機的線路，不是裡面列的服務壞了，不用開急件。線路好了還連不到，會變成 `svc-down-*`。
+
 **服務沒有在跑（`deploy-*`）** → `human`，寫出服務名稱、狀態，和警示內容裡的原因（誰、結束碼、最後幾行、影響哪個站）。沒有結束碼就寫「不見了，原因不明」，不要寫當掉。
 
 **空間（`space-*`）**：

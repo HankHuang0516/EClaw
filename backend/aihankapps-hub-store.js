@@ -48,9 +48,10 @@ const SERVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const isOk = body => !!body && body.ok === true;
 const text = (value, max) => (typeof value === 'string' && value ? value.slice(0, max) : null);
 // `healthy` judges the JSON the service's own health route gives; without it, answering 200 is enough.
+// `sameHost`: asked without leaving the machine this server runs on, so a broken line out never explains its silence.
 const SERVICES = [
-    { id: 'eclaw', name: 'EClaw 主站', apps: ['eclawbot', 'dreambuddy'], url: 'https://eclawbot.com/api/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.build, 40) },
-    { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], url: 'https://wishlist.eclawbot.com/' },
+    { id: 'eclaw', name: 'EClaw 主站', apps: ['eclawbot', 'dreambuddy'], url: 'https://eclawbot.com/api/health', sameHost: true, healthy: body => !!body && body.status === 'ok', info: body => text(body.build, 40) },
+    { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], url: 'https://wishlist.eclawbot.com/', sameHost: true },
     { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], url: 'https://rebound-api-production-801c.up.railway.app/health', healthy: isOk, ...SLEEPS },
     { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-battle-api-production.up.railway.app/health', healthy: isOk, ...SLEEPS, info: body => text(body.version, 40) },
     { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api-production-3ec9.up.railway.app/health', healthy: isOk, ...SLEEPS },
@@ -112,8 +113,31 @@ async function probeOne(service, { fetchImpl = fetch, now = Date.now } = {}) {
     }
 }
 
+// ---- is it the service, or the line out of this machine? (2026-12-31) ------------------------------------------------
+// That night the line out dropped everything towards one network for thirteen minutes while others were fine; two healthy
+// back-ends were reported as not answering, severe. So when a back-end gives no answer at all, two well-known sites on
+// each network are asked too. Any status they give means the line works; a network on which neither answers is broken.
+// A back-end that does answer, whatever its status, was reached: that is never the line. A back-end is put down to the
+// line while more than half of its last LINE_ROUNDS checks saw the line broken, and never once it was already down for
+// DOWN_AFTER_MS with the line working, so a real outage is not hidden by a line fault that comes later.
+const LINE_CONTROLS = [['https://www.cloudflare.com/cdn-cgi/trace', 'https://one.one.one.one/cdn-cgi/trace'], ['https://www.google.com/generate_204', 'https://www.gstatic.com/generate_204']];
+const LINE_ID = '_line', LINE_TIMEOUT_MS = 5000, LINE_ROUNDS = 3, DOWN_AFTER_MS = 90 * 1000;
+async function lineBroken({ fetchImpl = fetch } = {}) {
+    const answers = async url => {
+        try {
+            const response = await fetchImpl(url, { headers: { 'User-Agent': PROBE_UA }, redirect: 'manual', signal: AbortSignal.timeout(LINE_TIMEOUT_MS) });
+            if (response.body && typeof response.body.cancel === 'function') Promise.resolve(response.body.cancel()).catch(() => {});
+            return true;
+        } catch (_) { return false; }
+    };
+    const networks = await Promise.all(LINE_CONTROLS.map(urls => Promise.all(urls.map(answers))));
+    return networks.some(sites => sites.every(ok => !ok));
+}
+const mayBeLine = (service, r) => !r.ok && !r.status && !service.sameHost;
+const mostlyLine = rounds => rounds.filter(Boolean).length * 2 > rounds.length;
+
 function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES }) {
-    const latest = new Map();
+    const latest = new Map(), runs = new Map();
     let running = false, scheduled = null, lastError = '';
     async function store(results) {
         const pool = getPool();
@@ -166,11 +190,21 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
             // failingSince: the first failed check of the run of failures a service is in. One failed check says little
             // (usually that back-end switching to a new deployment), so the page raises 沒有回應 only once a run has lasted
             // 90 seconds (hub-data.js); the table shows every answer at once, as before.
+            const byId = new Map(services.map(s => [s.id, s]));
+            const broken = results.some(r => mayBeLine(byId.get(r.id), r)) && await lineBroken({ fetchImpl });
             for (const r of results) {
                 const before = latest.get(r.id);
-                latest.set(r.id, r.ok ? r : { ...r, failingSince: (before && before.failingSince) || r.at });
+                if (r.ok) { latest.set(r.id, r); runs.delete(r.id); continue; }
+                const failingSince = (before && before.failingSince) || r.at, run = runs.get(r.id) || { rounds: [], own: false };
+                run.rounds = [...run.rounds, broken && mayBeLine(byId.get(r.id), r)].slice(-LINE_ROUNDS);
+                const line = !run.own && mostlyLine(run.rounds);
+                if (!line && r.at - failingSince >= DOWN_AFTER_MS) run.own = true;
+                runs.set(r.id, run);
+                latest.set(r.id, { ...r, failingSince, ...(line ? { line: true } : {}) });
             }
-            try { await store(results); lastError = ''; } catch (error) {
+            // The broken line goes on record beside the checks, so that afterwards anyone can tell the two apart.
+            const noted = broken ? [...results, { id: LINE_ID, ok: false, status: 0, ms: 0, at: Math.min(...results.map(r => r.at)), info: null }] : results;
+            try { await store(noted); lastError = ''; } catch (error) {
                 if (error.message !== lastError) console.error('[AiHankAppsHub] probe record failed:', error.message);
                 lastError = error.message;
             }
@@ -188,7 +222,7 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
         run, prune,
         // What the page shows as "now": the last answer of each service, or ok: null before the first round.
         latest: () => services.map(s => { const r = latest.get(s.id); return { id: s.id, name: s.name, apps: s.apps, ok: r ? r.ok : null, status: r ? r.status : null, ms: r ? r.ms : null, at: r ? r.at : null, info: r ? r.info : null,
-            ...(r && r.failingSince ? { failingSince: r.failingSince } : {}), ...(s.everyMinutes ? { everyMinutes: s.everyMinutes } : {}) }; }),
+            ...(r && r.failingSince ? { failingSince: r.failingSince } : {}), ...(r && r.line ? { line: true } : {}), ...(s.everyMinutes ? { everyMinutes: s.everyMinutes } : {}) }; }),
         start(options = {}) {
             if (scheduled) return scheduled;
             const cron = options.cron || require('node-cron');
@@ -460,4 +494,4 @@ async function readImports(query, startIso) {
     return { rows, facts, sources, infra };
 }
 
-module.exports = { SERVICES, IMPORT_METRICS, DEPLOY_STATES, MAX_IMPORT_BYTES, PROBE_UA, prepare, probeOne, createProbes, readProbes, validateEnvelope, validateStrayMapDaily, STRAY_REASONS, importEnvelope, readImports };
+module.exports = { SERVICES, IMPORT_METRICS, DEPLOY_STATES, MAX_IMPORT_BYTES, PROBE_UA, prepare, probeOne, lineBroken, mayBeLine, mostlyLine, LINE_ID, LINE_CONTROLS, createProbes, readProbes, validateEnvelope, validateStrayMapDaily, STRAY_REASONS, importEnvelope, readImports };
