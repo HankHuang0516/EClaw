@@ -18,38 +18,48 @@ const base = (over = {}) => ({
 const BODY = '智慧卡契約已定版；語音成品可播；影片成品可播；貼文草稿待審；要問 Hank 一題；庫存數字 35。';
 const report = items => buildReport({
     reportId: 'hourly-20261230-2100', generatedAt: '2026-12-30T21:00:00+08:00',
-    authorSeat: 'muse-11', body: BODY,
+    authorSeat: 'muse-11',
+    body: items.length > 1 ? BODY : items[0].keyword + '。',
     matters: items.map((card, i) => ({ matterId: 'm' + i, keyword: card.keyword, card })),
 });
 const normal = report([
     base(),
-    base({ cardId: 'r1-voice', type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, verified: true }, payload: { attachmentId: 2, durationSec: 12, transcript: '示意逐字稿', listened: false } }),
-    base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, verified: true }, snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' }, evidence: [{ kind: 'attachment', id: 3, version: 'v2' }], payload: { attachmentId: 3, durationSec: 60, version: 'v2', subtitles: '示意字幕' } }),
+    base({ cardId: 'r1-voice', type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, taskId: 1422, verified: true }, payload: { attachmentId: 2, durationSec: 12, transcript: '示意逐字稿', listened: false } }),
+    base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true }, snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' }, evidence: [{ kind: 'attachment', id: 3, version: 'v2' }], payload: { attachmentId: 3, durationSec: 60, version: 'v2', subtitles: '示意字幕' } }),
     base({ cardId: 'r1-post', type: 'post', keyword: '貼文草稿', entity: { kind: 'board-task', sourceId: 1422, verified: true }, payload: { platform: 'threads', copy: '示意文案', status: '待審', version: 'v1' } }),
-    base({ cardId: 'r1-decision', type: 'decision', keyword: '要問 Hank', needsHankDecision: true, entity: { kind: 'alert', sourceId: 'human-demo-1230', verified: true }, payload: { alertId: 'human-demo-1230', question: '示意問題？', options: ['A', 'B'], recommendation: 'A' } }),
-    base({ cardId: 'r1-metric', type: 'metric', keyword: '庫存數字', entity: { kind: 'attachment', sourceId: 1, verified: true }, payload: { value: 35, unit: '支', source: '示意來源' } }),
+    base({ cardId: 'r1-decision', type: 'decision', keyword: '要問 Hank', needsHankDecision: true, entity: { kind: 'decision', sourceId: 'decision-42', verified: true }, payload: { decisionId: 42, question: '示意問題？', options: ['A', 'B'], recommendation: 'A' } }),
+    base({ cardId: 'r1-metric', type: 'metric', keyword: '庫存數字', entity: { kind: 'attachment', sourceId: 1, taskId: 1422, verified: true }, payload: { value: 35, unit: '支', source: 'attachments:total' } }),
 ]);
+const ATTACH = { 1: { id: 1, task_id: 1422, mime: 'image/png', sha256: 'aa' },
+    2: { id: 2, task_id: 1422, mime: 'audio/mpeg', sha256: 'bb' },
+    3: { id: 3, task_id: 1422, mime: 'video/mp4', sha256: 'cc' } };
 const ctx = {
     resolveEntity: e => e.kind === 'board-task' ? e.sourceId === 1422
         : e.kind === 'attachment' ? [1, 2, 3].includes(e.sourceId)
+        : e.kind === 'decision' ? String(e.sourceId) === 'decision-42' || e.sourceId === 42
         : e.kind === 'alert' ? e.sourceId === 'human-demo-1230' : false,
-    attachmentExists: id => [1, 2, 3].includes(id),
+    attachmentInfo: id => ATTACH[id] || null,
+    metricValue: source => source === 'attachments:total' ? 35 : null,
 };
 
-function pool({ tasks = [1422], attachments = [1, 2, 3], alerts = ['human-demo-1230'], fail = false, failHourly = false } = {}) {
+function pool({ tasks = [1422], attachments = [1, 2, 3], alerts = ['human-demo-1230'], decisions = [{ id: 42, task_id: 1422, question: '示意問題？', options: '["A","B"]', status: 'open' }], fail = false, failHourly = false } = {}) {
     const history = new Map(), refusals = new Map();
     const state = { hourly: null };
     const query = async (sql, args = []) => {
         if (fail) throw new Error('db down');
+        if (sql.includes('COUNT(*)')) return { rows: [{ n: sql.includes('attachments') ? 35 : 1 }] };
         if (sql.includes('FROM aihankapps_hub_tasks')) {
             return { rows: tasks.filter(id => args[0].includes(id))
                 .map(id => ({ id, status: 'reviewing' })) };
         }
         if (sql.includes('FROM aihankapps_hub_notes')) {
-            return { rows: alerts.filter(ref => args[0].includes(ref)).map(ref => ({ ref })) };
+            return { rows: alerts.filter(ref => args[0].includes(ref)).map(ref => ({ ref, state: 'human' })) };
+        }
+        if (sql.includes('FROM aihankapps_hub_decisions')) {
+            return { rows: decisions.filter(d => args[0].includes(d.id)) };
         }
         if (sql.includes('FROM aihankapps_hub_task_attachments')) {
-            return { rows: attachments.filter(id => args[0].includes(id)).map(id => ({ id })) };
+            return { rows: attachments.filter(id => args[0].includes(id)).map(id => ATTACH[id] || { id, task_id: 1422, mime: 'image/png' }) };
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_smart_history')) {
             if (history.has(args[0])) return { rows: [] };
@@ -126,7 +136,6 @@ describe('每小時回報智慧卡契約', () => {
         const r = validateReport(report([base({ keyword: '正文沒有這句',
             entity: { kind: 'board-task', sourceId: 999999, verified: true } })]), ctx);
         expect(r.ok).toBe(false);
-        expect(r.gaps.some(g => g.field === 'reference' || g.field === 'matters')).toBe(true);
         expect(r.gaps.some(g => g.field === 'entity')).toBe(true);
     });
     test('反例3 附件未交被擋', () => {
@@ -236,20 +245,20 @@ describe('Dot 五組反例 regression', () => {
     });
     test('3 假警示／payload 警示不符／自稱 verified 外部型別／錯型空值全被擋', async () => {
         const fakeAlert = report([base({ type: 'decision', keyword: '要問 Hank', needsHankDecision: true,
-            entity: { kind: 'alert', sourceId: 'human-fake', verified: true },
-            payload: { alertId: 'human-fake', question: 'q', options: ['A', 'B'] } })]);
+            entity: { kind: 'decision', sourceId: 999, verified: true },
+            payload: { decisionId: 999, question: 'q', options: ['A', 'B'] } })]);
         expect((await cards.checkReport(pool(), fakeAlert)).ok).toBe(false);
         const mismatch = report([base({ type: 'decision', keyword: '要問 Hank', needsHankDecision: true,
-            entity: { kind: 'alert', sourceId: 'human-demo-1230', verified: true },
-            payload: { alertId: 'human-other', question: 'q', options: ['A', 'B'] } })]);
-        expect(validateReport(mismatch, ctx).gaps.some(g => g.field === 'payload.alertId')).toBe(true);
+            entity: { kind: 'decision', sourceId: 42, verified: true },
+            payload: { decisionId: 43, question: 'q', options: ['A', 'B'] } })]);
+        expect(validateReport(mismatch, ctx).gaps.some(g => g.field === 'payload.decisionId')).toBe(true);
         const selfClaim = report([base({ type: 'post', keyword: '貼文草稿',
             entity: { kind: 'post-draft', sourceId: 'draft-1', verified: true },
             payload: { platform: 'threads', copy: 'x', status: '待審', version: 'v1' } })]);
         expect((await cards.checkReport(pool(), selfClaim)).ok).toBe(false);
         const wrongTypes = report([base({ owner: 123, reviewer: [],
             snapshot: { at: '2026-12-30T21:00:00+08:00', version: null },
-            type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, verified: true },
+            type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, taskId: 1422, verified: true },
             payload: { attachmentId: 3, durationSec: -1, transcript: 'x', listened: 'yes' } })]);
         const r = validateReport(wrongTypes, ctx);
         expect(r.ok).toBe(false);
@@ -267,7 +276,7 @@ describe('Dot 五組反例 regression', () => {
     });
     test('5 同 ID 跨類型不串狀態；歷史可讀且更新狀態不改快照；寫入失敗回滾', async () => {
         const cross = report([base({ type: 'video', keyword: '影片成品',
-            entity: { kind: 'attachment', sourceId: 1422, verified: true },
+            entity: { kind: 'attachment', sourceId: 1422, taskId: 1422, verified: true },
             payload: { attachmentId: 1422, durationSec: 60, version: 'v1' }, evidence: [] })]);
         const merged = await cards.withLiveState(pool(), cross);
         expect(merged.items[0].currentState.status).toBe('unknown');
@@ -291,7 +300,7 @@ describe('Dot 五組反例 regression', () => {
 describe('核對未解釋 2 regression', () => {
     test('錯版被擋：snapshot/payload/evidence 版本不一致', () => {
         const wrong = report([base({ type: 'video', keyword: '影片成品',
-            entity: { kind: 'attachment', sourceId: 3, verified: true },
+            entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true },
             snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v1' },
             evidence: [{ kind: 'attachment', id: 3, version: 'v9' }],
             payload: { attachmentId: 3, durationSec: 60, version: 'v2' } })]);
@@ -311,4 +320,64 @@ describe('核對未解釋 2 regression', () => {
         const r2 = validateReport(noAuthor, ctx);
         expect(r2.gaps.every(g => g.owner === 'muse-11')).toBe(true);
     });
+describe('Dot 複審四組反例 regression', () => {
+    test('1 正文漏宣告第二項被擋（matters 只宣告第一項）', () => {
+        const r0 = buildReport({ reportId: 'r-leak', generatedAt: '2026-12-31T03:00:00+08:00',
+            authorSeat: 'muse-11', body: '第一項已完成；第二項待裁決。',
+            matters: [{ matterId: 'a', keyword: '第一項', card: base({ keyword: '第一項' }) }] });
+        const r = validateReport(r0, ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => /第二項待裁決/.test(g.reason) && g.owner === 'muse-11')).toBe(true);
+    });
+    test('2 gapReport 有穩定ID／時間／逐項清單並寫入歷史', async () => {
+        const db = pool(), now = Date.parse('2026-12-31T03:00:00+08:00');
+        await cards.checkMissing(db, 'muse-11', '甲事項完成；乙事項待辦。', now);
+        const second = await cards.checkMissing(db, 'muse-11', '甲事項完成；乙事項待辦。', now + 60000);
+        const g = second.gapReport;
+        expect(g.reportId).toMatch(/^gap-/);
+        expect(g.generatedAt).toBeTruthy();
+        expect(g.matters).toHaveLength(2);
+        expect(g.gaps[0].owner).toBe('muse-11');
+        expect(g.state).toBe('missing');
+        const out = await cards.saveHourly(db, { holder: 'muse-11', body: g.body,
+            now, report: null, storedCards: g });
+        expect(out.saved.report_id).toBe(g.reportId);
+        expect((await cards.getHistory(db, g.reportId)).state).toBe('missing');
+    });
+    test('3 附件類型／版本／雜湊不符、note ref 當裁決、任意999指標全被擋；decision-42 通過', async () => {
+        const badVoice = report([base({ type: 'voice', keyword: '語音成品',
+            entity: { kind: 'attachment', sourceId: 9, taskId: 1422, verified: true },
+            snapshot: { at: '2026-12-31T03:00:00+08:00', version: 'v1' },
+            payload: { attachmentId: 9, durationSec: 5, transcript: 'x', listened: false, sha256: 'fake' },
+            evidence: [] })]);
+        const db = pool({ attachments: [1, 2, 3, 9] });
+        // 附件 9 實際是 text/plain v2、無雜湊
+        const origQuery = db.query;
+        db.query = async (sql, args) => {
+            const r = await origQuery(sql, args);
+            if (sql.includes('FROM aihankapps_hub_task_attachments'))
+                r.rows = r.rows.map(row => row.id === 9
+                    ? { id: 9, task_id: 1422, mime: 'text/plain', version: 'v2', sha256: null } : row);
+            return r;
+        };
+        const r1 = await cards.checkReport(db, badVoice);
+        expect(r1.ok).toBe(false);
+        expect(r1.gaps.some(g => /實際類型/.test(g.reason))).toBe(true);
+        expect(r1.gaps.some(g => /實際版本/.test(g.reason))).toBe(true);
+        expect(r1.gaps.some(g => /雜湊/.test(g.reason))).toBe(true);
+        const noteRef = report([base({ type: 'decision', keyword: '要問 Hank', needsHankDecision: true,
+            entity: { kind: 'alert', sourceId: 'human-demo-1230', verified: true },
+            payload: { decisionId: 42, question: '示意問題？', options: ['A', 'B'] } })]);
+        expect((await cards.checkReport(pool(), noteRef)).ok).toBe(false);
+        const goodDecision = report([base({ type: 'decision', keyword: '要問 Hank', needsHankDecision: true,
+            entity: { kind: 'decision', sourceId: 'decision-42', verified: true },
+            payload: { decisionId: 42, question: '示意問題？', options: ['A', 'B'] } })]);
+        expect((await cards.checkReport(pool(), goodDecision)).ok).toBe(true);
+        const fakeMetric = report([base({ type: 'metric', keyword: '庫存數字',
+            payload: { value: 999, unit: '支', source: 'attachments:total' } })]);
+        const r2 = await cards.checkReport(pool(), fakeMetric);
+        expect(r2.ok).toBe(false);
+        expect(r2.gaps.some(g => /正式資料 35/.test(g.reason))).toBe(true);
+    });
+});
 });

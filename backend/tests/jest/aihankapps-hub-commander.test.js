@@ -182,22 +182,28 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         if (sql.startsWith('SELECT holder, body, updated_at, report_id, smart_cards FROM aihankapps_hub_commander_hourly')) {
             return rows(data.hourly ? [data.hourly] : []);
         }
-        if (sql.startsWith('SELECT id FROM aihankapps_hub_tasks WHERE id = ANY')) {
-            const ids = new Set(data.tasks.map(t => t.id)); ids.add(1422); // 看板卡 1422 本身存在
-            return rows(args[0].filter(id => ids.has(id)).map(id => ({ id })));
+        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM')) return rows([{ n: 1 }]);
+        if (sql.startsWith('SELECT ref, state FROM aihankapps_hub_notes')) {
+            return rows((data.alerts || []).filter(a => args[0].includes(a.ref))
+                .map(a => ({ ref: a.ref, state: a.state || 'human' })));
         }
-        if (sql.startsWith('SELECT ref FROM aihankapps_hub_notes')) {
-            return rows((data.alerts || []).filter(a => args[0].includes(a.ref)).map(a => ({ ref: a.ref })));
+        if (sql.startsWith('SELECT id, task_id, title, question, options, status FROM aihankapps_hub_decisions')) {
+            return rows((data.decisions || []).filter(d => args[0].includes(d.id)));
         }
         if (sql.startsWith('SELECT report FROM aihankapps_hub_commander_hourly_smart_history')) {
             const h = data.smartHistory[args[0]];
             return rows(h && h.report ? [{ report: h.report }] : []);
         }
         if (sql.startsWith('SELECT id, status FROM aihankapps_hub_tasks WHERE id = ANY')) {
-            return rows(data.tasks.filter(t => args[0].includes(t.id)).map(t => ({ id: t.id, status: t.status })));
+            const found = data.tasks.filter(t => args[0].includes(t.id))
+                .map(t => ({ id: t.id, status: t.status }));
+            if (args[0].includes(1422) && !found.some(t => t.id === 1422))
+                found.push({ id: 1422, status: 'coding' }); // 看板卡 1422 本身存在
+            return rows(found);
         }
-        if (sql.startsWith('SELECT id FROM aihankapps_hub_task_attachments WHERE id = ANY')) {
-            return rows((data.attachments || []).filter(id => args[0].includes(id)).map(id => ({ id })));
+        if (sql.startsWith('SELECT id, task_id, filename, mime, size, sha256, removed_at FROM aihankapps_hub_task_attachments')) {
+            return rows((data.attachments || []).filter(a => args[0].includes(typeof a === 'object' ? a.id : a))
+                .map(a => typeof a === 'object' ? a : { id: a, task_id: 1422, mime: 'image/png' }));
         }
         if (sql.startsWith('SELECT refused_at, passed_at FROM aihankapps_hub_commander_hourly_smart_refusals')) {
             return rows(data.smartRefusals[args[0]] ? [data.smartRefusals[args[0]]] : []);

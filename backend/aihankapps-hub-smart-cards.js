@@ -18,7 +18,7 @@ const PAYLOAD_REQUIRED = {
     video: ['attachmentId', 'durationSec', 'version'],
     post: ['platform', 'copy', 'status', 'version'],
     task: ['status'],
-    decision: ['alertId', 'question', 'options'],
+    decision: ['decisionId', 'question', 'options'],
     metric: ['value', 'unit', 'source'],
     app: ['name', 'version', 'status'],
     alert: ['alertId', 'question'],
@@ -29,7 +29,7 @@ const PAYLOAD_REQUIRED = {
 // 能在中樞資料庫核實，其餘 kind 自稱 verified 不算數（checkReport 會擋）。
 const ENTITY_KINDS = {
     voice: ['attachment'], video: ['attachment'], document: ['attachment'], chart: ['attachment'],
-    task: ['board-task'], decision: ['alert'], alert: ['alert'],
+    task: ['board-task'], decision: ['decision'], alert: ['alert'],
     post: ['post-draft', 'board-task', 'attachment'],
     metric: ['metric', 'board-task', 'attachment'],
     app: ['app', 'board-task'],
@@ -44,6 +44,37 @@ function occurrences(body, keyword) {
     while (i >= 0) { starts.push(i); i = body.indexOf(keyword, i + 1); }
     return starts;
 }
+
+/** 正文子句：獨立檢查正文遺漏，不信任 matters 自行宣告。
+ *  每個子句（；。換行分隔）都必須有事項關鍵字落在子句內；標題與固定欄位名除外。 */
+function bodyClauses(body) {
+    if (!nonEmpty(body)) return [];
+    const clauses = [];
+    let offset = 0;
+    for (const part of body.split(/([；。\n])/)) {
+        if (/^[；。\n]$/.test(part)) { offset += part.length; continue; }
+        const text = part.trim().replace(/^[-*•]\s*/, '');
+        const start = offset + part.indexOf(text);
+        offset += part.length;
+        if (!text) continue;
+        if (/^【每小時回報】/.test(text)) continue;
+        if (/^Hank\s*交代(?:的)?事項\s*[：:]?$/.test(text)) continue;
+        const ask = text.match(/^要問\s*Hank(?:\s*的問題)?\s*[：:]\s*(.*)$/);
+        const clause = ask ? ask[1].trim() : text;
+        if (!clause || /^(無|沒有|無問題)$/.test(clause)) continue;
+        clauses.push({ text: clause, start: ask ? start + text.indexOf(clause) : start,
+            end: (ask ? start + text.indexOf(clause) : start) + clause.length });
+    }
+    return clauses;
+}
+// 指標只能讀正式資料算出的值；來源鍵固定，任意數字不算數。
+const METRIC_SOURCES = ['tasks:total', 'tasks:open', 'attachments:total', 'decisions:open', 'alerts:human'];
+const ATTACHMENT_MIME = {
+    voice: /^audio\//, video: /^video\//, chart: /^image\//,
+    document: /^(image\/|application\/pdf|text\/)/,
+};
+const decisionIdOf = v => posInt(v) ? v
+    : (typeof v === 'string' && /^decision-(\d+)$/.test(v) ? Number(v.slice(9)) : null);
 
 /** 真正的產生入口：指揮官列 matters 與每條的卡，這裡算出唯一引用位置組報告。 */
 function buildReport({ reportId, generatedAt, authorSeat, body, matters }) {
@@ -91,6 +122,16 @@ function validateReport(report, ctx = {}) {
         matterById.set(m.matterId, m);
         if (nonEmpty(report.body) && occurrences(report.body, m.keyword).length < (m.occurrence || 1))
             gap(null, 'matters', `事項 ${m.matterId} 關鍵字第 ${m.occurrence || 1} 次出現不存在於正文`, report.authorSeat);
+    }
+    // 正文遺漏獨立檢查：正文寫了但 matters 沒宣告的子句逐句列缺口
+    for (const clause of bodyClauses(report.body)) {
+        const coveredClause = [...matterById.values()].some(m => {
+            const starts = occurrences(report.body, m.keyword);
+            const at = starts[(m.occurrence || 1) - 1];
+            return at !== undefined && at >= clause.start && at < clause.end;
+        });
+        if (!coveredClause)
+            gap(null, 'matters', `正文子句未宣告事項、缺卡：「${clause.text.slice(0, 60)}」`, report.authorSeat);
     }
     if (!Array.isArray(report.items) || report.items.length === 0) {
         gap(null, 'items', '新報告缺結構化智慧卡資料，不可冒充已交付', report.authorSeat);
@@ -140,8 +181,12 @@ function validateReport(report, ctx = {}) {
                 gap(id, 'entity', `${item.type} 卡實體類別 ${e.kind} 不對應`, item.owner);
             if (['board-task', 'attachment'].includes(e.kind) && !posInt(e.sourceId))
                 gap(id, 'entity.sourceId', '來源 ID 必須是正整數', item.owner);
-            if (!['board-task', 'attachment'].includes(e.kind) && !nonEmpty(e.sourceId))
+            if (e.kind === 'decision' && !decisionIdOf(e.sourceId))
+                gap(id, 'entity.sourceId', '裁決來源 ID 必須是正整數或 decision-<編號>', item.owner);
+            if (!['board-task', 'attachment', 'decision'].includes(e.kind) && !nonEmpty(e.sourceId))
                 gap(id, 'entity.sourceId', '來源 ID 必須是非空字串', item.owner);
+            if (e.kind === 'attachment' && !posInt(e.taskId))
+                gap(id, 'entity.taskId', '附件實體必須宣告歸屬看板卡 taskId 供正式來源核對', item.owner);
             if (e.verified !== true) gap(id, 'entity.verified', '實體未經驗證，不得連動', item.owner);
             if (!ctx.resolveEntity) gap(id, 'entity', '實體未經正式來源核實（無 resolver），不假裝驗過', item.owner);
             else if (nonEmpty(e.kind) && e.sourceId !== undefined && !ctx.resolveEntity(e))
@@ -184,7 +229,8 @@ function validateReport(report, ctx = {}) {
                     else if (f === 'value' && !(typeof v === 'number' && Number.isFinite(v))) gap(id, 'payload.value', 'value 必須是有限數字', item.owner);
                     else if (f === 'options' && !(Array.isArray(v) && v.length >= 2 && v.every(nonEmpty) && new Set(v).size === v.length))
                         gap(id, 'payload.options', '待裁決至少要有兩個不同的真選項', item.owner);
-                    else if (!['attachmentId', 'durationSec', 'listened', 'value', 'options'].includes(f) && !nonEmpty(v))
+                    else if (f === 'decisionId' && !decisionIdOf(v)) gap(id, 'payload.decisionId', '裁決編號必須是正整數或 decision-<編號>', item.owner);
+                    else if (!['attachmentId', 'durationSec', 'listened', 'value', 'options', 'decisionId'].includes(f) && !nonEmpty(v))
                         gap(id, `payload.${f}`, `${f} 必須是非空字串`, item.owner);
                 }
                 // 來源與 payload 必須是同一個實體
@@ -194,12 +240,47 @@ function validateReport(report, ctx = {}) {
                 if (isObj(e) && e.kind === 'alert' && item.payload.alertId !== undefined
                     && item.payload.alertId !== e.sourceId)
                     gap(id, 'payload.alertId', '來源警示與 payload 警示不一致', item.owner);
+                if (item.type === 'decision' && item.payload.decisionId !== undefined
+                    && decisionIdOf(item.payload.decisionId) !== decisionIdOf(isObj(e) ? e.sourceId : null))
+                    gap(id, 'payload.decisionId', '來源裁決與 payload 裁決不一致', item.owner);
+                if (item.type === 'metric') {
+                    if (!METRIC_SOURCES.includes(item.payload.source))
+                        gap(id, 'payload.source', `指標來源必須是正式資料來源鍵（${METRIC_SOURCES.join('／')}），自填來源不算數`, item.owner);
+                    else if (!ctx.metricValue)
+                        gap(id, 'payload.value', '指標未經正式資料核實', item.owner);
+                    else {
+                        const actual = ctx.metricValue(item.payload.source);
+                        if (actual === null || actual === undefined)
+                            gap(id, 'payload.value', `指標來源 ${item.payload.source} 讀不到正式資料`, item.owner);
+                        else if (item.payload.value !== actual)
+                            gap(id, 'payload.value', `指標數字與正式資料不符：宣稱 ${item.payload.value}、正式資料 ${actual}（${item.payload.source}）`, item.owner);
+                    }
+                }
                 if (isObj(s) && nonEmpty(s.version) && nonEmpty(item.payload.version) && item.payload.version !== s.version)
                     gap(id, 'payload.version', `錯版：payload 版本 ${item.payload.version} 與快照版本 ${s.version} 不一致`, item.owner);
-                if (ctx.attachmentExists && posInt(item.payload.attachmentId) && !ctx.attachmentExists(item.payload.attachmentId))
-                    gap(id, 'payload.attachmentId', `附件 ${item.payload.attachmentId} 未交或查無`, item.owner);
-                if (!ctx.attachmentExists && item.payload.attachmentId !== undefined)
-                    gap(id, 'payload.attachmentId', '附件未經正式來源核實', item.owner);
+                if (posInt(item.payload.attachmentId)) {
+                    const info = ctx.attachmentInfo ? ctx.attachmentInfo(item.payload.attachmentId) : null;
+                    if (!ctx.attachmentInfo && !ctx.attachmentExists)
+                        gap(id, 'payload.attachmentId', '附件未經正式來源核實', item.owner);
+                    else if (ctx.attachmentInfo && !info)
+                        gap(id, 'payload.attachmentId', `附件 ${item.payload.attachmentId} 未交或查無`, item.owner);
+                    else if (!ctx.attachmentInfo && !ctx.attachmentExists(item.payload.attachmentId))
+                        gap(id, 'payload.attachmentId', `附件 ${item.payload.attachmentId} 未交或查無`, item.owner);
+                    if (info) {
+                        const mimeRe = ATTACHMENT_MIME[item.type];
+                        if (mimeRe && !mimeRe.test(info.mime || ''))
+                            gap(id, 'payload.attachmentId', `附件實際類型 ${info.mime || '未知'} 與 ${item.type} 卡不符`, item.owner);
+                        if (isObj(e) && posInt(e.taskId) && Number(info.task_id) !== e.taskId)
+                            gap(id, 'payload.attachmentId', `附件歸屬看板卡 ${info.task_id} 與宣告 ${e.taskId} 不一致`, item.owner);
+                        if (info.version !== undefined && info.version !== null
+                            && String(info.version) !== String(isObj(s) ? s.version : ''))
+                            gap(id, 'payload.version', `附件實際版本 ${info.version} 與快照版本 ${isObj(s) ? s.version : ''} 不一致`, item.owner);
+                        const claimedHash = item.payload.sha256 || item.payload.hash;
+                        if (claimedHash !== undefined && (!info.sha256 || String(claimedHash).toLowerCase() !== String(info.sha256).toLowerCase()))
+                            gap(id, 'payload.sha256', '附件雜湊與正式來源不符或正式來源無雜湊可核，自填雜湊不算數', item.owner);
+                        if (info.removed_at) gap(id, 'payload.attachmentId', '附件已過期移除，不得當已交付', item.owner);
+                    }
+                }
             }
         }
         if (Array.isArray(item.evidence)) {
@@ -207,8 +288,19 @@ function validateReport(report, ctx = {}) {
                 if (!isObj(ev) || !nonEmpty(ev.kind)) { gap(id, 'evidence', '證據缺 kind', item.owner); continue; }
                 if (ev.kind === 'attachment') {
                     if (!posInt(ev.id)) gap(id, 'evidence.id', '附件證據編號必須是正整數', item.owner);
-                    else if (!ctx.attachmentExists) gap(id, 'evidence.id', '附件未經正式來源核實', item.owner);
-                    else if (!ctx.attachmentExists(ev.id)) gap(id, 'evidence.id', `附件 ${ev.id} 未交或查無`, item.owner);
+                    else if (!ctx.attachmentInfo && !ctx.attachmentExists) gap(id, 'evidence.id', '附件未經正式來源核實', item.owner);
+                    else if (ctx.attachmentInfo && !ctx.attachmentInfo(ev.id)) gap(id, 'evidence.id', `附件 ${ev.id} 未交或查無`, item.owner);
+                    else if (!ctx.attachmentInfo && !ctx.attachmentExists(ev.id)) gap(id, 'evidence.id', `附件 ${ev.id} 未交或查無`, item.owner);
+                    else if (ctx.attachmentInfo) {
+                        const info = ctx.attachmentInfo(ev.id);
+                        const claimedHash = ev.sha256 || ev.hash;
+                        if (claimedHash !== undefined && (!info.sha256 || String(claimedHash).toLowerCase() !== String(info.sha256).toLowerCase()))
+                            gap(id, 'evidence.sha256', '證據附件雜湊與正式來源不符或無雜湊可核', item.owner);
+                        if (info.version !== undefined && info.version !== null && ev.version !== undefined
+                            && String(info.version) !== String(ev.version))
+                            gap(id, 'evidence.version', `證據附件實際版本 ${info.version} 與宣告 ${ev.version} 不一致`, item.owner);
+                        if (info.removed_at) gap(id, 'evidence.id', '證據附件已過期移除', item.owner);
+                    }
                     if (ev.version !== undefined && !nonEmpty(ev.version)) gap(id, 'evidence.version', '證據版本必須是非空字串', item.owner);
                     else if (isObj(s) && nonEmpty(s.version) && nonEmpty(ev.version) && ev.version !== s.version)
                         gap(id, 'evidence.version', `錯版：證據版本 ${ev.version} 與快照版本 ${s.version} 不一致`, item.owner);
@@ -235,10 +327,19 @@ function withCurrentState(report, currentByCardId) {
     }
     return next;
 }
-/** 缺件／未驗證的安全占位：正文照存、缺口逐項可讀，不帶任何未驗證卡。 */
-function gapReport(holder, body, gaps, state = 'missing') {
-    return { schema: SCHEMA, reportId: null, generatedAt: null, authorSeat: holder,
-        body, matters: [], items: [], state, gaps };
+/** 缺件／未驗證的安全占位：正文照存、缺口逐項可讀，不帶任何未驗證卡。
+ *  缺口報告自身有穩定 ID（同 holder＋正文＋缺口同 ID）、時間與逐項事項清單，
+ *  寫入歷史可追蹤；state 明示 missing／unverified，不把缺件當已交付。 */
+function gapReport(holder, body, gaps, state = 'missing', now = Date.now()) {
+    const list = (Array.isArray(gaps) ? gaps : []).map(g => ({
+        cardId: g.cardId || null, field: g.field, reason: g.reason,
+        owner: nonEmpty(g.owner) ? g.owner : (nonEmpty(holder) ? holder : 'muse-11') }));
+    const matters = bodyClauses(body).map((c, i) => ({
+        matterId: 'gap-matter-' + (i + 1), keyword: c.text.slice(0, 60), occurrence: 1,
+        owner: nonEmpty(holder) ? holder : 'muse-11' }));
+    const id = 'gap-' + hashOf({ holder, body, state, gaps: list }).slice(0, 24);
+    return { schema: SCHEMA, reportId: id, generatedAt: new Date(now).toISOString(),
+        authorSeat: holder, body, matters, items: [], state, gaps: list };
 }
 
 const crypto = require('crypto');
@@ -260,42 +361,79 @@ const DB_SCHEMA = [
 const RETRY_MS = 30 * 60000;
 const hashOf = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-/** 正式來源核實：board-task 查任務表、attachment 查附件表、alert 查警示（notes ref）；
- *  其餘 kind 無正式來源，一律不核實通過（自稱 verified 不算）。 */
+/** 正式來源核實：board-task 查任務表、attachment 查附件表（類型／歸屬／雜湊）、
+ *  decision 查裁決表（status=open）、alert 查警示 notes（state=human 才算待處理，
+ *  普通 note 不算）；指標由正式資料計數；其餘 kind 無正式來源一律不通過。 */
 async function checkReport(pool, report) {
     const items = isObj(report) && Array.isArray(report.items) ? report.items : [];
-    const taskIds = new Set(), attachmentIds = new Set(), alertIds = new Set();
+    const taskIds = new Set(), attachmentIds = new Set(), alertIds = new Set(), decisionIds = new Set();
+    let needMetric = false;
     for (const item of items) {
         if (!isObj(item)) continue;
         const e = item.entity;
         if (isObj(e) && e.kind === 'board-task' && posInt(e.sourceId)) taskIds.add(e.sourceId);
         if (isObj(e) && e.kind === 'attachment' && posInt(e.sourceId)) attachmentIds.add(e.sourceId);
         if (isObj(e) && e.kind === 'alert' && nonEmpty(e.sourceId)) alertIds.add(e.sourceId);
+        if (isObj(e) && e.kind === 'decision' && decisionIdOf(e.sourceId)) decisionIds.add(decisionIdOf(e.sourceId));
         if (isObj(item.payload) && posInt(item.payload.attachmentId)) attachmentIds.add(item.payload.attachmentId);
+        if (item.type === 'metric') needMetric = true;
         for (const ev of Array.isArray(item.evidence) ? item.evidence : [])
             if (isObj(ev) && ev.kind === 'attachment' && posInt(ev.id)) attachmentIds.add(ev.id);
     }
-    let knownTasks = new Set(), knownAttachments = new Set(), knownAlerts = new Set();
+    let knownTasks = new Set(), attachments = new Map(), knownAlerts = new Set(), decisions = new Map(), metrics = {};
     try {
         if (taskIds.size) knownTasks = new Set((await pool.query(
-            'SELECT id FROM aihankapps_hub_tasks WHERE id = ANY($1::bigint[])', [[...taskIds]]))
+            'SELECT id, status FROM aihankapps_hub_tasks WHERE id = ANY($1::bigint[])', [[...taskIds]]))
             .rows.map(r => Number(r.id)));
-        if (attachmentIds.size) knownAttachments = new Set((await pool.query(
-            'SELECT id FROM aihankapps_hub_task_attachments WHERE id = ANY($1::bigint[])', [[...attachmentIds]]))
-            .rows.map(r => Number(r.id)));
+        if (attachmentIds.size) attachments = new Map((await pool.query(
+            'SELECT id, task_id, filename, mime, size, sha256, removed_at FROM aihankapps_hub_task_attachments WHERE id = ANY($1::bigint[])', [[...attachmentIds]]))
+            .rows.map(r => [Number(r.id), r]));
         if (alertIds.size) knownAlerts = new Set((await pool.query(
-            'SELECT ref FROM aihankapps_hub_notes WHERE ref = ANY($1::text[])', [[...alertIds]]))
-            .rows.map(r => r.ref));
+            "SELECT ref, state FROM aihankapps_hub_notes WHERE ref = ANY($1::text[]) AND state = 'human'", [[...alertIds]]))
+            .rows.filter(r => r.state === 'human').map(r => r.ref));
+        if (decisionIds.size) decisions = new Map((await pool.query(
+            'SELECT id, task_id, title, question, options, status FROM aihankapps_hub_decisions WHERE id = ANY($1::bigint[])', [[...decisionIds]]))
+            .rows.map(r => [Number(r.id), r]));
+        if (needMetric) {
+            const count = async sql => Number((await pool.query(sql)).rows[0].n);
+            metrics = {
+                'tasks:total': await count('SELECT COUNT(*)::int AS n FROM aihankapps_hub_tasks'),
+                'tasks:open': await count("SELECT COUNT(*)::int AS n FROM aihankapps_hub_tasks WHERE status NOT IN ('accepted','cancelled')"),
+                'attachments:total': await count('SELECT COUNT(*)::int AS n FROM aihankapps_hub_task_attachments'),
+                'decisions:open': await count("SELECT COUNT(*)::int AS n FROM aihankapps_hub_decisions WHERE status = 'open'"),
+                'alerts:human': await count("SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes WHERE state = 'human'"),
+            };
+        }
     } catch (err) {
         return { ok: false, unavailable: true, gaps: [{ cardId: null, field: 'entity',
             reason: '實體驗證讀不到資料庫，未驗證不假裝通過', owner: report && nonEmpty(report.authorSeat) ? report.authorSeat : 'muse-11' }] };
     }
-    return validateReport(report, {
+    const checked = validateReport(report, {
         resolveEntity: e => e.kind === 'board-task' ? knownTasks.has(e.sourceId)
-            : e.kind === 'attachment' ? knownAttachments.has(e.sourceId)
-            : e.kind === 'alert' ? knownAlerts.has(e.sourceId) : false,
-        attachmentExists: id => knownAttachments.has(id),
+            : e.kind === 'attachment' ? attachments.has(e.sourceId)
+            : e.kind === 'alert' ? knownAlerts.has(e.sourceId)
+            : e.kind === 'decision' ? (decisions.has(decisionIdOf(e.sourceId))
+                && decisions.get(decisionIdOf(e.sourceId)).status === 'open') : false,
+        attachmentInfo: id => attachments.get(id) || null,
+        metricValue: source => metrics[source],
     });
+    // 裁決內容與正式來源逐字對：問題與選項自填不算數
+    for (const item of items) {
+        if (!isObj(item) || item.type !== 'decision' || !isObj(item.payload)) continue;
+        const row = decisions.get(decisionIdOf(item.payload.decisionId));
+        if (!row) continue;
+        const owner = nonEmpty(item.owner) ? item.owner : (nonEmpty(report.authorSeat) ? report.authorSeat : 'muse-11');
+        if (row.question && item.payload.question !== row.question)
+            checked.gaps.push({ cardId: item.cardId || null, field: 'payload.question',
+                reason: '裁決問題與正式來源不一致', owner });
+        let rowOptions = null;
+        try { rowOptions = typeof row.options === 'string' ? JSON.parse(row.options) : row.options; } catch (_) { rowOptions = null; }
+        if (Array.isArray(rowOptions) && JSON.stringify(rowOptions) !== JSON.stringify(item.payload.options))
+            checked.gaps.push({ cardId: item.cardId || null, field: 'payload.options',
+                reason: '裁決選項與正式來源不一致', owner });
+    }
+    checked.ok = checked.gaps.length === 0;
+    return checked;
 }
 
 /** 沒附智慧卡：先退一次列缺口；30 分鐘內同一份再送只存正文＋缺口占位，不冒充交付。 */
@@ -311,14 +449,14 @@ async function checkMissing(pool, holder, body, now = Date.now()) {
             await pool.query(`UPDATE ${REFUSAL_TABLE} SET passed_at = $2 WHERE hash = $1`,
                 [hash, new Date(now)]);
             return { note: '這份回報沒附結構化智慧卡，第一次已退回列缺口；同一份再送只存正文與缺口占位，不冒充已交付，下次請附 smartCards。',
-                gapReport: gapReport(holder, body, gaps) };
+                gapReport: gapReport(holder, body, gaps, 'missing', now) };
         }
         await pool.query(`INSERT INTO ${REFUSAL_TABLE} (hash, holder, refused_at) VALUES ($1, $2, $3)
             ON CONFLICT (hash) DO UPDATE SET refused_at = EXCLUDED.refused_at, passed_at = NULL`,
             [hash, holder, new Date(now)]);
     } catch (err) {
         return { note: '智慧卡缺件檢查讀不到資料庫，只存正文與缺口占位，未假裝驗過。',
-            gapReport: gapReport(holder, body, gaps, 'unverified') };
+            gapReport: gapReport(holder, body, gaps, 'unverified', now) };
     }
     return { detail: { reason: 'smart_cards_required', field: 'smartCards', gaps } };
 }
@@ -351,8 +489,10 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
     const q = client ? client.query.bind(client) : pool.query.bind(pool);
     try {
         if (client) await q('BEGIN');
-        if (report) {
-            const history = await saveHistory({ query: q }, holder, report);
+        // 缺口報告也寫歷史（穩定 ID 可追蹤），不冒充已交付
+        const histReport = report || (isObj(storedCards) && storedCards.state ? storedCards : null);
+        if (histReport) {
+            const history = await saveHistory({ query: q }, holder, histReport);
             if (history.conflict) {
                 if (client) await q('ROLLBACK');
                 return { conflict: true };
@@ -363,7 +503,7 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
             SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at,
                 report_id = EXCLUDED.report_id, smart_cards = EXCLUDED.smart_cards
             RETURNING holder, body, updated_at, report_id, smart_cards`,
-            [holder, body, new Date(now), report ? report.reportId : null,
+            [holder, body, new Date(now), histReport ? histReport.reportId : null,
                 storedCards ? JSON.stringify(storedCards) : null])).rows[0];
         if (client) await q('COMMIT');
         return { saved };
@@ -385,6 +525,8 @@ function filterForActor(report, actor) {
         if (!restricted) continue;
         if (nonEmpty(item.keyword) && nonEmpty(next.body))
             next.body = next.body.split(item.keyword).join('（無權限）');
+        for (const m of next.matters || [])
+            if (m.matterId === item.matterId) m.keyword = '（無權限）';
         const keep = { cardId: item.cardId || null, matterId: item.matterId || null,
             type: item.type || null, keyword: '（無權限）',
             permission: { scope: item.permission.scope, state: 'no-permission' },
@@ -403,24 +545,44 @@ async function withLiveState(pool, report, now = Date.now()) {
     const ids = [...new Set(report.items
         .filter(i => isObj(i) && isObj(i.entity) && i.entity.kind === 'board-task' && posInt(i.entity.sourceId))
         .map(i => i.entity.sourceId))];
+    const decisionIds = [...new Set(report.items
+        .filter(i => isObj(i) && isObj(i.entity) && i.entity.kind === 'decision' && decisionIdOf(i.entity.sourceId))
+        .map(i => decisionIdOf(i.entity.sourceId)))];
+    const alertIds = [...new Set(report.items
+        .filter(i => isObj(i) && isObj(i.entity) && i.entity.kind === 'alert' && nonEmpty(i.entity.sourceId))
+        .map(i => i.entity.sourceId))];
     let byKey = new Map();
-    if (ids.length) {
-        try {
+    try {
+        if (ids.length) {
             const rows = (await pool.query(
                 'SELECT id, status FROM aihankapps_hub_tasks WHERE id = ANY($1::bigint[])', [ids])).rows;
-            byKey = new Map(rows.map(r => [`board-task:${Number(r.id)}`, r.status]));
-        } catch (err) { byKey = new Map(); }
-    }
+            for (const r of rows) byKey.set(`board-task:${Number(r.id)}`, r.status);
+        }
+        if (decisionIds.length) {
+            const rows = (await pool.query(
+                'SELECT id, status FROM aihankapps_hub_decisions WHERE id = ANY($1::bigint[])', [decisionIds])).rows;
+            for (const r of rows) byKey.set(`decision:${Number(r.id)}`, r.status);
+        }
+        if (alertIds.length) {
+            const rows = (await pool.query(
+                'SELECT ref, state FROM aihankapps_hub_notes WHERE ref = ANY($1::text[])', [alertIds])).rows;
+            for (const r of rows) byKey.set(`alert:${r.ref}`, r.state);
+        }
+    } catch (err) { byKey = new Map(); }
     const current = {};
     for (const item of report.items) {
         if (!isObj(item) || !isObj(item.entity)) continue;
-        const status = byKey.get(`${item.entity.kind}:${item.entity.sourceId}`);
+        const key = item.entity.kind === 'decision' ? `decision:${decisionIdOf(item.entity.sourceId)}`
+            : `${item.entity.kind}:${item.entity.sourceId}`;
+        const status = byKey.get(key);
         if (status) current[item.cardId] = {
-            fetchedAt: new Date(now).toISOString(), status, source: 'aihankapps_hub_tasks' };
+            fetchedAt: new Date(now).toISOString(), status,
+            source: item.entity.kind === 'decision' ? 'aihankapps_hub_decisions'
+                : item.entity.kind === 'alert' ? 'aihankapps_hub_notes' : 'aihankapps_hub_tasks' };
     }
     return withCurrentState(report, current);
 }
 
-module.exports = { SCHEMA, TYPES, STATES, SCOPES, validateReport, buildReport, freezeReport,
+module.exports = { SCHEMA, TYPES, STATES, SCOPES, METRIC_SOURCES, bodyClauses, validateReport, buildReport, freezeReport,
     withCurrentState, gapReport, HISTORY_TABLE, REFUSAL_TABLE, DB_SCHEMA, checkReport,
     checkMissing, saveHistory, getHistory, saveHourly, filterForActor, withLiveState };
