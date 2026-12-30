@@ -24,7 +24,7 @@ const report = items => buildReport({
 const normal = report([
     base(),
     base({ cardId: 'r1-voice', type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, verified: true }, payload: { attachmentId: 2, durationSec: 12, transcript: '示意逐字稿', listened: false } }),
-    base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, verified: true }, payload: { attachmentId: 3, durationSec: 60, version: 'v2', subtitles: '示意字幕' } }),
+    base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, verified: true }, snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' }, evidence: [{ kind: 'attachment', id: 3, version: 'v2' }], payload: { attachmentId: 3, durationSec: 60, version: 'v2', subtitles: '示意字幕' } }),
     base({ cardId: 'r1-post', type: 'post', keyword: '貼文草稿', entity: { kind: 'board-task', sourceId: 1422, verified: true }, payload: { platform: 'threads', copy: '示意文案', status: '待審', version: 'v1' } }),
     base({ cardId: 'r1-decision', type: 'decision', keyword: '要問 Hank', needsHankDecision: true, entity: { kind: 'alert', sourceId: 'human-demo-1230', verified: true }, payload: { alertId: 'human-demo-1230', question: '示意問題？', options: ['A', 'B'], recommendation: 'A' } }),
     base({ cardId: 'r1-metric', type: 'metric', keyword: '庫存數字', entity: { kind: 'attachment', sourceId: 1, verified: true }, payload: { value: 35, unit: '支', source: '示意來源' } }),
@@ -120,7 +120,7 @@ describe('每小時回報智慧卡契約', () => {
         const item = base(); delete item.owner;
         const r = validateReport(report([item]), ctx);
         expect(r.ok).toBe(false);
-        expect(r.gaps.some(g => g.field === 'owner')).toBe(true);
+        expect(r.gaps.some(g => g.field === 'owner' && g.owner === 'muse-11')).toBe(true);
     });
     test('反例2 無效引用被擋（關鍵字不在正文＋實體查無）', () => {
         const r = validateReport(report([base({ keyword: '正文沒有這句',
@@ -285,5 +285,30 @@ describe('Dot 五組反例 regression', () => {
             now: Date.now(), report: normal, storedCards: normal })).rejects.toThrow('hourly write failed');
         expect(db2.history.size).toBe(0);
         expect(db2.state.hourly).toBeNull();
+    });
+});
+
+describe('核對未解釋 2 regression', () => {
+    test('錯版被擋：snapshot/payload/evidence 版本不一致', () => {
+        const wrong = report([base({ type: 'video', keyword: '影片成品',
+            entity: { kind: 'attachment', sourceId: 3, verified: true },
+            snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v1' },
+            evidence: [{ kind: 'attachment', id: 3, version: 'v9' }],
+            payload: { attachmentId: 3, durationSec: 60, version: 'v2' } })]);
+        const r = validateReport(wrong, ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'payload.version' && /錯版/.test(g.reason))).toBe(true);
+        expect(r.gaps.some(g => g.field === 'evidence.version' && /錯版/.test(g.reason))).toBe(true);
+    });
+    test('缺 owner 時缺口負責人 fallback authorSeat／值班', () => {
+        const item = base(); delete item.owner;
+        const r = validateReport(report([item]), ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.every(g => typeof g.owner === 'string' && g.owner.length > 0)).toBe(true);
+        expect(r.gaps.find(g => g.field === 'owner').owner).toBe('muse-11');
+        const noAuthor = buildReport({ reportId: 'r-no-author', generatedAt: '2026-12-30T21:00:00+08:00',
+            body: BODY, matters: [{ matterId: 'm0', keyword: item.keyword, card: item }] });
+        const r2 = validateReport(noAuthor, ctx);
+        expect(r2.gaps.every(g => g.owner === 'muse-11')).toBe(true);
     });
 });

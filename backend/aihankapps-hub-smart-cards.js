@@ -65,7 +65,8 @@ function buildReport({ reportId, generatedAt, authorSeat, body, matters }) {
 
 function validateReport(report, ctx = {}) {
     const gaps = [];
-    const gap = (cardId, field, reason, owner) => gaps.push({ cardId: cardId || null, field, reason, owner: owner || null });
+    const fallbackOwner = isObj(report) && nonEmpty(report.authorSeat) ? report.authorSeat : 'muse-11';
+    const gap = (cardId, field, reason, owner) => gaps.push({ cardId: cardId || null, field, reason, owner: nonEmpty(owner) ? owner : fallbackOwner });
     if (!isObj(report)) { gap(null, 'report', '回報不是物件'); return { ok: false, legacy: false, gaps }; }
     if (report.legacy === true) {
         if (ctx.allowLegacy === true && !report.items) return { ok: true, legacy: true, gaps: [] };
@@ -193,6 +194,8 @@ function validateReport(report, ctx = {}) {
                 if (isObj(e) && e.kind === 'alert' && item.payload.alertId !== undefined
                     && item.payload.alertId !== e.sourceId)
                     gap(id, 'payload.alertId', '來源警示與 payload 警示不一致', item.owner);
+                if (isObj(s) && nonEmpty(s.version) && nonEmpty(item.payload.version) && item.payload.version !== s.version)
+                    gap(id, 'payload.version', `錯版：payload 版本 ${item.payload.version} 與快照版本 ${s.version} 不一致`, item.owner);
                 if (ctx.attachmentExists && posInt(item.payload.attachmentId) && !ctx.attachmentExists(item.payload.attachmentId))
                     gap(id, 'payload.attachmentId', `附件 ${item.payload.attachmentId} 未交或查無`, item.owner);
                 if (!ctx.attachmentExists && item.payload.attachmentId !== undefined)
@@ -207,6 +210,8 @@ function validateReport(report, ctx = {}) {
                     else if (!ctx.attachmentExists) gap(id, 'evidence.id', '附件未經正式來源核實', item.owner);
                     else if (!ctx.attachmentExists(ev.id)) gap(id, 'evidence.id', `附件 ${ev.id} 未交或查無`, item.owner);
                     if (ev.version !== undefined && !nonEmpty(ev.version)) gap(id, 'evidence.version', '證據版本必須是非空字串', item.owner);
+                    else if (isObj(s) && nonEmpty(s.version) && nonEmpty(ev.version) && ev.version !== s.version)
+                        gap(id, 'evidence.version', `錯版：證據版本 ${ev.version} 與快照版本 ${s.version} 不一致`, item.owner);
                 }
                 if (ev.url && SECRET_RE.test(String(ev.url))) gap(id, 'evidence.url', '證據網址帶秘密參數，不得出送', item.owner);
             }
@@ -283,7 +288,7 @@ async function checkReport(pool, report) {
             .rows.map(r => r.ref));
     } catch (err) {
         return { ok: false, unavailable: true, gaps: [{ cardId: null, field: 'entity',
-            reason: '實體驗證讀不到資料庫，未驗證不假裝通過', owner: report && report.authorSeat || null }] };
+            reason: '實體驗證讀不到資料庫，未驗證不假裝通過', owner: report && nonEmpty(report.authorSeat) ? report.authorSeat : 'muse-11' }] };
     }
     return validateReport(report, {
         resolveEntity: e => e.kind === 'board-task' ? knownTasks.has(e.sourceId)
@@ -298,7 +303,7 @@ async function checkMissing(pool, holder, body, now = Date.now()) {
     const hash = hashOf({ holder, body });
     const gaps = [{ cardId: null, field: 'smartCards',
         reason: '每小時回報要同時附結構化智慧卡（schema ' + SCHEMA + '）：matters 逐項列有效事項、每條一張卡、關鍵字引用位置唯一。',
-        owner: holder }];
+        owner: nonEmpty(holder) ? holder : 'muse-11' }];
     try {
         const row = (await pool.query(
             `SELECT refused_at, passed_at FROM ${REFUSAL_TABLE} WHERE hash = $1`, [hash])).rows[0];
