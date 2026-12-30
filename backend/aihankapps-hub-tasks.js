@@ -446,6 +446,10 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
             message = notice('console', holder || 'commander', 'info', '工作總站：已附上線證據並轉等驗收，請驗收');
         } else submitted();
     } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder || (isReviewer && task.reviewer === actor) || maySupervise) && note) {
+        if (flow.holdWithoutDay(note)) {
+            fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: ['note'], example: { to, note: '緩辦，MM/DD HH:MM 再看。原因：…' }, hint: flow.HOLD_HINT }));
+        }
         next.blocked_from = from;
         // 12/24 escalate-4256: #928 only waited on Hank, but the seat holder could not mark it blocked (409), so it kept
         // muse-1's slot and #941 could not be claimed. A supervisor may block it too; the card still belongs to the person

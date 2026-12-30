@@ -436,6 +436,20 @@ describe('task board transition graph', () => {
     test.each(['ops', 'verify', 'other'])('%s tasks cannot enter coding', kind => {
         expect(() => tasks.decideTransition({ ...task, kind, status: 'claimed' }, OWN, input('coding'))).toThrow('TASK_TRANSITION');
     });
+    test('putting a card on hold needs a day still to come, or the card it waits for (#1209)', () => {
+        const flow = require('../../aihankapps-hub-desk-flow'), now = Date.parse('2026-12-31T06:00:00+08:00');
+        for (const note of ['13:39 緩辦：先停，等值班通知恢復', '緩辦，MM/DD HH:MM 再看', '12/27 13:39 說先緩緩', '【處置 2027-01-02】先緩',
+            '說過「1/7 再看」，先放著', '緩辦，1/30 再看', '緩辦，12/31 05:00 再看', '先擱置，看過 #1423']) expect([note, flow.holdWithoutDay(note, now)]).toEqual([note, true]);
+        for (const note of ['緩辦，等到 2027-01-07 09:00 再看', '緩辦，1/7 再看', '【處置 2026-12-31】12/27 說緩辦，01/07 09:00 再看', '緩辦，明天再看', '先緩，今晚再看',
+            '先緩，等看板卡 1423 合併', '等 Mac 錄音', '等 12/29 10:00 的排程', '改派中', '', null]) expect([note, flow.holdWithoutDay(note, now)]).toEqual([note, false]);
+        const go = (actor, note) => tasks.decideTransition({ ...task, status: 'claimed' }, actor, { to: 'blocked', note, evidence: null, prUrl: null, mergeSha: null, waitingOn: null }, 'muse-10');
+        for (const actor of ['muse-10', 'commander', OWN]) {
+            expect(() => go(actor, '緩辦，等通知恢復')).toThrow(expect.objectContaining({ code: 'TASK_TRANSITION',
+                detail: expect.objectContaining({ reason: 'missing_fields', missingFields: ['note'], hint: flow.HOLD_HINT }) }));
+            expect(go(actor, '緩辦，明天 09:00 再看').next.status).toBe('blocked');
+        }
+    });
+
     test('a card waiting on the Mac in batches goes back to coding for one batch, and only the seat may do it (escalate-8600)', () => {
         const HOLDER = 'muse-10', waits = { ...task, status: 'blocked', coder: OWN, reviewer: OTHER, blocked_from: 'awaiting_acceptance', waiting_on: 'mac', merge_sha: SHA, submitted_by: OWN, submitted_coder: OWN };
         const go = (card, actor, to, note = '本批：正式站 abc1234 的 650 句') => tasks.decideTransition(card, actor, { to, note, evidence: null, prUrl: null, mergeSha: null, waitingOn: null }, HOLDER);
