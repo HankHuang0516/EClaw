@@ -55,6 +55,9 @@ Disallow: /portal/bot/
 # Supplementary promo/demo pages
 Disallow: /promo-chat-avatar.html
 
+# Internal hub (login required)
+Disallow: /AiHankApps/hub/
+
 # API endpoints
 Disallow: /api/
 
