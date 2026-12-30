@@ -134,15 +134,15 @@
       pen = true;
       var at = points[i].at ? stamp(points[i].at * 1000) : '';
       dots += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4" fill="transparent"><title>' +
-        esc(fmt + ' ' + at + '：' + v + (unit || '')) + '</title></circle>';
+        esc(fmt + ' ' + at + '：' + (Math.round(v*100)/100) + (unit || '')) + '</title></circle>';
     });
     var t0 = points[0] && points[0].at ? stamp(points[0].at * 1000) : '';
     var t1 = points[points.length - 1] && points[points.length - 1].at
       ? stamp(points[points.length - 1].at * 1000) : '';
     return '<span class="host-spark-w"><svg class="host-spark" viewBox="0 0 ' + w + ' ' + h +
-      '" role="img" aria-label="' + esc(fmt) + '走勢，最高 ' + max + esc(unit || '') + '">' +
+      '" role="img" aria-label="' + esc(fmt) + '走勢，最高 ' + (Math.round(max*100)/100) + esc(unit || '') + '">' +
       '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' + dots + '</svg>' +
-      '<span class="muted host-spark-t">' + esc(t0) + '～' + esc(t1) + '・最高 ' + max +
+      '<span class="muted host-spark-t">' + esc(t0) + '～' + esc(t1) + '・最高 ' + (Math.round(max*100)/100) +
       esc(unit || '') + '</span></span>';
   }
   function detailRow(label, value, points, key, fmt, unit) {
@@ -191,11 +191,11 @@
         h.oomKills24h == null ? NA : h.oomKills24h + ' 次（開機至今 ' +
           (h.oomKillsTotal == null ? '讀不到' : h.oomKillsTotal) + ' 次）', points, 'oom', null, ' 次') +
       detailRow('磁碟可用檔案數量上限', fmtPct(h.inodeUsedPct), points, 'inodePct', null, '%') +
-      detailRow('磁碟讀速度', fmtBps(h.diskReadBps), points, 'diskReadBps', null, ' B/s') +
-      detailRow('磁碟寫速度', fmtBps(h.diskWriteBps), points, 'diskWriteBps', null, ' B/s') +
+      detailRow('磁碟讀速度', fmtBps(h.diskReadBps), points, 'diskReadBps', null, ' MB/s') +
+      detailRow('磁碟寫速度', fmtBps(h.diskWriteBps), points, 'diskWriteBps', null, ' MB/s') +
       detailRow('磁碟忙碌度', fmtPct(h.diskBusyPct), points, 'diskBusyPct', null, '%') +
-      detailRow('網路接收速度', fmtBps(h.netRxBps), points, 'netRxBps', null, ' B/s') +
-      detailRow('網路送出速度', fmtBps(h.netTxBps), points, 'netTxBps', null, ' B/s') +
+      detailRow('網路接收速度', fmtBps(h.netRxBps), points, 'netRxBps', null, ' MB/s') +
+      detailRow('網路送出速度', fmtBps(h.netTxBps), points, 'netTxBps', null, ' MB/s') +
       detailRow('CPU 等待時間比例', fmtPct(h.pressureCpuPct), points, 'pressureCpuPct', null, '%') +
       detailRow('記憶體等待時間比例', fmtPct(h.pressureMemPct), points, 'pressureMemPct', null, '%') +
       detailRow('磁碟等待時間比例', fmtPct(h.pressureIoPct), points, 'pressureIoPct', null, '%') +
