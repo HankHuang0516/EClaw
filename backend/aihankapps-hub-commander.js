@@ -1220,7 +1220,7 @@ async function readHourly(pool, actor) {
     if (stored) {
         // 看板卡 1422：智慧卡歷史快照照存的樣子回，現在狀態另讀即時任務表，
         // hank-only 卡對非 Hank 讀者不帶 payload；舊報告沒有智慧卡就回 null，不猜歷史。
-        const filtered = stored.smart_cards ? smartCards.filterForActor(stored.smart_cards, actor) : null;
+        const filtered = stored.smart_cards ? await smartCards.filterForActorLive(pool, stored.smart_cards, actor) : null;
         const storedCards = filtered ? await smartCards.withLiveState(pool, filtered) : null;
         return {
             holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
@@ -1588,7 +1588,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/commander/hourly/history/:reportId', guard(async (req, res) => {
         const history = await smartCards.getHistory(getPool(), req.params.reportId);
         if (!history) fail('COMMANDER_NOT_FOUND');
-        const filtered = smartCards.filterForActor(history, req.commanderActor);
+        const filtered = await smartCards.filterForActorLive(getPool(), history, req.commanderActor);
         res.json({ success: true, report: await smartCards.withLiveState(getPool(), filtered) });
     }));
     api.get('/commander/chat', guard(async (req, res) => res.json({ success: true,

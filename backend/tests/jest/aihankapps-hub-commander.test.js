@@ -15,10 +15,10 @@ const bearer = actor => ({ Authorization: 'Bearer ' + mailbox.passcode(SECRET, a
 const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN } : bearer(actor);
 
 // 看板卡 1422：每小時回報附一張最小合格智慧卡（關鍵字逐字在正文裡）。
-const smartCardsFor = (keyword, reportId, extraMatters = []) => ({
+const smartCardsFor = (keyword, reportId, extraMatters = [], bodyText) => ({
     schema: 'hourly-report-smart-cards/v1', reportId,
     generatedAt: '2026-12-15T20:00:00+08:00', authorSeat: 'muse-5', body: '',
-    matters: [{ matterId: reportId + '-matter', keyword, occurrence: 1,
+    matters: [{ matterId: reportId + '-matter', keyword, occurrence: 1, bodyText: bodyText || keyword + '。',
         card: { cardId: reportId + '-card', type: 'task', keyword,
             entity: { kind: 'board-task', sourceId: 1422, verified: true },
             snapshot: { at: '2026-12-15T20:00:00+08:00', version: 'v1' },
@@ -219,7 +219,7 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             data.smartHistory[args[0]] = { report_hash: args[5], report: JSON.parse(args[4]) };
             return rows([{ report_id: args[0] }]);
         }
-        if (sql.startsWith('SELECT report_hash FROM aihankapps_hub_commander_hourly_smart_history')) {
+        if (sql.startsWith('SELECT report_hash')) {
             return rows(data.smartHistory[args[0]] ? [data.smartHistory[args[0]]] : []);
         }
         if (sql.startsWith('SELECT n.ref, n.state, n.title')) return rows(data.alerts || []);
@@ -1206,7 +1206,7 @@ describe('commander chat (#43)', () => {
             .send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：' + ask,
                 // 要問 Hank 的問題本身也是有效事項，附 decision 卡逐項覆蓋
                 smartCards: smartCardsFor('事項一', 'hourly-test-asks-' + ask.length, [{
-                    matterId: 'ask-matter', keyword: '要不要換字型', occurrence: 1,
+                    matterId: 'ask-matter', keyword: '要不要換字型', occurrence: 1, bodyText: '要不要換字型？',
                     card: { cardId: 'ask-card', type: 'decision', keyword: '要不要換字型',
                         entity: { kind: 'decision', sourceId: 'decision-42', verified: true },
                         snapshot: { at: '2026-12-15T20:00:00+08:00', version: 'v1' },
@@ -1244,7 +1244,7 @@ describe('commander chat (#43)', () => {
         const refused = await client.post(hourly).set(auth('muse-5'))
             .send({ body: report, smartCards: badCards }).expect(400);
         expect(refused.body.detail).toMatchObject({ field: 'smartCards', reason: 'smart_cards_invalid' });
-        expect(refused.body.detail.gaps.some(g => ['keyword','reference','matters'].includes(g.field))).toBe(true);
+        expect(refused.body.detail.gaps.some(g => ['keyword','reference','matters','matters.bodyText'].includes(g.field))).toBe(true);
         expect(pool.data.hourly.smart_cards.items).toEqual([]);
         // 合格：存進欄位，讀回帶 reportId 與智慧卡。
         const good = await client.post(hourly).set(auth('muse-5'))
@@ -1255,9 +1255,10 @@ describe('commander chat (#43)', () => {
         expect(read.body.report.reportId).toBe('hourly-test-1422');
         expect(read.body.report.smartCards.items[0].keyword).toBe('智慧卡事項');
         // 同 reportId 不同內容：歷史快照不被覆寫。
-        const changed = report.replace('智慧卡事項', '智慧卡事項二');
+        const changedCards = smartCardsFor('智慧卡事項', 'hourly-test-1422');
+        changedCards.generatedAt = '2026-12-15T21:00:00+08:00';
         const conflict = await client.post(hourly).set(auth('muse-5'))
-            .send({ body: changed, smartCards: smartCardsFor('智慧卡事項', 'hourly-test-1422') }).expect(400);
+            .send({ body: report, smartCards: changedCards }).expect(400);
         expect(conflict.body.detail.reason).toBe('smart_cards_history_conflict');
     });
 
@@ -1270,7 +1271,7 @@ describe('commander chat (#43)', () => {
         const exact = sized(500);
         expect([...exact].length).toBe(500);
         const written = await client.post(hourly).set(auth('muse-5'))
-            .send({ body: exact, smartCards: smartCardsFor('事事', 'hourly-test-929') }).expect(200);
+            .send({ body: exact, smartCards: smartCardsFor('事事', 'hourly-test-929', [], '事'.repeat([...exact].length - [...head].length - [...tail].length)) }).expect(200);
         expect(written.body.report.body).toBe(exact);
         expect(pool.data.hourly.body).toBe(exact);
         const over = sized(501);
@@ -1287,7 +1288,7 @@ describe('commander chat (#43)', () => {
         expect([...emoji].length).toBe(500);
         expect(emoji.length).toBeGreaterThan(500);
         await client.post(hourly).set(auth('muse-5'))
-            .send({ body: emoji, smartCards: smartCardsFor('🙂🙂', 'hourly-test-929-emoji') }).expect(200);
+            .send({ body: emoji, smartCards: smartCardsFor('🙂🙂', 'hourly-test-929-emoji', [], '🙂'.repeat(500 - [...head].length - [...tail].length)) }).expect(200);
         expect(pool.data.hourly.body).toBe(emoji);
     });
 

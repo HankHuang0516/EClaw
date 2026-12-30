@@ -45,6 +45,36 @@ function occurrences(body, keyword) {
     return starts;
 }
 
+/** 明確逐項對應（Dot 複審第 1 組）：每條事項宣告 bodyText——它在正文裡
+ *  完整對應的那一段原文（第 occurrence 次出現），關鍵字落在段內。
+ *  覆蓋檢查只認這些明確範圍，不靠標點或中文字數猜子句。 */
+function matterSpan(body, matter) {
+    if (!nonEmpty(body) || !isObj(matter) || !nonEmpty(matter.bodyText)) return null;
+    const starts = occurrences(body, matter.bodyText);
+    const at = starts[(matter.bodyOccurrence || 1) - 1];
+    return at === undefined ? null : { start: at, end: at + matter.bodyText.length };
+}
+const STRUCTURAL_RE = /【每小時回報】(?:[｜|][^\n]*在職總指揮\s*[：:]?\s*\S+)?|Hank\s*交代(?:的)?事項\s*[：:]|要問\s*Hank(?:\s*的問題)?\s*[：:]\s*(?:無|沒有)?/g;
+const GLUE_RE = /^[\s；;。．.，,、：:｜|/／\-—_()（）\[\]【】「」『』"'`~·•*#>＋+＝=]+$/;
+/** 正文未被任何事項 bodyText 涵蓋、也不是固定欄位名／分隔符的片段。 */
+function uncoveredChunks(body, matters) {
+    if (!nonEmpty(body)) return [];
+    const covered = new Array(body.length).fill(false);
+    const mark = (a, b) => { for (let i = Math.max(0, a); i < Math.min(body.length, b); i++) covered[i] = true; };
+    for (const m of matters || []) { const span = matterSpan(body, m); if (span) mark(span.start, span.end); }
+    for (const hit of body.matchAll(STRUCTURAL_RE)) mark(hit.index, hit.index + hit[0].length);
+    const chunks = []; let from = null;
+    for (let i = 0; i <= body.length; i++) {
+        if (i < body.length && !covered[i]) { if (from === null) from = i; continue; }
+        if (from !== null) {
+            const text = body.slice(from, i).trim();
+            if (text && !GLUE_RE.test(text)) chunks.push({ text, start: from, end: i });
+            from = null;
+        }
+    }
+    return chunks;
+}
+
 /** 正文子句：獨立檢查正文遺漏，不信任 matters 自行宣告。
  *  每個子句（；。換行，、, 分隔；數字間的逗號不切）都必須有事項關鍵字
  *  落在子句內，空格連寫的實質片段（3 個以上中文字）同樣逐段檢查，
@@ -56,7 +86,7 @@ function bodyClauses(body) {
     for (let i = 0; i < body.length; i++) {
         const ch = body[i];
         const digitComma = ch === ',' && /\d/.test(body[i - 1] || '') && /\d/.test(body[i + 1] || '');
-        if ('；。\n，、'.includes(ch) || (ch === ',' && !digitComma)) {
+        if ('；;。\n，、'.includes(ch) || (ch === ',' && !digitComma)) {
             parts.push({ raw: body.slice(from, i), offset: from });
             from = i + 1;
         }
@@ -64,10 +94,11 @@ function bodyClauses(body) {
     parts.push({ raw: body.slice(from), offset: from });
     const clauses = [];
     for (const { raw, offset } of parts) {
-        const text = raw.trim().replace(/^[-*•]\s*/, '');
+        let text = raw.trim().replace(/^[-*•]\s*/, '');
         const start = offset + raw.indexOf(text);
         if (!text) continue;
-        if (/^【每小時回報】/.test(text)) continue;
+        if (/^【每小時回報】/.test(text)) text = text.replace(/^【每小時回報】[｜|]?[^\n]*在職總指揮\s*[：:]?\s*\S+/, '').replace(/^【每小時回報】/, '').trim();
+        if (!text) continue;
         if (/^Hank\s*交代(?:的)?事項\s*[：:]?$/.test(text)) continue;
         const ask = text.match(/^要問\s*Hank(?:\s*的問題)?\s*[：:]\s*(.*)$/);
         const clause = ask ? ask[1].trim() : text;
@@ -101,12 +132,15 @@ function buildReport({ reportId, generatedAt, authorSeat, body, matters }) {
     const list = Array.isArray(matters) ? matters : [];
     return {
         schema: SCHEMA, reportId, generatedAt, authorSeat, body,
-        matters: list.map(m => ({ matterId: m.matterId, keyword: m.keyword, occurrence: m.occurrence || 1 })),
+        matters: list.map(m => ({ matterId: m.matterId, keyword: m.keyword, occurrence: m.occurrence || 1,
+            ...(nonEmpty(m.bodyText) ? { bodyText: m.bodyText } : {}),
+            ...(m.bodyOccurrence ? { bodyOccurrence: m.bodyOccurrence } : {}) })),
         items: list.filter(m => isObj(m.card)).map(m => {
             const occ = m.occurrence || 1;
             const starts = nonEmpty(body) && nonEmpty(m.keyword) ? occurrences(body, m.keyword) : [];
             const start = starts[occ - 1];
             return { ...m.card, matterId: m.matterId, keyword: m.keyword,
+                ...(nonEmpty(m.bodyText) ? { bodyText: m.bodyText } : {}),
                 reference: { keyword: m.keyword, occurrence: occ,
                     start: start === undefined ? -1 : start,
                     end: start === undefined ? -1 : start + m.keyword.length } };
@@ -142,17 +176,16 @@ function validateReport(report, ctx = {}) {
         matterById.set(m.matterId, m);
         if (nonEmpty(report.body) && occurrences(report.body, m.keyword).length < (m.occurrence || 1))
             gap(null, 'matters', `事項 ${m.matterId} 關鍵字第 ${m.occurrence || 1} 次出現不存在於正文`, report.authorSeat);
+        if (!nonEmpty(m.bodyText))
+            gap(null, 'matters.bodyText', `事項 ${m.matterId} 缺 bodyText 明確正文範圍，無法逐項對應`, report.authorSeat);
+        else if (!m.bodyText.includes(m.keyword))
+            gap(null, 'matters.bodyText', `事項 ${m.matterId} bodyText 不含關鍵字`, report.authorSeat);
+        else if (nonEmpty(report.body) && !matterSpan(report.body, m))
+            gap(null, 'matters.bodyText', `事項 ${m.matterId} bodyText 第 ${m.bodyOccurrence || 1} 次出現不存在於正文`, report.authorSeat);
     }
-    // 正文遺漏獨立檢查：正文寫了但 matters 沒宣告的子句逐句列缺口
-    for (const clause of bodyClauses(report.body)) {
-        const coveredClause = [...matterById.values()].some(m => {
-            const starts = occurrences(report.body, m.keyword);
-            const at = starts[(m.occurrence || 1) - 1];
-            return at !== undefined && at < clause.end && at + m.keyword.length > clause.start;
-        });
-        if (!coveredClause)
-            gap(null, 'matters', `正文子句未宣告事項、缺卡：「${clause.text.slice(0, 60)}」`, report.authorSeat);
-    }
+    // 正文遺漏獨立檢查：未被任一事項 bodyText 明確涵蓋的片段逐段列缺口
+    for (const chunk of uncoveredChunks(report.body, [...matterById.values()]))
+        gap(null, 'matters', `正文片段未宣告事項、缺卡：「${chunk.text.slice(0, 60)}」`, report.authorSeat);
     if (!Array.isArray(report.items) || report.items.length === 0) {
         gap(null, 'items', '新報告缺結構化智慧卡資料，不可冒充已交付', report.authorSeat);
         for (const m of matterById.values()) gap(null, 'items', `事項 ${m.matterId} 缺卡`, report.authorSeat);
@@ -296,6 +329,14 @@ function validateReport(report, ctx = {}) {
                             && String(info.version) !== String(isObj(s) ? s.version : ''))
                             gap(id, 'payload.version', `附件實際版本 ${info.version} 與快照版本 ${isObj(s) ? s.version : ''} 不一致`, item.owner);
                         const claimedHash = item.payload.sha256 || item.payload.hash;
+                        // 附件表沒有 version 欄位：版本宣稱要有正式依據——
+                        // 正式版本欄位對得上，或雜湊與正式 sha256 對得上；
+                        // 兩者皆無（如自填 invented-v9）列缺口，不假裝驗過。
+                        if (nonEmpty(item.payload.version)
+                            && (info.version === undefined || info.version === null)
+                            && !(claimedHash && info.sha256
+                                && String(claimedHash).toLowerCase() === String(info.sha256).toLowerCase()))
+                            gap(id, 'payload.version', `附件版本 ${item.payload.version} 無正式版本依據可核（附件表無版本欄位、雜湊未對上正式 sha256）`, item.owner);
                         if (claimedHash !== undefined && (!info.sha256 || String(claimedHash).toLowerCase() !== String(info.sha256).toLowerCase()))
                             gap(id, 'payload.sha256', '附件雜湊與正式來源不符或正式來源無雜湊可核，自填雜湊不算數', item.owner);
                         if (info.removed_at) gap(id, 'payload.attachmentId', '附件已過期移除，不得當已交付', item.owner);
@@ -319,6 +360,10 @@ function validateReport(report, ctx = {}) {
                         if (info.version !== undefined && info.version !== null && ev.version !== undefined
                             && String(info.version) !== String(ev.version))
                             gap(id, 'evidence.version', `證據附件實際版本 ${info.version} 與宣告 ${ev.version} 不一致`, item.owner);
+                        if (nonEmpty(ev.version) && (info.version === undefined || info.version === null)
+                            && !(claimedHash && info.sha256
+                                && String(claimedHash).toLowerCase() === String(info.sha256).toLowerCase()))
+                            gap(id, 'evidence.version', `證據附件版本 ${ev.version} 無正式版本依據可核（附件表無版本欄位、雜湊未對上正式 sha256）`, item.owner);
                         if (info.removed_at) gap(id, 'evidence.id', '證據附件已過期移除', item.owner);
                     }
                     if (ev.version !== undefined && !nonEmpty(ev.version)) gap(id, 'evidence.version', '證據版本必須是非空字串', item.owner);
@@ -356,8 +401,11 @@ function gapReport(holder, body, gaps, state = 'missing', now = Date.now()) {
         owner: nonEmpty(g.owner) ? g.owner : (nonEmpty(holder) ? holder : 'muse-11') }));
     const matters = bodyClauses(body).map((c, i) => ({
         matterId: 'gap-matter-' + (i + 1), keyword: c.text.slice(0, 60), occurrence: 1,
-        owner: nonEmpty(holder) ? holder : 'muse-11' }));
-    const id = 'gap-' + hashOf({ holder, body, state, gaps: list }).slice(0, 24);
+        bodyText: c.text, owner: nonEmpty(holder) ? holder : 'muse-11' }));
+    // 每次回報穩定 ID：同小時同內容同 ID（同次重送冪等），
+    // 跨小時同正文同缺口是新一小時的回報，ID 不同、歷史各寫一筆。
+    const hourBucket = Math.floor(now / 3600000);
+    const id = 'gap-' + hashOf({ holder, body, state, gaps: list, hourBucket }).slice(0, 24);
     return { schema: SCHEMA, reportId: id, generatedAt: new Date(now).toISOString(),
         authorSeat: holder, body, matters, items: [], state, gaps: list };
 }
@@ -380,6 +428,23 @@ const DB_SCHEMA = [
 ];
 const RETRY_MS = 30 * 60000;
 const hashOf = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+/** 正式裁決選項格式：TEXT 欄位，JSON 陣列字串或普通文字分隔清單。 */
+function parseDecisionOptions(value) {
+    if (Array.isArray(value))
+        return value.length && value.every(nonEmpty) ? value.map(v => v.trim()) : null;
+    if (!nonEmpty(value)) return null;
+    const text = value.trim();
+    if (text.startsWith('[')) {
+        try {
+            const parsed = JSON.parse(text);
+            return Array.isArray(parsed) && parsed.length && parsed.every(nonEmpty)
+                ? parsed.map(v => v.trim()) : null;
+        } catch (_) { return null; }
+    }
+    const parts = text.split(/[\n、／\/；;|]+/).map(v => v.trim()).filter(Boolean);
+    return parts.length ? parts : null;
+}
 
 /** 正式來源核實：board-task 查任務表、attachment 查附件表（類型／歸屬／雜湊）、
  *  decision 查裁決表（status=open）、alert 查警示 notes（state=human 才算待處理，
@@ -443,12 +508,16 @@ async function checkReport(pool, report) {
         const row = decisions.get(decisionIdOf(item.payload.decisionId));
         if (!row) continue;
         const owner = nonEmpty(item.owner) ? item.owner : (nonEmpty(report.authorSeat) ? report.authorSeat : 'muse-11');
-        if (row.question && item.payload.question !== row.question)
+        if (!nonEmpty(row.question) || item.payload.question !== row.question)
             checked.gaps.push({ cardId: item.cardId || null, field: 'payload.question',
-                reason: '裁決問題與正式來源不一致', owner });
-        let rowOptions = null;
-        try { rowOptions = typeof row.options === 'string' ? JSON.parse(row.options) : row.options; } catch (_) { rowOptions = null; }
-        if (Array.isArray(rowOptions) && JSON.stringify(rowOptions) !== JSON.stringify(item.payload.options))
+                reason: '裁決問題與正式來源不一致或正式來源讀不到問題', owner });
+        // 正式 options 是可空 TEXT：JSON 陣列字串或普通文字（以／、換行等分隔）。
+        // 讀不到／解析不出選項就列缺口，不接受自填假選項。
+        const rowOptions = parseDecisionOptions(row.options);
+        if (!rowOptions)
+            checked.gaps.push({ cardId: item.cardId || null, field: 'payload.options',
+                reason: '正式裁決選項讀不到或無法解析，自填選項不算數', owner });
+        else if (JSON.stringify(rowOptions) !== JSON.stringify(item.payload.options))
             checked.gaps.push({ cardId: item.cardId || null, field: 'payload.options',
                 reason: '裁決選項與正式來源不一致', owner });
     }
@@ -492,10 +561,16 @@ async function saveHistory(pool, holder, report) {
             JSON.stringify(frozen), hash])).rows[0];
     if (inserted) return { saved: true, hash };
     const existing = (await pool.query(
-        `SELECT report_hash FROM ${HISTORY_TABLE} WHERE report_id = $1`, [frozen.reportId])).rows[0];
-    return existing && existing.report_hash === hash
-        ? { saved: false, idempotent: true, hash }
-        : { saved: false, conflict: true, hash };
+        `SELECT report_hash, report FROM ${HISTORY_TABLE} WHERE report_id = $1`, [frozen.reportId])).rows[0];
+    if (existing && existing.report_hash === hash) return { saved: false, idempotent: true, hash };
+    // 同小時缺口報告重送：ID 相同、只有 generatedAt 不同，視為同次重送冪等，
+    // 不因時間戳不同衝突；跨小時 ID 已不同，各寫一筆歷史。
+    const prev = existing && existing.report;
+    if (prev && frozen.state && prev.state === frozen.state && prev.body === frozen.body
+        && JSON.stringify(prev.gaps) === JSON.stringify(frozen.gaps)
+        && JSON.stringify(prev.matters) === JSON.stringify(frozen.matters))
+        return { saved: false, idempotent: true, hash };
+    return { saved: false, conflict: true, hash };
 }
 async function getHistory(pool, reportId) {
     const row = (await pool.query(
@@ -539,12 +614,20 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
  *  （matters／gaps）照讀者實際權限過濾：正文含受限關鍵字或私密字串的
  *  子句整段遮蔽，只遮關鍵字會讓同子句的細節外流。不信任送出者填的
  *  scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
-function filterForActor(report, actor) {
+function filterForActor(report, actor, currentPermissions) {
     if (!isObj(report) || !Array.isArray(report.items)) return report;
-    const privileged = ['hank', 'console', 'admin'].includes(actor);
-    const restrictedOf = item => isObj(item) && isObj(item.permission)
-        && (item.permission.state === 'no-permission'
-            || (!privileged && item.permission.scope === 'hank-only'));
+    // 只有 Hank 本人（hank，或既有 Hank 本人登入的 admin）看得到 hank-only；
+    // console 是 Mac 輪詢角色、不等同本人，一律遮蔽。讀取當下以目前權限
+    // （currentPermissions 覆寫）為準，不只相信儲存當時的 scope/state。
+    const privileged = actor === 'hank' || actor === 'admin';
+    const permOf = item => {
+        const cur = currentPermissions && item && currentPermissions[item.cardId];
+        return isObj(cur) ? { ...(isObj(item.permission) ? item.permission : {}), ...cur }
+            : (isObj(item) ? item.permission : null);
+    };
+    const restrictedOf = item => isObj(item) && isObj(permOf(item))
+        && (permOf(item).state === 'no-permission'
+            || (!privileged && permOf(item).scope === 'hank-only'));
     if (!report.items.some(restrictedOf)) return report;
     const next = structuredClone(report);
     const sensitive = new Set();
@@ -566,10 +649,42 @@ function filterForActor(report, actor) {
         if (isObj(item.entity) && typeof item.entity.sourceId === 'string') collect(item.entity.sourceId);
     }
     const tokens = [...sensitive].sort((a, b) => b.length - a.length);
-    if (nonEmpty(next.body) && tokens.length) {
-        next.body = next.body.split(/([；。\n，、,])/)
-            .map(seg => tokens.some(t => seg.includes(t)) ? '（無權限）' : seg).join('');
-        for (const t of tokens) next.body = next.body.split(t).join('（無權限）');
+    if (nonEmpty(next.body)) {
+        // 以事項明確 bodyText 範圍整段遮蔽；舊報告無 bodyText 時以關鍵字
+        // 出現位置到下一個事項起點為範圍，不靠比對已知私密字串猜細節。
+        const matterById = new Map((next.matters || []).map(m => [m.matterId, m]));
+        const starts = [];
+        for (const m of next.matters || []) {
+            const span = matterSpan(next.body, m);
+            if (span) starts.push(span.start);
+            else if (nonEmpty(m.keyword)) {
+                const at = occurrences(next.body, m.keyword)[(m.occurrence || 1) - 1];
+                if (at !== undefined) starts.push(at);
+            }
+        }
+        const spans = [];
+        for (const item of next.items) {
+            if (!restrictedOf(item)) continue;
+            const matter = matterById.get(item.matterId);
+            let span = matter ? matterSpan(next.body, matter) : null;
+            if (!span && nonEmpty(item.bodyText)) span = matterSpan(next.body, item);
+            if (!span && nonEmpty(item.keyword)) {
+                const at = occurrences(next.body, item.keyword)
+                    [(isObj(item.reference) ? item.reference.occurrence : 1) - 1];
+                if (at !== undefined) {
+                    const later = starts.filter(x => x > at).sort((a, b) => a - b)[0];
+                    span = { start: at, end: later === undefined ? next.body.length : later };
+                }
+            }
+            if (span) spans.push(span);
+        }
+        for (const span of spans.sort((a, b) => b.start - a.start))
+            next.body = next.body.slice(0, span.start) + '（無權限）' + next.body.slice(span.end);
+        if (tokens.length) {
+            next.body = next.body.split(/([；;。\n，、,])/)
+                .map(seg => tokens.some(t => seg.includes(t)) ? '（無權限）' : seg).join('');
+            for (const t of tokens) next.body = next.body.split(t).join('（無權限）');
+        }
     }
     if (Array.isArray(next.matters)) {
         next.matters = next.matters.map(m => restrictedMatters.has(m.matterId)
@@ -591,13 +706,53 @@ function filterForActor(report, actor) {
         if (!restrictedOf(item)) continue;
         const keep = { cardId: item.cardId || null, matterId: item.matterId || null,
             type: item.type || null, keyword: '（無權限）',
-            permission: { scope: item.permission.scope, state: 'no-permission' },
+            permission: { scope: permOf(item).scope, state: 'no-permission' },
             noDataReason: '無權限，內容不顯示',
             currentState: { fetchedAt: null, status: 'unknown', source: null, reason: 'no-permission' } };
         for (const k of Object.keys(item)) delete item[k];
         Object.assign(item, keep);
     }
     return next;
+}
+
+/** 讀取時核實目前權限：實體已不存在／附件已移除的卡即時降為無權限占位，
+ *  不只相信儲存當時的 scope/state；查不到資料庫時受限卡照樣遮蔽。 */
+async function filterForActorLive(pool, report, actor) {
+    if (!isObj(report) || !Array.isArray(report.items) || !report.items.length)
+        return filterForActor(report, actor);
+    const taskIds = new Set(), attachmentIds = new Set(), decisionIds = new Set(), alertIds = new Set();
+    for (const item of report.items) {
+        if (!isObj(item) || !isObj(item.entity)) continue;
+        const e = item.entity;
+        if (e.kind === 'board-task' && posInt(e.sourceId)) taskIds.add(e.sourceId);
+        else if (e.kind === 'attachment' && posInt(e.sourceId)) attachmentIds.add(e.sourceId);
+        else if (e.kind === 'decision' && decisionIdOf(e.sourceId)) decisionIds.add(decisionIdOf(e.sourceId));
+        else if (e.kind === 'alert' && nonEmpty(e.sourceId)) alertIds.add(e.sourceId);
+    }
+    const alive = new Set();
+    try {
+        if (taskIds.size) for (const r of (await pool.query(
+            'SELECT id, status FROM aihankapps_hub_tasks WHERE id = ANY($1::bigint[])', [[...taskIds]])).rows)
+            alive.add(`board-task:${Number(r.id)}`);
+        if (attachmentIds.size) for (const r of (await pool.query(
+            'SELECT id, task_id, filename, mime, size, sha256, removed_at FROM aihankapps_hub_task_attachments WHERE id = ANY($1::bigint[])', [[...attachmentIds]])).rows)
+            if (!r.removed_at) alive.add(`attachment:${Number(r.id)}`);
+        if (decisionIds.size) for (const r of (await pool.query(
+            'SELECT id, task_id, title, question, options, status FROM aihankapps_hub_decisions WHERE id = ANY($1::bigint[])', [[...decisionIds]])).rows)
+            alive.add(`decision:${Number(r.id)}`);
+        if (alertIds.size) for (const r of (await pool.query(
+            'SELECT ref, state FROM aihankapps_hub_notes WHERE ref = ANY($1::text[])', [[...alertIds]])).rows)
+            alive.add(`alert:${r.ref}`);
+    } catch (err) { return filterForActor(report, actor); }
+    const overrides = {};
+    for (const item of report.items) {
+        if (!isObj(item) || !isObj(item.entity)) continue;
+        const e = item.entity;
+        const key = e.kind === 'decision' ? `decision:${decisionIdOf(e.sourceId)}` : `${e.kind}:${e.sourceId}`;
+        if (['board-task', 'attachment', 'decision', 'alert'].includes(e.kind) && !alive.has(key))
+            overrides[item.cardId] = { state: 'no-permission' };
+    }
+    return filterForActor(report, actor, overrides);
 }
 
 /** 現在狀態以類型＋來源為鍵即時讀：只有 board-task 實體讀任務狀態，
@@ -647,4 +802,5 @@ async function withLiveState(pool, report, now = Date.now()) {
 
 module.exports = { SCHEMA, TYPES, STATES, SCOPES, METRIC_SOURCES, bodyClauses, validateReport, buildReport, freezeReport,
     withCurrentState, gapReport, HISTORY_TABLE, REFUSAL_TABLE, DB_SCHEMA, checkReport,
-    checkMissing, saveHistory, getHistory, saveHourly, filterForActor, withLiveState };
+    checkMissing, saveHistory, getHistory, saveHourly, filterForActor, filterForActorLive,
+    parseDecisionOptions, matterSpan, uncoveredChunks, withLiveState };

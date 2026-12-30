@@ -12,20 +12,24 @@ const base = (over = {}) => ({
     owner: 'muse-17', reviewer: 'muse-37',
     doneThisHour: '定契約與出送前檢查', judgement: { reason: '測試原文通過' },
     remaining: '接線與核對', nextStep: 'Dot 核對範例',
-    needsHankDecision: false, evidence: [{ kind: 'attachment', id: 1, version: 'v1' }],
+    needsHankDecision: false, evidence: [{ kind: 'attachment', id: 1, version: 'v1', sha256: 'aa' }],
     permission: { scope: 'hub', state: 'ok' }, payload: { status: 'claimed' }, ...over,
 });
 const BODY = '智慧卡契約已定版；語音成品可播；影片成品可播；貼文草稿待審；要問 Hank 一題；庫存數字 35。';
-const report = items => buildReport({
-    reportId: 'hourly-20261230-2100', generatedAt: '2026-12-30T21:00:00+08:00',
-    authorSeat: 'muse-11',
-    body: items.length > 1 ? BODY : items[0].keyword + '。',
-    matters: items.map((card, i) => ({ matterId: 'm' + i, keyword: card.keyword, card })),
-});
+const report = items => {
+    const body = items.length > 1 ? BODY : items[0].keyword + '。';
+    const clauses = body.split(/[；。]/).filter(Boolean);
+    return buildReport({
+        reportId: 'hourly-20261230-2100', generatedAt: '2026-12-30T21:00:00+08:00',
+        authorSeat: 'muse-11', body,
+        matters: items.map((card, i) => ({ matterId: 'm' + i, keyword: card.keyword,
+            bodyText: clauses.find(c => c.includes(card.keyword)) || card.keyword, card })),
+    });
+};
 const normal = report([
     base(),
     base({ cardId: 'r1-voice', type: 'voice', keyword: '語音成品', entity: { kind: 'attachment', sourceId: 2, taskId: 1422, verified: true }, payload: { attachmentId: 2, durationSec: 12, transcript: '示意逐字稿', listened: false } }),
-    base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true }, snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' }, evidence: [{ kind: 'attachment', id: 3, version: 'v2' }], payload: { attachmentId: 3, durationSec: 60, version: 'v2', subtitles: '示意字幕' } }),
+    base({ cardId: 'r1-video', type: 'video', keyword: '影片成品', entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true }, snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' }, evidence: [{ kind: 'attachment', id: 3, version: 'v2', sha256: 'cc' }], payload: { attachmentId: 3, durationSec: 60, version: 'v2', sha256: 'cc', subtitles: '示意字幕' } }),
     base({ cardId: 'r1-post', type: 'post', keyword: '貼文草稿', entity: { kind: 'board-task', sourceId: 1422, verified: true }, payload: { platform: 'threads', copy: '示意文案', status: '待審', version: 'v1' } }),
     base({ cardId: 'r1-decision', type: 'decision', keyword: '要問 Hank', needsHankDecision: true, entity: { kind: 'decision', sourceId: 'decision-42', verified: true }, payload: { decisionId: 42, question: '示意問題？', options: ['A', 'B'], recommendation: 'A' } }),
     base({ cardId: 'r1-metric', type: 'metric', keyword: '庫存數字', entity: { kind: 'attachment', sourceId: 1, taskId: 1422, verified: true }, payload: { value: 35, unit: '支', source: 'attachments:total' } }),
@@ -225,15 +229,15 @@ describe('Dot 五組反例 regression', () => {
     test('1 兩項只附一卡被擋逐項列缺；同詞兩次唯一對應', () => {
         const two = buildReport({ reportId: 'r-two', generatedAt: '2026-12-30T21:00:00+08:00',
             authorSeat: 'muse-11', body: '甲事項完成；乙事項完成。',
-            matters: [{ matterId: 'a', keyword: '甲事項', card: base({ keyword: '甲事項' }) },
-                { matterId: 'b', keyword: '乙事項' }] });
+            matters: [{ matterId: 'a', keyword: '甲事項', bodyText: '甲事項完成', card: base({ keyword: '甲事項' }) },
+                { matterId: 'b', keyword: '乙事項', bodyText: '乙事項完成' }] });
         const r = validateReport(two, ctx);
         expect(r.ok).toBe(false);
         expect(r.gaps.some(g => /事項 b.*缺卡/.test(g.reason))).toBe(true);
         const dup = buildReport({ reportId: 'r-dup', generatedAt: '2026-12-30T21:00:00+08:00',
             authorSeat: 'muse-11', body: '重複詞一；重複詞二。',
-            matters: [{ matterId: 'a', keyword: '重複詞', occurrence: 1, card: base({ cardId: 'c1', keyword: '重複詞' }) },
-                { matterId: 'b', keyword: '重複詞', occurrence: 2, card: base({ cardId: 'c2', keyword: '重複詞' }) }] });
+            matters: [{ matterId: 'a', keyword: '重複詞', occurrence: 1, bodyText: '重複詞一', card: base({ cardId: 'c1', keyword: '重複詞' }) },
+                { matterId: 'b', keyword: '重複詞', occurrence: 2, bodyText: '重複詞二', card: base({ cardId: 'c2', keyword: '重複詞' }) }] });
         expect(validateReport(dup, ctx).ok).toBe(true);
         expect(dup.items[0].reference.start).not.toBe(dup.items[1].reference.start);
     });
@@ -316,7 +320,7 @@ describe('核對未解釋 2 regression', () => {
         expect(r.gaps.every(g => typeof g.owner === 'string' && g.owner.length > 0)).toBe(true);
         expect(r.gaps.find(g => g.field === 'owner').owner).toBe('muse-11');
         const noAuthor = buildReport({ reportId: 'r-no-author', generatedAt: '2026-12-30T21:00:00+08:00',
-            body: BODY, matters: [{ matterId: 'm0', keyword: item.keyword, card: item }] });
+            body: BODY, matters: [{ matterId: 'm0', keyword: item.keyword, bodyText: '智慧卡契約已定版', card: item }] });
         const r2 = validateReport(noAuthor, ctx);
         expect(r2.gaps.every(g => g.owner === 'muse-11')).toBe(true);
     });
@@ -324,7 +328,7 @@ describe('Dot 複審四組反例 regression', () => {
     test('1 正文漏宣告第二項被擋（matters 只宣告第一項）', () => {
         const r0 = buildReport({ reportId: 'r-leak', generatedAt: '2026-12-31T03:00:00+08:00',
             authorSeat: 'muse-11', body: '第一項已完成；第二項待裁決。',
-            matters: [{ matterId: 'a', keyword: '第一項', card: base({ keyword: '第一項' }) }] });
+            matters: [{ matterId: 'a', keyword: '第一項', bodyText: '第一項已完成', card: base({ keyword: '第一項' }) }] });
         const r = validateReport(r0, ctx);
         expect(r.ok).toBe(false);
         expect(r.gaps.some(g => /第二項待裁決/.test(g.reason) && g.owner === 'muse-11')).toBe(true);
@@ -333,7 +337,7 @@ describe('Dot 複審四組反例 regression', () => {
             '第一項已完成 第二項待裁決。', '第一項已完成,第二項待裁決。']) {
             const leaked = validateReport(buildReport({ reportId: 'r-leak-sep',
                 generatedAt: '2026-12-31T03:00:00+08:00', authorSeat: 'muse-11', body,
-                matters: [{ matterId: 'a', keyword: '第一項', card: base({ keyword: '第一項' }) }] }), ctx);
+                matters: [{ matterId: 'a', keyword: '第一項', bodyText: '第一項已完成', card: base({ keyword: '第一項' }) }] }), ctx);
             expect(leaked.ok).toBe(false);
             expect(leaked.gaps.some(g => /第二項待裁決/.test(g.reason))).toBe(true);
         }
@@ -341,9 +345,9 @@ describe('Dot 複審四組反例 regression', () => {
         const full = validateReport(buildReport({ reportId: 'r-full-sep',
             generatedAt: '2026-12-31T03:00:00+08:00', authorSeat: 'muse-11',
             body: '第一項已完成，第二項待裁決；庫存數字 1,197。',
-            matters: [{ matterId: 'a', keyword: '第一項', card: base({ keyword: '第一項' }) },
-                { matterId: 'b', keyword: '第二項', card: base({ cardId: 'r2-task', keyword: '第二項' }) },
-                { matterId: 'c', keyword: '庫存數字', card: base({ cardId: 'r3-metric', type: 'metric',
+            matters: [{ matterId: 'a', keyword: '第一項', bodyText: '第一項已完成', card: base({ keyword: '第一項' }) },
+                { matterId: 'b', keyword: '第二項', bodyText: '第二項待裁決', card: base({ cardId: 'r2-task', keyword: '第二項' }) },
+                { matterId: 'c', keyword: '庫存數字', bodyText: '庫存數字 1,197', card: base({ cardId: 'r3-metric', type: 'metric',
                     keyword: '庫存數字', payload: { value: 35, unit: '支', source: 'attachments:total' } }) }] }), ctx);
         expect(full.ok).toBe(true);
     });
@@ -401,8 +405,8 @@ describe('Dot 複審四組反例 regression', () => {
         const secret = buildReport({ reportId: 'r-private', generatedAt: '2026-12-31T03:00:00+08:00',
             authorSeat: 'muse-11',
             body: '公開事項完成；PRIVATE-KEYWORD-1422 PRIVATE-DETAIL-1422。',
-            matters: [{ matterId: 'a', keyword: '公開事項', card: base({ keyword: '公開事項' }) },
-                { matterId: 'b', keyword: 'PRIVATE-KEYWORD-1422',
+            matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成', card: base({ keyword: '公開事項' }) },
+                { matterId: 'b', keyword: 'PRIVATE-KEYWORD-1422', bodyText: 'PRIVATE-KEYWORD-1422 PRIVATE-DETAIL-1422',
                     card: base({ cardId: 'r-private-card', keyword: 'PRIVATE-KEYWORD-1422',
                         permission: { scope: 'hank-only', state: 'ok' },
                         doneThisHour: 'PRIVATE-DETAIL-1422', payload: { status: 'reviewing' } }) }] });
@@ -419,7 +423,7 @@ describe('Dot 複審四組反例 regression', () => {
         expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
         const noPerm = buildReport({ reportId: 'r-no-perm', generatedAt: '2026-12-31T03:00:00+08:00',
             authorSeat: 'muse-11', body: 'PRIVATE-KEYWORD-1422 PRIVATE-DETAIL-1422。',
-            matters: [{ matterId: 'b', keyword: 'PRIVATE-KEYWORD-1422',
+            matters: [{ matterId: 'b', keyword: 'PRIVATE-KEYWORD-1422', bodyText: 'PRIVATE-KEYWORD-1422 PRIVATE-DETAIL-1422',
                 card: base({ cardId: 'r-no-perm-card', keyword: 'PRIVATE-KEYWORD-1422',
                     permission: { scope: 'hank-only', state: 'no-permission' },
                     doneThisHour: 'PRIVATE-DETAIL-1422', payload: { status: 'reviewing' },
@@ -436,4 +440,104 @@ describe('Dot 複審四組反例 regression', () => {
         }
     });
 });
+});
+
+describe('Dot 第二輪複審四組 regression', () => {
+    const one = (body, bodyText) => buildReport({ reportId: 'r-dot2',
+        generatedAt: '2026-12-31T04:00:00+08:00', authorSeat: 'muse-11', body,
+        matters: [{ matterId: 'a', keyword: '第一項', bodyText,
+            card: base({ keyword: '第一項' }) }] });
+    test('1 英文分號／空格英文／標題前綴漏宣告全擋；明確 bodyText 全覆蓋通過', () => {
+        for (const body of ['第一項完成;第二項待裁決。', '第一項完成 PR #6846 failed',
+            '【每小時回報】第一項完成；第二項待裁決。', '第一項完成第二項待裁決。']) {
+            const r = validateReport(one(body, '第一項完成'), ctx);
+            expect(r.ok).toBe(false);
+            expect(r.gaps.some(g => g.field === 'matters')).toBe(true);
+        }
+        const full = buildReport({ reportId: 'r-dot2-full',
+            generatedAt: '2026-12-31T04:00:00+08:00', authorSeat: 'muse-11',
+            body: '第一項完成;第二項待裁決。',
+            matters: [{ matterId: 'a', keyword: '第一項', bodyText: '第一項完成',
+                    card: base({ keyword: '第一項' }) },
+                { matterId: 'b', keyword: '第二項', bodyText: '第二項待裁決',
+                    card: base({ cardId: 'r-dot2-b', keyword: '第二項' }) }] });
+        expect(validateReport(full, ctx).ok).toBe(true);
+        const noSpan = buildReport({ reportId: 'r-dot2-nospan',
+            generatedAt: '2026-12-31T04:00:00+08:00', authorSeat: 'muse-11',
+            body: '第一項完成。',
+            matters: [{ matterId: 'a', keyword: '第一項', card: base({ keyword: '第一項' }) }] });
+        expect(validateReport(noSpan, ctx).gaps.some(g => g.field === 'matters.bodyText')).toBe(true);
+    });
+    test('2 缺口跨小時 ID 不同各寫歷史；同小時重送冪等不衝突', async () => {
+        const gaps = [{ cardId: null, field: 'smartCards', reason: '缺卡', owner: 'muse-11' }];
+        const h3 = Date.parse('2026-12-31T03:00:00+08:00');
+        const g1 = cards.gapReport('muse-11', '甲事項完成。', gaps, 'missing', h3);
+        const g1b = cards.gapReport('muse-11', '甲事項完成。', gaps, 'missing', h3 + 1800000);
+        const g2 = cards.gapReport('muse-11', '甲事項完成。', gaps, 'missing', h3 + 3600000);
+        expect(g1b.reportId).toBe(g1.reportId);
+        expect(g2.reportId).not.toBe(g1.reportId);
+        const db = pool();
+        expect((await cards.saveHistory(db, 'muse-11', g1)).saved).toBe(true);
+        expect((await cards.saveHistory(db, 'muse-11', g1b)).idempotent).toBe(true);
+        expect((await cards.saveHistory(db, 'muse-11', g2)).saved).toBe(true);
+        expect(db.history.size).toBe(2);
+    });
+    test('3 附件自填版本無依據被擋、雜湊對上通過；裁決普通文字／null 選項照正式比', async () => {
+        const invented = report([base({ type: 'video', keyword: '影片成品',
+            entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true },
+            snapshot: { at: '2026-12-31T04:00:00+08:00', version: 'invented-v9' },
+            evidence: [], payload: { attachmentId: 3, durationSec: 60, version: 'invented-v9' } })]);
+        const r1 = await cards.checkReport(pool(), invented);
+        expect(r1.ok).toBe(false);
+        expect(r1.gaps.some(g => g.field === 'payload.version' && /無正式版本依據/.test(g.reason))).toBe(true);
+        const hashed = report([base({ type: 'video', keyword: '影片成品',
+            entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true },
+            snapshot: { at: '2026-12-31T04:00:00+08:00', version: 'v2' },
+            evidence: [{ kind: 'attachment', id: 3, version: 'v2', sha256: 'cc' }],
+            payload: { attachmentId: 3, durationSec: 60, version: 'v2', sha256: 'cc' } })]);
+        expect((await cards.checkReport(pool(), hashed)).ok).toBe(true);
+        const decision = report([base({ type: 'decision', keyword: '要問 Hank', needsHankDecision: true,
+            entity: { kind: 'decision', sourceId: 'decision-42', verified: true },
+            payload: { decisionId: 42, question: '示意問題？', options: ['A', 'B'] } })]);
+        const plain = pool({ decisions: [{ id: 42, task_id: 1422, question: '示意問題？', options: 'A／B', status: 'open' }] });
+        expect((await cards.checkReport(plain, decision)).ok).toBe(true);
+        for (const options of [null, '真選項甲／真選項乙', '只有一個']) {
+            const db = pool({ decisions: [{ id: 42, task_id: 1422, question: '示意問題？', options, status: 'open' }] });
+            const r = await cards.checkReport(db, decision);
+            expect(r.ok).toBe(false);
+            expect(r.gaps.some(g => g.field === 'payload.options')).toBe(true);
+        }
+    });
+    test('4 正文細節整段遮蔽；console 遮蔽、Hank 本人可見；目前權限即時核實', async () => {
+        const secret = buildReport({ reportId: 'r-dot2-private',
+            generatedAt: '2026-12-31T04:00:00+08:00', authorSeat: 'muse-11',
+            body: '公開事項完成；私密事項，PRIVATE-DETAIL-ONLY-IN-BODY。',
+            matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                    card: base({ keyword: '公開事項' }) },
+                { matterId: 'b', keyword: '私密事項', bodyText: '私密事項，PRIVATE-DETAIL-ONLY-IN-BODY',
+                    card: base({ cardId: 'r-dot2-secret', keyword: '私密事項',
+                        permission: { scope: 'hank-only', state: 'ok' },
+                        payload: { status: 'reviewing' } }) }] });
+        for (const actor of ['muse-17', 'console', 'commander']) {
+            const out = cards.filterForActor(secret, actor);
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-DETAIL-ONLY-IN-BODY');
+            expect(JSON.stringify(out)).not.toContain('私密事項');
+            expect(out.body).toContain('公開事項完成');
+            expect(out.items[1].payload).toBeUndefined();
+        }
+        expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
+        expect(cards.filterForActor(secret, 'admin').items[1].payload).toEqual({ status: 'reviewing' });
+        // 舊報告無 bodyText：關鍵字到下一事項為範圍，細節同樣不外流
+        const legacyShape = structuredClone(secret);
+        delete legacyShape.matters[1].bodyText; delete legacyShape.items[1].bodyText;
+        expect(cards.filterForActor(legacyShape, 'muse-17').body)
+            .not.toContain('PRIVATE-DETAIL-ONLY-IN-BODY');
+        // 目前權限覆寫與實體已不存在：即時降為無權限
+        const revoked = cards.filterForActor(secret, 'hank',
+            { 'r-dot2-secret': { state: 'no-permission' } });
+        expect(revoked.items[1].payload).toBeUndefined();
+        const gone = await cards.filterForActorLive(pool({ tasks: [] }), secret, 'muse-17');
+        expect(gone.items[0].payload).toBeUndefined();
+        expect(JSON.stringify(gone)).not.toContain('PRIVATE-DETAIL-ONLY-IN-BODY');
+    });
 });
