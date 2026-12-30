@@ -370,8 +370,8 @@
   border-top:1px solid var(--cc-line); }
 .commander-chat-draft-status { flex:1; min-width:0; color:var(--cc-soft); font-size:11px; }
 .commander-after .commander-chat-editor-actions .commander-chat-send { padding:8px 13px; min-height:44px; }
-.commander-chat-expand-overlay { position:absolute; inset:6px; z-index:40; border:1px solid var(--cc-fill);
-  background:var(--cc-bar); color:var(--cc-ink); border-radius:11px; padding:12px;
+.commander-chat-expand-overlay { position:absolute; inset:0; z-index:40; border:0;
+  background:var(--cc-bar); color:var(--cc-ink); border-radius:0; padding:12px;
   display:flex; flex-direction:column; gap:10px; box-shadow:0 4px 24px rgba(20,43,49,.13); box-sizing:border-box; }
 .commander-chat-expand-overlay[hidden] { display:none; }
 .commander-chat-expand-head { display:flex; align-items:center; justify-content:space-between;
@@ -382,4 +382,8 @@
 .commander-chat-expand-foot { display:flex; justify-content:space-between; align-items:center;
   color:var(--cc-soft); font-size:11px; flex:none; }
 .commander-chat-expand-foot .commander-chat-send { padding:8px 13px; min-height:44px; }
-@media (max-height:560px){ .commander-after{ min-height:0; height:calc(100dvh - var(--top-h,52px) - 8px); } }
+@media (max-height:560px){ .commander-after{ min-height:0; height:calc(100dvh - var(--top-h,52px) - 8px); }
+  /* 矮視窗（手機鍵盤）：固定列總高超過容器會把送出列擠出卡外被切，
+     先收起每小時回報/篩選/快捷列，標頭＋訊息區＋編輯卡完整留在畫面內。 */
+  .commander-after .commander-hourly, .commander-chat-filters, .commander-chat-quick { display:none; }
+  .commander-chat-composer { padding:6px 8px calc(6px + env(safe-area-inset-bottom)); } }

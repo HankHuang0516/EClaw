@@ -3063,6 +3063,7 @@ test('1418 輸入框自動增高與展開編輯：高度、行數、草稿同步
         : { success: true, commands: [] } });
     const sandbox = { document: { createElement: t => new El(t), visibilityState: 'visible', addEventListener() {} },
         window: { innerWidth: 390, innerHeight: 800, confirm: () => true, addEventListener() {},
+            getComputedStyle: el => ({ lineHeight: (el && el.__lineHeight) || '24px', paddingTop: '10px', paddingBottom: '10px' }),
             setInterval: () => 1, clearInterval: () => {}, setTimeout: (fn) => { fn(); return 1; } },
         sessionStorage: { getItem: k => store.get(k) ?? null, get length() { return store.size; },
             key: i => [...store.keys()][i] ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
@@ -3086,12 +3087,24 @@ test('1418 輸入框自動增高與展開編輯：高度、行數、草稿同步
     expect(root.byClass('commander-chat-linecount')[0].textContent).toContain('可展開');
     input.value = '短'; input.scrollHeight = 44; input.dispatch('compositionend');
     expect(input.style.height).toBe('44px');
+    // 大字型：line-height 36px、scrollHeight 236（含 padding 20）＝實際 6 行，
+    // 不能硬除 24 標成 9 行（muse-18 合併前核對未解釋 2）。
+    input.__lineHeight = '36px'; input.scrollHeight = 236; input.dispatch('input');
+    expect(root.byClass('commander-chat-linecount')[0].textContent).toBe('6 行');
+    delete input.__lineHeight;
+    // 展開 overlay 必須完整遮住底層（inset:0），矮視窗收起固定列保送出列在卡內
+    // （muse-18 未解釋 1、3）。
+    const css = fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.css'), 'utf8');
+    expect(css).toContain('.commander-chat-expand-overlay { position:absolute; inset:0;');
+    expect(css).not.toContain('inset:6px');
+    expect(css).toContain('.commander-after .commander-hourly, .commander-chat-filters, .commander-chat-quick { display:none; }');
     // 展開：同一草稿、游標帶過去；展開裡改字同步回原框與草稿儲存
     input.value = '草稿內容'; input.selectionStart = 2; input.selectionEnd = 2;
     root.byClass('commander-chat-expand')[0].click();
     const overlay = root.byClass('commander-chat-expand-overlay')[0];
     const full = root.findAll('textarea').find(t => t.id === 'commander-chat-expand-input');
     expect(overlay.hidden).toBe(false);
+    expect(root.byClass('commander-chat-editor-actions')[0].style.visibility).toBe('hidden');
     expect(full.value).toBe('草稿內容');
     expect(full.selectionStart).toBe(2);
     full.value = '草稿改過了'; full.dispatch('input');
@@ -3099,6 +3112,7 @@ test('1418 輸入框自動增高與展開編輯：高度、行數、草稿同步
     full.selectionStart = 3; full.selectionEnd = 3;
     root.byClass('commander-chat-expand')[1].click(); // 收合
     expect(overlay.hidden).toBe(true);
+    expect(root.byClass('commander-chat-editor-actions')[0].style.visibility).toBe('');
     expect(input.value).toBe('草稿改過了');
     expect(input.selectionStart).toBe(3);
 });

@@ -482,7 +482,19 @@
       const h = Math.max(44, Math.min(natural, max));
       chatInput.style.height = h + 'px';
       chatInput.style.overflowY = natural > max ? 'auto' : 'hidden';
-      const lines = Math.max(1, Math.round((natural - 24) / 24));
+      // 行數依實際視覺行高算（大字型 line-height 變大，不能硬除 24）：
+      // scrollHeight 含上下 padding，扣掉再除 computed line-height。
+      let lineH = 24, padV = 20;
+      try {
+        const cs = window.getComputedStyle && window.getComputedStyle(chatInput);
+        if (cs) {
+          const lh = parseFloat(cs.lineHeight);
+          if (lh > 0) lineH = lh;
+          const pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
+          if (pt >= 0 && pb >= 0) padV = pt + pb;
+        }
+      } catch (_) {}
+      const lines = Math.max(1, Math.round((natural - padV) / lineH));
       const label = lines + ' 行' + (natural > max ? ' · 可展開' : '');
       chatLineCount.textContent = label;
       chatExpandCount.textContent = lines + ' 行 · 草稿同步保留';
@@ -496,6 +508,8 @@
     function openExpand() {
       chatExpandInput.value = chatInput.value;
       chatExpand.hidden = false;
+      // 展開時隱藏底層送出列，overlay 下緣不露出綠色一截（muse-18 未解釋 1）
+      if (chatEditorActions.style) chatEditorActions.style.visibility = 'hidden';
       autoGrowChatInput();
       if (chatExpandInput.focus) chatExpandInput.focus();
       const at = chatInput.selectionStart != null ? chatInput.selectionStart : chatInput.value.length;
@@ -510,6 +524,7 @@
       const end = chatExpandInput.selectionEnd;
       const top = chatExpandInput.scrollTop;
       chatExpand.hidden = true;
+      if (chatEditorActions.style) chatEditorActions.style.visibility = '';
       if (chatInput.focus) chatInput.focus();
       if (at != null && chatInput.setSelectionRange) { try { chatInput.setSelectionRange(at, end); } catch (_) {} }
       chatInput.scrollTop = top || 0;
@@ -1141,7 +1156,7 @@
         chatExpandInput.value = '';
         drafts.set('commander-chat', '');
         autoGrowChatInput();
-        if (expandOpen()) chatExpand.hidden = true;
+        if (expandOpen()) { chatExpand.hidden = true; if (chatEditorActions.style) chatEditorActions.style.visibility = ''; }
         setPendingQuote(null);
         chatPhoto.consume(sent);
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
