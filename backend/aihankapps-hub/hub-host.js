@@ -5,6 +5,7 @@
 (function () {
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var svcSort = 'mem', svcAll = false;
   var NA = '<span class="muted">讀不到</span>';
   function gb(b) { return b == null ? null : (b / 1073741824); }
   function fmtGb(b) { var v = gb(b); return v == null ? NA : (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' GB'; }
@@ -119,24 +120,34 @@
       '<span class="host-cap-n">' + fmtPct(pct) + '</span></div>' + meter(pct, warn, crit) +
       '<p class="muted">' + lines + '</p></div>';
   }
-  function spark(points, key, fmt) {
+  function spark(points, key, fmt, unit) {
     var vals = points.map(function (pt) { return pt[key]; });
     var known = vals.filter(function (v) { return v != null; });
     if (!known.length) return '<span class="muted">還沒有走勢</span>';
     var max = Math.max.apply(null, known.concat([1])), w = 260, h = 40;
     var step = vals.length > 1 ? w / (vals.length - 1) : w;
-    var d = '', pen = false;
+    var d = '', pen = false, dots = '';
     vals.forEach(function (v, i) {
       if (v == null) { pen = false; return; }
-      d += (pen ? 'L' : 'M') + (i * step).toFixed(1) + ' ' + (h - v / max * (h - 4) - 2).toFixed(1);
+      var x = i * step, y = h - v / max * (h - 4) - 2;
+      d += (pen ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
       pen = true;
+      var at = points[i].at ? stamp(points[i].at * 1000) : '';
+      dots += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4" fill="transparent"><title>' +
+        esc(fmt + ' ' + at + '：' + v + (unit || '')) + '</title></circle>';
     });
-    return '<svg class="host-spark" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' +
-      esc(fmt) + '走勢"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+    var t0 = points[0] && points[0].at ? stamp(points[0].at * 1000) : '';
+    var t1 = points[points.length - 1] && points[points.length - 1].at
+      ? stamp(points[points.length - 1].at * 1000) : '';
+    return '<span class="host-spark-w"><svg class="host-spark" viewBox="0 0 ' + w + ' ' + h +
+      '" role="img" aria-label="' + esc(fmt) + '走勢，最高 ' + max + esc(unit || '') + '">' +
+      '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' + dots + '</svg>' +
+      '<span class="muted host-spark-t">' + esc(t0) + '～' + esc(t1) + '・最高 ' + max +
+      esc(unit || '') + '</span></span>';
   }
-  function detailRow(label, value, points, key, fmt) {
+  function detailRow(label, value, points, key, fmt, unit) {
     return '<div class="host-row"><span>' + label + '</span><b>' + value + '</b>' +
-      spark(points, key, fmt || label) + '</div>';
+      spark(points, key, fmt || label, unit) + '</div>';
   }
 
   function cardHtml(p, win) {
@@ -172,24 +183,24 @@
       '・名單缺少 ' + (((p && p.now && p.now.checks) || {}).missingCount == null ? NA
         : p.now.checks.missingCount + ' 個') +
       '・連續開機 ' + up + (h.rebootRequired ? '・<b>需要重開機</b>' : '') + '</p>' +
-      '<details class="host-details"><summary>主機細項與走勢</summary>' +
+       '<details class="host-details"><summary>主機細項與走勢（走勢資料 ' + (p && p.files && p.files.history && p.files.history.updatedAt ? esc(stamp(p.files.history.updatedAt)) : '讀不到') + '）</summary>' +
       detailRow('平均負載（1 分鐘，' + (h.cpus || '—') + ' 核心）',
-        h.load1 == null ? NA : h.load1, points, 'load1') +
-      detailRow('記憶體不足時的備用空間', fmtPct(h.swapUsedPct), points, 'swapPct') +
+        h.load1 == null ? NA : h.load1, points, 'load1', null, '') +
+      detailRow('記憶體不足時的備用空間', fmtPct(h.swapUsedPct), points, 'swapPct', null, '%') +
       detailRow('近 24 小時因記憶體不足被強制關掉',
         h.oomKills24h == null ? NA : h.oomKills24h + ' 次（開機至今 ' +
-          (h.oomKillsTotal == null ? '讀不到' : h.oomKillsTotal) + ' 次）', points, 'oom') +
-      detailRow('磁碟可用檔案數量上限', fmtPct(h.inodeUsedPct), points, 'inodePct') +
-      detailRow('磁碟讀速度', fmtBps(h.diskReadBps), points, 'diskReadBps') +
-      detailRow('磁碟寫速度', fmtBps(h.diskWriteBps), points, 'diskWriteBps') +
-      detailRow('磁碟忙碌度', fmtPct(h.diskBusyPct), points, 'diskBusyPct') +
-      detailRow('網路接收速度', fmtBps(h.netRxBps), points, 'netRxBps') +
-      detailRow('網路送出速度', fmtBps(h.netTxBps), points, 'netTxBps') +
-      detailRow('CPU 等待時間比例', fmtPct(h.pressureCpuPct), points, 'pressureCpuPct') +
-      detailRow('記憶體等待時間比例', fmtPct(h.pressureMemPct), points, 'pressureMemPct') +
-      detailRow('磁碟等待時間比例', fmtPct(h.pressureIoPct), points, 'pressureIoPct') +
+          (h.oomKillsTotal == null ? '讀不到' : h.oomKillsTotal) + ' 次）', points, 'oom', null, ' 次') +
+      detailRow('磁碟可用檔案數量上限', fmtPct(h.inodeUsedPct), points, 'inodePct', null, '%') +
+      detailRow('磁碟讀速度', fmtBps(h.diskReadBps), points, 'diskReadBps', null, ' B/s') +
+      detailRow('磁碟寫速度', fmtBps(h.diskWriteBps), points, 'diskWriteBps', null, ' B/s') +
+      detailRow('磁碟忙碌度', fmtPct(h.diskBusyPct), points, 'diskBusyPct', null, '%') +
+      detailRow('網路接收速度', fmtBps(h.netRxBps), points, 'netRxBps', null, ' B/s') +
+      detailRow('網路送出速度', fmtBps(h.netTxBps), points, 'netTxBps', null, ' B/s') +
+      detailRow('CPU 等待時間比例', fmtPct(h.pressureCpuPct), points, 'pressureCpuPct', null, '%') +
+      detailRow('記憶體等待時間比例', fmtPct(h.pressureMemPct), points, 'pressureMemPct', null, '%') +
+      detailRow('磁碟等待時間比例', fmtPct(h.pressureIoPct), points, 'pressureIoPct', null, '%') +
       detailRow('系統服務失敗數', h.failedUnitCount == null ? NA : h.failedUnitCount,
-        points, 'failedUnits') +
+        points, 'failedUnits', null, ' 個') +
       '</details></section>';
   }
 
@@ -197,10 +208,17 @@
     restarting: ['warn', '重啟中'], paused: ['warn', '暫停'], created: ['info', '未啟動'] };
   function servicesHtml(p) {
     var sec = (p && p.now && p.now.services) || {};
+    var sortKey = { mem: 'memBytes', cpu: 'cpuCores', name: 'name' }[svcSort] || 'memBytes';
     var items = (sec.items || []).slice().sort(function (a, b) {
-      return (b.memBytes || 0) - (a.memBytes || 0);
+      if (sortKey === 'name') return String(a.name).localeCompare(String(b.name));
+      var av = a[sortKey], bv = b[sortKey];
+      if (av == null && bv == null) return String(a.name).localeCompare(String(b.name));
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      return bv - av || String(a.name).localeCompare(String(b.name));
     });
-    var rows = items.map(function (s) {
+    var shown = svcAll ? items : items.slice(0, 3);
+    var rows = shown.map(function (s) {
       var st = STATE[s.state] || ['info', s.state || '讀不到'];
       var memPct = s.memBytes != null && s.memLimitBytes
         ? 100 * s.memBytes / s.memLimitBytes : null;
@@ -208,7 +226,7 @@
         : '<span class="sub-link">資料 ' + fmtMb(s.dbSizeBytes) + '・連線 ' +
           (s.dbConns == null ? '讀不到' : s.dbConns + '／' + s.dbConnLimit) + '</span>';
       return '<tr><td><span class="pill ' + st[0] + '">' + esc(st[1]) + '</span></td>' +
-        '<td><b>' + esc(s.name) + '</b>' + db + '</td>' +
+         '<td><b>' + esc(s.name) + '</b>' + db + (s.dbAt ? '<span class="sub-link">資料時間 ' + esc(stamp(s.dbAt * 1000)) + '</span>' : '') + '</td>' +
         '<td class="num">' + (s.cpuCores == null ? NA : s.cpuCores.toFixed(2) + ' 核') + '</td>' +
         '<td class="num">' + (memPct != null && level(memPct, 80, 90)
           ? '<span class="pill ' + level(memPct, 80, 90) + '">' +
@@ -224,8 +242,17 @@
     }).join('');
     return '<section class="card host-card' + staleCls(p) + '">' +
       '<header class="card-h"><div class="card-t"><h2>後台資源</h2>' +
-      '<p class="sub">主機上每個服務的 CPU、記憶體、近 24 小時流量與讀寫・' +
+      '<p class="sub">主機上每個服務的 CPU、記憶體、近 24 小時流量與讀寫・服務資料 ' +
+      (sec.updatedAt ? esc(stamp(sec.updatedAt * 1000)) : '讀不到') + '・' +
       esc(updatedLine(p)) + '</p></div></header>' +
+      '<p class="host-svc-ctl">排序：' +
+      [['mem', '記憶體'], ['cpu', 'CPU'], ['name', '名稱']].map(function (o) {
+        return '<button type="button" class="btn-ghost" aria-pressed="' + (svcSort === o[0]) +
+          '" onclick="HubHost.svcSort(\'' + o[0] + '\')">' + o[1] + '</button>';
+      }).join('') +
+      (items.length > 3 ? '<button type="button" class="btn-ghost" aria-expanded="' + svcAll +
+        '" onclick="HubHost.svcToggle()">' + (svcAll ? '只看前 3 列' : '展開全部 ' + items.length + ' 列') +
+        '</button>' : '') + '</p>' +
       (items.length
         ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th>' +
           '<th class="num">CPU</th><th class="num">記憶體</th><th class="num">近 24 小時收／送</th>' +
@@ -268,7 +295,7 @@
     }).join('');
     return '<section class="card host-card' + staleCls(p) + '">' +
       '<header class="card-h"><div class="card-t"><h2>保險與自動檢查</h2>' +
-      '<p class="sub">備份、回歸測試、主線上線・' + esc(updatedLine(p)) + '</p></div></header>' +
+       '<p class="sub">備份、回歸測試、主線上線・檢查資料 ' + (c.statusAt ? esc(stamp(c.statusAt * 1000)) : '讀不到') + '・映像盤點 ' + (img.updatedAt ? esc(stamp(img.updatedAt * 1000)) : '讀不到') + '・' + esc(updatedLine(p)) + '</p></div></header>' +
       backups + regress + main +
       '<div class="host-row"><span>黑盒子紀錄</span><b>' +
       (c.blackboxAt ? ago(Date.now() - c.blackboxAt * 1000) + '有在寫' : NA) + '</b><span></span></div>' +
@@ -284,8 +311,10 @@
       '由外面的監看推手機通知。</span></p></section>';
   }
 
-  if (typeof module !== 'undefined') module.exports = { level: level };
+  if (typeof module !== 'undefined') module.exports = { level: level, servicesHtml: servicesHtml, cardHtml: cardHtml };
   window.HubHost = { stripHtml: stripHtml, cardHtml: cardHtml,
+                     svcSort: function (k) { svcSort = k; document.dispatchEvent(new Event('hub-host-rerender')); },
+                     svcToggle: function () { svcAll = !svcAll; document.dispatchEvent(new Event('hub-host-rerender')); },
                      servicesHtml: servicesHtml, checksHtml: checksHtml,
                      healthOf: healthOf, nearest: nearest };
 })();

@@ -90,6 +90,7 @@
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
   let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {};
   const openFolds = new Set(['al-fyi']);   // 「讓你知道」預設展開：收起來就等於沒告訴他
+  document.addEventListener('hub-host-rerender', () => render(true));
   document.addEventListener('toggle', event => {
     const target = event.target;
     if (target.matches && target.matches('details[data-hub-fold]')) {
