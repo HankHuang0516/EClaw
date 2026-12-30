@@ -52,6 +52,7 @@ function shareTags(c) {
     return '<meta property="og:type" content="website"><meta property="og:site_name" content="AiHankApps"><meta property="og:title" content="' + c.name + '"><meta property="og:description" content="' + c.lead + '">'
         + '<meta property="og:url" content="' + page + '"><meta property="og:image" content="https://eclawbot.com/AiHankApps/og/fraud-empire.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">';
 }
+// 看板卡 1391：開發中未上架，維持 noindex 且不進 sitemap；公開上架（公開下載）時才移除 noindex 並加入 sitemap。
 function noticeHtml(locale = 'zh-TW') {
     const c = COPY[locale] || COPY['zh-TW'];
     const update = '(' + function updateExistingDemoWorkers(scopes, browser) {
@@ -74,7 +75,7 @@ function noticeHtml(locale = 'zh-TW') {
         + 'li{display:grid;grid-template-columns:6em minmax(0,1fr);gap:12px;line-height:1.7;padding:12px 16px;border:1px solid #e1e6da;border-radius:14px}li b{color:#284b39}'
         + '.note{font-size:14px;color:#5d6b5d;margin:28px 0 0}.back{display:inline-block;min-height:48px;color:#284b39;border:1px solid #9eb19e;border-radius:999px;padding:12px 24px;text-decoration:none;margin-top:24px}'
         + 'a:focus-visible{outline:3px solid #8a572f;outline-offset:4px}@media(max-width:480px){body{padding:12px}.lead{font-size:17px}li{grid-template-columns:minmax(0,1fr);gap:2px}}';
-    return '<!doctype html><html lang="' + c.lang + '" data-demo-retired="' + RETIREMENT_ID + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
+    return '<!doctype html><html lang="' + c.lang + '" data-demo-retired="' + RETIREMENT_ID + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://eclawbot.com' + ROOTS[0] + '">'
         + '<title>' + c.name + ' | ' + c.status + '</title><meta name="description" content="' + c.lead + '">' + shareTags(c) + '<link rel="icon" href="' + ICON + '"><style>' + css + '</style></head><body><main>'
         + '<p class="status">' + c.status + '</p><h1>' + c.name + '</h1><p class="lead">' + c.lead + '</p>'
         + '<img class="art" src="' + ART + '" width="512" height="512" alt="' + c.art + '">'

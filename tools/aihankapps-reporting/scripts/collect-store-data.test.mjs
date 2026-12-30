@@ -7,7 +7,11 @@ import { collectStoreData } from './collect-store-data.mjs';
 
 const responses = {
   'gplay apps list --paginate': JSON.stringify([{ packageName: 'tw.example.one' }, { packageName: 'tw.example.two' }]),
-  'asc apps list --paginate': JSON.stringify({ data: [{ type: 'apps', id: '111' }, { type: 'bundleIds', id: 'skip' }] })
+  'asc apps list --paginate': JSON.stringify({ data: [{ type: 'apps', id: '111' }, { type: 'bundleIds', id: 'skip' }] }),
+  'asc versions list --app 111 --limit 20': JSON.stringify({ data: [
+    { attributes: { versionString: '2.0', appStoreState: 'PREPARE_FOR_SUBMISSION' } },
+    { attributes: { versionString: '1.0', appStoreState: 'READY_FOR_SALE' } }
+  ] })
 };
 function stub(failing = []) {
   const calls = [];
@@ -35,7 +39,12 @@ test('collects every listed store app into a dated snapshot and writes a receipt
   assert.deepEqual((await readdir(join(result.snapshot, 'google-play', 'apps'))).sort(), ['tw.example.one', 'tw.example.two']);
   assert.deepEqual(await readdir(join(result.snapshot, 'app-store', 'apps')), ['111']);
   assert.ok(calls.includes('gplay reports stats list --bucket-id pubsite_prod_example --from 2026-10 --to 2026-11 --type all'));
-  assert.ok(calls.includes('asc versions list --app 111 --latest'));
+  assert.ok(calls.includes('asc versions list --app 111 --limit 20'));
+  assert.ok(!calls.some(line => line.includes('--latest')), 'latest-only hides the live version behind a preparing successor');
+  const versions = JSON.parse(await readFile(join(result.snapshot, 'app-store', 'apps', '111', 'versions.json'), 'utf8'));
+  assert.deepEqual(versions.items.map(item => [item.attributes.versionString, item.attributes.appStoreState]),
+    [['2.0', 'PREPARE_FOR_SUBMISSION'], ['1.0', 'READY_FOR_SALE']],
+    'preparing successor and live version are both stored, data converted to items');
   assert.ok(!calls.some(line => /catalog|availability/.test(line)), 'report-only collection never touches the catalog');
   const receipt = JSON.parse(await readFile(join(root, 'collection-latest.json'), 'utf8'));
   assert.equal(receipt.status, 'succeeded');

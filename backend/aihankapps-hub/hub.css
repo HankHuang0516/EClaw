@@ -1066,3 +1066,14 @@ th[data-tip]{cursor:help}
   .ov-cell b{font-size:22px}
   .ov-short{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 }
+
+/* 看板卡 1375：電腦版收尾，只改 ≥901px，390／360 手機不變。
+   左欄貼齊左邊、白底一路到底（拿掉骨架左內距，左欄左右各留 8px 讓導覽選中底色不貼邊，照核准圖）；
+   電池靠右跟搜尋、警示同列（品牌把其餘推到右邊，電池讀不到藏起來時搜尋警示仍靠右）。 */
+@media (min-width:901px){
+  body:not(.hub-split) .shell{padding-left:0}
+  body:not(.hub-split) .side{padding-left:8px;padding-right:8px}
+  .brand{margin-right:auto}
+  #quota{margin-left:0}
+  .top-r{margin-left:0}
+}
