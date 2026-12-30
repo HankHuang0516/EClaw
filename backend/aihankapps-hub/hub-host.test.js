@@ -390,6 +390,23 @@ eq(/<circle class="host-pt"[^>]*data-host-key="pt-cpu-2000"/.test(cardHtml(fresh
   eq(row2.includes('2 次（開機至今 11 次）') && !row2.includes('<svg'), true, 'MacOOM 滿23小時寫X次帶開機至今且無圖');
 }
 
+// 12) Dot：oomKills24h 讀不到時開機累計仍獨立顯示
+{
+  const rowOf=(html)=>{ const i=html.indexOf('近 24 小時因記憶體不足被強制關掉');
+    const j=html.indexOf('host-row', i+10); return html.slice(i, j<0?undefined:j); };
+  for (const per of ['24h','7d','30d']) {
+    const r=fresh(); r.now.host.oomKills24h=null; r.now.host.oomKillsTotal=11;
+    r.now.errors={'host.oomKills24h':'讀不到'};
+    eq(rowOf(cardHtml(r,per)).includes('近24小時讀不到（開機至今11次）'), true, 'DotOOM 讀不到仍顯示開機至今 '+per);
+  }
+  const r2=fresh(); r2.now.host.oomKills24h=null; r2.now.host.oomKillsTotal=null;
+  r2.now.errors={'host.oomKills24h':'讀不到'};
+  const row2=rowOf(cardHtml(r2,'24h'));
+  eq(row2.includes('近24小時讀不到（開機至今讀不到）') && !row2.includes('讀不到 次'), true, 'DotOOM 累計也未知不接次');
+  const r3=fresh(); r3.now.host.oomKills24h=2; r3.now.host.oomKillsTotal=null;
+  eq(rowOf(cardHtml(r3,'24h')).includes('2 次（開機至今讀不到）'), true, 'DotOOM 有值累計未知');
+}
+
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
 (async () => {
   const fs = require('fs'), vm = require('vm'), path = require('path');
