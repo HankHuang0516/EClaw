@@ -207,7 +207,7 @@ async function firstAct(client, desk, role, action, taskId) {
 function textOf(value, field) {
     if (value === undefined || value === null) return null;
     if (typeof value !== 'string' || value.length > REASON_MAX) stop('DESK_SHAPE', { field, maxLength: REASON_MAX });
-    if (/(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+\S{12,}/i.test(value)) stop('DESK_SHAPE', { field, reason: 'looks_like_a_secret' });
+    if (/(?:\bsk-(?=[A-Za-z0-9_-]{12})|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+\S{12,}/i.test(value)) stop('DESK_SHAPE', { field, reason: 'looks_like_a_secret' });
     return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim() || null;
 }
 function seenOf(value) {

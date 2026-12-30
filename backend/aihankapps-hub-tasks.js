@@ -122,7 +122,7 @@ const SCHEMA = [
 ];
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
-const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
+const secretPattern = /(?:\bsk-(?=[A-Za-z0-9_-]{12})|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
 const bareEvidenceHash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 function looksLikeSecret(value) {
     // Explicit credential markers win even if the token that follows looks like a hash.
