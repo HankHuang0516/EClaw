@@ -3037,3 +3037,84 @@ test('聊天室顏色跟著深色模式：不寫死顏色，深淺兩套變數�
   const rest = block.replace(/--cc-[\w-]+:#[0-9a-f]+;/g, '').replace(/color:#fff;/g, '').replace(/box-shadow:[^;}]*/g, '');
   expect(rest.match(/#[0-9a-f]{3,8}\b/g)).toBeNull();
 });
+
+// 看板卡 1418：輸入框依視覺行數自動增高（min 44、cap 約 54%）＋展開/收合同一草稿
+test('1418 輸入框自動增高與展開編輯：高度、行數、草稿同步', async () => {
+    const fs = require('fs'); const vm = require('vm');
+    class El {
+        constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+            this.className = ''; this._text = ''; this.hidden = false; this.value = ''; this.style = {}; }
+        set textContent(v) { this._text = v; this.children = []; }
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+        append(...k) { this.children.push(...k); } prepend(k) { this.children.unshift(k); }
+        replaceChildren(...k) { this.children = k; } setAttribute(k, v) { this.attrs[k] = v; }
+        addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
+        dispatch(t, e) { (this.listeners[t] || []).forEach(fn => fn(e || {})); }
+        click() { this.dispatch('click'); } remove() {} focus() { this.focused = true; }
+        setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
+        byClass(cls, out = []) { if ((this.className || '').split(' ').includes(cls)) out.push(this);
+            for (const c of this.children) if (c.byClass) c.byClass(cls, out); return out; }
+        findAll(tag, out = []) { if (this.tagName === tag) out.push(this);
+            for (const c of this.children) if (c.findAll) c.findAll(tag, out); return out; }
+    }
+    const store = new Map();
+    const fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith('/seat')
+        ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null, commandsEnabled: false, history: [], staleQueued: 0 } }
+        : url.includes('/commander/chat') ? { success: true, holder: 'muse-5', me: 'hank', seq: 0, messages: [] }
+        : url.includes('/commander/hourly') ? { success: true, holder: 'muse-5', me: 'hank', report: null }
+        : { success: true, commands: [] } });
+    const sandbox = { document: { createElement: t => new El(t), visibilityState: 'visible', addEventListener() {} },
+        window: { innerWidth: 390, innerHeight: 800, confirm: () => true, addEventListener() {},
+            getComputedStyle: el => ({ lineHeight: (el && el.__lineHeight) || '24px', paddingTop: '10px', paddingBottom: '10px' }),
+            setInterval: () => 1, clearInterval: () => {}, setTimeout: (fn) => { fn(); return 1; } },
+        sessionStorage: { getItem: k => store.get(k) ?? null, get length() { return store.size; },
+            key: i => [...store.keys()][i] ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+        fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+    const load = f => vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', f), 'utf8'), sandbox);
+    load('hub-drafts.js'); load('hub-photo.js'); load('hub-linkify.js'); load('hub-commander.js');
+    const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
+    const root = new El('div'); sandbox.window.HubCommander.mount(root); await flush();
+    const input = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+    const box = root.byClass('commander-chat')[0]; box.clientHeight = 600; // cap = min(324, 600-320) = 280
+    input.scrollHeight = 44; input.dispatch('input');
+    expect(input.style.height).toBe('44px');
+    expect(root.byClass('commander-chat-linecount')[0].textContent).toBe('1 行');
+    input.value = '一\n二\n三\n四\n五'; input.scrollHeight = 144; input.dispatch('input');
+    expect(input.style.height).toBe('144px');
+    expect(input.style.overflowY).toBe('hidden');
+    expect(root.byClass('commander-chat-linecount')[0].textContent).toBe('5 行');
+    input.scrollHeight = 744; input.dispatch('input'); // 30 行：封頂 54% 內部捲動
+    expect(input.style.height).toBe('280px');
+    expect(input.style.overflowY).toBe('auto');
+    expect(root.byClass('commander-chat-linecount')[0].textContent).toContain('可展開');
+    input.value = '短'; input.scrollHeight = 44; input.dispatch('compositionend');
+    expect(input.style.height).toBe('44px');
+    // 大字型：line-height 36px、scrollHeight 236（含 padding 20）＝實際 6 行，
+    // 不能硬除 24 標成 9 行（muse-18 合併前核對未解釋 2）。
+    input.__lineHeight = '36px'; input.scrollHeight = 236; input.dispatch('input');
+    expect(root.byClass('commander-chat-linecount')[0].textContent).toBe('6 行');
+    delete input.__lineHeight;
+    // 展開 overlay 必須完整遮住底層（inset:0），矮視窗收起固定列保送出列在卡內
+    // （muse-18 未解釋 1、3）。
+    const css = fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.css'), 'utf8');
+    expect(css).toContain('.commander-chat-expand-overlay { position:absolute; inset:0;');
+    expect(css).not.toContain('inset:6px');
+    expect(css).toContain('.commander-after .commander-hourly, .commander-chat-filters, .commander-chat-quick { display:none; }');
+    // 展開：同一草稿、游標帶過去；展開裡改字同步回原框與草稿儲存
+    input.value = '草稿內容'; input.selectionStart = 2; input.selectionEnd = 2;
+    root.byClass('commander-chat-expand')[0].click();
+    const overlay = root.byClass('commander-chat-expand-overlay')[0];
+    const full = root.findAll('textarea').find(t => t.id === 'commander-chat-expand-input');
+    expect(overlay.hidden).toBe(false);
+    expect(root.byClass('commander-chat-editor-actions')[0].style.visibility).toBe('hidden');
+    expect(full.value).toBe('草稿內容');
+    expect(full.selectionStart).toBe(2);
+    full.value = '草稿改過了'; full.dispatch('input');
+    expect(input.value).toBe('草稿改過了');
+    full.selectionStart = 3; full.selectionEnd = 3;
+    root.byClass('commander-chat-expand')[1].click(); // 收合
+    expect(overlay.hidden).toBe(true);
+    expect(root.byClass('commander-chat-editor-actions')[0].style.visibility).toBe('');
+    expect(input.value).toBe('草稿改過了');
+    expect(input.selectionStart).toBe(3);
+});
