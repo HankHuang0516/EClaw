@@ -397,5 +397,43 @@ describe('Dot 複審四組反例 regression', () => {
         expect(r2.ok).toBe(false);
         expect(r2.gaps.some(g => /正式資料 35/.test(g.reason))).toBe(true);
     });
+    test('4 失權：hank-only 正文細節與外層引用不外流；no-permission 對所有角色只留占位', async () => {
+        const secret = buildReport({ reportId: 'r-private', generatedAt: '2026-12-31T03:00:00+08:00',
+            authorSeat: 'muse-11',
+            body: '公開事項完成；PRIVATE-KEYWORD-1422 PRIVATE-DETAIL-1422。',
+            matters: [{ matterId: 'a', keyword: '公開事項', card: base({ keyword: '公開事項' }) },
+                { matterId: 'b', keyword: 'PRIVATE-KEYWORD-1422',
+                    card: base({ cardId: 'r-private-card', keyword: 'PRIVATE-KEYWORD-1422',
+                        permission: { scope: 'hank-only', state: 'ok' },
+                        doneThisHour: 'PRIVATE-DETAIL-1422', payload: { status: 'reviewing' } }) }] });
+        secret.gaps = [{ cardId: 'r-private-card', field: 'payload',
+            reason: 'PRIVATE-DETAIL-1422', owner: 'muse-17' }];
+        const filtered = cards.filterForActor(secret, 'muse-17');
+        expect(JSON.stringify(filtered)).not.toContain('PRIVATE-KEYWORD-1422');
+        expect(JSON.stringify(filtered)).not.toContain('PRIVATE-DETAIL-1422');
+        expect(filtered.body).toContain('公開事項完成');
+        expect(filtered.matters[1].keyword).toBe('（無權限）');
+        expect(filtered.items[1].payload).toBeUndefined();
+        expect(filtered.items[0].payload).toEqual({ status: 'claimed' });
+        // hank-only 且 state=ok：Hank 本人仍看得到（與 no-permission 區分）
+        expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
+        const noPerm = buildReport({ reportId: 'r-no-perm', generatedAt: '2026-12-31T03:00:00+08:00',
+            authorSeat: 'muse-11', body: 'PRIVATE-KEYWORD-1422 PRIVATE-DETAIL-1422。',
+            matters: [{ matterId: 'b', keyword: 'PRIVATE-KEYWORD-1422',
+                card: base({ cardId: 'r-no-perm-card', keyword: 'PRIVATE-KEYWORD-1422',
+                    permission: { scope: 'hank-only', state: 'no-permission' },
+                    doneThisHour: 'PRIVATE-DETAIL-1422', payload: { status: 'reviewing' },
+                    currentState: { fetchedAt: '2026-12-31T03:00:00+08:00', status: 'reviewing', source: 'x' } }) }] });
+        for (const actor of ['hank', 'console', 'admin', 'muse-17']) {
+            const out = cards.filterForActor(noPerm, actor);
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-KEYWORD-1422');
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-DETAIL-1422');
+            expect(JSON.stringify(out)).not.toContain('reviewing');
+            expect(out.items[0].payload).toBeUndefined();
+            expect(out.items[0].currentState.status).toBe('unknown');
+            const live = await cards.withLiveState(pool(), out);
+            expect(JSON.stringify(live)).not.toContain('reviewing');
+        }
+    });
 });
 });

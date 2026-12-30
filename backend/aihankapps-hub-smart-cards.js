@@ -533,20 +533,62 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
     } finally { if (client && client.release) client.release(); }
 }
 
-/** 失權過濾：hank-only／no-permission 卡對非 Hank 只留安全占位，正文關鍵字一併遮掉，
- *  不信任送出者填的 scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
+/** 失權過濾（Dot 複審第 4 組）：hank-only 卡對非 Hank 只留安全占位；
+ *  no-permission 卡對所有角色（hank／console／admin 也一樣）只留安全占位，
+ *  不得因角色回復私密內容或即時狀態。整個事項、正文受限子句與外層引用
+ *  （matters／gaps）照讀者實際權限過濾：正文含受限關鍵字或私密字串的
+ *  子句整段遮蔽，只遮關鍵字會讓同子句的細節外流。不信任送出者填的
+ *  scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
 function filterForActor(report, actor) {
     if (!isObj(report) || !Array.isArray(report.items)) return report;
-    if (['hank', 'console', 'admin'].includes(actor)) return report;
+    const privileged = ['hank', 'console', 'admin'].includes(actor);
+    const restrictedOf = item => isObj(item) && isObj(item.permission)
+        && (item.permission.state === 'no-permission'
+            || (!privileged && item.permission.scope === 'hank-only'));
+    if (!report.items.some(restrictedOf)) return report;
     const next = structuredClone(report);
+    const sensitive = new Set();
+    const collect = (v, skip = []) => {
+        if (typeof v === 'string') { if (v.trim().length >= 4) sensitive.add(v.trim()); }
+        else if (Array.isArray(v)) v.forEach(x => collect(x, skip));
+        else if (isObj(v)) for (const [k, x] of Object.entries(v)) if (!skip.includes(k)) collect(x, skip);
+    };
+    const restrictedIds = new Set(), restrictedMatters = new Set();
     for (const item of next.items) {
-        const restricted = isObj(item.permission)
-            && (item.permission.scope === 'hank-only' || item.permission.state === 'no-permission');
-        if (!restricted) continue;
-        if (nonEmpty(item.keyword) && nonEmpty(next.body))
-            next.body = next.body.split(item.keyword).join('（無權限）');
-        for (const m of next.matters || [])
-            if (m.matterId === item.matterId) m.keyword = '（無權限）';
+        if (!restrictedOf(item)) continue;
+        restrictedIds.add(item.cardId); restrictedMatters.add(item.matterId);
+        if (nonEmpty(item.keyword)) sensitive.add(item.keyword.trim());
+        collect(item.doneThisHour); collect(item.judgement);
+        collect(item.remaining); collect(item.nextStep);
+        collect(item.payload, ['platform', 'status', 'version', 'source', 'unit']);
+        collect(item.evidence, ['kind', 'version']);
+        if (isObj(item.currentState)) collect(item.currentState.status);
+        if (isObj(item.entity) && typeof item.entity.sourceId === 'string') collect(item.entity.sourceId);
+    }
+    const tokens = [...sensitive].sort((a, b) => b.length - a.length);
+    if (nonEmpty(next.body) && tokens.length) {
+        next.body = next.body.split(/([；。\n，、,])/)
+            .map(seg => tokens.some(t => seg.includes(t)) ? '（無權限）' : seg).join('');
+        for (const t of tokens) next.body = next.body.split(t).join('（無權限）');
+    }
+    if (Array.isArray(next.matters)) {
+        next.matters = next.matters.map(m => restrictedMatters.has(m.matterId)
+            ? { matterId: m.matterId, keyword: '（無權限）', occurrence: m.occurrence || 1 } : m);
+    }
+    if (Array.isArray(next.gaps)) {
+        next.gaps = next.gaps.map(g => restrictedIds.has(g.cardId)
+            ? { cardId: g.cardId, field: g.field || null, reason: '無權限，內容不顯示', owner: g.owner || null } : g);
+    }
+    const scrub = v => {
+        if (Array.isArray(v)) v.forEach(scrub);
+        else if (isObj(v)) for (const k of Object.keys(v)) {
+            if (typeof v[k] === 'string') for (const t of tokens) v[k] = v[k].split(t).join('（無權限）');
+            else scrub(v[k]);
+        }
+    };
+    scrub(next.matters); scrub(next.gaps);
+    for (const item of next.items) {
+        if (!restrictedOf(item)) continue;
         const keep = { cardId: item.cardId || null, matterId: item.matterId || null,
             type: item.type || null, keyword: '（無權限）',
             permission: { scope: item.permission.scope, state: 'no-permission' },
