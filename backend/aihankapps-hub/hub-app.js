@@ -1757,6 +1757,7 @@
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
     if (a.id) return '#' + a.id;
     if (a.dataset && a.dataset.act) return '[data-act="' + a.dataset.act + '"]' + (a.dataset.v != null ? '[data-v="' + a.dataset.v + '"]' : '');
+    if (a.getAttribute && a.getAttribute('data-host-key')) return '[data-host-key="' + a.getAttribute('data-host-key') + '"]';
     return null;
   }
   function render(soft, background) {
@@ -1766,8 +1767,9 @@
     const typingState = fk && fk[0] === '#' && active && 'value' in active
       ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     const go = () => {
-      // A review can open during the delayed redraw.
-      if (background && isReviewingQa()) {
+      // soft 延遲 130ms 期間可能取得新焦點/開始操作：真正重畫前重新判斷 idle，
+      // 不只查 isReviewingQa；不 idle 就欠著等計時補（Dot 邊界）。
+      if (background && !canRedrawInBackground()) {
         el.classList.remove('is-stale');
         redrawOwed = true;
         liveTick();
@@ -1794,8 +1796,10 @@
       // 看板卡 1359：子頁頂部插返回箭頭＋路徑（分區頁與總覽不插，單一 APP 頁沿用自己的）
       keepFilms(el, () => { VIEW[S.view](el); const c = crumbHtml(); if (c) el.insertAdjacentHTML('afterbegin', c); });
       tickAgo();
-      if (fk) { const f = $(fk); if (f) { f.focus({ preventScroll: true });
-        if (typingState && 'value' in f) {
+      const fkNow = focusKey();
+      const restoreKey = background ? fkNow : (fkNow || fk);
+      if (restoreKey) { const f = $(restoreKey); if (f) { f.focus({ preventScroll: true });
+        if (typingState && restoreKey === fk && 'value' in f) {
           if (f.value !== typingState.value) f.value = typingState.value;
           try { f.setSelectionRange(typingState.start, typingState.end); } catch (_) {}
         } } }

@@ -7,6 +7,8 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var svcSort = 'mem', svcAll = false;
+  // 整頁 render 也保留：展開與選點狀態記在模組，cardHtml 生成時帶回（Dot 邊界）。
+  var detailsOpen = {}, selectedPts = {};
   var NA = '<span class="muted">讀不到</span>';
   function gb(b) { return b == null ? null : (b / 1073741824); }
   function fmtGb(b) { var v = gb(b); return v == null ? NA : (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' GB'; }
@@ -172,9 +174,12 @@
     };
     var known = points.filter(function (pt) { return pt && pt[key] != null && inWin(pt); });
     if (!known.length)
-      return '<span class="muted">還沒有走勢</span>';
+      // 全部桶空資料：占位可聚焦且用圖表穩定鍵，repaint 焦點回這裡不落 BODY，
+      // 只寫讀不到狀態，不保留舊選點讀數（Dot 邊界）。
+      return '<span class="muted host-spark-empty" tabindex="0" role="group" data-host-key="spark-' + key +
+        '" aria-label="' + esc(fmt + '走勢還沒有走勢，讀不到') + '">還沒有走勢</span>';
     var max = Math.max.apply(null, known.map(function (pt) { return pt[key]; }));
-    var d = '', pen = false, dots = '', prevAt = null, ptIdx = 0;
+    var d = '', pen = false, dots = '', prevAt = null, ptIdx = 0, selIdx = null, selLabel = '';
     points.forEach(function (pt, i) {
       var v = pt ? pt[key] : null;
       var at = pt && typeof pt.at === 'number' && isFinite(pt.at) ? pt.at : null;
@@ -189,7 +194,10 @@
       pen = true; prevAt = at;
       var label = fmt + ' ' + (at ? stamp(at * 1000) : '') + '：' + fmtVal(v) +
         (isCount ? '（原平均 ' + (Math.round(v * 100) / 100) + '，向上取整）' : '');
-      dots += '<circle class="host-pt" role="img" tabindex="-1" data-host-key="pt-' + key + '-' + (at == null ? 'i' + ptIdx : at) + '" data-i="' + (ptIdx++) +
+      var dotKey = 'pt-' + key + '-' + (at == null ? 'i' + ptIdx : at);
+      var isSel = selectedPts[key] === dotKey;
+      if (isSel) { selIdx = ptIdx; selLabel = label; }
+      dots += '<circle class="host-pt' + (isSel ? ' is-on' : '') + '" role="img" tabindex="-1" data-host-key="' + dotKey + '" data-i="' + (ptIdx++) +
         '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4" fill="transparent" aria-label="' +
         esc(label) + '"><title>' + esc(label) + '</title></circle>';
     });
@@ -208,7 +216,8 @@
       if (pt && typeof pt.at === 'number' && isFinite(pt.at) &&
           (firstAt == null || pt.at < firstAt)) firstAt = pt.at;
     });
-    return '<span class="host-spark-w"><svg tabindex="0" class="host-spark" data-host-key="spark-' + key + '" data-bucket="' + cfg.bucket +
+    return '<span class="host-spark-w"><svg tabindex="0" class="host-spark" data-host-key="spark-' + key + '"' +
+      (selIdx == null ? '' : ' data-idx="' + selIdx + '"') + ' data-bucket="' + cfg.bucket +
       '" data-span="' + cfg.span + '" viewBox="0 0 ' + w + ' 60' +
       '" role="group" aria-label="' + esc(fmt + '走勢，' + maxLabel + fmtVal(max) +
         '，用左右方向鍵逐點查看，點按或觸控任一點顯示數值') + '">' +
@@ -216,7 +225,7 @@
       '<text x="0" y="40" font-size="12">0</text>' +
       '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' + dots + axis + '</svg>' +
       '<span class="muted host-spark-t">' + esc(maxLabel + fmtVal(max)) + '</span>' +
-      '<span class="muted host-spark-v" data-host-out="spark-' + key + '" aria-live="polite"></span></span>';
+      '<span class="muted host-spark-v" data-host-out="spark-' + key + '" aria-live="polite">' + esc(selLabel) + '</span></span>';
   }
   // 逐點鍵盤（左右/Home/End）與點按/觸控：顯示該點數值，不靠 hover title。
   function activatePt(svg, pt, focusIt) {
@@ -224,6 +233,8 @@
     var pts = svg.querySelectorAll('circle.host-pt');
     for (var i = 0; i < pts.length; i++) pts[i].classList.remove('is-on');
     pt.classList.add('is-on');
+    var chartKey = (svg.getAttribute('data-host-key') || '').replace(/^spark-/, '');
+    if (chartKey) selectedPts[chartKey] = pt.getAttribute('data-host-key');
     svg.setAttribute('data-idx', pt.getAttribute('data-i'));
     var wrap = svg.parentNode;
     var out = wrap && wrap.querySelector('.host-spark-v');
@@ -232,6 +243,11 @@
   }
   if (typeof document !== 'undefined' && document.addEventListener && !document.__hubHostPt) {
     document.__hubHostPt = true;
+    document.addEventListener('toggle', function (e) {
+      var d = e.target;
+      if (d && d.getAttribute && d.tagName === 'DETAILS' && d.getAttribute('data-host-key'))
+        detailsOpen[d.getAttribute('data-host-key')] = !!d.open;
+    }, true);
     document.addEventListener('click', function (e) {
       var jump = e.target && e.target.closest && e.target.closest('[data-host-jump]');
       if (jump) { var t = document.getElementById('host-monitor');
@@ -322,7 +338,7 @@
       '・名單缺少 ' + (((p && p.now && p.now.checks) || {}).missingCount == null ? NA
         : p.now.checks.missingCount + ' 個') +
       '・連續開機 ' + up + (h.rebootRequired ? '・<b>需要重開機</b>' : '') + '</p>' +
-       '<details class="host-details" data-host-key="host-details"><summary data-host-key="host-details-summary">主機細項與走勢（走勢資料 ' + (p && p.files && p.files.history && p.files.history.updatedAt ? esc(stamp(p.files.history.updatedAt)) : '讀不到') + '）</summary>' +
+       '<details class="host-details" data-host-key="host-details"' + (detailsOpen['host-details'] ? ' open' : '') + '><summary data-host-key="host-details-summary">主機細項與走勢（走勢資料 ' + (p && p.files && p.files.history && p.files.history.updatedAt ? esc(stamp(p.files.history.updatedAt)) : '讀不到') + '）</summary>' +
       sparkNote(points, p) +
       detailRow('CPU 使用率', fmtPct(h.cpuPct), points, 'cpu', null, '%') +
       detailRow('記憶體還可用', fmtPct(memAvail), points, 'memAvailPct', null, '%') +
@@ -532,7 +548,8 @@
     var open = {};
     roots.forEach(function (r) {
       r.querySelectorAll('details[data-host-key]').forEach(function (d) {
-        open[d.getAttribute('data-host-key')] = !!d.open; });
+        open[d.getAttribute('data-host-key')] = !!d.open;
+        detailsOpen[d.getAttribute('data-host-key')] = !!d.open; });
     });
     var a = typeof document !== 'undefined' ? document.activeElement : null;
     var key = a && a.getAttribute && roots.some(function (r) { return r.contains(a); })
@@ -559,7 +576,9 @@
     };
     selected.forEach(function (k) {
       var pt = find('[data-host-key="' + k + '"]');
-      if (!pt) return;
+      var chart0 = k.replace(/^pt-/, '').replace(/-[^-]+$/, '');
+      if (!pt) { delete selectedPts[chart0]; return; }
+      selectedPts[chart0] = k;
       if (pt.classList) pt.classList.add('is-on');
       var chart = k.replace(/^pt-/, '').replace(/-[^-]+$/, '');
       var svg = find('[data-host-key="spark-' + chart + '"]');

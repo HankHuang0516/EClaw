@@ -305,6 +305,52 @@ eq(/<circle class="host-pt"[^>]*data-host-key="pt-cpu-2000"/.test(cardHtml(fresh
   }
 }
 
+// 8) Dot 邊界：全部桶空資料時無 SVG，占位須可聚焦穩定鍵，repaint 焦點不落 BODY、不留舊讀數
+{
+  const empty = fresh(); empty.history = { points5m: [] };
+  const eh = cardHtml(empty, '24h');
+  eq(/tabindex="0"[^>]*data-host-key="spark-cpu"|data-host-key="spark-cpu"[^>]*tabindex="0"/.test(eh), true, 'Dot邊界 空資料占位可聚焦穩定鍵spark-cpu');
+  eq(eh.includes('還沒有走勢'), true, 'Dot邊界 空資料保留讀不到狀態');
+  // repaint：選點聚焦後全部桶變空，焦點回占位
+  const mkE2 = (key, cls, attrs) => { const e = { key, cls: cls||'', attrs: attrs||{}, focused:false, textContent:'',
+    classList:{ add(c){ if(!e.cls.split(' ').includes(c)) e.cls+=' '+c; }, contains(c){ return e.cls.split(' ').includes(c); } },
+    getAttribute(n){ return n==='data-host-key'?e.key:(n in e.attrs?e.attrs[n]:null); },
+    setAttribute(n,v){ e.attrs[n]=v; }, focus(){ e.focused=true; } }; return e; };
+  const root = { els: [], contains(el){ return root.els.includes(el); },
+    querySelectorAll(sel){ return sel.includes('is-on') ? root.els.filter(e=>e.cls.includes('host-pt')&&e.cls.includes('is-on')) : sel.includes('details') ? [] : root.els; },
+    querySelector(sel){ const m=sel.match(/data-host-(key|out)="([^"]+)"/); return root.els.find(e=>m&&(m[1]==='key'?e.key===m[2]:e.attrs['data-host-out']===m[2]))||null; } };
+  Object.defineProperty(root,'innerHTML',{ set(v){ root.els=[...v.matchAll(/data-host-key="([^"]+)"/g)].map(m=>mkE2(m[1], m[1].startsWith('pt-')?'host-pt':'', {}));
+    const out=v.match(/data-host-out="([^"]+)"/); if(out) root.els.push(mkE2(null,'host-spark-v',{'data-host-out':out[1]})); }, get(){ return ''; } });
+  root.innerHTML = '<circle class="host-pt is-on" data-host-key="pt-cpu-2000"></circle><span data-host-out="spark-cpu">舊讀數</span>';
+  global.document = { activeElement: root.els.find(e=>e.key==='pt-cpu-2000') };
+  global.window.HubHost.repaint([{ el: root, html: eh }]);
+  const ph = root.els.find(e=>e.key==='spark-cpu');
+  eq(!!ph && ph.focused, true, 'Dot邊界 全空repaint焦點回占位不落BODY');
+  eq(root.els.some(e=>e.textContent==='舊讀數'), false, 'Dot邊界 全空不留舊讀數');
+  delete global.document;
+}
+// 9) Dot 邊界：展開 details 後閒置整頁 render 不收合；soft 130ms 期間新焦點須再查 idle
+{
+  const fs3=require('fs'), path3=require('path');
+  const appSrc3=fs3.readFileSync(path3.join(__dirname,'hub-app.js'),'utf8');
+  // 真正重畫前（go 內）以 canRedrawInBackground 再判 idle，不是只查 isReviewingQa
+  const goBody=(appSrc3.match(/const go = \(\) => \{([\s\S]*?)\n    \};/)||[])[1]||'';
+  eq(/background && !canRedrawInBackground\(\)/.test(goBody), true, 'Dot邊界 soft延遲後重畫前再查idle');
+  // 展開狀態跨整頁 render：repaint 記住 open 後，cardHtml 生成的 details 帶 open
+  const mkD=(key)=>{ const e={key,open:false,focused:false,cls:'',attrs:{},
+    classList:{add(){},contains(){return false;}},
+    getAttribute(n){ return n==='data-host-key'?e.key:null; }, setAttribute(){}, focus(){e.focused=true;} }; return e; };
+  const r3={ els:[], contains(el){return r3.els.includes(el);},
+    querySelectorAll(sel){ return sel.includes('details')?r3.els.filter(e=>e.isDetails):sel.includes('is-on')?[]:r3.els; },
+    querySelector(sel){ const m=sel.match(/data-host-key="([^"]+)"/); return r3.els.find(e=>m&&e.key===m[1])||null; } };
+  Object.defineProperty(r3,'innerHTML',{ set(v){ r3.els=[...v.matchAll(/data-host-key="([^"]+)"/g)].map(m=>{const e=mkD(m[1]); e.isDetails=m[1]==='host-details'; return e;}); }, get(){return '';} });
+  r3.innerHTML='<details data-host-key="host-details"><summary data-host-key="host-details-summary">x</summary></details>';
+  r3.els[0].open=true; global.document={activeElement:null};
+  global.window.HubHost.repaint([{el:r3,html:'<details data-host-key="host-details"><summary data-host-key="host-details-summary">y</summary></details>'}]);
+  eq(/<details class="host-details" data-host-key="host-details" open>/.test(cardHtml(fresh(),'24h')), true, 'Dot邊界 整頁render後details仍展開');
+  delete global.document;
+}
+
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
 (async () => {
   const fs = require('fs'), vm = require('vm'), path = require('path');
