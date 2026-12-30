@@ -50,6 +50,15 @@ describe('分享預覽：標題、說明和 1200×630 的圖', () => {
   });
 });
 
+// 看板卡 1391：詐騙帝國開發中未上架，有 canonical、維持 noindex；公開上架才移除 noindex 進 sitemap。
+describe('詐騙帝國專案頁 canonical 與 noindex', () => {
+  test.each(['zh-TW', 'zh-CN', 'en', 'ja', 'ko'])('%s', locale => {
+    const html = noticeHtml(locale);
+    expect(html).toContain('<link rel="canonical" href="https://eclawbot.com/AiHankApps/projects/fraud-empire/">');
+    expect(html).toContain('<meta name="robots" content="noindex,nofollow">');
+  });
+});
+
 describe('EClawbot 網站的分享預覽圖', () => {
   test.each(['landing', 'enterprise', 'promo', 'promo-chat-avatar'])('%s：現在的名字，1200×630', name => {
     const html = fs.readFileSync(path.join(backend, `public/${name}.html`), 'utf8');
