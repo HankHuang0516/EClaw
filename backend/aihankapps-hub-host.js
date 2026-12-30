@@ -1,50 +1,106 @@
 'use strict';
-// 看板卡 1398 第一段：GET /api/aihankapps/hub/host
-// 讀主機上 vps-monitor 每分鐘寫的 now.json / history.json（唯讀掛進來的資料夾），
-// 只有頁面打開來問才讀，不加定時抓取。登入由 hub 主路由的 admin/passcode 閘門把關（沒登入 401）。
-// 檔案沒有、壞掉、超過 5 分鐘沒更新，都在回應標明 state（ok/stale/missing/corrupt）與最後時間。
-// 路徑可用環境變數 VPS_MONITOR_DIR 改（測試用）。公開 repo 不放主機位址、商家名、正式數字。
+// 看板卡 1398 第一段：GET /api/aihankapps/hub/host（Dot 複審 5 點版）
+// now/history 各自判定，整體 state 跟 now 走；回傳只挑列出欄位，不認得的不送。
 const fs = require('fs');
 const path = require('path');
 
 const STALE_MS = 5 * 60 * 1000;
+const FUTURE_MS = 30 * 1000;
 
-function readOne(dir, name, nowMs) {
-  const file = path.join(dir, name);
+const HOST_FIELDS = ['cpuPct', 'cpuPeak10mPct', 'cpus', 'load1', 'load5', 'load15',
+  'memTotalBytes', 'memUsedBytes', 'memAvailableBytes', 'swapUsedPct', 'swapTotalBytes',
+  'diskTotalBytes', 'diskUsedBytes', 'diskFreeBytes', 'inodeUsedPct', 'diskBusyPct',
+  'diskReadBps', 'diskWriteBps', 'netRxBps', 'netTxBps',
+  'pressureCpuPct', 'pressureMemPct', 'pressureIoPct',
+  'failedUnitCount', 'oomKills24h', 'oomKillsTotal', 'uptimeSec', 'rebootRequired'];
+const SERVICE_FIELDS = ['name', 'state', 'cpuCores', 'memBytes', 'memLimitBytes',
+  'rx24hBytes', 'tx24hBytes', 'diskRead24hBytes', 'diskWrite24hBytes',
+  'restarts24h', 'oomKilled', 'startedAt', 'dbSizeBytes', 'dbConns', 'dbConnLimit'];
+const CHECK_FIELDS = ['statusAt', 'missing', 'missingCount', 'blackboxAt'];
+const BACKUP_FIELDS = ['name', 'at', 'size', 'restoreAt'];
+const REGRESS_FIELDS = ['name', 'ok', 'summary', 'at'];
+const MAIN_FIELDS = ['name', 'why', 'sha', 'at'];
+const IMAGE_FIELDS = ['imagesBytes', 'imagesReclaimableBytes', 'volumesBytes', 'buildCacheBytes'];
+const EVENT_FIELDS = ['at', 'service', 'text'];
+const POINT_FIELDS = ['at', 'cpu', 'load1', 'memAvailPct', 'swapPct', 'diskPct', 'inodePct',
+  'diskReadBps', 'diskWriteBps', 'diskBusyPct', 'netRxBps', 'netTxBps',
+  'pressureCpuPct', 'pressureMemPct', 'pressureIoPct', 'failedUnits', 'oom'];
+const ERROR_REASONS = ['第一次跑，還沒有上一分鐘', '讀不到', '還沒有資料', '逾時'];
+
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const scalar = v => (v === null || ['number', 'string', 'boolean'].includes(typeof v)) ? v : undefined;
+function pick(obj, fields) {
+  const out = {};
+  if (!isObj(obj)) return out;
+  for (const f of fields) if (f in obj && scalar(obj[f]) !== undefined) out[f] = obj[f];
+  return out;
+}
+const pickRows = (rows, fields) => Array.isArray(rows) ? rows.filter(isObj).map(r => pick(r, fields)) : [];
+function cleanErrors(errors) {
+  const out = {};
+  if (!isObj(errors)) return out;
+  for (const [k, v] of Object.entries(errors)) {
+    if (!/^[a-zA-Z0-9._-]{1,80}$/.test(k)) continue;
+    out[k] = ERROR_REASONS.find(r => typeof v === 'string' && v.includes(r.slice(0, 4))) || '讀不到';
+  }
+  return out;
+}
+function cleanNow(d) {
+  return {
+    at: d.at,
+    host: pick(d.host, HOST_FIELDS),
+    services: { items: pickRows(d.services && d.services.items, SERVICE_FIELDS),
+                otherMemBytes: scalar(d.services && d.services.otherMemBytes) ?? null },
+    checks: { ...pick(d.checks, CHECK_FIELDS),
+              backups: pickRows(d.checks && d.checks.backups, BACKUP_FIELDS),
+              regress: pickRows(d.checks && d.checks.regress, REGRESS_FIELDS),
+              main: pickRows(d.checks && d.checks.main, MAIN_FIELDS) },
+    images: pick(d.images, IMAGE_FIELDS),
+    events: pickRows(d.events, EVENT_FIELDS),
+    errors: cleanErrors(d.errors),
+  };
+}
+function cleanHistory(d) {
+  return { at: d.at, points5m: pickRows(d.points5m, POINT_FIELDS),
+           points1h: pickRows(d.points1h, POINT_FIELDS),
+           events: pickRows(d.events, EVENT_FIELDS) };
+}
+
+function readOne(dir, name, nowMs, kind) {
   let raw;
   try {
-    raw = fs.readFileSync(file, 'utf8');
+    raw = fs.readFileSync(path.join(dir, name), 'utf8');
   } catch (e) {
     return { state: 'missing', updatedAt: null, ageMs: null, data: null,
-             error: e.code === 'ENOENT' ? '檔案還沒有' : String(e.code || e.message) };
+             error: e.code === 'ENOENT' ? '檔案還沒有' : '檔案讀不到' };
   }
   let data;
-  try {
-    data = JSON.parse(raw);
-  } catch {
+  try { data = JSON.parse(raw); } catch {
     return { state: 'corrupt', updatedAt: null, ageMs: null, data: null, error: '檔案壞掉，讀不出來' };
   }
-  const atSec = typeof data.at === 'number' ? data.at : null;
-  const updatedAt = atSec ? atSec * 1000 : null;
-  const ageMs = updatedAt ? Math.max(0, nowMs - updatedAt) : null;
-  const state = ageMs === null ? 'corrupt' : ageMs > STALE_MS ? 'stale' : 'ok';
-  return { state, updatedAt, ageMs, data, error: state === 'corrupt' ? '檔案裡沒有時間' : null };
+  const bad = msg => ({ state: 'corrupt', updatedAt: null, ageMs: null, data: null, error: msg });
+  if (!isObj(data)) return bad('檔案內容不對');
+  if (typeof data.at !== 'number' || !Number.isFinite(data.at) || data.at < 0) return bad('檔案裡的時間不對');
+  const updatedAt = data.at * 1000;
+  if (updatedAt - nowMs > FUTURE_MS) return bad('檔案時間在未來');
+  if (kind === 'now' && !isObj(data.host)) return bad('檔案裡沒有主機數值');
+  const ageMs = Math.max(0, nowMs - updatedAt);
+  return { state: ageMs > STALE_MS ? 'stale' : 'ok', updatedAt, ageMs,
+           data: kind === 'now' ? cleanNow(data) : cleanHistory(data), error: null };
 }
 
 function hostPayload(dir, nowMs) {
-  const now = readOne(dir, 'now.json', nowMs);
-  const history = readOne(dir, 'history.json', nowMs);
-  // 整體狀態以 now 為準；now 好但 history 壞也要看得出來
-  const state = now.state !== 'ok' ? now.state : history.state;
+  const now = readOne(dir, 'now.json', nowMs, 'now');
+  const history = readOne(dir, 'history.json', nowMs, 'history');
   return {
     success: true,
-    state,
-    stale: state === 'stale',
+    state: now.state,
+    stale: now.state === 'stale',
     checkedAt: nowMs,
     updatedAt: now.updatedAt,
     ageMs: now.ageMs,
     now: now.data,
-    history: history.data ? Object.assign({}, history.data, { prev: undefined, svcDaily: undefined }) : null,
+    history: history.data,
     files: {
       now: { state: now.state, updatedAt: now.updatedAt, ageMs: now.ageMs, error: now.error },
       history: { state: history.state, updatedAt: history.updatedAt, ageMs: history.ageMs, error: history.error },
@@ -55,9 +111,7 @@ function hostPayload(dir, nowMs) {
 function mount(api, options = {}) {
   const dir = options.dir || process.env.VPS_MONITOR_DIR || '/var/lib/vps-monitor';
   const now = options.now || Date.now;
-  api.get('/host', (_req, res) => {
-    res.json(hostPayload(dir, now()));
-  });
+  api.get('/host', (_req, res) => { res.json(hostPayload(dir, now())); });
 }
 
 module.exports = { mount, hostPayload, readOne, STALE_MS };
