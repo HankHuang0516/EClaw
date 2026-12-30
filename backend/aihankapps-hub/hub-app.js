@@ -1141,7 +1141,7 @@
       (unclassified.length ? '<details class="card"><summary>Railway 還沒分類（' + unclassified.length + ' 個）</summary>' + infraTableHtml(unclassified, '還沒分類', '不在名單上，不算仍在運作') + '</details>' : '') +
       (stopped.length ? '<details class="card"><summary>Railway 已停用，只留資料（' +
         stopped.length + ' 個）</summary>' +
-        infraTableHtml(stopped, '已停用服務', '只留資料，滿 7 天沒事故才刪・停用日期 2026-12-30（Mac 名單）') + '</details>' : '');
+        infraTableHtml(stopped, '已停用服務', '只留資料・12/28 停用，1/4 起可刪') + '</details>' : '');
   }
   function drawResponse(el) {
     const host = $('#lv-resp', el), list = D.services;

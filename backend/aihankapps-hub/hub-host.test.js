@@ -16,7 +16,7 @@ const svc = { state:'ok', updatedAt:Date.now(), ageMs:0, now:{ services:{ update
  {name:'a',state:'running',memBytes:100,cpuCores:0.1},{name:'b',state:'running',memBytes:300,cpuCores:0.2},
  {name:'c',state:'running',memBytes:null,cpuCores:0.3},{name:'d',state:'running',memBytes:200,cpuCores:0.4}]}}};
 const html = servicesHtml(svc);
-eq((html.match(/<tr><td>/g)||[]).length, 3, '服務表預設3列');
+eq((html.match(/<tr><td[ >]/g)||[]).length, 3, '服務表預設3列');
 eq(html.indexOf('>b<') < html.indexOf('>d<') && html.indexOf('>d<') < html.indexOf('>a<'), true, '預設記憶體排序缺值最後');
 eq(html.includes('展開全部 4 列'), true, '展開按鈕');
 eq(html.includes('服務資料'), true, '來源時間');
@@ -139,6 +139,48 @@ eq(macSpark.includes('從 '+stamp0+' 開始記錄'), true, 'Mac6 走勢寫開始
 const css = require('fs').readFileSync(require('path').join(__dirname,'hub-host.css'),'utf8');
 eq(/\.host-strip\{[^}]*flex-wrap:nowrap/.test(css) && /\.host-strip\{[^}]*justify-content:flex-start/.test(css), true, 'Mac2 頂部條一行靠左CSS');
 eq(/\.host-check-v\{[^}]*text-align:right/.test(css), true, 'Mac4 值靠右CSS');
+
+
+// ---- Mac 真資料重拍 8 點（先失敗後修）----
+const m2 = fresh();
+m2.now.services.items = [{name:'eclaw-db',state:'running',memBytes:440,cpuCores:0.045,
+  rx24hBytes:1048576,tx24hBytes:2097152,diskRead24hBytes:null,diskWrite24hBytes:null,
+  restarts24h:null,oomKilled:null,startedAt:new Date().toISOString()}];
+m2.now.errors = {'services.eclaw-db.diskRead24hBytes':'已累積 3.0 小時，滿 23 小時才算近 24 小時',
+  'services.eclaw-db.diskWrite24hBytes':'已累積 3.0 小時，滿 23 小時才算近 24 小時',
+  'services.eclaw-db.restarts24h':'已累積 3.0 小時，滿 23 小時才算近 24 小時'};
+const m2svc = servicesHtml(m2);
+eq(m2svc.includes('累積中'), true, 'Mac重拍2 讀寫重啟空值查errors寫累積中');
+eq(m2svc.includes('讀寫和重啟已累積 3.0 小時，滿 23 小時才顯示'), true, 'Mac重拍2 表下累積句');
+eq(m2svc.indexOf('讀寫和重啟已累積') > m2svc.indexOf('</table>'), true, 'Mac重拍2 累積句在表格下面');
+const m2noerr = fresh(); m2noerr.now.services.items = m2.now.services.items; m2noerr.now.errors = {};
+eq(servicesHtml(m2noerr).includes('累積中'), false, 'Mac重拍2 查不到原因才讀不到');
+const m2card = cardHtml(sparkP([{at:t0,cpu:1,diskWriteBps:17.41*1048576,failedUnits:0.2},
+  {at:t0+300,cpu:2,diskWriteBps:3.45*1048576,failedUnits:0.2}]), '24h');
+eq(m2card.includes('5 分鐘平均最高'), true, 'Mac重拍3 走勢最高寫5分鐘平均最高');
+eq(m2card.includes('最高 0.2') || m2card.includes('最高 0.2 個'), false, 'Mac重拍4 失敗數最高不寫0.2');
+eq(/系統服務失敗數[\s\S]*?5 分鐘平均最高 1 個/.test(m2card), true, 'Mac重拍4 失敗數取整數最大值1');
+eq(count(m2card, '涵蓋'), 1, 'Mac重拍5 涵蓋句只出現一次');
+eq(count(m2card, '開始記錄'), 1, 'Mac重拍5 開始記錄只出現一次');
+const m2chkP = fresh();
+m2chkP.now.checks = {statusAt:Date.now()/1000,missingCount:0,blackboxAt:Date.now()/1000,
+  backups:[{name:'eclaw',at:Date.now()/1000,size:1024},{name:'wishlist',at:Date.now()/1000,size:1024},
+    {name:'rebound',at:Date.now()/1000,size:1024},{name:'stray-map',at:Date.now()/1000,size:1024},
+    {name:'summit-battle',at:Date.now()/1000,size:1024}], regress:[], main:[]};
+m2chkP.now.events = [{at:Date.now()/1000, text:'eclaw 換了新版'}];
+const m2chk = checksHtml(m2chkP);
+eq(m2chk.includes('EClaw 換了新版') && !m2chk.includes('>eclaw 換了新版<'), true, 'Mac重拍7 事件eclaw寫EClaw');
+eq(['EClaw 備份','Wishlist 備份','REBOUND 備份','浪浪地圖 備份','巔峰之戰 備份']
+  .every(x=>m2chk.includes(x)), true, 'Mac重拍7 備份名稱白話');
+eq(/最近發生的事[\s\S]*host-row is-check/.test(m2chk), true, 'Mac重拍7 最近發生的事靠右結構');
+const css2 = require('fs').readFileSync(require('path').join(__dirname,'hub-host.css'),'utf8');
+eq(/\.host-strip\{[^}]*flex-direction:row/.test(css2), true, 'Mac重拍1 主機條flex-direction row');
+eq(/@media \(max-width:700px\)\{[\s\S]*\.host-svc-tbl/.test(css2), true, 'Mac重拍6 手機服務一塊CSS');
+const rw = require('fs').readFileSync(require('path').join(__dirname,'hub-railway.js'),'utf8');
+eq((rw.match(/stoppedAt: '2026-12-28'/g)||[]).length, 5, 'Mac重拍8 五筆stoppedAt改12/28');
+eq(rw.includes('Mac 名單') && rw.includes('stoppedSource'), false, 'Mac重拍8 不寫Mac名單');
+const appJs = require('fs').readFileSync(require('path').join(__dirname,'hub-app.js'),'utf8');
+eq(appJs.includes('12/28 停用，1/4 起可刪') && !appJs.includes('停用日期 2026-12-30'), true, 'Mac重拍8 停用日期文字');
 
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
 (async () => {

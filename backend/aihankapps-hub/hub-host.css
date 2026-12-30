@@ -30,10 +30,32 @@
   .host-row .host-spark{grid-column:1/-1}
 }
 /* Mac 真資料 8 點：頂部條一行靠左、排序 seg、展開鈕、檢查值靠右、白話名原名小字 */
-.host-strip{flex-wrap:nowrap;justify-content:flex-start;white-space:nowrap;overflow:hidden}
+.host-strip{flex-direction:row;flex-wrap:nowrap;justify-content:flex-start;white-space:nowrap;overflow:hidden}
 .host-strip b{flex:none}
 .host-svc-ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .host-svc-more{margin:8px 0 0}
 .host-row.is-check{grid-template-columns:minmax(140px,1fr) auto}
 .host-check-v{display:flex;flex-direction:column;align-items:flex-end;text-align:right;font-variant-numeric:tabular-nums}
 .host-orig{font-size:12px}
+
+/* Mac 重拍第 6 點：手機一個服務一塊，第一行名稱和狀態、第二行 CPU/記憶體、第三行收/送 */
+@media (max-width:700px){
+  .host-svc-tbl thead{display:none}
+  .host-svc-tbl tr{display:grid;grid-template-columns:1fr auto;gap:2px 12px;
+    grid-template-areas:"name state" "cpu mem" "net net" "disk restart" "started started";
+    padding:8px 0;border-top:1px solid var(--line)}
+  .host-svc-tbl td{display:block;border:0;padding:1px 0;text-align:left}
+  .host-svc-tbl .c-name{grid-area:name}
+  .host-svc-tbl .c-state{grid-area:state;text-align:right}
+  .host-svc-tbl .c-cpu{grid-area:cpu}
+  .host-svc-tbl .c-cpu::before{content:"CPU "}
+  .host-svc-tbl .c-mem{grid-area:mem;text-align:right}
+  .host-svc-tbl .c-mem::before{content:"記憶體 "}
+  .host-svc-tbl .c-net{grid-area:net}
+  .host-svc-tbl .c-net::before{content:"收／送 "}
+  .host-svc-tbl .c-disk{grid-area:disk}
+  .host-svc-tbl .c-disk::before{content:"讀／寫 "}
+  .host-svc-tbl .c-restart{grid-area:restart;text-align:right}
+  .host-svc-tbl .c-restart::before{content:"重啟 "}
+  .host-svc-tbl .c-started{grid-area:started}
+}
