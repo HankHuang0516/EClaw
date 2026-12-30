@@ -26,6 +26,7 @@ const terminal = ['cancelled', 'accepted'];
 function fakePool(initial = {}) {
     let data = { tasks: [], events: [], mail: [], attachments: [], ...initial };
     let tail = Promise.resolve();
+    let refusals = [];   // a log of its own, not part of any card
     const rows = values => ({ rows: structuredClone(values) });
     const empty = () => rows([]);
     const query = async (state, sql, args = []) => {
@@ -242,15 +243,16 @@ function fakePool(initial = {}) {
         // 2026-12-31 急件 8642: refusals live outside any transaction and never decide an answer
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_refusals')) {
             const [actor, task_id, action, code, reason, from_status, to_status, at] = args;
-            (state.refusals ||= []).push({ id: state.refusals.length + 1, actor, task_id, action, code, reason, from_status, to_status, at });
+            refusals.push({ id: refusals.length + 1, actor, task_id, action, code, reason, from_status, to_status, at });
             return empty();
         }
-        if (sql.startsWith('DELETE FROM aihankapps_hub_task_refusals')) { state.refusals = (state.refusals || []).filter(row => row.at >= args[0]); return empty(); }
-        if (sql.startsWith('SELECT id, actor, task_id, action, code, reason, from_status, to_status, at FROM aihankapps_hub_task_refusals')) return rows((state.refusals || []).filter(row => row.at >= args[0]).reverse());
+        if (sql.startsWith('DELETE FROM aihankapps_hub_task_refusals')) { refusals = refusals.filter(row => row.at >= args[0]); return empty(); }
+        if (sql.startsWith('SELECT id, actor, task_id, action, code, reason, from_status, to_status, at FROM aihankapps_hub_task_refusals')) return rows(refusals.filter(row => row.at >= args[0]).reverse());
         throw new Error('Unexpected task SQL');
     };
     return {
         get data() { return data; },
+        get refusals() { return refusals; },
         query: (...args) => query(data, ...args),
         async connect() {
             const previous = tail;
@@ -3202,8 +3204,8 @@ describe('refusals the board records itself (2026-12-31 急件 8642)', () => {
         await move(client, 1, OWN, token);
         await move(client, 1, OWN, 'accepted', { note: token });
         await settle();
-        expect(JSON.stringify(pool.data.refusals)).not.toMatch(/private words|看這裡|ghp_|測試看板/);
-        for (const row of pool.data.refusals) expect(Object.keys(row).sort()).toEqual(['action', 'actor', 'at', 'code', 'from_status', 'id', 'reason', 'task_id', 'to_status']);
+        expect(JSON.stringify(pool.refusals)).not.toMatch(/private words|看這裡|ghp_|測試看板/);
+        for (const row of pool.refusals) expect(Object.keys(row).sort()).toEqual(['action', 'actor', 'at', 'code', 'from_status', 'id', 'reason', 'task_id', 'to_status']);
     });
 
     test('only the console, the commander, the seat holder and the admin may read it; hours are bounded; a week is kept', async () => {
@@ -3217,7 +3219,7 @@ describe('refusals the board records itself (2026-12-31 急件 8642)', () => {
         expect((await read(client, 'console', '?hours=48').expect(200)).body.refusals).toHaveLength(1);
         clock.at += 7 * 24 * HOUR;
         await move(client, 1, OWN, 'accepted').expect(409); await settle();
-        expect(pool.data.refusals).toHaveLength(1);
+        expect(pool.refusals).toHaveLength(1);
     });
 
     test('a record that cannot be written changes nothing for the caller', async () => {
