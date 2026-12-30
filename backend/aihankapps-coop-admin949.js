@@ -427,7 +427,9 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
     if (path === '/approval-receipts') {
       // 可信核准回執登記（看板卡 1374 Dot 複審）：凍結中補登歷史核准前，
       // 核對者先登記回執綁會員/事件/核准時間/來源；回執用過作廢、不可重用。
-      if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role))
+      // 登記只准核對者／管理身分（核對 muse-1/代班、值班、Hank）；
+      // 一般呼叫端、唯讀、稽核身分不能自登記回執繞凍結。
+      if (!identity || ![ROLES.REVIEWER, ROLES.SUPERVISOR, ROLES.HANK].includes(identity.role))
         return deny(identity, 'approval_receipt', 'forbidden');
       const reason = body && typeof body.reason === 'string' && body.reason.trim()
         ? body.reason.trim().slice(0, 200) : null;

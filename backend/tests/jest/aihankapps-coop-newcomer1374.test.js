@@ -285,4 +285,29 @@ describe('看板卡 1374 新人實際 API 流程（假資料庫）', () => {
     expect((await call('POST', '/feedback', { ...fb, workUrl: 'https://example.invalid/work/w1' })).status).toBe(200);
     expect((await store.readCoop()).coop.balance('new1')).toEqual({ available: 23, reserved: 0 });
   });
+
+  test('13 回執登記只准核對者/管理身分，一般呼叫端不能自登記', async () => {
+    const pool = fakePool();
+    const store = await createStore({ pool, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
+    const svc = createCoopAdmin949({ store, now: () => Date.parse(T0) });
+    const src = { sourceUrl: 'https://example.invalid/note', occurredAt: T0 };
+    expect((await svc.handle({ identity: M1, method: 'POST', path: '/backfill',
+      body: { kind: 'join', memberId: 'new1', ...src } })).status).toBe(200);
+    const receipt = (id) => ({ receiptId: id, memberId: 'new1', kind: 'monthly', eventId: '2026-12',
+      approvedAt: T0, source: 'https://example.invalid/a', reason: '歷史核准補登' });
+    // 無身分、一般 muse、唯讀、稽核：全擋，且不得留下回執
+    for (const actor of [null, 'muse-35', 'commander', 'muse-5']) {
+      const r = await svc.handle({ identity: actor ? identityOfActor(actor) : null,
+        method: 'POST', path: '/approval-receipts', body: receipt('rcpt-x') });
+      expect(r.status).toBe(403);
+    }
+    expect((await store.readCoop()).coop.approvalReceipts()).toEqual([]);
+    // 核對者、值班（管理）、Hank 可登記
+    for (const [actor, id] of [['muse-1', 'rcpt-1'], ['muse-11', 'rcpt-2'], ['hank', 'rcpt-3']]) {
+      const r = await svc.handle({ identity: identityOfActor(actor),
+        method: 'POST', path: '/approval-receipts', body: receipt(id) });
+      expect(r.status).toBe(200);
+    }
+    expect((await store.readCoop()).coop.approvalReceipts()).toHaveLength(3);
+  });
 });
