@@ -15,7 +15,7 @@ const bearer = actor => ({ Authorization: 'Bearer ' + mailbox.passcode(SECRET, a
 const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN } : bearer(actor);
 
 // 看板卡 1422：每小時回報附一張最小合格智慧卡（關鍵字逐字在正文裡）。
-const smartCardsFor = (keyword, reportId) => ({
+const smartCardsFor = (keyword, reportId, extraMatters = []) => ({
     schema: 'hourly-report-smart-cards/v1', reportId,
     generatedAt: '2026-12-15T20:00:00+08:00', authorSeat: 'muse-5', body: '',
     matters: [{ matterId: reportId + '-matter', keyword, occurrence: 1,
@@ -26,7 +26,7 @@ const smartCardsFor = (keyword, reportId) => ({
             judgement: { reason: '示意' }, remaining: '無', nextStep: '無',
             needsHankDecision: false, evidence: [],
             permission: { scope: 'hub', state: 'ok' },
-            payload: { status: 'claimed' } } }],
+            payload: { status: 'claimed' } } }, ...extraMatters],
 });
 
 // In-memory pool emulating only the commander module's statement shapes.
@@ -1204,7 +1204,19 @@ describe('commander chat (#43)', () => {
         const { client, pool } = await seatedChat(); // holder muse-5
         const hourly = API + '/commander/hourly', put = ask => client.post(hourly).set(auth('muse-5'))
             .send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：' + ask,
-                smartCards: smartCardsFor('事項一', 'hourly-test-asks-' + ask.length) });
+                // 要問 Hank 的問題本身也是有效事項，附 decision 卡逐項覆蓋
+                smartCards: smartCardsFor('事項一', 'hourly-test-asks-' + ask.length, [{
+                    matterId: 'ask-matter', keyword: '要不要換字型', occurrence: 1,
+                    card: { cardId: 'ask-card', type: 'decision', keyword: '要不要換字型',
+                        entity: { kind: 'decision', sourceId: 'decision-42', verified: true },
+                        snapshot: { at: '2026-12-15T20:00:00+08:00', version: 'v1' },
+                        owner: 'muse-5', reviewer: 'muse-6', doneThisHour: '示意',
+                        judgement: { reason: '示意' }, remaining: '無', nextStep: '無',
+                        needsHankDecision: true, evidence: [],
+                        permission: { scope: 'hub', state: 'ok' },
+                        payload: { decisionId: 42, question: '要不要換字型？', options: ['A', 'B'] } } }]) });
+        pool.data.decisions = [{ id: 42, task_id: 1422, question: '要不要換字型？',
+            options: '["A","B"]', status: 'open' }];
         pool.data.alerts = [{ ref: 'human-settings-tabs-1229', state: 'done', title: '設定頁上面的三個頁籤要不要拿掉', note: '照舊', updated_at: new Date(EPOCH), plan: 'B', plan_at: new Date(EPOCH) }];
         const refused = await put('設定頁三頁籤要不要拿掉（human-settings-tabs-1229）').expect(400);
         expect(refused.body.detail).toMatchObject({ reason: 'hourly_asks', questions: [{ reason: 'answered', answer: 'B' }] });
@@ -1258,7 +1270,7 @@ describe('commander chat (#43)', () => {
         const exact = sized(500);
         expect([...exact].length).toBe(500);
         const written = await client.post(hourly).set(auth('muse-5'))
-            .send({ body: exact, smartCards: smartCardsFor('交代事項', 'hourly-test-929') }).expect(200);
+            .send({ body: exact, smartCards: smartCardsFor('事事', 'hourly-test-929') }).expect(200);
         expect(written.body.report.body).toBe(exact);
         expect(pool.data.hourly.body).toBe(exact);
         const over = sized(501);
@@ -1275,7 +1287,7 @@ describe('commander chat (#43)', () => {
         expect([...emoji].length).toBe(500);
         expect(emoji.length).toBeGreaterThan(500);
         await client.post(hourly).set(auth('muse-5'))
-            .send({ body: emoji, smartCards: smartCardsFor('交代事項', 'hourly-test-929-emoji') }).expect(200);
+            .send({ body: emoji, smartCards: smartCardsFor('🙂🙂', 'hourly-test-929-emoji') }).expect(200);
         expect(pool.data.hourly.body).toBe(emoji);
     });
 

@@ -328,6 +328,24 @@ describe('Dot 複審四組反例 regression', () => {
         const r = validateReport(r0, ctx);
         expect(r.ok).toBe(false);
         expect(r.gaps.some(g => /第二項待裁決/.test(g.reason) && g.owner === 'muse-11')).toBe(true);
+        // 逗號／頓號／空格連寫同樣擋下，不因切分符號繞過漏宣告
+        for (const body of ['第一項已完成，第二項待裁決。', '第一項已完成、第二項待裁決。',
+            '第一項已完成 第二項待裁決。', '第一項已完成,第二項待裁決。']) {
+            const leaked = validateReport(buildReport({ reportId: 'r-leak-sep',
+                generatedAt: '2026-12-31T03:00:00+08:00', authorSeat: 'muse-11', body,
+                matters: [{ matterId: 'a', keyword: '第一項', card: base({ keyword: '第一項' }) }] }), ctx);
+            expect(leaked.ok).toBe(false);
+            expect(leaked.gaps.some(g => /第二項待裁決/.test(g.reason))).toBe(true);
+        }
+        // 兩項都宣告時逗號連寫通過；數字逗號與空格數字不誤擋
+        const full = validateReport(buildReport({ reportId: 'r-full-sep',
+            generatedAt: '2026-12-31T03:00:00+08:00', authorSeat: 'muse-11',
+            body: '第一項已完成，第二項待裁決；庫存數字 1,197。',
+            matters: [{ matterId: 'a', keyword: '第一項', card: base({ keyword: '第一項' }) },
+                { matterId: 'b', keyword: '第二項', card: base({ cardId: 'r2-task', keyword: '第二項' }) },
+                { matterId: 'c', keyword: '庫存數字', card: base({ cardId: 'r3-metric', type: 'metric',
+                    keyword: '庫存數字', payload: { value: 35, unit: '支', source: 'attachments:total' } }) }] }), ctx);
+        expect(full.ok).toBe(true);
     });
     test('2 gapReport 有穩定ID／時間／逐項清單並寫入歷史', async () => {
         const db = pool(), now = Date.parse('2026-12-31T03:00:00+08:00');

@@ -46,24 +46,44 @@ function occurrences(body, keyword) {
 }
 
 /** 正文子句：獨立檢查正文遺漏，不信任 matters 自行宣告。
- *  每個子句（；。換行分隔）都必須有事項關鍵字落在子句內；標題與固定欄位名除外。 */
+ *  每個子句（；。換行，、, 分隔；數字間的逗號不切）都必須有事項關鍵字
+ *  落在子句內，空格連寫的實質片段（3 個以上中文字）同樣逐段檢查，
+ *  避免逗號／頓號／空格連寫繞過漏宣告；標題與固定欄位名除外。 */
 function bodyClauses(body) {
     if (!nonEmpty(body)) return [];
+    const parts = [];
+    let from = 0;
+    for (let i = 0; i < body.length; i++) {
+        const ch = body[i];
+        const digitComma = ch === ',' && /\d/.test(body[i - 1] || '') && /\d/.test(body[i + 1] || '');
+        if ('；。\n，、'.includes(ch) || (ch === ',' && !digitComma)) {
+            parts.push({ raw: body.slice(from, i), offset: from });
+            from = i + 1;
+        }
+    }
+    parts.push({ raw: body.slice(from), offset: from });
     const clauses = [];
-    let offset = 0;
-    for (const part of body.split(/([；。\n])/)) {
-        if (/^[；。\n]$/.test(part)) { offset += part.length; continue; }
-        const text = part.trim().replace(/^[-*•]\s*/, '');
-        const start = offset + part.indexOf(text);
-        offset += part.length;
+    for (const { raw, offset } of parts) {
+        const text = raw.trim().replace(/^[-*•]\s*/, '');
+        const start = offset + raw.indexOf(text);
         if (!text) continue;
         if (/^【每小時回報】/.test(text)) continue;
         if (/^Hank\s*交代(?:的)?事項\s*[：:]?$/.test(text)) continue;
         const ask = text.match(/^要問\s*Hank(?:\s*的問題)?\s*[：:]\s*(.*)$/);
         const clause = ask ? ask[1].trim() : text;
         if (!clause || /^(無|沒有|無問題)$/.test(clause)) continue;
-        clauses.push({ text: clause, start: ask ? start + text.indexOf(clause) : start,
-            end: (ask ? start + text.indexOf(clause) : start) + clause.length });
+        const clauseStart = ask ? start + text.indexOf(clause) : start;
+        const segments = [...clause.matchAll(/\S+/g)];
+        if (segments.length <= 1) {
+            clauses.push({ text: clause, start: clauseStart, end: clauseStart + clause.length });
+            continue;
+        }
+        for (const seg of segments) {
+            // 空格片段：數字、單位、短尾巴不另列；實質片段逐段要宣告
+            if ((seg[0].match(/[一-鿿]/g) || []).length < 3) continue;
+            clauses.push({ text: seg[0], start: clauseStart + seg.index,
+                end: clauseStart + seg.index + seg[0].length });
+        }
     }
     return clauses;
 }
@@ -128,7 +148,7 @@ function validateReport(report, ctx = {}) {
         const coveredClause = [...matterById.values()].some(m => {
             const starts = occurrences(report.body, m.keyword);
             const at = starts[(m.occurrence || 1) - 1];
-            return at !== undefined && at >= clause.start && at < clause.end;
+            return at !== undefined && at < clause.end && at + m.keyword.length > clause.start;
         });
         if (!coveredClause)
             gap(null, 'matters', `正文子句未宣告事項、缺卡：「${clause.text.slice(0, 60)}」`, report.authorSeat);
