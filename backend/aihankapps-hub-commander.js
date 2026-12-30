@@ -1213,14 +1213,14 @@ function hourlyBody(value, holder) {
     }
     return maskSecrets(cleaned);
 }
-async function readHourly(pool, actor) {
+async function readHourly(pool, actor, reader) {
     const row = await seatRow(pool);
     const stored = (await pool.query(
         `SELECT holder, body, updated_at, report_id, smart_cards FROM ${HOURLY_TABLE} WHERE id = 1`)).rows[0];
     if (stored) {
         // 看板卡 1422：智慧卡歷史快照照存的樣子回，現在狀態另讀即時任務表，
         // hank-only 卡對非 Hank 讀者不帶 payload；舊報告沒有智慧卡就回 null，不猜歷史。
-        const filtered = stored.smart_cards ? await smartCards.filterForActorLive(pool, stored.smart_cards, actor) : null;
+        const filtered = stored.smart_cards ? await smartCards.filterForActorLive(pool, stored.smart_cards, actor, reader) : null;
         const storedCards = filtered ? await smartCards.withLiveState(pool, filtered) : null;
         return {
             holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
@@ -1501,7 +1501,7 @@ async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
-function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, ownerUserIds, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
     const parseChatJson = express.json({ limit: '5mb' });
     const parseChatRaw = express.raw({ type: 'application/octet-stream', limit: '3211264' });
@@ -1533,7 +1533,18 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         const actor = (match && mailbox.identify(secret, match[1], { version, disabled }))
             || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null); // 看板 #121: session actor, same role limits (chat/seat unchanged)
         if (actor) req.commanderActor = actor;
-        else if (await isAdmin?.(req)) req.commanderActor = 'admin';
+        else if (await isAdmin?.(req)) {
+            req.commanderActor = 'admin';
+            // Hank 本人接線（Mac 2026-12-31 身分判定）：管理員登入且
+            // 帳號編號在伺服器設定 HUB_OWNER_USER_IDS 名單內才算本人。
+            // 帳號編號只取登入驗證後的伺服器端 req.user，不收前端／
+            // 網址／標頭的值；通行碼／Bearer 身分走上面 actor 分支，
+            // 不算本人。名單空白／格式不對／拿不到編號一律非本人。
+            // 只存布林，不記錄編號、名單或在不在名單的原因。
+            req.commanderReader = { isHubOwner: smartCards.isHubOwner(
+                { isAdmin: true, userId: req.user && req.user.userId },
+                ownerUserIds !== undefined ? ownerUserIds : process.env.HUB_OWNER_USER_IDS) };
+        }
         else fail('COMMANDER_UNAUTHORIZED');
         if (!isReady()) return reply(res, 503, 'COMMANDER_UNAVAILABLE');
         return next();
@@ -1583,7 +1594,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/commander/agents', guard(async (req, res) => res.json({ success: true,
         ...await readAgents(getPool(), req.commanderActor) })));
     api.get('/commander/hourly', guard(async (req, res) => res.json({ success: true,
-        ...await readHourly(getPool(), req.commanderActor) })));
+        ...await readHourly(getPool(), req.commanderActor, req.commanderReader) })));
     // #473 (Hank #321): the holder updates the hourly field directly; this never
     // creates a chat message. Unauthenticated 401 (auth above), non-holder 403.
     api.post('/commander/hourly', guard(async (req, res) => res.json({ success: true,
@@ -1592,7 +1603,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/commander/hourly/history/:reportId', guard(async (req, res) => {
         const history = await smartCards.getHistory(getPool(), req.params.reportId);
         if (!history) fail('COMMANDER_NOT_FOUND');
-        const filtered = await smartCards.filterForActorLive(getPool(), history, req.commanderActor);
+        const filtered = await smartCards.filterForActorLive(getPool(), history, req.commanderActor, req.commanderReader);
         res.json({ success: true, report: await smartCards.withLiveState(getPool(), filtered) });
     }));
     api.get('/commander/chat', guard(async (req, res) => res.json({ success: true,

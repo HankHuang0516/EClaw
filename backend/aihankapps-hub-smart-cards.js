@@ -39,6 +39,37 @@ const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const nonEmpty = v => typeof v === 'string' && v.trim().length > 0;
 const posInt = v => Number.isSafeInteger(v) && v > 0;
 
+/** Hank 本人身分接線（Mac 2026-12-31 核對身分判定）：伺服器設定
+ *  HUB_OWNER_USER_IDS（帳號編號、逗號分隔）；管理員登入且帳號編號
+ *  在名單內才算 Hank 本人。名單空白、讀不到或格式不對，一律照
+ *  非 Hank 處理（fail-closed）。帳號編號只能由登入驗證後的伺服器端
+ *  資料取得（commander 從 req.user 取），不收前端、網址或標頭傳來
+ *  的值；通行碼登入、actor=admin 但拿不到帳號編號都不算。名單的值
+ *  不寫進程式、測試、卡片、紀錄或回應，也不回「在不在名單」的
+ *  原因——這裡只回布林。 */
+function parseOwnerUserIds(raw) {
+    if (typeof raw !== 'string' || !raw.trim()) return new Set();
+    const parts = raw.split(',').map(s => s.trim());
+    if (!parts.length || parts.length > 64
+        || parts.some(p => !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(p)))
+        return new Set();
+    return new Set(parts);
+}
+function isHubOwner(reader, ownerUserIds) {
+    if (!isObj(reader) || reader.isAdmin !== true) return false;
+    const id = typeof reader.userId === 'string' || typeof reader.userId === 'number'
+        ? String(reader.userId).trim() : '';
+    if (!id) return false;
+    const ids = ownerUserIds instanceof Set ? ownerUserIds : parseOwnerUserIds(ownerUserIds);
+    return ids.has(id);
+}
+/** 讀者是否 Hank 本人：actor hank（既有本人登入）或伺服器端已核實
+ *  的管理員＋名單內帳號（reader.isHubOwner 由 commander 依
+ *  isHubOwner 算好才傳入，不接受前端自填）。admin／console 角色
+ *  本身不算。 */
+const isPrivilegedReader = (actor, reader) =>
+    actor === 'hank' || (isObj(reader) && reader.isHubOwner === true);
+
 function occurrences(body, keyword) {
     const starts = []; let i = body.indexOf(keyword);
     while (i >= 0) { starts.push(i); i = body.indexOf(keyword, i + 1); }
@@ -692,7 +723,7 @@ function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), sour
  *  hank-only 事項段落、其餘照看，範圍分不出（scopeUnknown、事項缺權限
  *  標記、受限段落定位不到）才整份遮。no-permission 事項對所有角色遮。
  *  舊版已存占位正文的報告原文已不在，只能照存的樣子回。 */
-function filterGapReport(report, actor) {
+function filterGapReport(report, actor, reader) {
     const next = structuredClone(report);
     next.items = [];
     if (report.state === 'missing') {
@@ -700,11 +731,11 @@ function filterGapReport(report, actor) {
         return next;
     }
     next.permissionUnverified = true;
-    // Hank 本人只認 actor hank。admin 是管理員角色（auth 只查
-    // user_accounts.is_admin、chatAuthor 只是顯示名稱），不足以證明
-    // 所有 admin 都是 Hank；查無可信 Hank 帳戶識別前 admin 照非 Hank
-    // 遮蔽，不以身分推測放行（Dot 2026-12-31 複審第 2 項，待裁決）。
-    const privileged = actor === 'hank';
+    // Hank 本人：actor hank，或管理員登入且帳號編號在伺服器設定
+    // HUB_OWNER_USER_IDS 名單內（Mac 身分判定；reader 由 commander
+    // 伺服器端算好）。admin 角色本身不足以證明是 Hank，名單空白／
+    // 格式不對／拿不到帳號編號一律照非 Hank 遮蔽。
+    const privileged = isPrivilegedReader(actor, reader);
     const matters = Array.isArray(next.matters) ? next.matters : [];
     const legacyItems = Array.isArray(report.items) ? report.items.filter(isObj) : [];
     const permOfMatter = m => {
@@ -999,23 +1030,21 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
  *  （matters／gaps）照讀者實際權限過濾：正文含受限關鍵字或私密字串的
  *  子句整段遮蔽，只遮關鍵字會讓同子句的細節外流。不信任送出者填的
  *  scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
-function filterForActor(report, actor, currentPermissions) {
+function filterForActor(report, actor, currentPermissions, reader) {
     if (!isObj(report)) return report;
     // 缺件／未驗證：missing 正文照看；unverified Hank 看原文、其他人遮
     // hank-only 段落（Mac 審查第 1、2 點，filterGapReport）。
     if (report.state === 'missing' || report.state === 'unverified')
-        return filterGapReport(report, actor);
+        return filterGapReport(report, actor, reader);
     if (!Array.isArray(report.items)) return report;
-    // Hank 本人只認 actor hank。Hank 開中樞頁正式站身分是 admin
-    // （Mac 審查第 5 點），但 admin 是管理員角色：auth 只查
-    // user_accounts.is_admin、chatAuthor 把 admin 對應 hank 只是顯示
-    // 名稱，都不足以證明所有 admin 都是 Hank 本人。查無可信 Hank
-    // 帳戶識別或專屬登入判定前，admin／console 一律照非 Hank 遮蔽，
-    // 不以身分推測放行（Dot 2026-12-31 複審第 2 項，待 Mac／Hank
-    // 裁決是否所有管理員皆可看 hank-only）。讀取當下以目前權限
-    // （currentPermissions 覆寫）為準，不只相信儲存當時的 scope/state；
-    // permission 缺失或 scope/state 不合法照受限處理，不照舊放行。
-    const privileged = actor === 'hank';
+    // Hank 本人：actor hank，或管理員登入且帳號編號在伺服器設定
+    // HUB_OWNER_USER_IDS 名單內（Mac 2026-12-31 身分判定；正式站
+    // 管理員不只一個，admin 角色本身、chatAuthor 顯示名稱都不算
+    // 本人證明）。名單空白／讀不到／格式不對、通行碼登入、拿不到
+    // 帳號編號，一律照非 Hank 遮蔽，不以身分推測放行。讀取當下以
+    // 目前權限（currentPermissions 覆寫）為準，不只相信儲存當時的
+    // scope/state；permission 缺失或不合法照受限處理。
+    const privileged = isPrivilegedReader(actor, reader);
     const permOf = item => {
         const cur = currentPermissions && item && currentPermissions[item.cardId];
         return isObj(cur) ? { ...(isObj(item.permission) ? item.permission : {}), ...cur }
@@ -1124,10 +1153,10 @@ function filterForActor(report, actor, currentPermissions) {
 /** 讀取時核實目前權限：主實體、證據附件或 payload 附件已不存在／已移除
  *  的卡即時降為無權限占位（不回私密摘要與附件引用），不只相信儲存當時
  *  的 scope/state；權限查詢資料庫失敗明示無法核實、全卡占位，不照舊放行。 */
-async function filterForActorLive(pool, report, actor) {
+async function filterForActorLive(pool, report, actor, reader) {
     if (!isObj(report) || report.state === 'missing' || report.state === 'unverified'
         || !Array.isArray(report.items) || !report.items.length)
-        return filterForActor(report, actor);
+        return filterForActor(report, actor, undefined, reader);
     const taskIds = new Set(), attachmentIds = new Set(), decisionIds = new Set(), alertIds = new Set();
     for (const item of report.items) {
         if (!isObj(item)) continue;
@@ -1161,7 +1190,7 @@ async function filterForActorLive(pool, report, actor) {
         const overrides = {};
         for (const item of report.items)
             if (isObj(item)) overrides[item.cardId] = { state: 'no-permission', unverified: true };
-        return filterForActor(report, actor, overrides);
+        return filterForActor(report, actor, overrides, reader);
     }
     const overrides = {};
     for (const item of report.items) {
@@ -1179,7 +1208,7 @@ async function filterForActorLive(pool, report, actor) {
                 && !alive.has(`attachment:${ev.id}`)) gone = true;
         if (gone) overrides[item.cardId] = { state: 'no-permission' };
     }
-    return filterForActor(report, actor, overrides);
+    return filterForActor(report, actor, overrides, reader);
 }
 
 /** 現在狀態以類型＋來源為鍵即時讀：只有 board-task 實體讀任務狀態，
@@ -1230,4 +1259,4 @@ async function withLiveState(pool, report, now = Date.now()) {
 module.exports = { SCHEMA, TYPES, STATES, SCOPES, METRIC_SOURCES, bodyClauses, validateReport, buildReport, freezeReport,
     withCurrentState, gapReport, HISTORY_TABLE, REFUSAL_TABLE, DB_SCHEMA, checkReport,
     checkMissing, saveHistory, getHistory, saveHourly, filterForActor, filterForActorLive,
-    parseDecisionOptions, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, filterGapReport, withLiveState, deepEqual, structuralScopeOk };
+    parseDecisionOptions, parseOwnerUserIds, isHubOwner, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, filterGapReport, withLiveState, deepEqual, structuralScopeOk };

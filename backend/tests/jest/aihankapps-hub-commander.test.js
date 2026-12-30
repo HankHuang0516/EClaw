@@ -285,8 +285,16 @@ async function setup(options = {}) {
     const router = express.Router();
     commander.mount(router, {
         getPool: () => pool, secret: SECRET, version: '1',
-        isAdmin: async req => req.get('x-test-admin') === '1' &&
-            (['GET', 'HEAD'].includes(req.method) || req.get('origin') === ORIGIN),
+        ownerUserIds: options.ownerUserIds,
+        // 模擬 authMiddleware：登入驗證後伺服器端 req.user 帶帳號編號
+        // （測試替身用標頭注入，正式站不收前端傳來的編號）。
+        isAdmin: async req => {
+            if (req.get('x-test-admin') !== '1') return false;
+            if (!(['GET', 'HEAD'].includes(req.method) || req.get('origin') === ORIGIN)) return false;
+            const uid = req.get('x-test-user-id');
+            if (uid) req.user = { userId: uid };
+            return true;
+        },
         ...(options.omitDisabled ? {} : { disabled: options.disabled || new Set() }),
         now: options.now || (() => EPOCH),
         log: { error: jest.fn(), log: jest.fn() },
@@ -1085,8 +1093,8 @@ describe('Agent 動態 for the duty desk (12/16)', () => {
 
 describe('commander chat (#43)', () => {
     const chat = API + '/commander/chat';
-    async function seatedChat() {
-        const ctx = await setup();
+    async function seatedChat(options) {
+        const ctx = await setup(options);
         await seatTo(ctx.client, 'admin', 'muse-5').expect(200);
         return ctx;
     }
@@ -1266,6 +1274,47 @@ describe('commander chat (#43)', () => {
         const conflict = await client.post(hourly).set(auth('muse-5'))
             .send({ body: report, smartCards: changedCards }).expect(400);
         expect(conflict.body.detail.reason).toBe('smart_cards_history_conflict');
+    });
+
+    test('看板卡 1422 Hank 本人接線：名單內管理員看 hank-only、其他管理員／空白名單遮、一般帳號進不來', async () => {
+        const hourly = API + '/commander/hourly';
+        const report = '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 公開事項。\n- 私密事項 PRIVATE-SECRET-1422 細節。\n要問 Hank：無';
+        const cards = smartCardsFor('公開事項', 'hourly-test-owner-1422', [{
+            matterId: 'owner-secret-matter', keyword: '私密事項', occurrence: 1,
+            bodyText: '私密事項 PRIVATE-SECRET-1422 細節。',
+            card: { cardId: 'owner-secret-card', type: 'task', keyword: '私密事項',
+                entity: { kind: 'board-task', sourceId: 1422, verified: true },
+                snapshot: { at: '2026-12-15T20:00:00+08:00', version: 'v1' },
+                owner: 'muse-5', reviewer: 'muse-6', doneThisHour: '示意',
+                judgement: { reason: '示意' }, remaining: '無', nextStep: '無',
+                needsHankDecision: false, evidence: [],
+                permission: { scope: 'hank-only', state: 'ok' },
+                payload: { status: 'reviewing' } } }]);
+        // 名單內假編號的管理員：看得到 hank-only 原文與 payload
+        const { client } = await seatedChat({ ownerUserIds: 'fake-owner-1' });
+        await client.post(hourly).set(auth('muse-5')).send({ body: report, smartCards: cards }).expect(200);
+        const owner = await client.get(hourly)
+            .set({ ...auth('admin'), 'x-test-user-id': 'fake-owner-1' }).expect(200);
+        expect(owner.body.report.body).toContain('PRIVATE-SECRET-1422');
+        expect(owner.body.report.smartCards.items[1].payload).toEqual({ status: 'reviewing' });
+        // 另一個管理員：只遮 hank-only 段，公開段照看
+        const other = await client.get(hourly)
+            .set({ ...auth('admin'), 'x-test-user-id': 'fake-other-admin' }).expect(200);
+        expect(JSON.stringify(other.body)).not.toContain('PRIVATE-SECRET-1422');
+        expect(other.body.report.body).toContain('公開事項');
+        expect(other.body.report.smartCards.items[1].payload).toBeUndefined();
+        // 管理員但拿不到帳號編號：照非 Hank 遮
+        const noId = await client.get(hourly).set(auth('admin')).expect(200);
+        expect(JSON.stringify(noId.body)).not.toContain('PRIVATE-SECRET-1422');
+        // 一般帳號（無管理員資格）就算編號在名單也進不來
+        await client.get(hourly).set({ 'x-test-user-id': 'fake-owner-1', Origin: ORIGIN }).expect(401);
+        // 名單空白：全遮，連假編號本人也遮（Mac 未設定前維持全遮）
+        const blank = await seatedChat({ ownerUserIds: '' });
+        await blank.client.post(hourly).set(auth('muse-5')).send({ body: report, smartCards: cards }).expect(200);
+        const blankRead = await blank.client.get(hourly)
+            .set({ ...auth('admin'), 'x-test-user-id': 'fake-owner-1' }).expect(200);
+        expect(JSON.stringify(blankRead.body)).not.toContain('PRIVATE-SECRET-1422');
+        expect(blankRead.body.report.body).toContain('公開事項');
     });
 
     test('#929 hourly report cap: 500 chars writes whole, 501 refused with counts, stored report untouched', async () => {

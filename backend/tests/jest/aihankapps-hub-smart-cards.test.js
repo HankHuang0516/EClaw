@@ -913,3 +913,51 @@ describe('Dot 2026-12-31 複審兩項 regression（unverified 結構檢查＋adm
         expect(hankOut.body).toBe(secretBody);
     });
 });
+
+describe('Mac 身分判定接線（HUB_OWNER_USER_IDS）', () => {
+    const secretBody = '公開事項完成；私密事項 PRIVATE-SECRET-1422 細節';
+    const secret = () => buildReport({ reportId: 'r-owner-1422',
+        generatedAt: '2026-12-31T07:30:00+08:00', authorSeat: 'muse-11', body: secretBody,
+        matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                card: base({ keyword: '公開事項' }) },
+            { matterId: 'b', keyword: '私密事項', bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                card: base({ cardId: 'r-owner-secret', keyword: '私密事項',
+                    permission: { scope: 'hank-only', state: 'ok' },
+                    payload: { status: 'reviewing' } }) }] });
+    const readerOf = (isAdmin, userId, list) =>
+        ({ isHubOwner: cards.isHubOwner({ isAdmin, userId }, list) });
+    test('假編號在名單的管理員看得到 hank-only 與 unverified 原文', async () => {
+        const reader = readerOf(true, 'fake-owner-1', 'fake-owner-1,fake-owner-2');
+        expect(reader.isHubOwner).toBe(true);
+        const out = cards.filterForActor(secret(), 'admin', undefined, reader);
+        expect(out.items[1].payload).toEqual({ status: 'reviewing' });
+        expect(out.body).toBe(secretBody);
+        const src = secret();
+        const checked = await cards.checkReport(pool({ fail: true }), src);
+        const gap = cards.gapReport('muse-11', secretBody, checked.gaps, 'unverified',
+            Date.parse('2026-12-31T07:30:00+08:00'), src);
+        expect(cards.filterForActor(gap, 'admin', undefined, reader).body).toBe(secretBody);
+    });
+    test('另一個管理員、名單空白／格式不對、一般帳號編號在名單都遮', () => {
+        const cases = [
+            readerOf(true, 'fake-other-admin', 'fake-owner-1'), // 另一個管理員
+            readerOf(true, 'fake-owner-1', ''), // 名單空白＝全遮
+            readerOf(true, 'fake-owner-1', undefined), // 讀不到
+            readerOf(true, 'fake-owner-1', 'fake-owner-1,,bad id!'), // 格式不對整份不算
+            readerOf(false, 'fake-owner-1', 'fake-owner-1'), // 一般帳號無管理員資格
+            readerOf(true, undefined, 'fake-owner-1'), // 拿不到帳號編號
+            readerOf(true, '', 'fake-owner-1'),
+        ];
+        for (const reader of cases) {
+            expect(reader.isHubOwner).toBe(false);
+            const out = cards.filterForActor(secret(), 'admin', undefined, reader);
+            expect(out.items[1].payload).toBeUndefined();
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+            expect(out.body).toContain('公開事項完成');
+        }
+        // 通行碼／actor admin 本身不算本人（無 reader）
+        expect(cards.filterForActor(secret(), 'admin').items[1].payload).toBeUndefined();
+        expect(cards.parseOwnerUserIds(' fake-owner-1 , fake-owner-2 ').size).toBe(2);
+        expect(cards.parseOwnerUserIds('fake-owner-1,').size).toBe(0);
+    });
+});
