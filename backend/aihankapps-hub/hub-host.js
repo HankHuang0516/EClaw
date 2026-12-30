@@ -12,7 +12,7 @@
   var NA = '<span class="muted">讀不到</span>';
   function gb(b) { return b == null ? null : (b / 1073741824); }
   function fmtGb(b) { var v = gb(b); return v == null ? NA : (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' GB'; }
-  function fmtMb(b) { return b == null ? NA : b >= 1073741824 ? fmtGb(b) : Math.round(b / 1048576) + ' MB'; }
+  function fmtMb(b) { return b == null ? NA : b >= 1073741824 ? fmtGb(b) : b < 1048576 ? Math.round(b / 1024) + ' KB' : Math.round(b / 1048576) + ' MB'; }
   function fmtPct(v) { return v == null ? NA : (Math.round(v * 10) / 10) + '%'; }
   function fmtBps(v) { return v == null ? NA : (v / 1048576).toFixed(2) + ' MB/s'; }
   function ago(ms) {
@@ -29,9 +29,9 @@
       String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
   }
   // 白話名（Mac 真資料第 5 點）：畫面主名用白話，原名小字保留在服務表。
-  var PLAIN = { 'eclaw-db': 'EClaw 資料庫', 'wishlist-db': 'Wishlist 資料庫',
+  var PLAIN = { 'eclaw': 'EClaw', 'eclaw-db': 'EClaw 資料庫', 'wishlist-db': 'Wishlist 資料庫',
                 'wishlist': 'Wishlist 網站' };
-  function plainName(name) { return PLAIN[name] || name || ''; }
+  function plainName(name) { return name === 'wishlist' ? 'Wishlist' : PLAIN[name] || name || ''; }
   function nameHtml(name) {
     return PLAIN[name]
       ? '<b>' + esc(PLAIN[name]) + '</b> <span class="muted host-orig">' + esc(name) + '</span>'
@@ -347,7 +347,9 @@
         h.load1 == null ? NA : h.load1, points, 'load1', null, '') +
       detailRow('記憶體不足時的備用空間', fmtPct(h.swapUsedPct), points, 'swapPct', null, '%') +
       detailRow('近 24 小時因記憶體不足被強制關掉',
-        h.oomKills24h == null ? NA : h.oomKills24h + ' 次（開機至今 ' +
+        h.oomKills24h == null
+          ? (/已累積\s*[0-9]+(?:\.[0-9]+)?\s*小時/.test(((p && p.now && p.now.errors) || {})['host.oomKills24h'] || '') ? '累積中' : NA)
+          : h.oomKills24h + ' 次（開機至今 ' +
           (h.oomKillsTotal == null ? '讀不到' : h.oomKillsTotal) + ' 次）', points, 'oom', null, ' 次') +
       detailRow('磁碟可用檔案數量上限', fmtPct(h.inodeUsedPct), points, 'inodePct', null, '%') +
       detailRow('磁碟讀速度', fmtBps(h.diskReadBps), points, 'diskReadBps', null, ' MB/s') +
@@ -377,7 +379,27 @@
       }
       return null;
     };
-    var accumNotes = [];
+    var accumGroups = {};
+    var addAccum = function (a, svcName, label) {
+      var g = accumGroups[a] || (accumGroups[a] = { services: [], labels: [] });
+      if (g.services.indexOf(svcName) < 0) g.services.push(svcName);
+      if (g.labels.indexOf(label) < 0) g.labels.push(label);
+    };
+    var accumNotesHtml = function () {
+      var hours = Object.keys(accumGroups);
+      if (!hours.length) return '';
+      var main = hours.slice().sort(function (x, y) {
+        return accumGroups[y].services.length - accumGroups[x].services.length; })[0];
+      var notes = hours.map(function (a) {
+        var g = accumGroups[a];
+        var phrase = g.labels.length === 1 && g.labels[0] === '因記憶體不足被關掉'
+          ? '因記憶體不足被關掉已累積 ' : '讀寫和重啟已累積 ';
+        var prefix = hours.length > 1 && a !== main
+          ? g.services.map(plainName).join('、') + '：' : '';
+        return prefix + phrase + a + ' 小時，滿 23 小時才顯示';
+      });
+      return '<p class="hint"><span>' + esc(notes.join('；')) + '。</span></p>';
+    };
     // 服務來源自己停了（主機還新鮮也一樣）：服務表獨立標停擺，不沿用整體狀態。
     var secAge = sec.updatedAt ? Date.now() - sec.updatedAt * 1000 : null;
     var secStale = secAge == null || secAge > 5 * 60 * 1000;
@@ -413,8 +435,7 @@
             if (v != null) return fmtMb(v);
             var a = accumOf(s.name, [f]);
             if (a == null) return NA;
-            var note = plainName(s.name) + ' ' + label + '已累積 ' + a + ' 小時，滿 23 小時才顯示';
-            if (accumNotes.indexOf(note) < 0) accumNotes.push(note);
+            addAccum(a, s.name, label);
             return '累積中';
           };
           return cell(s.diskRead24hBytes, 'diskRead24hBytes', '讀取') + '／' +
@@ -424,15 +445,13 @@
           if (s.restarts24h != null) return s.restarts24h;
           var a = accumOf(s.name, ['restarts24h']);
           if (a == null) return NA;
-          var note = plainName(s.name) + ' 重啟已累積 ' + a + ' 小時，滿 23 小時才顯示';
-          if (accumNotes.indexOf(note) < 0) accumNotes.push(note);
+          addAccum(a, s.name, '重啟');
           return '累積中';
         })() +
         (s.oomKilled ? '<span class="sub-link">曾因記憶體不足被關</span>'
           : s.oomKilled == null && accumOf(s.name, ['oomKilled']) != null
             ? (function () { var a = accumOf(s.name, ['oomKilled']);
-                var note = plainName(s.name) + ' 因記憶體不足被關掉已累積 ' + a + ' 小時，滿 23 小時才顯示';
-                if (accumNotes.indexOf(note) < 0) accumNotes.push(note);
+                addAccum(a, s.name, '因記憶體不足被關掉');
                 return '<span class="sub-link">因記憶體不足被關掉：累積中（已累積 ' + a + ' 小時）</span>'; })() : '') + '</td>' +
         '<td class="muted c-started">' + (s.startedAt ? esc(stamp(Date.parse(s.startedAt))) : NA) + '<span class="sub-link">重啟 '+(s.restarts==null?'讀不到':s.restarts)+'・CPU '+(s.cpuPct==null?'讀不到':fmtPct(s.cpuPct))+'</span></td></tr>';
     }).join('');
@@ -457,8 +476,7 @@
           (items.length > 3 ? '<p class="host-svc-more"><button type="button" class="btn" data-host-key="svc-toggle" aria-expanded="' + svcAll +
             '" onclick="HubHost.svcToggle()">' + (svcAll ? '只看前 3 列' : '展開全部 ' + items.length + ' 列') +
             '</button></p>' : '') +
-          (accumNotes.length ? '<p class="hint"><span>' + esc(accumNotes.join('；')) +
-            '。</span></p>' : '') +
+          accumNotesHtml() +
           '<p class="hint"><span>涵蓋 '+items.filter(function(x){return x.memBytes!=null;}).length+'/14 個服務有記憶體數值；記憶體排行第一：' +
           esc(plainName((items.filter(function (x) { return x.memBytes != null; }).slice().sort(function(a,b){return b.memBytes-a.memBytes;})[0] || {}).name) || '讀不到') +
           '；CPU 排行第一：' +
@@ -511,7 +529,7 @@
       // why 原文不顯示；why 讀不到（null/缺）不假裝最新版。
       var v = m.why === '' ? '已是最新版'
         : typeof m.why === 'string' && m.why ? '還沒上線' : NA;
-      return checkRow(esc(m.name || '') + ' 主線', v,
+      return checkRow(esc(plainName(m.name)) + ' 主線', v,
         (m.at ? stamp(m.at * 1000) : '') + (m.sha ? (m.at ? '・' : '') + esc(m.sha) : ''));
     }).join('');
     var seenEv = {};

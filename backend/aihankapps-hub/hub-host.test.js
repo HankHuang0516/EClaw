@@ -150,8 +150,8 @@ m2.now.errors = {'services.eclaw-db.diskRead24hBytes':'已累積 3.0 小時，�
   'services.eclaw-db.restarts24h':'已累積 3.0 小時，滿 23 小時才算近 24 小時'};
 const m2svc = servicesHtml(m2);
 eq(m2svc.includes('累積中'), true, 'Mac重拍2 讀寫重啟空值查errors寫累積中');
-eq(m2svc.includes('讀取已累積 3.0 小時') && m2svc.includes('重啟已累積 3.0 小時'), true, 'Mac重拍2 表下累積句逐欄');
-eq(m2svc.indexOf('讀取已累積') > m2svc.indexOf('</table>'), true, 'Mac重拍2 累積句在表格下面');
+eq(count(m2svc,'讀寫和重啟已累積 3.0 小時，滿 23 小時才顯示'), 1, 'Mac重拍2 表下累積句合併一句');
+eq(m2svc.indexOf('讀寫和重啟已累積') > m2svc.indexOf('</table>'), true, 'Mac重拍2 累積句在表格下面');
 const m2noerr = fresh(); m2noerr.now.services.items = m2.now.services.items; m2noerr.now.errors = {};
 eq(servicesHtml(m2noerr).includes('累積中'), false, 'Mac重拍2 查不到原因才讀不到');
 const m2card = cardHtml(sparkP([{at:t0,cpu:1,diskWriteBps:17.41*1048576,failedUnits:0.2},
@@ -349,6 +349,29 @@ eq(/<circle class="host-pt"[^>]*data-host-key="pt-cpu-2000"/.test(cardHtml(fresh
   global.window.HubHost.repaint([{el:r3,html:'<details data-host-key="host-details"><summary data-host-key="host-details-summary">y</summary></details>'}]);
   eq(/<details class="host-details" data-host-key="host-details" open>/.test(cardHtml(fresh(),'24h')), true, 'Dot邊界 整頁render後details仍展開');
   delete global.document;
+}
+
+// 10) Mac 真資料四圖後 4 小問題
+{
+  const q1=fresh(); q1.now.host.oomKills24h=null;
+  q1.now.errors={'host.oomKills24h':'已累積 4.4 小時，滿 23 小時才算近 24 小時'};
+  eq(/近 24 小時因記憶體不足被強制關掉<\/span><b>累積中/.test(cardHtml(q1,'24h')), true, 'Mac4-1 oomKills24h查errors寫累積中');
+  const q2=fresh();
+  q2.now.services.items=['a','b','c'].map(n=>({name:n,state:'running',memBytes:100,cpuCores:.1,diskRead24hBytes:null,diskWrite24hBytes:null,restarts24h:null}));
+  q2.now.errors={}; q2.now.services.items.forEach(s=>['diskRead24hBytes','diskWrite24hBytes','restarts24h'].forEach(f=>{q2.now.errors['services.'+s.name+'.'+f]='已累積 4.4 小時，滿 23 小時才算近 24 小時';}));
+  eq(count(servicesHtml(q2),'讀寫和重啟已累積 4.4 小時，滿 23 小時才顯示'), 1, 'Mac4-2 同因累積句合併一句');
+  const q2b=JSON.parse(JSON.stringify(q2));
+  ['diskRead24hBytes','diskWrite24hBytes','restarts24h'].forEach(f=>{q2b.now.errors['services.c.'+f]='已累積 9.9 小時，滿 23 小時才算近 24 小時';});
+  const q2bh=servicesHtml(q2b);
+  eq(q2bh.includes('讀寫和重啟已累積 4.4 小時') && q2bh.includes('9.9 小時'), true, 'Mac4-2 不同原因另外列');
+  const q3=fresh(); q3.now.checks={statusAt:Date.now()/1000,missingCount:0,blackboxAt:Date.now()/1000,
+    backups:[{name:'rebound',at:Date.now()/1000,size:102400}],regress:[],main:[]};
+  eq(checksHtml(q3).includes('100 KB') && !checksHtml(q3).includes('0 MB'), true, 'Mac4-3 備份小於1MB用KB');
+  const q4=fresh(); q4.now.services.items=[{name:'eclaw',state:'running',memBytes:100,cpuCores:.9}];
+  q4.now.checks={statusAt:Date.now()/1000,missingCount:0,blackboxAt:Date.now()/1000,backups:[],regress:[],
+    main:[{name:'eclaw',why:'',at:Date.now()/1000},{name:'wishlist',why:'',at:Date.now()/1000}]};
+  eq(checksHtml(q4).includes('EClaw 主線') && checksHtml(q4).includes('Wishlist 主線') &&
+     servicesHtml(q4).includes('CPU 排行第一：EClaw'), true, 'Mac4-4 主線與CPU排行白話名');
 }
 
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
