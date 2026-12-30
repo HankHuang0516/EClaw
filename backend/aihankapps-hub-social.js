@@ -79,6 +79,17 @@ function relayLine(line, event) {
 const DONE = { join: /已放行|已拒絕|誤報|已撤回|沒有待審核的成員/, post: /已核可|已退回|[｜|]\s*(退回|核可)|已刊出|誤報/ };
 // #1231：收尾類的話都算不用等；對話原句只取「」裡的，不把帳號名放進 talk
 const NO_WAIT = /收尾|勿重回|不用回|誤報/;
+// 看板 #1417（Hank #709）：對方粉專的自動回覆是系統句、不是真人在等；問是不是 AI／muse 的串已停回等 Hank，不列一般在等。
+// 自動回覆只認「我們」口吻的系統句（「我們會盡快回覆」），真人說「請盡快回覆」不算；問 AI／muse 只要出現一句就算。
+const AUTO_REPLY = /已收到你?的訊息|我們會盡快回覆|謝謝您的瀏覽|預約請報日期|稍後專人處理|感謝您的支持聯繫/;
+const ASK_AI = /也是\s*(muse|AI)|你是\s*(muse|AI|人工智慧|機器人)|是不是\s*(muse|AI|人工智慧|機器人)/i;
+function notRealWait(p) {
+    if (p.kind !== 'reply') return false;
+    const them = (p.talk || []).filter(t => t.side === 'them');
+    if (!them.length) return false;
+    if (them.some(t => ASK_AI.test(t.text))) return true;
+    return them.every(t => AUTO_REPLY.test(t.text));
+}
 const quotesOf = s => [...String(s || '').matchAll(/「([^」]{1,500})」/g)].map(m => m[1].trim()).filter(Boolean);
 function talkOf(body, event, since, doneAt) {
     const talk = [];
@@ -246,7 +257,7 @@ function read(events, now) {
         if (last && last.side === 'us') return hmOf(last.at) + ' 已經回了，等他下一句。';
         return p.working ? '正在處理中，處理完會回覆。' : '對方在等我們回覆，下一棒接手回。';
     };
-    const waiting = [...people.values()].filter(p => !p.done && !(cleared[p.kind] > p.seenAt)).sort((a, z) => a.since - z.since)
+    const waiting = [...people.values()].filter(p => !p.done && !(cleared[p.kind] > p.seenAt) && !notRealWait(p)).sort((a, z) => a.since - z.since)
         .map(p => ({ kind: p.kind, who: p.who, platform: p.platform, since: p.since, working: p.working, next: p.next, card: p.card, by: p.by, seenAt: p.seenAt,
             talk: p.talk || [], why: whyOf(p), overdue: overdueOf({ ...p, talk: p.talk || [] }, now), ...(p.needsHank ? { needsHank: true } : {}) }));
     const work = kind => Object.fromEntries(PLATFORMS.filter(p => done[kind + ':' + p] || caps[kind + ':' + p]).map(p => [p, done[kind + ':' + p] || { n: null, cap: caps[kind + ':' + p].cap }]));
