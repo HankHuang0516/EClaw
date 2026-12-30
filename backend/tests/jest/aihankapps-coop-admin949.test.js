@@ -87,8 +87,10 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
     expect((await call(svc, identityOfActor('muse-99'), 'GET', '/roster')).status).toBe(403);
     const { coop, world } = await store.readCoop();
     const rows = publicRows(coop, world.memberMeta);
+    // 看板卡 1374：公開列多 frozen 布林（排行榜標點數凍結），不加身分欄位
     expect(Object.keys(rows[0]).sort()).toEqual(
-      ['balance', 'displayName', 'feedbackPoints', 'monthlyFeedbackCount', 'rank']);
+      ['balance', 'displayName', 'feedbackPoints', 'frozen', 'monthlyFeedbackCount', 'rank']);
+    expect(rows[0].frozen).toBe(false);
   });
 
   test('Dot五案：失敗不留成功稽核/拒絕稽核持久/不用舊store/正式mount非空/候選不發布', async () => {
