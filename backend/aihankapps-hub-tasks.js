@@ -7,6 +7,7 @@ const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
 const AVAILABILITY_TABLE = 'aihankapps_hub_muse_availability';
+const REFUSAL_TABLE = 'aihankapps_hub_task_refusals';
 const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 const video = require('./hub-task-video');
 const regression = require('./aihankapps-hub-regression');
@@ -81,6 +82,12 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${AVAILABILITY_TABLE} (
         id SMALLINT PRIMARY KEY CHECK (id = 1), unavailable JSONB NOT NULL,
         reported_by TEXT NOT NULL, reported_at TIMESTAMPTZ NOT NULL
+    )`,
+    // 2026-12-31 急件 8642: what the board really refused, so that nobody has to guess it from the words on a card.
+    // Codes and names only: never the request body, a note or a title. Kept for REFUSAL_KEEP_DAYS.
+    `CREATE TABLE IF NOT EXISTS ${REFUSAL_TABLE} (
+        id BIGSERIAL PRIMARY KEY, actor TEXT NOT NULL, task_id BIGINT, action TEXT NOT NULL, code TEXT NOT NULL,
+        reason TEXT, from_status TEXT, to_status TEXT, at TIMESTAMPTZ NOT NULL
     )`,
     `ALTER TABLE ${TASK_TABLE} DROP CONSTRAINT IF EXISTS ${TASK_TABLE}_coder_check`,
     `DO $$ BEGIN
@@ -887,6 +894,29 @@ async function reportAvailability(pool, actor, body, now) {
         ON CONFLICT (id) DO UPDATE SET unavailable = EXCLUDED.unavailable, reported_by = EXCLUDED.reported_by, reported_at = EXCLUDED.reported_at`,
     [JSON.stringify(unavailable), actor, new Date(now())]);
     return { reportedAt: now(), unavailable };
+}
+// ---- refusals (2026-12-31 急件 8642) ---------------------------------------------------------------------------------
+// The console counted "refused with 409" from sentences on cards, so a card quoting another service's 409 was counted as
+// a refused status change. The board now records what it refused itself; the console reads it here.
+const REFUSAL_KEEP_DAYS = 7, REFUSAL_MAX = 200;
+const REFUSAL_WORD = /^[a-z][a-z0-9_-]{0,59}$/i;
+const refusalWord = value => (typeof value === 'string' && REFUSAL_WORD.test(value) ? value : null);
+async function recordRefusal(pool, { actor, id, action, error, to }, now) {
+    const detail = error.detail || {}, at = new Date(now());
+    await pool.query(`INSERT INTO ${REFUSAL_TABLE} (actor, task_id, action, code, reason, from_status, to_status, at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [actor, id, action, error.code, refusalWord(detail.reason),
+        STATUSES.includes(detail.currentStatus) ? detail.currentStatus : null, STATUSES.includes(to) ? to : null, at]);
+    await pool.query(`DELETE FROM ${REFUSAL_TABLE} WHERE at < $1`, [new Date(at.getTime() - REFUSAL_KEEP_DAYS * 86400000)]);
+}
+async function readRefusals(pool, actor, query, holder, now) {
+    if (!['console', 'commander', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    const hours = query.hours === undefined ? 24 : Number(query.hours);
+    if (!Number.isInteger(hours) || hours < 1 || hours > REFUSAL_KEEP_DAYS * 24) fail('TASK_SHAPE', { reason: 'wrong_type', field: 'hours', hint: '1～' + REFUSAL_KEEP_DAYS * 24 + ' 的整數' });
+    await prepare(pool);
+    const { rows } = await pool.query(`SELECT id, actor, task_id, action, code, reason, from_status, to_status, at FROM ${REFUSAL_TABLE}
+        WHERE at >= $1 ORDER BY id DESC LIMIT ${REFUSAL_MAX}`, [new Date(now() - hours * 3600000)]);
+    return { hours, refusals: rows.map(row => ({ id: Number(row.id), actor: row.actor, taskId: row.task_id === null ? null : Number(row.task_id),
+        action: row.action, code: row.code, reason: row.reason, from: row.from_status, to: row.to_status, at: new Date(row.at).getTime() })) };
 }
 async function checkAssignee(client, card, who, { actor, holder = null, now, anyway = null, skip = [] }) {
     if (!isMuse(who) || isCarrier(card)) return null;
@@ -1786,6 +1816,12 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     const guard = work => async (req, res, next) => {
         try { return await work(req, res, next); }
         catch (error) {
+            if (error.status === 409 && taskErrors.has(error.code) && req.taskActor) {
+                // Never waited for, never able to change the answer.
+                const id = /^[1-9]\d{0,9}$/.test(String(req.params.id || '')) ? Number(req.params.id) : null;
+                const action = req.method === 'PATCH' ? 'patch' : (/^\/\d+\/([a-z-]+)/.exec(req.path) || [])[1] || 'create';
+                Promise.resolve().then(() => recordRefusal(getPool(), { actor: req.taskActor, id, action, error, to: req.body && req.body.to }, now)).catch(() => {});
+            }
             if (taskErrors.has(error.code) && error.status === taskErrors.get(error.code)) return reply(res, error.status, error.code, error.detail);
             if (error.desk) return reply(res, error.status, error.code, error.detail);
             // Exception messages and DB detail can contain user text. Never print them or reflect input.
@@ -1847,6 +1883,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     // 12/25 急件 5077：工作總站定時送「現在不能接的人」；開卡、改派時照這份擋。
     api.post('/availability', guard(async (req, res) => res.json({ success: true, ...await reportAvailability(getPool(), req.taskActor, req.body, now) })));
     api.get('/availability', guard(async (_req, res) => { await prepare(getPool()); res.json({ success: true, ...await readAvailability(getPool(), now) }); }));
+    api.get('/refusals', guard(async (req, res) => res.json({ success: true, ...await readRefusals(getPool(), req.taskActor, req.query, await getHolder(), now) })));
     api.get('/:id', guard(async (req, res) => {
         const id = taskId(req.params.id), holder = await getHolder(), desk = await getDesk(holder);
         const card = await detail(getPool(), id, now, holder, req.taskActor);

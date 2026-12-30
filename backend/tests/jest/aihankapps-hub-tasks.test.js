@@ -239,6 +239,14 @@ function fakePool(initial = {}) {
             mail.push(args);
             return rows([{ id: mail.length, created_at: new Date(EPOCH) }]);
         }
+        // 2026-12-31 急件 8642: refusals live outside any transaction and never decide an answer
+        if (sql.startsWith('INSERT INTO aihankapps_hub_task_refusals')) {
+            const [actor, task_id, action, code, reason, from_status, to_status, at] = args;
+            (state.refusals ||= []).push({ id: state.refusals.length + 1, actor, task_id, action, code, reason, from_status, to_status, at });
+            return empty();
+        }
+        if (sql.startsWith('DELETE FROM aihankapps_hub_task_refusals')) { state.refusals = (state.refusals || []).filter(row => row.at >= args[0]); return empty(); }
+        if (sql.startsWith('SELECT id, actor, task_id, action, code, reason, from_status, to_status, at FROM aihankapps_hub_task_refusals')) return rows((state.refusals || []).filter(row => row.at >= args[0]).reverse());
         throw new Error('Unexpected task SQL');
     };
     return {
@@ -3156,5 +3164,68 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         await patch(client, 1, OTHER, { waitingOn: 'mac', reason: 'x' }).expect(403);
         await patch(client, 1, OWN, { waitingOn: 'mac' }).expect(400);
         await patch(client, 1, OWN, { waitingOn: 'mac', reason: 'x', coder: 'dot' }).expect(400);
+    });
+});
+
+describe('refusals the board records itself (2026-12-31 急件 8642)', () => {
+    const HOLDER = 'muse-11', HOUR = 3600000, settle = () => new Promise(resolve => setImmediate(resolve));
+    const read = (client, actor = 'console', query = '') => client.get(API + '/refusals' + query).set(auth(actor));
+    async function board() {
+        const clock = { at: EPOCH }, ctx = await setup({ holder: HOLDER, now: () => clock.at });
+        await create(ctx.client).expect(201);
+        await claim(ctx.client, 1).expect(200);
+        return { ...ctx, clock };
+    }
+
+    test('a refused status change is recorded: who, which card, from where to where, which code', async () => {
+        const { client } = await board();
+        const refused = await move(client, 1, OWN, 'accepted').expect(409);
+        await settle();
+        const { body } = await read(client).expect(200);
+        expect(body.refusals).toEqual([{ id: 1, actor: OWN, taskId: 1, action: 'transition', code: refused.body.error,
+            reason: refused.body.detail.reason, from: 'claimed', to: 'accepted', at: EPOCH }]);
+    });
+
+    test('a note that quotes a 409, a change that works and a 400 record nothing', async () => {
+        const { client } = await board();
+        await client.post(API + '/1/note').set(auth(OWN)).send({ note: '重新綁定 2 張 gateway 回 409 INVALID_OBJECT' }).expect(200);
+        await move(client, 1, OWN, 'coding').expect(200);
+        await move(client, 1, OWN, 'nowhere-at-all');
+        await settle();
+        expect((await read(client).expect(200)).body.refusals.filter(row => row.code !== 'TASK_TRANSITION')).toEqual([]);
+        expect((await read(client).expect(200)).body.refusals.filter(row => row.action === 'note')).toEqual([]);
+    });
+
+    test('nothing the caller wrote is kept: no note, no evidence, no token, no made-up status', async () => {
+        const { client, pool } = await board(), token = 'ghp' + '_' + 'Ab1'.repeat(12);
+        await move(client, 1, OWN, 'accepted', { note: '看這裡 ' + 'private words', evidence: 'private words' });
+        await move(client, 1, OWN, token);
+        await move(client, 1, OWN, 'accepted', { note: token });
+        await settle();
+        expect(JSON.stringify(pool.data.refusals)).not.toMatch(/private words|看這裡|ghp_|測試看板/);
+        for (const row of pool.data.refusals) expect(Object.keys(row).sort()).toEqual(['action', 'actor', 'at', 'code', 'from_status', 'id', 'reason', 'task_id', 'to_status']);
+    });
+
+    test('only the console, the commander, the seat holder and the admin may read it; hours are bounded; a week is kept', async () => {
+        const { client, clock, pool } = await board();
+        await move(client, 1, OWN, 'accepted').expect(409); await settle();
+        for (const actor of ['console', 'commander', HOLDER, 'admin']) await read(client, actor).expect(200);
+        for (const actor of [OWN, 'duet-ro']) await read(client, actor).expect(403);
+        for (const hours of ['0', '169', 'x', '1.5']) await read(client, 'console', '?hours=' + hours).expect(400);
+        clock.at += 25 * HOUR;
+        expect((await read(client).expect(200)).body.refusals).toEqual([]);
+        expect((await read(client, 'console', '?hours=48').expect(200)).body.refusals).toHaveLength(1);
+        clock.at += 7 * 24 * HOUR;
+        await move(client, 1, OWN, 'accepted').expect(409); await settle();
+        expect(pool.data.refusals).toHaveLength(1);
+    });
+
+    test('a record that cannot be written changes nothing for the caller', async () => {
+        const pool = fakePool(), real = pool.query;
+        pool.query = async (sql, args) => { if (/task_refusals \(actor/.test(sql)) throw new Error('down'); return real(sql, args); };
+        const { client, log } = await setup({ pool, holder: HOLDER });
+        await create(client).expect(201); await claim(client, 1).expect(200);
+        const res = await move(client, 1, OWN, 'accepted').expect(409); await settle();
+        expect(res.body.error).toBe('TASK_TRANSITION'); expect(log.error).not.toHaveBeenCalled();
     });
 });
