@@ -90,6 +90,9 @@ describe('decide: mechanical rules judge without a model', () => {
         expect(rule(alert('src-foo')).state).toBe('auto');
         expect(rule(alert('svc-down-api', { since: NOW - 5 * 1000 })).state).toBe('auto');
         expect(rule(alert('svc-down-api', { since: NOW - 5 * 1000 }), 'recheck-auto').state).toBe('human'); // 退回4: since is the latest check
+        // 2026-12-31：主機往外的線路問題不是服務壞了，放多久都不叫人
+        const line = alert('host-line', { since: NOW - 6 * 3600000 });
+        for (const seen of ['new', 'recheck']) expect(rule(line, seen, [line]).state).toBe('auto');
         const pub = alert('svc-down-timehut-public', { since: NOW - 5000 });
         expect(rule(pub, 'new', [pub, alert('svc-down-timehut', { since: NOW - 5000 })]).state).toBe('auto');
         expect(rule(pub, 'recheck-auto').ask).toContain('Cloudflare');

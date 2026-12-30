@@ -273,6 +273,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             ? human('營運數據來源還沒恢復', type + ' 從 ' + taipeiClock(alert.since || now) + ' 起還沒恢復，請看是哪個來源壞了。', '重看時 ' + type + ' 還在（' + at + '）。')
             : auto('多半是暫時性的，下次檢查再確認。（' + at + '）');
     }
+    if (type === 'host-line') return auto('主機往外的線路問題，不是服務壞了；線路好了會自動消失，超過 30 分鐘 Mac 會另外發警示。（' + at + '）');
     if (/^svc-down-/.test(type)) {
         // since is the latest check, not when it went down, so the 30-minute test alone never escalates:
         // a recheck means it has already waited 6 hours (退回第 4 點).
