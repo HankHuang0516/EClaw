@@ -178,7 +178,7 @@ const DECODE_ONLY_PREFIX = Object.assign(Object.create(null), {
 });
 const DECODE_REPOS = [...MERGE_REPOS, ...Object.keys(DECODE_ONLY_PREFIX)];
 const DECODE_PREFIX = Object.assign(Object.create(null), DECODE_ONLY_PREFIX, {
-    'HankHuang0516/EClaw': /^(public|docs|assets|src\/assets|backend\/public\/(?:AiHankApps|shared))\/[A-Za-z0-9_./@+-]{0,200}$/,
+    'HankHuang0516/EClaw': /^(public|docs|assets|src\/assets|backend\/public\/(?:AiHankApps|shared)|hub-app)\/[A-Za-z0-9_./@+-]{0,200}$/,
 });
 
 const errors = new Map(Object.entries({
