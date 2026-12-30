@@ -115,4 +115,19 @@ describe('#1325 olderTotals 選填欄位', () => {
         expect(got).toHaveProperty('accounting');
         expect(got.videoLine).toHaveProperty('accounting');
     });
+
+    test('#990: the Mac sends how films that are not up yet are sorted; absent stays absent, a wrong one is refused', () => {
+        const kinds = { ready: 42, part: 20, judge: 2, expired: 53, unknown: 2, stock: 0, goal: 35 };
+        const out = line.cleanVideoLine(body({ kinds: { ...kinds, extra: 1 }, deliveries: [delivery({ kind: 'part' })] }));
+        expect(out.kinds).toEqual(kinds);
+        expect(out.deliveries[0].kind).toBe('part');
+        expect(line.cleanVideoLine(body())).not.toHaveProperty('kinds');
+        for (const extra of [{ kinds: { ...kinds, ready: '42' } }, { kinds: { ready: 1 } }, { deliveries: [delivery({ kind: 'other' })] }]) {
+            expect(() => line.cleanVideoLine(body(extra))).toThrow('OPS_SHAPE');
+        }
+        const views = require('../../aihankapps-hub-video-views');
+        const base = { rows: [], meta: [], producers: [], today: '2026-12-28', generatedAt: EPOCH, deliveries: out.deliveries };
+        expect(views.buildVideoViews({ ...base, kinds }).pipeline.kinds).toEqual(kinds);
+        expect(views.buildVideoViews(base).pipeline).not.toHaveProperty('kinds');
+    });
 });

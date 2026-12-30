@@ -113,7 +113,7 @@ const isoDay = index => new Date(index * DAY_MS).toISOString().slice(0, 10);
 // 回傳總覽要的形狀：近 7 天逐日總計（缺日 total=null 不補 0、增減不算）、
 // 最新一日每部（與前一日同編號比增減，前一日沒這支 delta=null）、
 // 已知但最新一日沒統計到的編號列在 missing（待統計），不假 0。
-function buildVideoViews({ rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile, today, generatedAt }) {
+function buildVideoViews({ rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile, kinds, today, generatedAt }) {
     const producerByCode = new Map();
     for (const pr of producers || []) {
         if (!pr || !CODE_RE.test(pr.code || '')) continue;
@@ -142,7 +142,7 @@ function buildVideoViews({ rows, meta, producers, deliveries, olderTotals, video
         .map(d => ({ id: d.id != null ? Number(d.id) : null, filename: String(d.filename || ''),
             producer: typeof d.uploadedBy === 'string' ? d.uploadedBy : null,
             producedDate: isoDay(Math.floor((Number(d.createdAt) + 8 * 3600000) / DAY_MS)),
-            url: typeof d.url === 'string' ? d.url : null, title: d.title || null, status: d.status || null, youtubeUrl: d.youtubeUrl || null, dropReason: d.dropReason || null,
+            url: typeof d.url === 'string' ? d.url : null, title: d.title || null, status: d.status || null, ...(d.kind ? { kind: d.kind } : {}), youtubeUrl: d.youtubeUrl || null, dropReason: d.dropReason || null,
             uploadedDate: d.status === 'uploaded' && d.uploadedAt != null && Number.isFinite(Number(d.uploadedAt)) ? isoDay(Math.floor((Number(d.uploadedAt) + 8 * 3600000) / DAY_MS)) : null }))
         .sort((a, b) => a.producedDate.localeCompare(b.producedDate) || (a.id || 0) - (b.id || 0));
     const deliveredOn = date => deliveryList.filter(d => d.producedDate === date).length;
@@ -282,6 +282,7 @@ function buildVideoViews({ rows, meta, producers, deliveries, olderTotals, video
         coverageToday: roster.length ? roster.filter(r => r.todayCount > 0).length / roster.length : null,
         unuploaded, unuploadedWaiting: unuploaded.filter(d => d.status !== 'dropped').length,
         unuploadedOverdue: unuploaded.filter(d => d.ageDays > 3 && d.status !== 'dropped').length,
+        ...(kinds ? { kinds } : {}),   // 還沒上的四類，總站算好送來，這裡不重算
         uploadedToday: (() => { const d = daily.find(x => x.date === today); return d ? d.uploadedDelta : null; })(),
         // 對帳: 總覽產出數 (含 #990) 與交片附件逐日差; 構造上應為 0, 非 0 即警示。
         reconcileDiff: daily.reduce((t, d) => t + Math.abs((d.producedCount || 0)
@@ -421,12 +422,12 @@ async function readRows(query, since) {
         if (!/relation "aihankapps_hub_video_(views(_meta)?|producers)" does not exist/.test(error.message)) throw error;
         producers = PRODUCER_SEED;
     }
-    let deliveries = [], olderTotals = null, videoQuota = null, reconcile = null;
+    let deliveries = [], olderTotals = null, videoQuota = null, reconcile = null, kinds = null;
     try {
         // Mac EClaw#6691 合併後: 長期紀錄 readLine 取代附件表 (附件只留3天), 不兩邊相加
         const line = await step(query, () => require('./aihankapps-hub-video-line').readLine(query));
-        if (line) { deliveries = line.deliveries || []; olderTotals = line.olderTotals || null; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null;
-            return { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile }; }
+        if (line) { deliveries = line.deliveries || []; olderTotals = line.olderTotals || null; videoQuota = line.videoQuota || null; reconcile = line.reconcile || null; kinds = line.kinds || null;
+            return { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile, kinds }; }
     } catch (error) {
         if (!/Cannot find module/.test(error.message)) throw error;
     }
@@ -443,7 +444,7 @@ async function readRows(query, since) {
         // 附件表還沒建（或整批表都還沒建）不是錯誤：交片清單空狀態。
         if (!/relation "[^"]+" does not exist/.test(error.message)) throw error;
     }
-    return { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile };
+    return { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile, kinds };
 }
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,

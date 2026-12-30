@@ -20,6 +20,8 @@ const KIND = 'video-line', TABLE = 'aihankapps_hub_ops_ingest'; // the table bel
 const BODY_MAX = '768kb';
 const MAX_DELIVERIES = 2000;
 const STATUSES = ['waiting', 'scheduled', 'uploaded', 'dropped'];
+// Films that are not up yet, sorted by the Mac (#990): the hub shows these figures and never works them out again.
+const FILM_KINDS = ['ready', 'part', 'judge', 'expired', 'unknown'];
 const SOURCES = ['official', 'estimated', 'unknown'];
 // exempt = not meant to be called today (on duty, busy with listings, or allowance used up); service_error = the video service gave no result (503)
 const RESULTS = ['delivered', 'rejected', 'called', 'not_called', 'exempt', 'unknown'];
@@ -84,8 +86,11 @@ function cleanVideoLine(body) {
             if (status === 'uploaded' && !youtubeUrl) bad(); // "上線" needs its link
             return { id, filename: text(d.filename, 160), title: maybe(d.title, v => text(v, 120)), uploadedBy: muse(d.uploadedBy),
                 createdAt: time(d.createdAt), url: maybe(d.url, v => match(v, FILE_RE)), seconds: maybe(d.seconds, seconds), status,
-                uploadedAt: maybe(d.uploadedAt, time), youtubeUrl, dropReason: maybe(d.dropReason, v => text(v, 200)) };
+                uploadedAt: maybe(d.uploadedAt, time), youtubeUrl, dropReason: maybe(d.dropReason, v => text(v, 200)),
+                ...(none(d.kind) ? {} : { kind: oneOf(d.kind, FILM_KINDS) }) };
         }),
+        ...(none(body.kinds) ? {} : { kinds: (() => { const k = object(body.kinds);
+            return Object.fromEntries([...FILM_KINDS, 'stock', 'goal'].map(name => [name, count(k[name])])); })() }),
         videoQuota: maybe(body.videoQuota, cleanQuota),
         reconcile: maybe(body.reconcile, r => ({ at: time(object(r).at), days: list(r.days, 31, day => {
             object(day);
