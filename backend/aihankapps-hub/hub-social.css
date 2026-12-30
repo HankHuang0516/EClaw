@@ -198,3 +198,15 @@
 .so-w.is-overdue-1{box-shadow:inset 4px 0 0 var(--so-warnf)}
 .so-w.is-overdue-2{box-shadow:inset 4px 0 0 var(--so-badf);background:color-mix(in srgb,var(--so-badf) 7%,transparent)}
 .so-overdue{font-weight:700}.so-overdue.is-1{color:var(--warn-ink)}.so-overdue.is-2{color:var(--crit-ink)}
+/* 看板卡 1401：每一格上面標已做四數 */
+.so-done-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;margin-top:10px;max-height:264px;overflow:auto;padding:2px}
+.so-done-card{border:1px solid var(--so-line);border-radius:10px;padding:6px;background:var(--so-bg2);min-width:0}
+.so-done-h{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px}
+.so-done-h .so-c{width:14px;height:14px}
+.so-done-tag{font-size:11px;color:var(--so-ink2);margin:2px 0}
+.so-done-ns{display:grid;grid-template-columns:1fr 1fr;gap:2px 4px;font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums}
+.so-done-n{white-space:nowrap;color:var(--so-ink)}
+.so-done-n.is-missing,.so-done-row .is-missing{color:var(--so-bad);font-weight:700}
+.so-done-n.is-zero{color:var(--so-ink2)}
+.so-done-detail{margin-top:10px;display:grid;gap:4px;font-size:13px}
+.so-done-row{display:flex;gap:10px;flex-wrap:wrap}.so-done-row span:first-child{min-width:64px;font-weight:600}

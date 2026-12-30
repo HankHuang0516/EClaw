@@ -38,14 +38,33 @@ const RELAY_KEYS = [['fb', /^臉書/], ['join', /^申請/], ['pending', /^待審
     ['yt', /^(YT|YouTube)/i], ['tt', /^TikTok/i], ['patrol', /^海巡/]];
 // 先寫警告、後面才有數字的（「警告，15:00 再看」「警告 3 小時後再看」），數字是時間，不是看到幾則
 const WARN_FIRST = /^[^\d－—–-]*(警告|讀不到|打不開|登出|掉了|限制|驗證|失敗)/;
+// 看板卡 1401：已做次數。格式「已做 Threads 海巡3 私訊1 留言2 回覆1」，逐平台各一段。
+// 海巡＝主動去別人貼文留言；私訊＝主動送出；留言＝回覆留言；回覆＝回覆在等的人（不進三數與合計）。
+// 欄位沒寫＝未填（null）；明寫 0＝0，兩者分開。平台寫「－」＝不查。
+const DONE_KEYS = [['patrol', '海巡'], ['dm', '私訊'], ['comment', '留言'], ['reply', '回覆']];
+const PLATFORM_KEYS = { threads: 'Threads', ig: 'IG', fb: '臉書', yt: 'YouTube', tt: 'TikTok' };
+function donePart(part, out) {
+    const m = /^已做\s*[:：]?\s*(.*)$/.exec(part);
+    if (!m) return false;
+    const platform = platformOf(m[1]);
+    if (!platform) return true;
+    const row = out.done[platform] || (out.done[platform] = { patrol: null, dm: null, comment: null, reply: null, unchecked: false });
+    if (/^[^\d]*[－—–-]/.test(m[1].replace(/^(Threads|IG|Instagram|臉書|YouTube|YT|TikTok)\s*/i, ''))) { row.unchecked = true; return true; }
+    for (const [key, label] of DONE_KEYS) {
+        const hit = new RegExp(label + '\\s*[:：]?\\s*(\\d+)').exec(m[1]);
+        if (hit) row[key] = +hit[1];
+    }
+    return true;
+}
 function relayLine(line, event) {
     const m = /^【接力\s*(\d{1,2}):(\d{2})\s*(muse-\d+)?】(.*)$/.exec(line);
     if (!m || +m[1] > 23 || +m[2] > 59) return null;
     const at = clockOf(m[1] + ':' + m[2], event.at);
-    const out = { slot: dayStart(at) + Math.floor(((at - dayStart(at)) / MIN + 3) / 15) * 15 * MIN, at: event.at, by: m[3] || event.actor, seen: {}, next: null };
+    const out = { slot: dayStart(at) + Math.floor(((at - dayStart(at)) / MIN + 3) / 15) * 15 * MIN, at: event.at, by: m[3] || event.actor, seen: {}, done: {}, next: null };
     for (const part of m[4].split(/[｜|]/).map(x => x.trim()).filter(Boolean)) {
         const hand = /^交給下一棒\s*[：:]\s*(.*)$/.exec(part);
         if (hand) { out.next = /^(無|沒有|0)?$/.test(hand[1].trim()) ? null : clean(hand[1], 120); continue; }
+        if (donePart(part, out)) continue;
         const key = RELAY_KEYS.find(([, re]) => re.test(part));
         if (!key) continue;
         const rest = part.replace(key[1], '').trim();
@@ -231,7 +250,7 @@ function read(events, now) {
         .map(p => ({ kind: p.kind, who: p.who, platform: p.platform, since: p.since, working: p.working, next: p.next, card: p.card, by: p.by, seenAt: p.seenAt,
             talk: p.talk || [], why: whyOf(p), overdue: overdueOf({ ...p, talk: p.talk || [] }, now), ...(p.needsHank ? { needsHank: true } : {}) }));
     const work = kind => Object.fromEntries(PLATFORMS.filter(p => done[kind + ':' + p] || caps[kind + ':' + p]).map(p => [p, done[kind + ':' + p] || { n: null, cap: caps[kind + ':' + p].cap }]));
-    return { day: today, lastId, relay: { ...RELAY, batons }, waiting, overdueNotices: overdueNotices(waiting, now), today: { patrol: work('patrol'), dm: work('dm'), posts, replied }, welfare: heart, group };
+    return { day: today, lastId, relay: { ...RELAY, batons }, relayNotices: relayNotices(batons, now), waiting, overdueNotices: overdueNotices(waiting, now), today: { patrol: work('patrol'), dm: work('dm'), posts, replied }, welfare: heart, group };
 }
 
 // Hank #576（#1231）：等我們回覆超過 1 小時通知值班介入、超過 2 小時值班發警示通知 Mac。
@@ -257,6 +276,31 @@ function overdueNotices(waiting, now) {
     return out;
 }
 
+// 看板卡 1401 警示檢討：格結束才判。該查平台（seen 有數字、不是「－」）任一類未填，或三數合計 0，就上警示；
+// 不查（seen 為「－」或已做寫「－」）不上。去重：同一平台同一小時只 1 則，後續格累計進同一則；下一小時再上新一則。
+function relayNotices(batons, now) {
+    const byKey = new Map();
+    for (const b of batons || []) {
+        if (b.slot + 15 * MIN > now || b.slot < RELAY.since) continue; // 進行中不判
+        for (const [seenKey, platform] of Object.entries(PLATFORM_KEYS)) {
+            const seen = b.seen[seenKey];
+            if (!seen || seen.n === null) continue; // 沒查／不查
+            const row = (b.done || {})[platform];
+            if (row && row.unchecked) continue;
+            const missing = DONE_KEYS.slice(0, 3).filter(([k]) => !row || row[k] === null || row[k] === undefined).map(([, label]) => label);
+            const total = row ? DONE_KEYS.slice(0, 3).reduce((s, [k]) => s + (row[k] || 0), 0) : 0;
+            if (!missing.length && total > 0) continue;
+            const hour = Math.floor((b.slot + TZ) / HOUR);
+            const key = platform + ':' + hour;
+            const hit = byKey.get(key) || { key, platform, hourStart: hour * HOUR - TZ, slots: [], reasons: [] };
+            hit.slots.push(b.slot);
+            hit.reasons.push(missing.length ? missing.join('、') + '未填' : '合計0');
+            byKey.set(key, hit);
+        }
+    }
+    return [...byKey.values()].sort((a, z) => a.hourStart - z.hourStart || a.platform.localeCompare(z.platform));
+}
+
 const cache = new WeakMap();
 async function load(pool, now, listing = async () => null) {
     // 先只問最後一則留言的編號：沒有新的就用上次讀好的，不用每分鐘把全文搬一次
@@ -275,4 +319,4 @@ async function load(pool, now, listing = async () => null) {
     return { body, tag: '"' + crypto.createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"' };
 }
 
-module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices };
+module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices };
