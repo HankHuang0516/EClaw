@@ -90,6 +90,7 @@
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
   let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {};
   const openFolds = new Set(['al-fyi']);   // 「讓你知道」預設展開：收起來就等於沒告訴他
+  document.addEventListener('hub-host-rerender', () => paintHost());
   document.addEventListener('toggle', event => {
     const target = event.target;
     if (target.matches && target.matches('details[data-hub-fold]')) {
@@ -1096,11 +1097,15 @@
   const infraSum = arr => (arr || []).reduce((t, v) => t + (v || 0), 0);
   const lastOf = arr => { for (let i = (arr || []).length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
   const onHost = r => r.project === '主機';
+  const railwayOf = r => (window.HubRailway || []).find(e =>
+    e.service === r.name && (!e.project || e.project === r.project)) || null;
   function infraRowsHtml(rows) {
     return rows.map(r => {
-      const h = r.hourly || {}; let st = r.deploy ? (DEPLOY[r.deploy.status] || ['info', '部署中']) : ['info', '—'];
+      const h = r.hourly || {}, cfg = railwayOf(r);
+      let st = cfg && cfg.kind === '已停用' ? ['info', '已停用']
+        : r.deploy ? (DEPLOY[r.deploy.status] || ['info', '部署中']) : ['info', '—'];
       const apps = (r.apps || []).map(k => D.BYKEY[k]).filter(Boolean);
-      const cpu = lastOf(h.cpu), mem = lastOf(h.memMb), v = r.volume, idle = !onHost(r) && st[0] === 'ok' && cpu == null && mem == null;   // Railway 停掉後最後一次部署仍寫成功；一整天沒有用量就是沒在跑
+      const cpu = lastOf(h.cpu), mem = lastOf(h.memMb), v = r.volume, idle = !onHost(r) && st[0] === 'ok' && cpu == null && mem == null;
       if (idle) st = ['info', '沒在跑'];
       const pctUsed = v && v.sizeMb > 0 ? v.usedMb / v.sizeMb * 100 : null;
       const space = v ? '<span class="meter sm" style="--mc:var(--' + (pctUsed >= 95 ? 'crit' : pctUsed >= 80 ? 'warn' : 'accent') + ')"><i style="width:' + Math.min(100, pctUsed).toFixed(0) + '%"></i></span><span class="lm-n" data-tip="' +
@@ -1111,11 +1116,6 @@
         '<td class="num">' + (cpu == null ? '—' : cpu.toFixed(2) + ' 核') + '</td><td class="num">' + (mem == null ? '—' : V.fmt('mb', mem)) + '</td><td>' + space + '</td></tr>';
     }).join('');
   }
-  // 2026-12-30 Hank：「怎麼還在 Railway?」搬家後兩邊混在一張表、標題只寫 Railway → 分成兩張
-  function infraSplitHtml(rows, lead) {
-    return infraTableHtml(rows.filter(onHost), lead + '新主機', '現在提供服務的主機，每小時更新', '服務之間互傳（例如網站讀資料庫）兩邊都會算，合計會比實際對外的流量大。') +
-      infraTableHtml(rows.filter(r => !onHost(r)), lead + 'Railway', '還沒搬走的，和給舊版 App 轉接用的，每小時更新');
-  }
   function infraTableHtml(rows, title, sub, more) {
     if (!rows.length) return '';
     const sorted = rows.slice().sort((a, b) => (infraSum(b.hourly && b.hourly.netInMb) + infraSum(b.hourly && b.hourly.netOutMb)) - (infraSum(a.hourly && a.hourly.netInMb) + infraSum(a.hourly && a.hourly.netOutMb)));
@@ -1123,6 +1123,25 @@
     return '<section class="card">' + cardHead(title, sub + '・近 24 小時上傳 ' + V.fmt('mb', up) + '、下載 ' + V.fmt('mb', down)) +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">近 24 小時<br>上傳／下載</th><th>下載走勢</th><th class="num">CPU</th><th class="num">記憶體</th><th>空間</th></tr></thead><tbody>' +
       infraRowsHtml(sorted) + '</tbody></table></div><p class="hint">' + ico('info') + '<span>上傳是服務收到的資料（使用者上傳照片、刊登圖片），下載是服務送出的資料（看照片、載入頁面）。CPU 與記憶體是最近一小時的平均；空間用到 80% 會出警示。' + (more || '') + '</span></p></section>';
+  }
+  function infraSplitHtml(rows, lead) {
+    return infraTableHtml(rows.filter(onHost), lead + '新主機', '現在提供服務的主機，每小時更新', '服務之間互傳（例如網站讀資料庫）兩邊都會算，合計會比實際對外的流量大。') +
+      infraTableHtml(rows.filter(r => !onHost(r)), lead + 'Railway', '還沒搬走的，和給舊版 App 轉接用的，每小時更新');
+  }
+  function railwayHtml(rows) {
+    rows = rows.filter(r => !onHost(r));  // 新主機有自己的主機服務表，Railway 區塊只放 Railway、加總不算新主機
+    if (!rows.length) return '';
+    const live = [], stopped = [], unclassified = [];
+    rows.forEach(r => { const c = railwayOf(r);
+      (!c ? unclassified : c.kind === '已停用' ? stopped : live).push(r); });
+    live.sort((a, b) => (railwayOf(a) ? 0 : 1) - (railwayOf(b) ? 0 : 1));
+    return '<details class="card"><summary>Railway 仍在運作（' + live.length + ' 個）</summary>' +
+      infraTableHtml(live, '後台資源：Railway', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
+      '</details>' +
+      (unclassified.length ? '<details class="card"><summary>Railway 還沒分類（' + unclassified.length + ' 個）</summary>' + infraTableHtml(unclassified, '還沒分類', '不在名單上，不算仍在運作') + '</details>' : '') +
+      (stopped.length ? '<details class="card"><summary>Railway 已停用，只留資料（' +
+        stopped.length + ' 個）</summary>' +
+        infraTableHtml(stopped, '已停用服務', '只留資料・12/28 停用，1/4 起可刪') + '</details>' : '');
   }
   function drawResponse(el) {
     const host = $('#lv-resp', el), list = D.services;
@@ -1230,7 +1249,23 @@
       threshold: perBucket == null ? null : { value: perBucket, kind: 'target', label: '目標 ' + V.fmtInt(perBucket) + (w.cntBucket >= DAY ? '／天' : '／小時') }, label: 'Wishlist 上架' });
     draw('visible', { x: xOf(cntFrom, w.cntBucket, cntN), step: w.cntBucket, series: [{ key: 'visible', name: '公開可見商品', color: 'var(--s1)', style: 'line', values: D.bucketize(pts(got[1], 'wishlist.visible'), cntFrom, w.cntBucket, cntN, 'gauge') }], fmt: v => V.fmtInt(v) + ' 件', axisFmt: V.axisFmt('int'), zero: false, integer: true, label: '公開可見商品' });
   }
+  // 主機四塊各放原位容器（核准順序），每分鐘只換容器內容，不搬位置。
+  function hostParts() {
+    if (!window.HubHost) return [];
+    return [
+      { el: $('#host-strip-live'), html: window.HubHost.stripHtml(D.host) },
+      { el: $('#host-card-live'), html: window.HubHost.cardHtml(D.host, S.win) },
+      { el: $('#host-services-live'), html: window.HubHost.servicesHtml(D.host) },
+      { el: $('#host-checks-live'), html: window.HubHost.checksHtml(D.host) }
+    ];
+  }
+  // 每分鐘只換主機區塊：數值變、403 清資料、失效/恢復都即時反映，展開與焦點以穩定鍵保留。
+  function paintHost() {
+    if (!window.HubHost || !$('#host-card-live')) return;
+    window.HubHost.repaint(hostParts());
+  }
   function paintLiveNumbers() {
+    paintHost();
     const n = nowValues(), l = D.ops.listing, set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
     set('#lv-n-cpu', n.cpu == null ? '—' : (n.cpu / 100).toFixed(2) + ' 核心');
     set('#lv-n-work', n.work == null ? '—' : '24 小時 ' + V.fmtInt(n.work) + ' 件');
@@ -1245,17 +1280,22 @@
   function viewLive(el) {
     const o = D.ops, w = LIVE_WIN[S.win];
     el.innerHTML = head('即時監控', '後台服務每分鐘檢查一次；AI worker 與 Wishlist 的讀數每 5 分鐘送來一批。這一頁每分鐘更新。', seg('win', S.win, Object.keys(LIVE_WIN).map(k => [k, LIVE_WIN[k].name])) + '<button type="button" class="btn" data-act="live-toggle" id="live-btn"></button>') +
+      '<div id="host-strip-live">' + (window.HubHost ? window.HubHost.stripHtml(D.host) : '') + '</div>' +
       nowStripHtml() +
+      '<div id="host-card-live">' + (window.HubHost ? window.HubHost.cardHtml(D.host, S.win) : '') + '</div>' +
       (o.ok ? '' : '<p class="note">' + ico('warn') + '營運數據目前讀不到，下面的圖表與表格會是空的。其他頁面不受影響。</p>') +
       serviceTableHtml(D.services, '後台服務', 'EClaw 主站每分鐘問一次各後台的健康檢查網址，記下有沒有回應、花了多久；沒人用時會睡眠的遊戲後台每 6 小時才問一次，免得把它叫醒') +
       '<div class="grid">' + liveCard('resp', '後台回應時間', (S.win === '24h' ? '每 5 分鐘' : '每天') + '的平均回應時間，一個服務一條線') + liveCard('cpu', 'AI worker CPU', '每個 worker 用了幾顆核心・' + (w.cpuBucket >= DAY ? '每日平均' : w.cpuBucket >= HOUR ? '每小時平均' : '每 10 分鐘平均')) + liveCard('work', 'AI 完成工作', (w.cntBucket >= DAY ? '每天' : '每小時') + '完成的件數，依 worker 疊在一起') +
       liveCard('listed', 'Wishlist 上架', (w.cntBucket >= DAY ? '每天' : '每小時') + '第一次公開的紀錄數・虛線是目標') + liveCard('visible', '公開可見商品', 'Wishlist.ai 上現在看得到的商品數') + '</div>' +
       workerTableHtml(o.workers, 'AI worker', '每個 worker 現在的狀態與最近完成的工作') +
-      infraSplitHtml(D.infra, '後台資源：') +
+      '<div id="host-services-live">' + (window.HubHost ? window.HubHost.servicesHtml(D.host) : '') + '</div>' +
+      railwayHtml(D.infra) +
+      '<div id="host-checks-live">' + (window.HubHost ? window.HubHost.checksHtml(D.host) : '') + '</div>' +
       '<section class="card">' + cardHead('Wishlist.ai 現況', '上架與公開的最新數字') + (o.listing ? '<div class="dm" id="lv-listing">' + listingCells() + '</div>' : '<p class="empty">目前讀不到 Wishlist 的上架報表。</p>') + '</section>';
     mountNow(el);
     syncLiveUi();
     paintLiveNumbers();
+    if (S.live) refreshLive().catch(() => {});
     drawResponse(el);
     loadLive(el);
     liveHooks.push(paintLiveNumbers);
@@ -1717,6 +1757,7 @@
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
     if (a.id) return '#' + a.id;
     if (a.dataset && a.dataset.act) return '[data-act="' + a.dataset.act + '"]' + (a.dataset.v != null ? '[data-v="' + a.dataset.v + '"]' : '');
+    if (a.getAttribute && a.getAttribute('data-host-key')) return '[data-host-key="' + a.getAttribute('data-host-key') + '"]';
     return null;
   }
   function render(soft, background) {
@@ -1726,8 +1767,9 @@
     const typingState = fk && fk[0] === '#' && active && 'value' in active
       ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     const go = () => {
-      // A review can open during the delayed redraw.
-      if (background && isReviewingQa()) {
+      // soft 延遲 130ms 期間可能取得新焦點/開始操作：真正重畫前重新判斷 idle，
+      // 不只查 isReviewingQa；不 idle 就欠著等計時補（Dot 邊界）。
+      if (background && !canRedrawInBackground()) {
         el.classList.remove('is-stale');
         redrawOwed = true;
         liveTick();
@@ -1754,8 +1796,10 @@
       // 看板卡 1359：子頁頂部插返回箭頭＋路徑（分區頁與總覽不插，單一 APP 頁沿用自己的）
       keepFilms(el, () => { VIEW[S.view](el); const c = crumbHtml(); if (c) el.insertAdjacentHTML('afterbegin', c); });
       tickAgo();
-      if (fk) { const f = $(fk); if (f) { f.focus({ preventScroll: true });
-        if (typingState && 'value' in f) {
+      const fkNow = focusKey();
+      const restoreKey = background ? fkNow : (fkNow || fk);
+      if (restoreKey) { const f = $(restoreKey); if (f) { f.focus({ preventScroll: true });
+        if (typingState && restoreKey === fk && 'value' in f) {
           if (f.value !== typingState.value) f.value = typingState.value;
           try { f.setSelectionRange(typingState.start, typingState.end); } catch (_) {}
         } } }
@@ -1777,7 +1821,7 @@
     liveHooks.forEach(fn => fn());
     tickAgo();
   }
-  const idle = () => Date.now() - lastInput > 20000 && $('#overlay').hidden && $('#pop').hidden && !$('.tc.is-pinned');
+  const idle = () => Date.now() - lastInput > 20000 && $('#overlay').hidden && $('#pop').hidden && !$('.tc.is-pinned') && (!document.activeElement || document.activeElement === document.body);
 
   // ---- 狀態變更 ------------------------------------------------------------------
   function setRange(v) { S.range = v; S.custom = null; store.set('range', v); closePop(); render(true); }
@@ -2260,7 +2304,9 @@
   // 對話選好的照片、正在引用或修改、送出中：重畫會重新掛上對話，這些就不見了（hub-commander.js holding()）。
   const chatHolding = () => !!(window.HubCommander && window.HubCommander.holding && window.HubCommander.holding());
   const isReviewingQa = () => isTyping() || filmPlaying() || chatHolding() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
-  const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
+  // 醒來/強制刷新也不例外：已有焦點或剛操作（idle=false）就延後整頁重畫，
+  // 重畫欠著等 30 秒計時在 idle 時補，不丟展開與焦點（看板卡 1398 Dot 反例）。
+  const canRedrawInBackground = now => !isReviewingQa() && idle();
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;
   function settle(now) {
