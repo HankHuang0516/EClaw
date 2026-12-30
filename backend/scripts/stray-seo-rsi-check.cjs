@@ -32,10 +32,15 @@ const get = async (url, ua) => {
     const KINDS = { DOG: '狗', CAT: '貓' };
     const TW = { TPE: '台北市', NWT: '新北市', KEE: '基隆市', TAO: '桃園市', HSZ: '新竹市', HSQ: '新竹縣', MIA: '苗栗縣', TXG: '台中市', CHA: '彰化縣', NAN: '南投縣', YUN: '雲林縣', CYI: '嘉義市', CYQ: '嘉義縣', TNN: '台南市', KHH: '高雄市', PIF: '屏東縣', ILA: '宜蘭縣', HUA: '花蓮縣', TTT: '台東縣', PEN: '澎湖縣', KIN: '金門縣', LIE: '連江縣' };
     const scrub = v => (typeof v === 'string' ? v.replace(/\+?\d[\d\s-]{7,}\d/g, '').replace(/\s+/g, ' ').trim() : '');
-    const region = c => { const raw = c.location && c.location.regionCode; if (!raw) return '地區未提供';
-        const country = c.location.countryCode;
-        const code = country && raw.startsWith(`${country}-`) ? raw.slice(country.length + 1) : raw;
-        return country === 'TW' && TW[code] ? TW[code] : [country, code].filter(Boolean).join(' '); };
+    const countryNames = new Intl.DisplayNames(['zh-Hant-TW'], { type: 'region' });
+    const region = c => { const raw = c.location && c.location.regionCode;
+        const country = c.location && c.location.countryCode;
+        if (country === 'TW') { const code = raw && raw.startsWith('TW-') ? raw.slice(3) : raw;
+            return code && TW[code] ? TW[code] : '地區未提供'; }
+        if (typeof country === 'string' && /^[A-Z]{2}$/.test(country)) {
+            try { const name = countryNames.of(country);
+                if (name && name !== country && name !== '未知區域') return name; } catch (_) { /* fall through */ } }
+        return '地區未提供'; };
     const refOf = c => { const r = c.source && typeof c.source.reference === 'string' ? c.source.reference.trim() : '';
         return r && r.length <= 40 && scrub(r) === r ? r : null; };
     const baseOf = c => `${scrub(c.title) || `${KINDS[c.animalKind] || '動物'}協尋`}｜${region(c)}的${KINDS[c.animalKind] || '動物'}`;

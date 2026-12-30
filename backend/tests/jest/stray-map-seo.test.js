@@ -119,3 +119,22 @@ test('entrance photo cards lazy-load uncropped thumbnails in 2 / 4+ columns, $& 
     expect(html).toContain('編號 111-H021D');
     expect(html).toContain('找 $&amp; 狗');
 });
+test('foreign region shows Chinese country name only, unknown shows 地區未提供', () => {
+    const { injectEntrance } = require('../../aihankapps-stray-map-seo');
+    const at = { ...card(31), title: 'Gefundener Hund',
+        location: { countryCode: 'AT', regionCode: 'AT-9', coordinates: null } };
+    const page = renderCardHtml(at, [at]);
+    expect(page).toContain('奧地利的狗');
+    expect(page).toContain('地區：奧地利');
+    expect(page).not.toContain('AT 9');
+    const html = injectEntrance('<html><head></head><body><main></main></body></html>', [at]);
+    expect(html).toContain('奧地利的狗');
+    expect(html).not.toContain('AT 9');
+    const unknown = { ...card(32), location: { countryCode: 'XX', regionCode: 'XX-1', coordinates: null } };
+    expect(renderCardHtml(unknown, [unknown])).toContain('地區未提供的狗');
+    expect(renderCardHtml(unknown, [unknown])).not.toContain('XX');
+});
+test('photo card img height is auto so the 4/3 box is not fixed at 300px', async () => {
+    const res = await request(app).get('/AiHankApps/stray-map/').expect(200);
+    expect(res.text).toContain('.seo-cards img{display:block;width:100%;height:auto;aspect-ratio:4/3;');
+});

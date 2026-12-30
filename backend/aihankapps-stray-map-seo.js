@@ -23,15 +23,23 @@ const scrub = v => (typeof v === 'string' ? v.replace(/\+?\d[\d\s-]{7,}\d/g, '')
 const httpsUrl = v => (typeof v === 'string' && /^https:\/\/[^\s"<>]+$/.test(v) ? v : null);
 const cardUrl = id => `${HOME}cards/${id}`;
 const isActive = c => c && ID.test(c.id || '') && c.caseStatus && c.caseStatus.status === 'ACTIVE';
+const countryNames = new Intl.DisplayNames(['zh-Hant-TW'], { type: 'region' });
 const regionName = c => {
     const raw = c.location && c.location.regionCode;
-    if (!raw) return '地區未提供';
-    // Real codes carry the country prefix (TW-YUN, AT-9); strip it before
-    // lookup so Taiwan cards show the county, not "TW TW-YUN".
-    const country = c.location.countryCode;
-    const code = country && raw.startsWith(`${country}-`) ? raw.slice(country.length + 1) : raw;
-    if (country === 'TW' && TW_REGIONS[code]) return TW_REGIONS[code];
-    return [country, code].filter(Boolean).join(' ');
+    const country = c.location && c.location.countryCode;
+    if (country === 'TW') {
+        // Real codes carry the country prefix (TW-YUN); strip it before lookup
+        // so Taiwan cards show the county, not "TW TW-YUN".
+        const code = raw && raw.startsWith('TW-') ? raw.slice(3) : raw;
+        if (code && TW_REGIONS[code]) return TW_REGIONS[code];
+        return '地區未提供';
+    }
+    // Foreign cards show the country name only, never a code like "AT 9".
+    if (typeof country === 'string' && /^[A-Z]{2}$/.test(country)) {
+        try { const name = countryNames.of(country);
+            if (name && name !== country && name !== '未知區域') return name; } catch (_) { /* fall through */ }
+    }
+    return '地區未提供';
 };
 const kindName = c => KINDS[c.animalKind] || '動物';
 const photoUrl = c => httpsUrl(c.photo && c.photo.flickr && (c.photo.flickr.url || c.photo.flickr.thumbnailUrl));
@@ -123,7 +131,7 @@ function injectEntrance(html, cards) {
         `.seo-cards ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}` +
         `@media(min-width:1024px){.seo-cards ul{grid-template-columns:repeat(4,minmax(0,1fr))}}` +
         `.seo-cards a{display:block;min-height:56px;padding:10px;border:1px solid var(--line,#e4e6da);border-radius:14px;background:var(--surface,#fff);color:var(--ink,#24333b);text-decoration:none;font-size:15px;line-height:1.5;overflow-wrap:anywhere}` +
-        `.seo-cards img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--photo,#f1ecdf);border-radius:10px}` +
+        `.seo-cards img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;background:var(--photo,#f1ecdf);border-radius:10px}` +
         `.seo-cards .seo-meta{display:block;margin-top:8px}` +
         `.seo-cards a:hover,.seo-cards a:focus-visible{border-color:var(--teal,#4b9b8a);color:var(--teal-ink,#2c6a5c)}</style>`;
     const links = `<section class="seo-cards" aria-label="公開協尋列表"><h2 class="list-title" data-stray-i18n="listCards">各地公開的協尋照片</h2><ul>` +
