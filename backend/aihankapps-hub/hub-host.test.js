@@ -252,6 +252,59 @@ if (typeof global.window.HubHost.repaint === 'function') {
 eq(app2.includes("document.addEventListener('hub-host-rerender', () => paintHost())"), true, 'Dot6834-4 排序展開只局部重畫');
 eq(app2.includes('document.activeElement === document.body'), true, 'Dot6834-4 五分鐘刷新有焦點不整頁重畫');
 
+// 6) Dot 反例：走勢選點穩定鍵（圖表鍵＋桶 timestamp）＋ repaint 保留選點/讀數/焦點；桶移除回圖表
+eq(/<circle class="host-pt"[^>]*data-host-key="pt-cpu-2000"/.test(cardHtml(fresh(),'24h')), true, 'Dot選點 circle有圖表鍵+桶timestamp穩定鍵');
+{
+  const mkE = (key, cls, attrs) => { const e = { key, cls: cls || '', attrs: attrs || {}, open:false, focused:false, textContent:'',
+    classList:{ add(c){ if (!e.cls.split(' ').includes(c)) e.cls += ' ' + c; },
+      contains(c){ return e.cls.split(' ').includes(c); } },
+    getAttribute(n){ return n === 'data-host-key' ? e.key : (n in e.attrs ? e.attrs[n] : null); },
+    setAttribute(n, v){ e.attrs[n] = v; },
+    focus(){ e.focused = true; } }; return e; };
+  const mkR = els => { const root = { els,
+    contains(el){ return root.els.includes(el); },
+    querySelectorAll(sel){ return sel.includes('is-on') ? root.els.filter(e => e.cls.includes('host-pt') && e.cls.includes('is-on'))
+      : sel.includes('details') ? root.els.filter(e => e.isDetails) : root.els; },
+    querySelector(sel){ const m = sel.match(/data-host-(key|out)="([^"]+)"/);
+      return root.els.find(e => m && (m[1] === 'key' ? e.key === m[2] : e.attrs['data-host-out'] === m[2])) || null; } };
+    Object.defineProperty(root, 'innerHTML', { set(v){ root.els = [...v.matchAll(/data-host-key="([^"]+)"/g)].map(m => mkE(m[1],
+      m[1].startsWith('pt-') ? 'host-pt' : '', m[1] === 'pt-cpu-2000' ? {'data-i':'1','aria-label':'CPU 讀數X'} : {}));
+      const out = v.match(/data-host-out="([^"]+)"/); if (out) root.els.push(mkE(null, 'host-spark-v', {'data-host-out': out[1]})); },
+      get(){ return ''; } }); return root; };
+  const htmlA = '<svg data-host-key="spark-cpu"></svg><circle class="host-pt is-on" data-host-key="pt-cpu-2000"></circle><span data-host-out="spark-cpu"></span>';
+  const r2 = mkR([]); r2.innerHTML = htmlA;
+  r2.els.find(e => e.key === 'pt-cpu-2000').cls = 'host-pt is-on';
+  global.document = { activeElement: r2.els.find(e => e.key === 'pt-cpu-2000') };
+  global.window.HubHost.repaint([{ el: r2, html: htmlA }]);
+  const pt2 = r2.els.find(e => e.key === 'pt-cpu-2000');
+  eq(pt2.cls.includes('is-on'), true, 'Dot選點 repaint保留選點is-on');
+  eq(pt2.focused, true, 'Dot選點 repaint還原選點焦點');
+  eq((r2.els.find(e => e.attrs['data-host-out'] === 'spark-cpu') || {}).textContent, 'CPU 讀數X', 'Dot選點 repaint保留讀數');
+  // 桶移除：焦點回圖表，不跳任意點
+  r2.els.find(e => e.key === 'pt-cpu-2000').cls = 'host-pt is-on';
+  global.document = { activeElement: r2.els.find(e => e.key === 'pt-cpu-2000') };
+  global.window.HubHost.repaint([{ el: r2, html: '<svg data-host-key="spark-cpu"></svg><circle class="host-pt" data-host-key="pt-cpu-2300"></circle><span data-host-out="spark-cpu"></span>' }]);
+  eq(r2.els.find(e => e.key === 'spark-cpu').focused, true, 'Dot選點 桶移除焦點回圖表');
+  eq(r2.els.find(e => e.key === 'pt-cpu-2300').focused, false, 'Dot選點 桶移除不跳任意點');
+  delete global.document;
+}
+// 7) Dot 反例：canRedrawInBackground(true) 在 idle=false（已有焦點）不得回 true（延後重畫）
+{
+  const fs2 = require('fs'), vm2 = require('vm'), path2 = require('path');
+  const appSrc = fs2.readFileSync(path2.join(__dirname, 'hub-app.js'), 'utf8');
+  const m = appSrc.match(/const canRedrawInBackground = [^;]+;/);
+  eq(!!m, true, 'Dot canRedraw定義可抽出實跑');
+  if (m) {
+    let idleNow = false;
+    const sb = { isReviewingQa: () => false, idle: () => idleNow };
+    vm2.runInNewContext(m[0] + ';this.f = canRedrawInBackground;', sb);
+    eq(sb.f(true), false, 'Dot canRedraw(true) idle=false不整頁重畫');
+    eq(sb.f(false), false, 'Dot canRedraw(false) idle=false不重畫');
+    idleNow = true;
+    eq(sb.f(true), true, 'Dot canRedraw(true) idle=true可重畫');
+  }
+}
+
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
 (async () => {
   const fs = require('fs'), vm = require('vm'), path = require('path');

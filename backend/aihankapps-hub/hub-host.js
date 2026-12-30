@@ -189,7 +189,7 @@
       pen = true; prevAt = at;
       var label = fmt + ' ' + (at ? stamp(at * 1000) : '') + '：' + fmtVal(v) +
         (isCount ? '（原平均 ' + (Math.round(v * 100) / 100) + '，向上取整）' : '');
-      dots += '<circle class="host-pt" role="img" tabindex="-1" data-i="' + (ptIdx++) +
+      dots += '<circle class="host-pt" role="img" tabindex="-1" data-host-key="pt-' + key + '-' + (at == null ? 'i' + ptIdx : at) + '" data-i="' + (ptIdx++) +
         '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4" fill="transparent" aria-label="' +
         esc(label) + '"><title>' + esc(label) + '</title></circle>';
     });
@@ -216,7 +216,7 @@
       '<text x="0" y="40" font-size="12">0</text>' +
       '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.5"/>' + dots + axis + '</svg>' +
       '<span class="muted host-spark-t">' + esc(maxLabel + fmtVal(max)) + '</span>' +
-      '<span class="muted host-spark-v" aria-live="polite"></span></span>';
+      '<span class="muted host-spark-v" data-host-out="spark-' + key + '" aria-live="polite"></span></span>';
   }
   // 逐點鍵盤（左右/Home/End）與點按/觸控：顯示該點數值，不靠 hover title。
   function activatePt(svg, pt, focusIt) {
@@ -537,16 +537,42 @@
     var a = typeof document !== 'undefined' ? document.activeElement : null;
     var key = a && a.getAttribute && roots.some(function (r) { return r.contains(a); })
       ? a.getAttribute('data-host-key') : null;
+    // 走勢選點以圖表鍵＋桶 timestamp 保存（pt-<圖表>-<桶>）：刷新後同一桶還在
+    // 就還原選點與已顯示讀數，桶被移除就不選任意點。
+    var selected = [];
+    roots.forEach(function (r) {
+      r.querySelectorAll('circle.host-pt.is-on').forEach(function (pt) {
+        var k = pt.getAttribute('data-host-key');
+        if (k) selected.push(k); });
+    });
     parts.forEach(function (x) { if (x.el) x.el.innerHTML = x.html; });
     roots.forEach(function (r) {
       r.querySelectorAll('details[data-host-key]').forEach(function (d) {
         if (open[d.getAttribute('data-host-key')]) d.open = true; });
     });
-    if (key) {
+    var find = function (sel) {
       for (var i = 0; i < roots.length; i++) {
-        var f = roots[i].querySelector('[data-host-key="' + key + '"]');
-        if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } break; }
+        var f = roots[i].querySelector(sel);
+        if (f) return f;
       }
+      return null;
+    };
+    selected.forEach(function (k) {
+      var pt = find('[data-host-key="' + k + '"]');
+      if (!pt) return;
+      if (pt.classList) pt.classList.add('is-on');
+      var chart = k.replace(/^pt-/, '').replace(/-[^-]+$/, '');
+      var svg = find('[data-host-key="spark-' + chart + '"]');
+      if (svg && svg.setAttribute) svg.setAttribute('data-idx', pt.getAttribute('data-i'));
+      var out = find('[data-host-out="spark-' + chart + '"]');
+      if (out) out.textContent = pt.getAttribute('aria-label') || '';
+    });
+    if (key) {
+      var f = find('[data-host-key="' + key + '"]');
+      // 選點的桶已被移除：焦點回該圖表，不跳到任意一點或 BODY。
+      if (!f && key.indexOf('pt-') === 0)
+        f = find('[data-host-key="spark-' + key.replace(/^pt-/, '').replace(/-[^-]+$/, '') + '"]');
+      if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } }
     }
   }
   if (typeof module !== 'undefined') module.exports = { level: level, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml, repaint: repaint };

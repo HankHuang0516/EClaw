@@ -2300,7 +2300,9 @@
   // 對話選好的照片、正在引用或修改、送出中：重畫會重新掛上對話，這些就不見了（hub-commander.js holding()）。
   const chatHolding = () => !!(window.HubCommander && window.HubCommander.holding && window.HubCommander.holding());
   const isReviewingQa = () => isTyping() || filmPlaying() || chatHolding() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
-  const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
+  // 醒來/強制刷新也不例外：已有焦點或剛操作（idle=false）就延後整頁重畫，
+  // 重畫欠著等 30 秒計時在 idle 時補，不丟展開與焦點（看板卡 1398 Dot 反例）。
+  const canRedrawInBackground = now => !isReviewingQa() && idle();
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;
   function settle(now) {
