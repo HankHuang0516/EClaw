@@ -374,6 +374,22 @@ eq(/<circle class="host-pt"[^>]*data-host-key="pt-cpu-2000"/.test(cardHtml(fresh
      servicesHtml(q4).includes('CPU 排行第一：EClaw'), true, 'Mac4-4 主線與CPU排行白話名');
 }
 
+// 11) Mac：被強制關掉列走勢是開機累計會誤導，不畫走勢、數值帶開機至今
+{
+  const rowOf=(html)=>{ const i=html.indexOf('近 24 小時因記憶體不足被強制關掉');
+    const j=html.indexOf('host-row', i+10); return html.slice(i, j<0?undefined:j); };
+  const r1=fresh(); r1.now.host.oomKills24h=null; r1.now.host.oomKillsTotal=11;
+  r1.now.errors={'host.oomKills24h':'已累積 4.5 小時，滿 23 小時才算近 24 小時'};
+  r1.history={points5m:[{at:1000,oom:11},{at:1300,oom:11}]};
+  const row1=rowOf(cardHtml(r1,'24h'));
+  eq(!row1.includes('<svg') && !row1.includes('平均最高') && !row1.includes('spark-oom'), true, 'MacOOM 這一列沒有圖沒有平均最高');
+  eq(row1.includes('累積中（開機至今 11 次）'), true, 'MacOOM 空值仍寫開機至今次數');
+  const r2=fresh(); r2.now.host.oomKills24h=2; r2.now.host.oomKillsTotal=11;
+  r2.history={points5m:[{at:1000,oom:11},{at:1300,oom:11}]};
+  const row2=rowOf(cardHtml(r2,'24h'));
+  eq(row2.includes('2 次（開機至今 11 次）') && !row2.includes('<svg'), true, 'MacOOM 滿23小時寫X次帶開機至今且無圖');
+}
+
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
 (async () => {
   const fs = require('fs'), vm = require('vm'), path = require('path');

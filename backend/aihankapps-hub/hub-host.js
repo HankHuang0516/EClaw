@@ -346,11 +346,13 @@
       detailRow('平均負載（1 分鐘，' + (h.cpus || '—') + ' 核心）',
         h.load1 == null ? NA : h.load1, points, 'load1', null, '') +
       detailRow('記憶體不足時的備用空間', fmtPct(h.swapUsedPct), points, 'swapPct', null, '%') +
-      detailRow('近 24 小時因記憶體不足被強制關掉',
-        h.oomKills24h == null
-          ? (/已累積\s*[0-9]+(?:\.[0-9]+)?\s*小時/.test(((p && p.now && p.now.errors) || {})['host.oomKills24h'] || '') ? '累積中' : NA)
-          : h.oomKills24h + ' 次（開機至今 ' +
-          (h.oomKillsTotal == null ? '讀不到' : h.oomKillsTotal) + ' 次）', points, 'oom', null, ' 次') +
+      // Mac：歷史 oom 欄是開機至今累計，畫走勢會誤導成近 24 小時次數，這一列不畫圖。
+      '<div class="host-row"><span>近 24 小時因記憶體不足被強制關掉</span><b>' +
+      (h.oomKills24h == null
+        ? (/已累積\s*[0-9]+(?:\.[0-9]+)?\s*小時/.test(((p && p.now && p.now.errors) || {})['host.oomKills24h'] || '')
+            ? '累積中（開機至今 ' + (h.oomKillsTotal == null ? '讀不到' : h.oomKillsTotal + ' 次') + '）' : NA)
+        : h.oomKills24h + ' 次（開機至今 ' +
+          (h.oomKillsTotal == null ? '讀不到' : h.oomKillsTotal) + ' 次）') + '</b></div>' +
       detailRow('磁碟可用檔案數量上限', fmtPct(h.inodeUsedPct), points, 'inodePct', null, '%') +
       detailRow('磁碟讀速度', fmtBps(h.diskReadBps), points, 'diskReadBps', null, ' MB/s') +
       detailRow('磁碟寫速度', fmtBps(h.diskWriteBps), points, 'diskWriteBps', null, ' MB/s') +
