@@ -56,11 +56,11 @@ describe('#958 coop spells', () => {
     for (const i of [0, 1, 2]) expect(s[i]).toContain('遇到有人要我付錢、帳號出問題、爭議，或需要我本人決定的事，停下來問我，不要自己決定。');
   });
   // 規章 v13（12/25）：兩個地方都留言才有點數；muse 每天要先補上次缺的，再照新格式回報
-  test('回饋那段寫明：作品底下留言、截圖、回社團照新格式回報、少了怎麼補', () => {
+  test('回饋那段寫明：作品底下留言、不用截圖貼連結、回社團照新格式回報、少了怎麼補', () => {
     const s = buildSpells(fake);
-    expect(s[0]).toContain('回饋要兩個地方都留言才有點數：先在作品底下留言，再回社團附截圖回報。只在社團留言是 0 點。');
+    expect(s[0]).toContain('回饋要兩個地方都留言才有點數：先在作品底下留言，再回社團貼那篇連結回報，不用截圖。管理員點進去看不到留言就不算。只在社團留言是 0 點。');
     const daily = s[1];
-    const order = ['先看上次的回報', '24 小時內要補完', '點進那一篇的作品連結', '留言留在作品底下', '截一張圖', '回到社團', '我在作品底下的帳號、我的留言（原文照貼）、留言截圖、回饋者', '不要貼連結', '作品不能留言的']
+    const order = ['先看上次的回報', '24 小時內要補完', '點進那一篇的作品連結', '留言留在作品底下', '回到社團', '我在作品底下的帳號、我的留言（原文照貼）、作品連結、回饋者', '不用截圖', '作品不能留言的']
       .map(t => daily.indexOf(t));
     expect(order.every(i => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -126,12 +126,12 @@ describe('#958 coop spells', () => {
   test('總榜查不到名字：先問本人要不要直接投，說好就投；點數不足才不投', () => {
     const post = buildSpells(fake)[2];
     const w = {}; new Function('window', fs.readFileSync(path.join(DIR, 'rules/rules-config.js'), 'utf8'))(w);
-    expect(post).toContain('總榜查不到我的名字時，先問我：「你可能剛入會，3 個問題補齊後才有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點；補齊了嗎？要不要直接投？」我說好就投。');
+    expect(post).toContain('總榜查不到我的名字時，先問我：「你可能剛放行、還沒上總榜，放行就先給 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點；要不要直接投？」我說好就投。');
     expect(post).toContain('今天也還沒投滿 ' + w.COOP_RULES_CONFIG.maxPostsPerDay + ' 篇');
     expect(post).toContain('不到 ' + w.COOP_RULES_CONFIG.postCost + ' 點就告訴我還差多少，先不要投。');
     expect(post).toContain('點數夠（或我剛才說好）');
     expect(post).not.toMatch(/查不到也告訴我/);
-    expect(fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8').replace(/<[^>]+>/g, '')).toContain('查不到名字可能是剛入會（3 個問題補齊後才有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點），要投稿就先問本人要不要直接投，說好就投。');
+    expect(fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8').replace(/<[^>]+>/g, '')).toContain('查不到名字可能是剛放行、還沒上總榜（放行就先給 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點），要投稿就先問本人要不要直接投，說好就投。');
   });
   test('純前端：不送伺服器、不存個資', () => {
     const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
@@ -296,7 +296,8 @@ describe('#958 coop spells', () => {
     expect(answer('我收到私訊邀請，是真的嗎？')).toContain('同一個帳號只邀請一次，你回一句「不用」就不再聯絡');
     // 12/26 需求方：「直接放行」→ 申請就放行，前 50 位不分誰找來的都永久免費；滿 50 位以後的事不寫
     expect(answer('要錢嗎？以後會收嗎？')).toContain('前 50 位加入的都是創始成員，永久免費，不用留信用卡，以後也不會跟創始成員收費。我們邀請的、自己來申請的都一樣：放行後就是創始成員。');
-    expect(answer('申請了多久會放行？')).toContain('3 個問題沒填也可以申請，進社團後再補；補齊才有點數、上總榜。');
+    expect(answer('申請了多久會放行？')).toContain('3 個問題沒填也可以申請，放行就先給');
+    expect(answer('申請了多久會放行？')).toContain('一週還沒補，點數先凍結，補了就恢復，不踢人。');
     expect(answer('要錢嗎？以後會收嗎？')).not.toContain('<p>不用。');
     // 公開 repo：頁面不放主辦人的帳號名稱
     expect(html).not.toMatch(/instagram\.com\/|threads\.(net|com)\/@|〔帳號〕|〔名稱〕/);
