@@ -82,3 +82,40 @@ test('entrance list is styled like the page, heading uses the page i18n key, car
     expect(renderCardHtml(card(1))).toContain('object-fit:contain');
     expect(renderCardHtml(card(1))).not.toContain('object-fit:cover');
 });
+
+test('five same-title cards get distinct titles and descriptions from shelter reference', () => {
+    const cards = [1, 2, 3, 4, 5].map(n => ({ ...card(n), title: '收容所公告的狗',
+        location: { countryCode: 'TW', regionCode: 'TW-NWT', coordinates: null },
+        source: { url: 'https://example.org/post', reference: `111-H06${n}D` } }));
+    const pages = cards.map(c => renderCardHtml(c, cards));
+    const titles = pages.map(p => p.match(/<title>([^<]+)<\/title>/)[1]);
+    const metas = pages.map(p => p.match(/name="description" content="([^"]+)"/)[1]);
+    expect(new Set(titles).size).toBe(5);
+    expect(new Set(metas).size).toBe(5);
+    expect(titles[0]).toContain('新北市收容所的狗｜編號 111-H061D｜浪浪地圖');
+    expect(metas[0]).toContain('編號 111-H061D');
+    expect(metas[0]).toContain('最後確認 2026-12-30');
+    expect(pages[0]).toContain('收容編號：111-H061D');
+    expect(pages[0]).not.toContain('新北市狗');
+});
+test('no-reference duplicates fall back to card id suffix; phone-like reference is dropped', () => {
+    const a = { ...card(11), title: '民眾協尋' }, b = { ...card(12), title: '民眾協尋' };
+    expect(renderCardHtml(a, [a, b])).toContain('民眾協尋｜台北市的狗｜卡片 000011');
+    expect(renderCardHtml(b, [a, b])).toContain('卡片 000012');
+    const phone = { ...card(13), source: { url: null, reference: '0912-345-678' } };
+    expect(renderCardHtml(phone, [phone])).not.toContain('0912');
+});
+test('entrance photo cards lazy-load uncropped thumbnails in 2 / 4+ columns, $& title survives replace', async () => {
+    const { injectEntrance } = require('../../aihankapps-stray-map-seo');
+    const html = injectEntrance('<html><head></head><body><main></main></body></html>',
+        [{ ...card(21), source: { url: null, reference: '111-H021D' } }, { ...card(22), title: '找 $& 狗' }]);
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain('object-fit:contain');
+    expect(html).toContain('aspect-ratio:4/3');
+    expect(html).toContain('grid-template-columns:repeat(2,minmax(0,1fr))');
+    expect(html).toContain('@media(min-width:1024px)');
+    expect(html).toContain('repeat(4,minmax(0,1fr))');
+    expect(html).toContain('台北市的狗');
+    expect(html).toContain('編號 111-H021D');
+    expect(html).toContain('找 $&amp; 狗');
+});

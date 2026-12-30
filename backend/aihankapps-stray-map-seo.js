@@ -35,21 +35,39 @@ const regionName = c => {
 };
 const kindName = c => KINDS[c.animalKind] || '動物';
 const photoUrl = c => httpsUrl(c.photo && c.photo.flickr && (c.photo.flickr.url || c.photo.flickr.thumbnailUrl));
+const thumbUrl = c => httpsUrl(c.photo && c.photo.flickr && (c.photo.flickr.thumbnailUrl || c.photo.flickr.url));
+// Shelter reference (source.reference) is what tells same-title pages apart.
+// A reference that scrubs away (phone-like) is dropped, never printed.
+const referenceOf = c => { const r = c.source && typeof c.source.reference === 'string' ? c.source.reference.trim() : '';
+    return r && r.length <= 40 && scrub(r) === r ? r : null; };
 const dayOf = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 
 function cardFacts(c) {
     const title = scrub(c.title) || `${kindName(c)}協尋`;
     const seen = dayOf(c.observation && c.observation.value);
     const checked = dayOf(c.caseStatus && c.caseStatus.checkedAt);
-    return { title, kind: kindName(c), region: regionName(c), seen, checked,
-        description: scrub(c.description), photo: photoUrl(c), source: httpsUrl(c.source && c.source.url) };
+    return { title, kind: kindName(c), region: regionName(c), seen, checked, reference: referenceOf(c),
+        suffix: String(c.id || '').slice(-6),
+        description: scrub(c.description), photo: photoUrl(c), thumb: thumbUrl(c), source: httpsUrl(c.source && c.source.url) };
+}
+// Unique per page: shelter cards carry their reference; the rest use the
+// original title plus region, and only when that still collides with another
+// card in the same list does the card-id suffix join (peers = the full list).
+function cardHeading(c, peers) {
+    const f = cardFacts(c);
+    if (f.reference) return `${f.region}收容所的${f.kind}｜編號 ${f.reference}`;
+    const base = `${f.title}｜${f.region}的${f.kind}`;
+    const clash = Array.isArray(peers) && peers.some(o => o !== c && o.id !== c.id && !referenceOf(o) &&
+        `${cardFacts(o).title}｜${regionName(o)}的${kindName(o)}` === base);
+    return clash ? `${base}｜卡片 ${f.suffix}` : base;
 }
 
-function renderCardHtml(c) {
+function renderCardHtml(c, peers) {
     const f = cardFacts(c), url = cardUrl(c.id);
-    const heading = `${f.title}｜${f.region}${f.kind}協尋`;
-    const meta = [f.seen ? `看到日期 ${f.seen}` : '日期未提供', f.checked ? `最後確認 ${f.checked}` : '',
-        `${f.region}的${f.kind}協尋照片，公開協尋中。`].filter(Boolean).join('。');
+    const heading = cardHeading(c, peers);
+    const meta = [`${f.region}的${f.kind}協尋照片，公開協尋中`,
+        f.reference ? `編號 ${f.reference}` : (heading.includes('卡片 ') ? `卡片 ${f.suffix}` : ''),
+        f.seen ? `看到日期 ${f.seen}` : '日期未提供', f.checked ? `最後確認 ${f.checked}` : ''].filter(Boolean).join('。') + '。';
     const ld = { '@context': 'https://schema.org', '@type': 'WebPage', name: heading, description: meta, url,
         ...(f.photo ? { primaryImageOfPage: { '@type': 'ImageObject', contentUrl: f.photo } } : {}),
         ...(f.checked ? { dateModified: f.checked } : {}) };
@@ -70,7 +88,8 @@ function renderCardHtml(c) {
         `<a class="back" href="${HOME}">← 回浪浪地圖</a><h1>${esc(heading)}</h1>` +
         (f.photo ? `<img class="photo" src="${esc(f.photo)}" alt="${esc(f.title)}" width="720" height="540">` : '') +
         `<div class="facts"><p>種類：${esc(f.kind)}<br>地區：${esc(f.region)}<br>` +
-        `${f.seen ? `看到日期：${f.seen}` : '日期未提供'}${f.checked ? `<br>最後確認：${f.checked}` : ''}</p>` +
+        `${f.seen ? `看到日期：${f.seen}` : '日期未提供'}${f.checked ? `<br>最後確認：${f.checked}` : ''}` +
+        `${f.reference ? `<br>收容編號：${esc(f.reference)}` : ''}</p>` +
         (f.description ? `<p>${esc(f.description)}</p>` : '') +
         (f.source ? `<p><a href="${esc(f.source)}" rel="noopener">來源原文</a></p>` : '') +
         `</div></main></body></html>`;
@@ -95,23 +114,30 @@ function renderSitemapXml(cards) {
 function injectEntrance(html, cards) {
     const top = cards.slice(0, 50);
     const ld = { '@context': 'https://schema.org', '@type': 'ItemList', name: '浪浪地圖公開協尋',
-        itemListElement: top.map((c, i) => ({ '@type': 'ListItem', position: i + 1, url: cardUrl(c.id), name: cardFacts(c).title })) };
+        itemListElement: top.map((c, i) => ({ '@type': 'ListItem', position: i + 1, url: cardUrl(c.id), name: cardHeading(c, cards) })) };
     // Same look as the list above (page variables, .list-title size, card text
     // sizes); the heading carries the page's own i18n key so its script
     // translates it with the rest of the page. Below the footer, so nothing
     // above it moves.
     const style = `<style>.seo-cards{margin-top:8px;padding-bottom:calc(28px + env(safe-area-inset-bottom))}` +
-        `.seo-cards ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px 22px}` +
-        `.seo-cards a{display:flex;align-items:center;min-height:56px;padding:8px 14px;border:1px solid var(--line,#e4e6da);border-radius:14px;background:var(--surface,#fff);color:var(--ink,#24333b);text-decoration:none;font-size:15px;line-height:1.5;overflow-wrap:anywhere}` +
+        `.seo-cards ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}` +
+        `@media(min-width:1024px){.seo-cards ul{grid-template-columns:repeat(4,minmax(0,1fr))}}` +
+        `.seo-cards a{display:block;min-height:56px;padding:10px;border:1px solid var(--line,#e4e6da);border-radius:14px;background:var(--surface,#fff);color:var(--ink,#24333b);text-decoration:none;font-size:15px;line-height:1.5;overflow-wrap:anywhere}` +
+        `.seo-cards img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--photo,#f1ecdf);border-radius:10px}` +
+        `.seo-cards .seo-meta{display:block;margin-top:8px}` +
         `.seo-cards a:hover,.seo-cards a:focus-visible{border-color:var(--teal,#4b9b8a);color:var(--teal-ink,#2c6a5c)}</style>`;
     const links = `<section class="seo-cards" aria-label="公開協尋列表"><h2 class="list-title" data-stray-i18n="listCards">各地公開的協尋照片</h2><ul>` +
-        top.map(c => { const f = cardFacts(c); return `<li><a href="cards/${c.id}">${esc(f.title)}｜${esc(f.region)}${esc(f.kind)}</a></li>`; }).join('') +
+        top.map(c => { const f = cardFacts(c); const label = `${f.region}的${f.kind}` +
+            (f.reference ? `｜編號 ${f.reference}` : `｜${f.title}`);
+            return `<li><a href="cards/${c.id}">` +
+            (f.thumb ? `<img src="${esc(f.thumb)}" alt="${esc(label)}" loading="lazy" decoding="async" width="400" height="300">` : '') +
+            `<span class="seo-meta">${esc(label)}</span></a></li>`; }).join('') +
         `</ul></section>`;
-    html = html.replace('</head>', `${style}</head>`);
+    html = html.replace('</head>', () => `${style}</head>`);
     let out = html;
-    if (!/rel="canonical"/.test(out)) out = out.replace('</head>', `<link rel="canonical" href="${HOME}">` +
+    if (!/rel="canonical"/.test(out)) out = out.replace('</head>', () => `<link rel="canonical" href="${HOME}">` +
         `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script></head>`);
-    out = out.replace('</main>', `${links}</main>`);
+    out = out.replace('</main>', () => `${links}</main>`);
     return out;
 }
 
@@ -162,9 +188,10 @@ function createRouter({ fetchImpl = globalThis.fetch, upstream = `${strayMapApi(
     router.get('/cards/:id', async (req, res) => {
         if (!ID.test(req.params.id)) return res.status(404).type('html').send(renderNotFoundHtml());
         try {
-            const card = (await list()).find(c => c.id === req.params.id);
+            const cards = await list();
+            const card = cards.find(c => c.id === req.params.id);
             if (!card) return res.status(404).set('Cache-Control', 'public, max-age=60').type('html').send(renderNotFoundHtml());
-            return res.set('Cache-Control', 'public, max-age=300').type('html').send(renderCardHtml(card));
+            return res.set('Cache-Control', 'public, max-age=300').type('html').send(renderCardHtml(card, cards));
         } catch (_) { return fail(res); }
     });
     router.get(['/', '/index.html'], async (req, res, next) => {
@@ -180,4 +207,4 @@ function createRouter({ fetchImpl = globalThis.fetch, upstream = `${strayMapApi(
     });
     return router;
 }
-module.exports = { createRouter, renderCardHtml, renderSitemapXml, renderNotFoundHtml, injectEntrance, fetchAllCards, isActive, scrub, HOME };
+module.exports = { createRouter, renderCardHtml, cardHeading, cardFacts, renderSitemapXml, renderNotFoundHtml, injectEntrance, fetchAllCards, isActive, scrub, HOME };
