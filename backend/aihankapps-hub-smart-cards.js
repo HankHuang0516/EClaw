@@ -90,9 +90,11 @@ function uncoveredChunks(body, matters, authorSeat) {
 /** 正文單位（Dot 第四輪第 1 組，正向契約）：正文由逐項結構化事項產生，
  *  一個事項恰好對應一個正文單位、一張卡。單位由伺服器獨立切分，不信任
  *  matters 宣告的範圍：固定標頭／欄位名除外，其餘以 ；;。換行，、 與
- *  非數字逗號為單位邊界；空格兩側皆為中文實質片段時也是邊界。單一事項
- *  的 bodyText 擴大涵蓋兩個單位（吞掉另一事項）即列缺口，字元全覆蓋
- *  不代表事項全覆蓋。事項內細節放卡欄位，正文一單位只寫一事項。 */
+ *  非數字逗號為單位邊界；空白兩側皆為中文實質片段時也是邊界，連續空白
+ *  （兩個空格、兩個 Tab、混合空白、全形空格）視為同一個分隔區間，不逐
+ *  字元判（Dot 第五輪第 1 組）。單一事項的 bodyText 擴大涵蓋兩個單位
+ *  （吞掉另一事項）即列缺口，字元全覆蓋不代表事項全覆蓋。事項內細節放
+ *  卡欄位，正文一單位只寫一事項。 */
 function bodyUnits(body, authorSeat) {
     if (!nonEmpty(body)) return [];
     const structural = new Array(body.length).fill(false);
@@ -100,17 +102,6 @@ function bodyUnits(body, authorSeat) {
         for (let i = Math.max(0, a); i < Math.min(body.length, b); i++) structural[i] = true;
     }, authorSeat);
     const cjk = t => (t.match(/[一-鿿]/g) || []).length;
-    const boundary = i => {
-        const ch = body[i];
-        if ('；;。\n，、'.includes(ch)) return true;
-        if (ch === ',' && !(/\d/.test(body[i - 1] || '') && /\d/.test(body[i + 1] || ''))) return true;
-        if (ch === ' ' || ch === '\t') {
-            const before = (body.slice(0, i).match(/[^\s；;。\n，、,]+$/) || [''])[0];
-            const after = (body.slice(i + 1).match(/^[^\s；;。\n，、,]+/) || [''])[0];
-            return cjk(before) >= 2 && cjk(after) >= 2;
-        }
-        return false;
-    };
     const units = []; let from = 0;
     const push = end => {
         let a = from, b = end;
@@ -119,7 +110,25 @@ function bodyUnits(body, authorSeat) {
         while (b > a && !substantive(b - 1)) b--;
         if (a < b) units.push({ start: a, end: b, text: body.slice(a, b) });
     };
-    for (let i = 0; i < body.length; i++) if (boundary(i)) { push(i); from = i + 1; }
+    for (let i = 0; i < body.length; i++) {
+        const ch = body[i];
+        if (/\s/.test(ch)) {
+            // 連續空白整段是一個分隔區間：以區間兩側的實質片段判邊界
+            let j = i + 1;
+            while (j < body.length && /\s/.test(body[j])) j++;
+            const before = (body.slice(0, i).match(/[^\s；;。\n，、,]+$/) || [''])[0];
+            const after = (body.slice(j).match(/^[^\s；;。\n，、,]+/) || [''])[0];
+            if (body.slice(i, j).includes('\n') || (cjk(before) >= 2 && cjk(after) >= 2)) {
+                push(i); from = j;
+            }
+            i = j - 1;
+            continue;
+        }
+        if ('；;。\n，、'.includes(ch)
+            || (ch === ',' && !(/\d/.test(body[i - 1] || '') && /\d/.test(body[i + 1] || '')))) {
+            push(i); from = i + 1;
+        }
+    }
     push(body.length);
     return units;
 }
@@ -240,6 +249,17 @@ function validateReport(report, ctx = {}) {
             gap(null, 'matters.bodyText', `事項 ${m.matterId} bodyText 不含關鍵字`, report.authorSeat);
         else if (nonEmpty(report.body) && !matterSpan(report.body, m))
             gap(null, 'matters.bodyText', `事項 ${m.matterId} bodyText 第 ${m.bodyOccurrence || 1} 次出現不存在於正文`, report.authorSeat);
+        else if (nonEmpty(report.body)) {
+            // 一對一連動（Dot 第五輪第 1 組）：事項宣告的關鍵字第 occurrence
+            // 次出現必須落在自己 bodyText 的唯一正文範圍內；同詞 occurrence
+            // 交換（甲事項指到乙段、乙事項指到甲段）在此擋下。
+            const span = matterSpan(report.body, m);
+            const at = occurrences(report.body, m.keyword)[(m.occurrence || 1) - 1];
+            if (!span || at === undefined || at < span.start || at + m.keyword.length > span.end)
+                gap(null, 'matters',
+                    `事項 ${m.matterId} 關鍵字第 ${m.occurrence || 1} 次出現不在自己 bodyText 正文範圍內，引用與事項未一對一連動`,
+                    report.authorSeat);
+        }
     }
     // 正文遺漏獨立檢查：未被任一事項 bodyText 明確涵蓋的片段逐段列缺口
     for (const chunk of uncoveredChunks(report.body, [...matterById.values()], report.authorSeat))
@@ -309,6 +329,14 @@ function validateReport(report, ctx = {}) {
                 const key = `${ref.start}:${ref.end}`;
                 if (seenRefs.has(key)) gap(id, 'reference', '兩張卡引用正文同一位置', item.owner);
                 seenRefs.add(key);
+                // 每張卡的 reference.start/end 必須確實落在自己事項的唯一
+                // 正文範圍（bodyText span）內；同詞 occurrence 交換使甲卡
+                // 引用乙段、乙卡引用甲段時，位置雖對得到正文仍擋下。
+                const span = matter ? matterSpan(report.body, matter) : null;
+                if (matter && (!span || ref.start < span.start || ref.end > span.end))
+                    gap(id, 'reference',
+                        `引用位置不在自己事項 ${matter.matterId} 的唯一正文範圍內，卡與事項未一對一連動`,
+                        item.owner);
             }
             if (matter && occ !== (matter.occurrence || 1)) gap(id, 'reference', '引用次序與事項宣告不一致', item.owner);
         } else if (item.reference !== undefined) gap(id, 'reference', 'reference 必須是物件', item.owner);

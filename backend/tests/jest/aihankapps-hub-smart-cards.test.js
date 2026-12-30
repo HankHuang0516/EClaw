@@ -716,3 +716,63 @@ describe('Dot 第四輪複審兩組 regression（正向契約＋fail-closed）',
         }
     });
 });
+
+describe('Dot 第五輪複審第1組 regression（一對一連動一般規則）', () => {
+    test('1 連續空白視為同一分隔區間：雙空格／雙Tab／混合／全形吞併全擋，逐項宣告通過', () => {
+        for (const sep of ['  ', '\t\t', ' \t ', '\t  \t', '　　', ' 　 ']) {
+            const body = '第一項完成' + sep + '第二項待裁決';
+            const bad = validateReport(buildReport({ reportId: 'r-dot5-ws',
+                generatedAt: '2026-12-31T06:00:00+08:00', authorSeat: 'muse-11', body,
+                matters: [{ matterId: 'a', keyword: '第一項', bodyText: body,
+                    card: base({ keyword: '第一項' }) }] }), ctx);
+            expect(bad.ok).toBe(false);
+            expect(bad.gaps.some(g => g.field === 'matters.bodyText' && /涵蓋 2 個正文單位/.test(g.reason))).toBe(true);
+            expect(cards.bodyUnits(body, 'muse-11')).toHaveLength(2);
+            // 正常正例：連續空白分隔的兩事項逐項宣告、一對一通過
+            const good = validateReport(buildReport({ reportId: 'r-dot5-ws-ok',
+                generatedAt: '2026-12-31T06:00:00+08:00', authorSeat: 'muse-11', body,
+                matters: [{ matterId: 'a', keyword: '第一項', bodyText: '第一項完成',
+                        card: base({ keyword: '第一項' }) },
+                    { matterId: 'b', keyword: '第二項', bodyText: '第二項待裁決',
+                        card: base({ cardId: 'r-dot5-b', keyword: '第二項' }) }] }), ctx);
+            expect(good).toEqual({ ok: true, legacy: false, gaps: [] });
+        }
+        // 連續空白兩側非中文實質片段不切單位：數字／英文尾巴單一事項通過
+        for (const body of ['庫存數字  35', '第一項 PR  failed']) {
+            const keyword = body.startsWith('庫存') ? '庫存數字' : '第一項';
+            const ok = validateReport(buildReport({ reportId: 'r-dot5-ws-one',
+                generatedAt: '2026-12-31T06:00:00+08:00', authorSeat: 'muse-11', body,
+                matters: [{ matterId: 'a', keyword, bodyText: body,
+                    card: base({ keyword }) }] }), ctx);
+            expect(ok).toEqual({ ok: true, legacy: false, gaps: [] });
+        }
+    });
+    test('1 同詞 occurrence 交換甲乙互引被擋；reference 須落在自己事項範圍，正常對應通過', () => {
+        const body = '任務甲完成；任務乙待裁決';
+        const swapped = buildReport({ reportId: 'r-dot5-swap',
+            generatedAt: '2026-12-31T06:00:00+08:00', authorSeat: 'muse-11', body,
+            matters: [{ matterId: 'a', keyword: '任務', occurrence: 2, bodyText: '任務甲完成',
+                    card: base({ cardId: 'ca', keyword: '任務' }) },
+                { matterId: 'b', keyword: '任務', occurrence: 1, bodyText: '任務乙待裁決',
+                    card: base({ cardId: 'cb', keyword: '任務' }) }] });
+        const r = validateReport(swapped, ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.filter(g => g.field === 'reference'
+            && /不在自己事項/.test(g.reason)).map(g => g.cardId).sort()).toEqual(['ca', 'cb']);
+        expect(r.gaps.filter(g => g.field === 'matters'
+            && /不在自己 bodyText/.test(g.reason))).toHaveLength(2);
+        // 事項宣告正確、只把兩張卡 reference 交換，同樣擋下
+        const normal = buildReport({ reportId: 'r-dot5-normal',
+            generatedAt: '2026-12-31T06:00:00+08:00', authorSeat: 'muse-11', body,
+            matters: [{ matterId: 'a', keyword: '任務', occurrence: 1, bodyText: '任務甲完成',
+                    card: base({ cardId: 'ca', keyword: '任務' }) },
+                { matterId: 'b', keyword: '任務', occurrence: 2, bodyText: '任務乙待裁決',
+                    card: base({ cardId: 'cb', keyword: '任務' }) }] });
+        expect(validateReport(normal, ctx)).toEqual({ ok: true, legacy: false, gaps: [] });
+        const refSwapped = { ...normal, items: normal.items.map((item, i) => ({
+            ...item, reference: normal.items[1 - i].reference })) };
+        const r2 = validateReport(refSwapped, ctx);
+        expect(r2.ok).toBe(false);
+        expect(r2.gaps.some(g => g.field === 'reference' && /不在自己事項/.test(g.reason))).toBe(true);
+    });
+});
