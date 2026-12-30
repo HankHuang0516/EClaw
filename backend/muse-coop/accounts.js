@@ -18,6 +18,7 @@ const STATUS_TEXT = Object.freeze({ active: '使用中', disabled: '停用', ren
 const METHODS = Object.freeze({ link: '點進連結看到' });
 const DAILY_LIMIT = 10;
 const DAILY_SUBMISSIONS = 2; // 每位社員一天最多幾篇投稿（主辦人投稿不算）
+const { normalizeWorkUrl } = require('./links');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS muse_coop_accounts(env text NOT NULL, platform text NOT NULL CHECK(platform IN ('threads','ig','fb','youtube','tiktok','other')), account text NOT NULL CHECK(account<>''), member_id text NOT NULL, status text NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled','renamed')), renamed_to text, first_registered_at timestamptz NOT NULL DEFAULT now(), basis text NOT NULL, registered_by text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by text NOT NULL, CONSTRAINT muse_coop_accounts_one_member PRIMARY KEY(env,platform,account));
@@ -42,6 +43,12 @@ const MESSAGES = Object.freeze({
   already_reviewed: '這位社員在這一篇已經算過一次，不再給點。',
   self_review: '這是他自己的作品，不給點。',
   points_frozen: '點數凍結中：三題還沒補完、已超過一週；補齊三題就自動恢復。',
+  work_link_required: '回饋要附那篇作品的連結，核對的人點進去看留言；沒有連結先不給點。',
+  work_link_mismatch: '回報附的作品連結，跟原投稿的連結對不上，先不給點；請確認貼的是同一篇。',
+  work_link_missing: '原投稿沒有登記作品連結，核對不了是不是同一篇，先不給點；請先補登記原投稿連結。',
+  invalid_completed_at: '補齊三題的時間不對（要寫成 2026-12-30T10:00:00+08:00 這種格式，不可以在未來），先不解除凍結。',
+  rules_not_agreed: '還沒同意規章，先確認同意規章再入社。',
+  age_not_confirmed: '還沒確認已滿 18 歲，先確認年齡再入社。',
   daily_limit: `今天已經有 ${DAILY_LIMIT} 則回饋給過點了，明天再回報。`,
   daily_submission_limit: `今天已經投 ${DAILY_SUBMISSIONS} 篇了，明天再投。`,
   source_conflict: '這一則已經記過，這次送的內容跟上次不一樣。',
@@ -122,7 +129,11 @@ function parseEvidence(b = {}) {
   if (!isStr(b.platform)) missing.push('平台');
   if (!isStr(b.account)) missing.push('在作品底下的帳號');
   if (!isStr(b.commentText)) missing.push('我的留言（原文）');
-  if (missing.length) return { error: 'evidence_incomplete', detail: `還差：${missing.join('、')}。` };
+  if (!isStr(b.workUrl)) missing.push('那篇作品的連結');
+  if (missing.length) return { error: missing.length === 1 && missing[0] === '那篇作品的連結'
+    ? 'work_link_required' : 'evidence_incomplete', detail: `還差：${missing.join('、')}。` };
+  const workLink = normalizeWorkUrl(b.workUrl);
+  if (!workLink) return { error: 'work_url_invalid' };
   const platform = normalizePlatform(b.platform);
   if (!platform) return { error: 'platform_invalid' };
   const account = normalizeAccount(b.account);
@@ -139,7 +150,8 @@ function parseEvidence(b = {}) {
   if (normalizeAccount(b.seenAccount) !== account) return { error: 'account_mismatch', status: 409 };
   if (normalizeText(b.seenText) !== normalizeText(b.commentText)) return { error: 'text_mismatch', status: 409 };
   return { value: { platform, account, previousAccount: previousAccount === account ? null : previousAccount,
-    text: b.commentText.trim().slice(0, 3000), screenshot: null, method: 'link', exception: null } };
+    text: b.commentText.trim().slice(0, 3000), screenshot: null, method: 'link', exception: null,
+    workUrl: b.workUrl.trim().slice(0, 500), workLink } };
 }
 
 const taipeiDay = (v) => new Date(new Date(v).getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10);

@@ -34,12 +34,14 @@ async function setup(fail) {
   return { pool, store, svc: createCoopAdmin949({ store }) };
 }
 // 規章 v13：給點的回饋一定要帶核對憑據（憑據本身的規則在 aihankapps-coop-accounts.test.js）
-const evidence = (b) => ({ platform: 'threads', account: `acc-${b.memberId}`, commentText: b.text, method: 'link',
+const evidence = (b) => ({ platform: 'threads', account: `acc-${b.memberId}`, commentText: b.text, method: 'link', workUrl: `https://example.invalid/work/${b.workId}`,
   seenAccount: `acc-${b.memberId}`, seenText: b.text,
   screenshotSha256: require('crypto').createHash('sha256').update(String(b.commentId)).digest('hex') });
 const call = (svc, identity, method, path, body) => svc.handle({ identity, method, path,
   body: path === '/backfill' && body && !body._raw
     ? { sourceUrl: 'https://example.invalid/hand-note', occurredAt: '2026-12-20T10:00:00+08:00',
+      ...(body.kind === 'join' ? { questionsPending: false } : {}),
+      ...(body.kind === 'submission' || body.kind === 'host_submission' ? { workUrl: `https://example.invalid/work/${body.workId}` } : {}),
       ...(body.kind === 'feedback' && body.approved ? evidence(body) : {}), ...body }
     : body });
 
@@ -199,7 +201,8 @@ describe('#949 Dot event21855 五案＋event22382 三案', () => {
     await store.withCoop('muse-1', 'leave', (coop) => { coop.leave('b'); });
     const { coop, world } = await store.readCoop();
     const names = publicRows(coop, world.memberMeta).map(r => r.displayName);
-    expect(names).toEqual(['甲']);
+    expect(names).toEqual(['甲', '社員 03']); // 沒填名稱用代號顯示，不公開內部編號（看板卡 1374）
+    expect(names.join()).not.toContain('fake-private-id');
     const badCoop = { serialize: () => JSON.stringify({ members: [['x', {}]] }),
       ledger: () => [
         { id: 1, memberId: 'x', type: 'grant', reason: 'join', delta: 30, at: new Date().toISOString() },

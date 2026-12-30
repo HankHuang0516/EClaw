@@ -61,6 +61,19 @@ function createCoop(saved, config = {}) {
     const t = at ? Date.parse(at) : Date.now();
     return Number.isFinite(t) && t > Date.parse(q.dueAt);
   };
+  // 凍結守門（看板卡 1374 Dot 必修）：判斷看「現在核准／記帳的時間」（recordedAt，
+  // 沒填就是現在），不看填的事件時間 at——填早時間不能繞過凍結。
+  // 唯一例外是歷史紀錄：當時就已核准、現在只是補登，要附憑證
+  // historicalApproval:{approvedAt, evidence}，approvedAt 須在凍結開始（期限）之前
+  // 且 evidence 非空；沒有憑證一律當現在核准，凍結中擋下。
+  const frozenBlocked = (id, { recordedAt, historicalApproval } = {}) => {
+    if (!isFrozen(id, recordedAt)) return false;
+    const q = questionsOf(members.get(id));
+    const h = historicalApproval || {};
+    const approvedMs = Date.parse(h.approvedAt || '');
+    const hasEvidence = typeof h.evidence === 'string' && h.evidence.trim().length > 0;
+    return !(hasEvidence && Number.isFinite(approvedMs) && approvedMs <= Date.parse(q.dueAt));
+  };
   // 退出：剩下的點數作廢，寫成一筆流水；舊的流水留著
   const forfeit = (memberId, { reason, reviewer } = {}) => {
     const { available } = balance(memberId);
@@ -103,12 +116,24 @@ function createCoop(saved, config = {}) {
       return { ok: true, questionsDueAt: questionsPending ? due : null };
     },
     // 三題補齊：凍結自動恢復（不補發、不扣回，點數一直在帳上）。
-    completeQuestions(memberId, { at } = {}) {
+    completeQuestions(memberId, { at, reason, reviewer, verifiedAt } = {}) {
       const m = members.get(memberId);
       if (!m || m.left) return { ok: false, reason: 'not_active_member' };
       if (m.questionsCompletedAt) return { ok: true, duplicate: true, completedAt: m.questionsCompletedAt };
-      m.questionsCompletedAt = at || new Date().toISOString();
-      return { ok: true, completedAt: m.questionsCompletedAt, frozen: false };
+      // 補齊時間要驗證（Dot 必修）：非法日期、未來時間都不解除凍結；
+      // 可信核對時間（verifiedAt，預設現在）與理由、核對人一起留著。
+      const nowMs = Date.now();
+      const completedMs = at ? Date.parse(at) : nowMs;
+      if (!Number.isFinite(completedMs) || completedMs > nowMs + 5 * 60 * 1000)
+        return { ok: false, reason: 'invalid_completed_at' };
+      const verifiedMs = verifiedAt ? Date.parse(verifiedAt) : nowMs;
+      if (!Number.isFinite(verifiedMs)) return { ok: false, reason: 'invalid_completed_at' };
+      m.questionsCompletedAt = new Date(completedMs).toISOString();
+      m.questionsCompletedVerifiedAt = new Date(verifiedMs).toISOString();
+      m.questionsCompletedReason = reason || null;
+      m.questionsCompletedBy = reviewer || null;
+      return { ok: true, completedAt: m.questionsCompletedAt,
+        verifiedAt: m.questionsCompletedVerifiedAt, frozen: false };
     },
     // 套用到既有未補三題者：重設一週期限（寫明理由與操作者，稽核在呼叫端）。
     setQuestionsDeadline(memberId, dueAt, { reason, reviewer } = {}) {
@@ -124,7 +149,7 @@ function createCoop(saved, config = {}) {
       return { ...questionsOf(m), frozen: isFrozen(memberId, at) };
     },
     isFrozen,
-    grantMonthly(memberId, period) {
+    grantMonthly(memberId, period, { recordedAt, historicalApproval } = {}) {
       const m = members.get(memberId);
       if (!m || m.left) return { ok: false, reason: 'not_active_member' };
       period = String(period || '').trim();
@@ -133,6 +158,7 @@ function createCoop(saved, config = {}) {
       m.grants = m.grants || [];
       if (m.grants.includes(period)) return { ok: false, reason: 'duplicate_period' };
       if (!Number.isInteger(cfg.monthlyPoints) || cfg.monthlyPoints < 0) return { ok: false, reason: 'invalid_config' };
+      if (frozenBlocked(memberId, { recordedAt, historicalApproval })) return { ok: false, reason: 'points_frozen' };
       m.grants.push(period);
       append({ type: 'grant', memberId, delta: cfg.monthlyPoints, reason: 'monthly', period });
       return { ok: true };
@@ -155,11 +181,12 @@ function createCoop(saved, config = {}) {
     canReview: id => active(id),
     updateEntry() { throw new Error('ledger is append-only'); },
     deleteEntry() { throw new Error('ledger is append-only'); },
-    reverse(entryId, reason, reviewer) {
+    reverse(entryId, reason, reviewer, { recordedAt, historicalApproval } = {}) {
       const orig = entries.find(e => e.id === entryId);
       if (!orig) throw new Error('entry not found');
       if (reversed.has(entryId)) throw new Error('already reversed');
       if (!reviewer) throw new Error('reviewer required');
+      if (frozenBlocked(orig.memberId, { recordedAt, historicalApproval })) throw new Error('points_frozen');
       const lastForfeit = entries.filter(e => e.type === 'forfeit' && e.memberId === orig.memberId && !reversed.has(e.id)).pop();
       if (lastForfeit && lastForfeit.id > entryId) throw new Error('entry forfeited');
       if (orig.type === 'release') throw new Error('release cannot be reversed directly');
@@ -208,13 +235,13 @@ function createCoop(saved, config = {}) {
       feedback.set(commentId, { commentId, memberId, workId, authorId: work.authorId, text: body, status: 'pending', reviewer: null, at: at || null });
       return { ok: true, status: 'pending' };
     },
-    approveFeedback(commentId, reviewer, reason, { at, recordedAt } = {}) { commentId = String(commentId ?? '').trim();
+    approveFeedback(commentId, reviewer, reason, { at, recordedAt, historicalApproval } = {}) { commentId = String(commentId ?? '').trim();
       if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
       const f = feedback.get(commentId);
       if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
       if (!active(f.memberId)) return { ok: false, reason: 'member_left' };
-      if (isFrozen(f.memberId, at)) return { ok: false, reason: 'points_frozen' };
+      if (frozenBlocked(f.memberId, { recordedAt, historicalApproval })) return { ok: false, reason: 'points_frozen' };
       f.status = 'approved'; f.reviewer = reviewer; f.reason = reason || null; f.approvedAt = at || new Date().toISOString();
       append({ type: 'feedback', memberId: f.memberId, workId: f.workId, commentId, authorId: f.authorId, delta: cfg.feedbackPoints, reviewer, reason: reason || null, at, recordedAt });
       const ab = entries.filter(e => e.type === 'feedback' && e.memberId === f.memberId && e.authorId === f.authorId).length;
@@ -229,9 +256,9 @@ function createCoop(saved, config = {}) {
       f.status = 'rejected'; f.reviewer = reviewer; f.reason = reason;
       return { ok: true };
     },
-    submit({ memberId, workId, at, recordedAt }) {
+    submit({ memberId, workId, at, recordedAt, historicalApproval }) {
       if (!active(memberId)) return { status: 'rejected_left' };
-      if (isFrozen(memberId, at)) return { status: 'rejected_frozen' };
+      if (frozenBlocked(memberId, { recordedAt, historicalApproval })) return { status: 'rejected_frozen' };
       const existing = submissions.get(workId);
       if (existing) return existing.memberId === memberId
         ? { status: existing.status, idempotent: true }
@@ -246,12 +273,15 @@ function createCoop(saved, config = {}) {
       queue.push(workId);
       return { status: 'queued' };
     },
-    approveSubmission(workId, { reviewer, reviewers = ['muse-1'], reason, at, recordedAt } = {}) { // reviewers：現在可以核可的人（muse-1，加上值班指定的一位代班）
+    approveSubmission(workId, { reviewer, reviewers = ['muse-1'], reason, at, recordedAt, historicalApproval } = {}) { // reviewers：現在可以核可的人（muse-1，加上值班指定的一位代班）
       const s = submissions.get(workId);
       if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
       if (!reviewers.includes(reviewer)) return { ok: false, reason: 'reviewer_must_be_muse_1' };
       if (!String(reason||'').trim()) return { ok: false, reason: 'reason_required' };
       if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
+      // 凍結前送出的投稿保留原位（queued），補齊三題後再審，不退件不扣點。
+      if (frozenBlocked(s.memberId, { recordedAt, historicalApproval }))
+        return { ok: false, reason: 'points_frozen', status: 'queued' };
       const cost = s.cost ?? COST;
       if (balance(s.memberId).reserved < cost) return { ok: false, reason: 'insufficient_reserved' };
       s.status = 'approved'; s.approvedBy = reviewer; s.approveReason = reason || null;

@@ -32,7 +32,7 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 ## 回饋給點（規章 v24，看板卡 1374）：給 muse-1 的 API
 
 一則合格回饋 +3 點＝作品底下真的留言，加上把那篇連結貼回社團回報，不用截圖。核對者點進作品親眼看留言，看不到就不給點。留言寫得好不好不是條件。
-新人放行就先給 30 點（`kind=join` 明寫 `questionsPending:true`），三題一週內補完；逾期未補點數凍結（投稿回 `points_frozen`、回饋不給點），補齊打 `POST /members/<id>/questions-complete`（`reason` 必填）自動恢復，不踢人。既有未補者重設期限打 `POST /members/<id>/questions-deadline`（`dueAt`＋`reason`）。
+新人放行就先給 30 點，三題一週內補完；`kind=join` 漏填 `questionsPending` 一律當還沒補齊，歷史補登已補齊者明寫 `questionsPending:false`。沒填名稱或明寫 `displayNameConsent:false` 用代號顯示、不擋入社；明寫 `rulesAgreed:false`／`ageConfirmed:false` 不入社，漏填記為未確認。逾期未補點數凍結：不能加點、扣點、核准投稿（凍結前送出的投稿保留原位，補齊後再審），判斷看記帳時間不看填的事件時間；真正歷史已核准補登要附 `historicalApproval:{approvedAt,evidence}`（核准在期限前）。補齊打 `POST /members/<id>/questions-complete`（`reason` 必填，`at` 非法/未來會被擋）自動恢復，不踢人。既有未補者重設期限打 `POST /members/<id>/questions-deadline`（`dueAt`＋`reason`）。
 網址前面都是 `https://eclawbot.com/api/aihankapps/hub/coop-admin`，帶中樞通行碼（`Authorization: Bearer …`）。
 
 `POST /feedback`（只有 muse-1）：核對完就送，一次做完「登記帳號、記核對紀錄、+3」。
@@ -46,6 +46,7 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 | `commentText` | 回報貼的留言原文 |
 | `method` | 不用填，固定 `link`＝點進作品連結看到；填別的會被擋 |
 | `seenAccount` `seenText` | 自己點進作品親眼看到的帳號和留言，必填，伺服器會跟回報比對；看不到就不要送，不給點 |
+| `workUrl` | 那篇作品的連結，必填，須與原投稿登記的連結同一篇；缺連結回 `work_link_required`、對不上回 `work_link_mismatch`、原投稿沒登記回 `work_link_missing` |
 | `reason` | 給點理由 |
 
 不給點時回 `error` 代碼和 `message` 白話原因，點數不動。常見的：`evidence_incomplete` 少東西、

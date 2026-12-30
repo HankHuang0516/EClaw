@@ -25,9 +25,9 @@ describe('看板卡 1374 新人流程', () => {
     c.addMember('author', { at: T0, questionsPending: false });
     c.registerWork('w1', 'author');
     expect(c.questionsStatus('new1', DAY8).frozen).toBe(true);
-    expect(c.submit({ memberId: 'new1', workId: 'mine', at: DAY8 }).status).toBe('rejected_frozen');
+    expect(c.submit({ memberId: 'new1', workId: 'mine', at: DAY8, recordedAt: DAY8 }).status).toBe('rejected_frozen');
     expect(c.submitFeedback({ memberId: 'new1', workId: 'w1', commentId: 'c1', text: '好看', at: DAY8 }).ok).toBe(true);
-    expect(c.approveFeedback('c1', 'muse-1', '合格', { at: DAY8 })).toEqual({ ok: false, reason: 'points_frozen' });
+    expect(c.approveFeedback('c1', 'muse-1', '合格', { at: DAY8, recordedAt: DAY8 })).toEqual({ ok: false, reason: 'points_frozen' });
     expect(c.balance('new1').available).toBe(30); // 凍結不是扣掉
     expect(c.memberView('new1').left).toBe(false); // 不踢人
     expect(c.memberView('new1').questions.pending).toBe(true);
@@ -37,27 +37,30 @@ describe('看板卡 1374 新人流程', () => {
     const c = createCoop();
     c.addMember('new1', { at: T0 });
     expect(c.isFrozen('new1', DAY8)).toBe(true);
-    expect(c.completeQuestions('new1', { at: DAY8 }).ok).toBe(true);
+    expect(c.completeQuestions('new1', { at: T0, reason: '補齊', reviewer: 'muse-1' }).ok).toBe(true);
     expect(c.isFrozen('new1', DAY8)).toBe(false);
-    expect(c.submit({ memberId: 'new1', workId: 'mine', at: DAY8 }).status).toBe('queued');
+    expect(c.submit({ memberId: 'new1', workId: 'mine', at: DAY8, recordedAt: DAY8 }).status).toBe('queued');
     expect(c.balance('new1')).toEqual({ available: 20, reserved: 10 });
   });
 
   test('4 回饋無截圖不被擋：貼連結、看得到留言就合格', () => {
     const r = accounts.parseEvidence({ platform: 'threads', account: 'yi', commentText: '好看',
-      seenAccount: 'yi', seenText: '好看' });
+      workUrl: 'https://example.invalid/work/w1', seenAccount: 'yi', seenText: '好看' });
     expect(r.error).toBeUndefined();
     expect(r.value.method).toBe('link');
     expect(r.value.screenshot).toBeNull();
   });
 
   test('5 看不到留言仍不給點：沒填看到的帳號/文字、或對不上都擋', () => {
-    expect(accounts.parseEvidence({ platform: 'threads', account: 'yi', commentText: '好看' }).error)
-      .toBe('comment_not_seen');
     expect(accounts.parseEvidence({ platform: 'threads', account: 'yi', commentText: '好看',
-      seenAccount: 'yi', seenText: '別的' }).error).toBe('text_mismatch');
+      workUrl: 'https://example.invalid/work/w1' }).error).toBe('comment_not_seen');
     expect(accounts.parseEvidence({ platform: 'threads', account: 'yi', commentText: '好看',
-      method: 'screenshot', seenAccount: 'yi', seenText: '好看' }).error).toBe('method_invalid');
+      workUrl: 'https://example.invalid/work/w1', seenAccount: 'yi', seenText: '別的' }).error).toBe('text_mismatch');
+    expect(accounts.parseEvidence({ platform: 'threads', account: 'yi', commentText: '好看',
+      workUrl: 'https://example.invalid/work/w1', method: 'screenshot', seenAccount: 'yi', seenText: '好看' }).error).toBe('method_invalid');
+    // 缺作品連結拒絕（Dot 必修4）
+    expect(accounts.parseEvidence({ platform: 'threads', account: 'yi', commentText: '好看',
+      seenAccount: 'yi', seenText: '好看' }).error).toBe('work_link_required');
   });
 
   test('6 規章與首頁舊文字整類清掉，新制逐項在', () => {
@@ -79,5 +82,135 @@ describe('看板卡 1374 新人流程', () => {
     // 「剛開始人還不多」不寫數字
     expect(board).toContain('剛開張，人還不多。');
     expect(board).not.toMatch(/人還不多[^<]*\d/);
+  });
+
+  test('7 凍結全入口守門：核准投稿保留原位、填早時間不能繞、歷史憑證才照記', () => {
+    const c = createCoop();
+    c.addMember('new1', { at: T0 });
+    c.addMember('author', { at: T0, questionsPending: false });
+    expect(c.submit({ memberId: 'new1', workId: 'mine', at: T0, recordedAt: T0 }).status).toBe('queued');
+    // 凍結後核准：擋下、投稿留原位、預留不扣
+    expect(c.approveSubmission('mine', { reviewer: 'muse-1', reason: '看過', at: DAY8, recordedAt: DAY8 }))
+      .toMatchObject({ ok: false, reason: 'points_frozen', status: 'queued' });
+    expect(c.balance('new1')).toEqual({ available: 20, reserved: 10 });
+    // 補登填早 occurredAt、晚 recordedAt：回饋與投稿都擋
+    c.registerWork('w1', 'author');
+    c.submitFeedback({ memberId: 'new1', workId: 'w1', commentId: 'c1', text: '好看', at: T0 });
+    expect(c.approveFeedback('c1', 'muse-1', '合格', { at: T0, recordedAt: DAY8 }).reason).toBe('points_frozen');
+    expect(c.submit({ memberId: 'new1', workId: 'mine2', at: T0, recordedAt: DAY8 }).status).toBe('rejected_frozen');
+    // 每月加點、扣回也擋
+    expect(c.grantMonthly('new1', '2027-01', { recordedAt: DAY8 }).reason).toBe('points_frozen');
+    const grant = c.ledger().find(e => e.type === 'grant' && e.memberId === 'new1');
+    expect(() => c.reverse(grant.id, '扣回', 'commander', { recordedAt: DAY8 })).toThrow('points_frozen');
+    // 真正歷史已核准（期限前核准＋憑證）照記；憑證缺失或核准在期限後不算
+    expect(c.approveFeedback('c1', 'muse-1', '合格', { at: T0, recordedAt: DAY8,
+      historicalApproval: { approvedAt: T0, evidence: 'https://example.invalid/approved/c1' } }).ok).toBe(true);
+    expect(c.balance('new1').available).toBe(23);
+    // 補齊後原投稿可再審核准
+    expect(c.completeQuestions('new1', { at: T0, reason: '三題補齊', reviewer: 'muse-1' }).ok).toBe(true);
+    expect(c.approveSubmission('mine', { reviewer: 'muse-1', reason: '看過', at: DAY8, recordedAt: DAY8 }).ok).toBe(true);
+    expect(c.balance('new1')).toEqual({ available: 23, reserved: 0 });
+  });
+
+  test('8 補齊時間驗證：非法/未來日期不解除凍結，核對時間與理由留存', () => {
+    const c = createCoop();
+    c.addMember('new1', { at: T0 });
+    expect(c.completeQuestions('new1', { at: 'not-a-date' })).toEqual({ ok: false, reason: 'invalid_completed_at' });
+    expect(c.completeQuestions('new1', { at: '2999-01-01T00:00:00+08:00' }).ok).toBe(false);
+    expect(c.isFrozen('new1', DAY8)).toBe(true);
+    const r = c.completeQuestions('new1', { at: T0, reason: '親看三題', reviewer: 'muse-1' });
+    expect(r.ok).toBe(true); expect(r.verifiedAt).toBeTruthy();
+    const m = JSON.parse(c.serialize()).members.find(([id]) => id === 'new1')[1];
+    expect(m.questionsCompletedReason).toBe('親看三題');
+    expect(m.questionsCompletedBy).toBe('muse-1');
+    expect(m.questionsCompletedVerifiedAt).toBe(r.verifiedAt);
+  });
+
+  test('9 14 語字典舊鍵清零、投稿詠唱有凍結分支', () => {
+    const pub = path.join(__dirname, '..', '..', 'public', 'AiHankApps', 'coop-leaderboard');
+    for (const f of fs.readdirSync(path.join(pub, 'i18n'))) {
+      const text = fs.readFileSync(path.join(pub, 'i18n', f), 'utf8');
+      expect(text).not.toContain('補齊 3 個問題的社員會列在');
+    }
+    const spells = fs.readFileSync(path.join(pub, 'coop-spells.js'), 'utf8');
+    expect(spells).toContain('名字旁邊寫「點數凍結」就先不要投');
+    expect(spells).toContain('名字旁邊寫「點數凍結」就先不要回饋');
+  });
+});
+
+describe('看板卡 1374 新人實際 API 流程（假資料庫）', () => {
+  const { createStore } = require('../../muse-coop/store');
+  const { createCoopAdmin949, identityOfActor } = require('../../aihankapps-coop-admin949');
+  const M1 = identityOfActor('muse-1');
+  function fakePool() {
+    const db = { state: null, version: 0, entries: [], audit: [], meta: null };
+    const q = async (sql, params = []) => {
+      if (/CREATE TABLE|BEGIN|COMMIT|ROLLBACK|advisory|SAVEPOINT/.test(sql)) return { rows: [] };
+      if (/FROM muse_coop_state/.test(sql)) return { rows: db.state ? [{ state: db.state, version: db.version }] : [] };
+      if (/FROM muse_coop_entries/.test(sql)) return { rows: db.entries };
+      if (/FROM muse_coop_meta/.test(sql)) return { rows: db.meta ? [{ data: db.meta }] : [] };
+      if (/INSERT INTO muse_coop_entries/.test(sql)) {
+        if (!db.entries.some(e => e.idempotency_key === params[5]))
+          db.entries.push({ entry_id: params[1], member_id: params[2], type: params[3],
+            delta: params[4], idempotency_key: params[5], payload: JSON.parse(params[6]) });
+        return { rows: [] };
+      }
+      if (/INSERT INTO muse_coop_state/.test(sql)) { db.state = JSON.parse(params[1]); db.version = params[2]; return { rows: [] }; }
+      if (/INSERT INTO muse_coop_meta/.test(sql)) { db.meta = JSON.parse(params[1]); return { rows: [] }; }
+      if (/UPDATE muse_coop_state/.test(sql)) { db.state = JSON.parse(params[1]); db.version += 1; return { rows: [] }; }
+      if (/INSERT INTO muse_coop_audit/.test(sql)) { db.audit.push(params); return { rows: [] }; }
+      return { rows: [] };
+    };
+    return { db, query: q, connect: async () => ({ query: q, release() {} }), end: async () => {} };
+  }
+  test('漏填當未補齊、沒名稱用代號、凍結擋核准、補齊恢復、回饋連結負控帳本不動', async () => {
+    let nowMs = Date.parse(T0);
+    const pool = fakePool();
+    const store = await createStore({ pool, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
+    const svc = createCoopAdmin949({ store, now: () => nowMs });
+    const call = (method, path, body) => svc.handle({ identity: M1, method, path, body });
+    const src = { sourceUrl: 'https://example.invalid/note', occurredAt: T0 };
+    // 作者（歷史已補齊明寫 false）投稿 w1
+    expect((await call('POST', '/backfill', { kind: 'join', memberId: 'author', displayName: '作者',
+      questionsPending: false, ...src })).status).toBe(200);
+    expect((await call('POST', '/backfill', { kind: 'submission', memberId: 'author', workId: 'w1',
+      approved: true, reason: '看過', workUrl: 'https://example.invalid/work/w1', ...src })).body.status).toBe('approved');
+    // 新人：漏填 questionsPending、沒填名稱 → 先給 30、代號顯示、未補齊
+    const join = await call('POST', '/backfill', { kind: 'join', memberId: 'new1', ...src });
+    expect(join.status).toBe(200);
+    expect(join.body.displayName).toBe('社員 02');
+    expect(join.body.questions).toMatchObject({ pending: true, frozen: false });
+    // 明寫不同意公開名稱 → 代號；明寫不同意規章/未滿18 → 擋
+    const join2 = await call('POST', '/backfill', { kind: 'join', memberId: 'new2', displayName: '真名',
+      displayNameConsent: false, ...src });
+    expect(join2.body.displayName).toBe('社員 03');
+    expect((await call('POST', '/backfill', { kind: 'join', memberId: 'new3', rulesAgreed: false, ...src })).body.error)
+      .toBe('rules_not_agreed');
+    expect((await call('POST', '/backfill', { kind: 'join', memberId: 'new3', ageConfirmed: false, ...src })).body.error)
+      .toBe('age_not_confirmed');
+    // 新人投稿預留，8 天後凍結：核准擋下留原位
+    expect((await call('POST', '/backfill', { kind: 'submission', memberId: 'new1', workId: 'mine',
+      workUrl: 'https://example.invalid/work/mine', ...src })).body.status).toBe('queued');
+    nowMs = Date.parse(DAY8);
+    const approve = await call('POST', '/submissions/mine/approve', { reason: '看過' });
+    expect([approve.status, approve.body.error]).toEqual([409, 'points_frozen']);
+    // 回饋負控：缺連結、錯連結、看不到留言，帳本不動
+    const fb = { memberId: 'new1', workId: 'w1', commentId: 'c1', reason: '合格',
+      sourceUrl: 'https://example.invalid/report', occurredAt: DAY8, platform: 'threads',
+      account: 'acc-new1', commentText: '好看', seenAccount: 'acc-new1', seenText: '好看' };
+    const before = (await store.readCoop()).coop.balance('new1');
+    expect((await call('POST', '/feedback', fb)).body.error).toBe('work_link_required');
+    expect((await call('POST', '/feedback', { ...fb, workUrl: 'https://example.invalid/work/other' })).body.error)
+      .toBe('work_link_mismatch');
+    expect((await call('POST', '/feedback', { ...fb, workUrl: 'https://example.invalid/work/w1',
+      seenAccount: undefined, seenText: undefined })).body.error).toBe('comment_not_seen');
+    expect((await store.readCoop()).coop.balance('new1')).toEqual(before);
+    // 補齊非法時間擋；合法補齊恢復，原投稿核准、回饋給點
+    expect((await call('POST', '/members/new1/questions-complete', { reason: '補齊', at: 'not-a-date' })).body.error)
+      .toBe('invalid_completed_at');
+    expect((await call('POST', '/members/new1/questions-complete', { reason: '親看三題補齊' })).status).toBe(200);
+    expect((await call('POST', '/submissions/mine/approve', { reason: '看過' })).status).toBe(200);
+    expect((await call('POST', '/feedback', { ...fb, workUrl: 'https://example.invalid/work/w1' })).status).toBe(200);
+    expect((await store.readCoop()).coop.balance('new1')).toEqual({ available: 23, reserved: 0 });
   });
 });
