@@ -1,11 +1,18 @@
 // #383: anonymous kids-app events (POST /events + passcode-gated GET read-back).
+// #1381: hub-passcode-gated src-stats read-back (four columns only).
 const express = require('express');
 const request = require('supertest');
 const crypto = require('crypto');
 
 const kidsEvents = require('../../kids-events');
+const hubMailbox = require('../../aihankapps-hub-mailbox');
 
 const READ_KEY = 'test-read-key-that-is-long-enough-0123456789';
+// Test-only hub secret (never a real passcode): valid hub passcodes for the
+// tests are derived from it with hubMailbox.passcode, exactly as production
+// derives them from JWT_SECRET.
+const HUB_SECRET = 'test-hub-secret-that-is-long-enough-0123456789';
+const hubPasscode = (id = 'muse-30') => hubMailbox.passcode(HUB_SECRET, id);
 const ORIGIN = 'https://eclawbot.com';
 const uuid = () => crypto.randomUUID();
 const base = (overrides = {}) => ({
@@ -142,6 +149,24 @@ describe('kids-events HTTP (in-memory Postgres-faithful fake pool)', () => {
                     daily.set(k, count);
                     return { rows: [{ count }], rowCount: 1 };
                 }
+                if (/FROM kids_event_daily/.test(text) && /GROUP BY day, src, event/.test(text)) {
+                    // #1381 src-stats: aggregate across app/grade/bucket/plan.
+                    const agg = new Map();
+                    for (const [k, count] of daily) {
+                        const [day, app, event, src] = k.split('|');
+                        const ak = [day, src, event].join('|');
+                        agg.set(ak, (agg.get(ak) || 0) + count);
+                    }
+                    let rows = [...agg].map(([k, count]) => {
+                        const [day, src, event] = k.split('|');
+                        return { day, src, event, count: String(count) };
+                    });
+                    if (values.length === 1) rows = rows.filter(r => r.day === values[0]);
+                    if (values.length === 2) rows = rows.filter(r => r.day >= values[0] && r.day <= values[1]);
+                    rows.sort((a, b) => b.day.localeCompare(a.day) || a.src.localeCompare(b.src)
+                        || a.event.localeCompare(b.event));
+                    return { rows, rowCount: rows.length };
+                }
                 if (/FROM kids_event_daily/.test(text) && /ORDER BY day DESC/.test(text)) {
                     let rows = [...daily].map(([k, count]) => {
                         const [day, app, event, src, grade, bucket, plan] = k.split('|');
@@ -166,13 +191,17 @@ describe('kids-events HTTP (in-memory Postgres-faithful fake pool)', () => {
         pool = fakePool();
         app = express();
         app.use(express.json());
-        app.use('/api/aihankapps/kids-events', kidsEvents.createRouter(() => pool, { readKey: READ_KEY }));
+        app.use('/api/aihankapps/kids-events', kidsEvents.createRouter(() => pool, { readKey: READ_KEY, hubSecret: HUB_SECRET }));
     });
 
     const post = body => request(app).post('/api/aihankapps/kids-events/events')
         .set('Origin', ORIGIN).send(body);
     const read = key => {
         const req = request(app).get('/api/aihankapps/kids-events/');
+        return key === undefined ? req : req.set('Authorization', 'Bearer ' + key);
+    };
+    const srcStats = (key, query = '') => {
+        const req = request(app).get('/api/aihankapps/kids-events/src-stats' + query);
         return key === undefined ? req : req.set('Authorization', 'Bearer ' + key);
     };
 
@@ -269,5 +298,72 @@ describe('kids-events HTTP (in-memory Postgres-faithful fake pool)', () => {
         const after = await pool.query('SELECT event_id FROM kids_event_dedupe');
         expect(after.rows.map(r => r.event_id)).not.toContain(oldId);
         expect(after.rows).toHaveLength(1);
+    });
+
+    describe('src-stats read-back (hub passcode only, #1381)', () => {
+        test('no passcode, a wrong passcode, or the kids-events read key is 401', async () => {
+            expect((await srcStats()).status).toBe(401);
+            expect((await srcStats('wrong-passcode-that-is-long-enough-0123456789')).status).toBe(401);
+            // The kids-events read key reads a wider scope and is NOT a
+            // credential for this endpoint.
+            expect((await srcStats(READ_KEY)).status).toBe(401);
+        });
+
+        test('hub passcode returns 200 with exactly the four columns, summed across app/grade/bucket/plan', async () => {
+            await post(base({ event: 'app_open', src: 'qa383' }));
+            await post(base({ app: 'bpmf', event: 'app_open', src: 'qa383' }));
+            await post(base({ event: 'first_complete', grade: 1, src: 'qa383' }));
+            await post(base({ event: 'first_complete', grade: 1, src: 'qa383' }));
+            await post(base({ event: 'return', bucket: 'D1', src: 'qa383' }));
+            await post(base({ event: 'pay_success', plan: 'fb30', src: 'th01' }));
+            const got = await srcStats(hubPasscode());
+            expect(got.status).toBe(200);
+            expect(got.body.success).toBe(true);
+            const byKey = Object.fromEntries(got.body.rows.map(r => [[r.day, r.src, r.event].join('|'), r]));
+            const day = taipeiDay();
+            expect(byKey[[day, 'qa383', 'app_open'].join('|')].count).toBe(2);
+            expect(byKey[[day, 'qa383', 'first_complete'].join('|')].count).toBe(2);
+            expect(byKey[[day, 'qa383', 'return'].join('|')].count).toBe(1);
+            expect(byKey[[day, 'th01', 'pay_success'].join('|')].count).toBe(1);
+            expect(got.body.rows).toHaveLength(4);
+            for (const row of got.body.rows) {
+                expect(Object.keys(row).sort()).toEqual(['count', 'day', 'event', 'src']);
+                expect(row).not.toHaveProperty('app');
+                expect(row).not.toHaveProperty('grade');
+                expect(row).not.toHaveProperty('bucket');
+                expect(row).not.toHaveProperty('plan');
+                expect(row).not.toHaveProperty('deviceId');
+            }
+        });
+
+        test('any hub identity passcode works; day/from/to filter, bad dates are 400', async () => {
+            await post(base({ event: 'app_open', src: 'qa383' }));
+            const day = taipeiDay();
+            expect((await srcStats(hubPasscode('dot'))).status).toBe(200);
+            expect((await srcStats(hubPasscode('muse-1'))).status).toBe(200);
+            const one = await srcStats(hubPasscode(), '?day=' + day);
+            expect(one.status).toBe(200);
+            expect(one.body.rows).toHaveLength(1);
+            expect(one.body.rows[0].day).toBe(day);
+            const range = await srcStats(hubPasscode(), '?from=' + day + '&to=' + day);
+            expect(range.status).toBe(200);
+            expect(range.body.rows).toHaveLength(1);
+            expect((await srcStats(hubPasscode(), '?day=not-a-date')).status).toBe(400);
+            expect((await srcStats(hubPasscode(), '?day=2026-02-30')).status).toBe(400);
+            expect((await srcStats(hubPasscode(), '?from=' + day)).status).toBe(400);
+            expect((await srcStats(hubPasscode(), '?from=2026-12-31&to=2026-12-01')).status).toBe(400);
+        });
+
+        test('empty table returns 200 with no rows', async () => {
+            const got = await srcStats(hubPasscode());
+            expect(got.status).toBe(200);
+            expect(got.body.rows).toEqual([]);
+        });
+
+        test('hub passcode does not open the old read-back (credentials do not cross)', async () => {
+            await post(base());
+            expect((await read(hubPasscode())).status).toBe(401);
+            expect((await read(READ_KEY)).status).toBe(200);
+        });
     });
 });
