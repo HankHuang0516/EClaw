@@ -647,3 +647,72 @@ describe('Dot 第三輪複審四組 regression', () => {
         expect(cards.filterForActor(secret, 'hank').items[1].payload).toEqual({ status: 'reviewing' });
     });
 });
+
+describe('Dot 第四輪複審兩組 regression（正向契約＋fail-closed）', () => {
+    test('1 單一事項 bodyText 填整句吞另一事項被擋；逐項產生正文一對一通過', () => {
+        const swallow = buildReport({ reportId: 'r-dot4-swallow',
+            generatedAt: '2026-12-31T05:30:00+08:00', authorSeat: 'muse-11',
+            body: '第一項完成；第二項待裁決',
+            matters: [{ matterId: 'a', keyword: '第一項',
+                bodyText: '第一項完成；第二項待裁決', card: base({ keyword: '第一項' }) }] });
+        const r = validateReport(swallow, ctx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'matters.bodyText' && /涵蓋 2 個正文單位/.test(g.reason))).toBe(true);
+        // 逗號／空格連寫吞併同樣擋
+        for (const body of ['第一項完成，第二項待裁決', '第一項完成 第二項待裁決']) {
+            const bad = validateReport(buildReport({ reportId: 'r-dot4-swallow2',
+                generatedAt: '2026-12-31T05:30:00+08:00', authorSeat: 'muse-11', body,
+                matters: [{ matterId: 'a', keyword: '第一項', bodyText: body,
+                    card: base({ keyword: '第一項' }) }] }), ctx);
+            expect(bad.ok).toBe(false);
+        }
+        // 正文由逐項事項產生：未給 body 時 buildReport 組裝，逐項一對一通過
+        const generated = buildReport({ reportId: 'r-dot4-gen',
+            generatedAt: '2026-12-31T05:30:00+08:00', authorSeat: 'muse-11',
+            matters: [{ matterId: 'a', keyword: '第一項', bodyText: '第一項完成',
+                    card: base({ keyword: '第一項' }) },
+                { matterId: 'b', keyword: '第二項', bodyText: '第二項待裁決',
+                    card: base({ cardId: 'r-dot4-b', keyword: '第二項' }) }] });
+        expect(generated.body).toBe('第一項完成；第二項待裁決。');
+        expect(validateReport(generated, ctx)).toEqual({ ok: true, legacy: false, gaps: [] });
+        expect(cards.bodyUnits(generated.body, 'muse-11')).toHaveLength(2);
+    });
+    test('4 DB 查詢失敗 gapReport fail-closed：不存不回原正文／事項／缺口原文', async () => {
+        const secretBody = '公開事項完成；PRIVATE-SECRET-1422 細節';
+        const secret = buildReport({ reportId: 'r-dot4-secret',
+            generatedAt: '2026-12-31T05:30:00+08:00', authorSeat: 'muse-11', body: secretBody,
+            matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                card: base({ keyword: '公開事項' }) }] });
+        const checked = await cards.checkReport(pool({ fail: true }), secret);
+        expect(checked.unavailable).toBe(true);
+        const gap = cards.gapReport('muse-11', secretBody,
+            [...checked.gaps, { cardId: 'x', field: 'matters',
+                reason: 'PRIVATE-SECRET-1422', owner: 'muse-11' }], 'unverified');
+        expect(JSON.stringify(gap)).not.toContain('PRIVATE-SECRET-1422');
+        expect(JSON.stringify(gap)).not.toContain('公開事項完成');
+        expect(gap.items).toEqual([]);
+        expect(gap.matters.every(m => m.keyword === '（未驗證）' && !m.bodyText)).toBe(true);
+        // 存歷史＋目前欄位：兩處都不存原正文
+        const db = pool();
+        const saved = await cards.saveHourly(db, { holder: 'muse-11', body: secretBody,
+            now: Date.parse('2026-12-31T05:30:00+08:00'), report: null, storedCards: gap });
+        expect(JSON.stringify(saved)).not.toContain('PRIVATE-SECRET-1422');
+        expect(saved.saved.body).toBe(gap.body);
+        expect(JSON.stringify(await cards.getHistory(db, gap.reportId)))
+            .not.toContain('PRIVATE-SECRET-1422');
+        // 非 Hank（及任何角色）即時／歷史讀取只回占位；舊版已存原正文同樣遮
+        for (const actor of ['muse-17', 'console', 'admin', 'hank']) {
+            const out = await cards.filterForActorLive(pool({ fail: true }), gap, actor);
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+            expect(out.body).toBe(gap.body);
+            const legacyStored = { ...gap, body: secretBody,
+                matters: [{ matterId: 'gap-matter-1', keyword: 'PRIVATE-SECRET-1422',
+                    bodyText: secretBody, owner: 'muse-11' }],
+                gaps: [{ cardId: null, field: 'entity',
+                    reason: 'PRIVATE-SECRET-1422', owner: 'muse-11' }] };
+            const scrubbed = await cards.filterForActorLive(pool(), legacyStored, actor);
+            expect(JSON.stringify(scrubbed)).not.toContain('PRIVATE-SECRET-1422');
+            expect(JSON.stringify(scrubbed)).not.toContain('公開事項完成');
+        }
+    });
+});

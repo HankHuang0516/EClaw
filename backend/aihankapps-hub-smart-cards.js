@@ -87,6 +87,49 @@ function uncoveredChunks(body, matters, authorSeat) {
     return chunks;
 }
 
+/** 正文單位（Dot 第四輪第 1 組，正向契約）：正文由逐項結構化事項產生，
+ *  一個事項恰好對應一個正文單位、一張卡。單位由伺服器獨立切分，不信任
+ *  matters 宣告的範圍：固定標頭／欄位名除外，其餘以 ；;。換行，、 與
+ *  非數字逗號為單位邊界；空格兩側皆為中文實質片段時也是邊界。單一事項
+ *  的 bodyText 擴大涵蓋兩個單位（吞掉另一事項）即列缺口，字元全覆蓋
+ *  不代表事項全覆蓋。事項內細節放卡欄位，正文一單位只寫一事項。 */
+function bodyUnits(body, authorSeat) {
+    if (!nonEmpty(body)) return [];
+    const structural = new Array(body.length).fill(false);
+    markStructural(body, (a, b) => {
+        for (let i = Math.max(0, a); i < Math.min(body.length, b); i++) structural[i] = true;
+    }, authorSeat);
+    const cjk = t => (t.match(/[一-鿿]/g) || []).length;
+    const boundary = i => {
+        const ch = body[i];
+        if ('；;。\n，、'.includes(ch)) return true;
+        if (ch === ',' && !(/\d/.test(body[i - 1] || '') && /\d/.test(body[i + 1] || ''))) return true;
+        if (ch === ' ' || ch === '\t') {
+            const before = (body.slice(0, i).match(/[^\s；;。\n，、,]+$/) || [''])[0];
+            const after = (body.slice(i + 1).match(/^[^\s；;。\n，、,]+/) || [''])[0];
+            return cjk(before) >= 2 && cjk(after) >= 2;
+        }
+        return false;
+    };
+    const units = []; let from = 0;
+    const push = end => {
+        let a = from, b = end;
+        const substantive = i => !structural[i] && !GLUE_RE.test(body[i]);
+        while (a < b && !substantive(a)) a++;
+        while (b > a && !substantive(b - 1)) b--;
+        if (a < b) units.push({ start: a, end: b, text: body.slice(a, b) });
+    };
+    for (let i = 0; i < body.length; i++) if (boundary(i)) { push(i); from = i + 1; }
+    push(body.length);
+    return units;
+}
+/** 由逐項事項產生正文：每事項 bodyText 是一個單位，依序以；連接。 */
+function generatedBody(matters) {
+    const list = (Array.isArray(matters) ? matters : [])
+        .map(m => isObj(m) && nonEmpty(m.bodyText) ? m.bodyText.trim() : null).filter(Boolean);
+    return list.length ? list.join('；') + '。' : '';
+}
+
 /** 正文子句：獨立檢查正文遺漏，不信任 matters 自行宣告。
  *  每個子句（；。換行，、, 分隔；數字間的逗號不切）都必須有事項關鍵字
  *  落在子句內，空格連寫的實質片段（3 個以上中文字）同樣逐段檢查，
@@ -142,6 +185,9 @@ const decisionIdOf = v => posInt(v) ? v
 /** 真正的產生入口：指揮官列 matters 與每條的卡，這裡算出唯一引用位置組報告。 */
 function buildReport({ reportId, generatedAt, authorSeat, body, matters }) {
     const list = Array.isArray(matters) ? matters : [];
+    // 正文由逐項結構化事項產生（未給正文時）；給了正文也照單位一對一核，
+    // 不能用單一事項的 bodyText 擴大範圍吞掉另一事項。
+    if (!nonEmpty(body)) body = generatedBody(list);
     return {
         schema: SCHEMA, reportId, generatedAt, authorSeat, body,
         matters: list.map(m => ({ matterId: m.matterId, keyword: m.keyword, occurrence: m.occurrence || 1,
@@ -198,6 +244,36 @@ function validateReport(report, ctx = {}) {
     // 正文遺漏獨立檢查：未被任一事項 bodyText 明確涵蓋的片段逐段列缺口
     for (const chunk of uncoveredChunks(report.body, [...matterById.values()], report.authorSeat))
         gap(null, 'matters', `正文片段未宣告事項、缺卡：「${chunk.text.slice(0, 60)}」`, report.authorSeat);
+    // 事項與正文單位一對一（Dot 第四輪第 1 組）：獨立切分的每個單位恰好
+    // 一個事項、每個事項恰好一個單位、範圍不重疊且依正文順序。單一事項
+    // bodyText 填整句涵蓋兩單位＝吞掉另一事項，逐單位列缺口。
+    if (nonEmpty(report.body) && matterById.size) {
+        const units = bodyUnits(report.body, report.authorSeat);
+        const spans = [...matterById.values()].map(m => ({ m, span: matterSpan(report.body, m) }));
+        const intersects = (span, u) => span && span.start < u.end && u.start < span.end;
+        for (const { m, span } of spans) {
+            if (!span) continue;
+            const hit = units.filter(u => intersects(span, u));
+            if (hit.length !== 1)
+                gap(null, 'matters.bodyText',
+                    `事項 ${m.matterId} 涵蓋 ${hit.length} 個正文單位，須一事項一單位逐項宣告、一對一對卡（不得吞掉另一事項）`,
+                    report.authorSeat);
+        }
+        for (const u of units) {
+            const hit = spans.filter(({ span }) => intersects(span, u));
+            if (hit.length !== 1)
+                gap(null, 'matters',
+                    `正文單位未逐項宣告一對一事項、缺卡：「${u.text.slice(0, 60)}」`, report.authorSeat);
+        }
+        let prevEnd = -1;
+        for (const { m, span } of spans) {
+            if (!span) continue;
+            if (span.start < prevEnd)
+                gap(null, 'matters.bodyText',
+                    `事項 ${m.matterId} 正文範圍與前一事項重疊或順序不符產生順序`, report.authorSeat);
+            prevEnd = Math.max(prevEnd, span.end);
+        }
+    }
     if (!Array.isArray(report.items) || report.items.length === 0) {
         gap(null, 'items', '新報告缺結構化智慧卡資料，不可冒充已交付', report.authorSeat);
         for (const m of matterById.values()) gap(null, 'items', `事項 ${m.matterId} 缺卡`, report.authorSeat);
@@ -425,22 +501,43 @@ function withCurrentState(report, currentByCardId) {
     }
     return next;
 }
-/** 缺件／未驗證的安全占位：正文照存、缺口逐項可讀，不帶任何未驗證卡。
- *  缺口報告自身有穩定 ID（同 holder＋正文＋缺口同 ID）、時間與逐項事項清單，
- *  寫入歷史可追蹤；state 明示 missing／unverified，不把缺件當已交付。 */
+/** 缺件／未驗證的安全占位（Dot 第四輪第 4 組，fail-closed）：無法確認
+ *  權限範圍時只存／只回安全占位——不存原正文、事項原文或缺口原文，
+ *  非 Hank（乃至任何讀者）讀 unverified／missing 報告都拿不到私密文字。
+ *  只保留穩定 ID（同小時同內容同 ID 重送冪等、跨小時新 ID）、時間、
+ *  逐項占位清單（只留數量與負責人）與缺口欄位／負責人，寫入歷史可追蹤；
+ *  state 明示 missing／unverified，不把缺件當已交付。原正文只進雜湊算 ID。 */
+const GAP_PLACEHOLDER_BODY = '（智慧卡未驗證，內容不顯示）';
 function gapReport(holder, body, gaps, state = 'missing', now = Date.now()) {
-    const list = (Array.isArray(gaps) ? gaps : []).map(g => ({
+    const owner = nonEmpty(holder) ? holder : 'muse-11';
+    const rawGaps = (Array.isArray(gaps) ? gaps : []).map(g => ({
         cardId: g.cardId || null, field: g.field, reason: g.reason,
-        owner: nonEmpty(g.owner) ? g.owner : (nonEmpty(holder) ? holder : 'muse-11') }));
-    const matters = bodyClauses(body).map((c, i) => ({
-        matterId: 'gap-matter-' + (i + 1), keyword: c.text.slice(0, 60), occurrence: 1,
-        bodyText: c.text, owner: nonEmpty(holder) ? holder : 'muse-11' }));
-    // 每次回報穩定 ID：同小時同內容同 ID（同次重送冪等），
-    // 跨小時同正文同缺口是新一小時的回報，ID 不同、歷史各寫一筆。
+        owner: nonEmpty(g.owner) ? g.owner : owner }));
+    const list = rawGaps.map(g => ({ cardId: null, field: g.field || null,
+        reason: state === 'unverified' ? '驗證無法完成，內容不顯示' : '智慧卡缺件，內容不顯示',
+        owner: g.owner }));
+    const matters = bodyUnits(body, holder).map((u, i) => ({
+        matterId: 'gap-matter-' + (i + 1), keyword: '（未驗證）', occurrence: 1, owner }));
     const hourBucket = Math.floor(now / 3600000);
-    const id = 'gap-' + hashOf({ holder, body, state, gaps: list, hourBucket }).slice(0, 24);
+    const id = 'gap-' + hashOf({ holder, body, state, gaps: rawGaps, hourBucket }).slice(0, 24);
     return { schema: SCHEMA, reportId: id, generatedAt: new Date(now).toISOString(),
-        authorSeat: holder, body, matters, items: [], state, gaps: list };
+        authorSeat: holder, body: GAP_PLACEHOLDER_BODY, matters, items: [], state, gaps: list };
+}
+/** 已存的缺口報告（舊版可能存了原正文）讀取時一律降為安全占位。 */
+function gapPlaceholder(report) {
+    const owner = nonEmpty(report.authorSeat) ? report.authorSeat : 'muse-11';
+    return { schema: SCHEMA, reportId: report.reportId || null,
+        generatedAt: report.generatedAt || null, authorSeat: report.authorSeat || null,
+        body: GAP_PLACEHOLDER_BODY,
+        matters: (Array.isArray(report.matters) ? report.matters : []).map((m, i) => ({
+            matterId: isObj(m) && nonEmpty(m.matterId) ? m.matterId : 'gap-matter-' + (i + 1),
+            keyword: '（未驗證）', occurrence: 1, owner })),
+        items: [], state: report.state,
+        gaps: (Array.isArray(report.gaps) ? report.gaps : []).map(g => ({
+            cardId: null, field: isObj(g) ? g.field || null : null,
+            reason: report.state === 'unverified' ? '驗證無法完成，內容不顯示' : '智慧卡缺件，內容不顯示',
+            owner: isObj(g) && nonEmpty(g.owner) ? g.owner : owner })),
+        permissionUnverified: report.state === 'unverified' };
 }
 
 const crypto = require('crypto');
@@ -640,12 +737,16 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
             // 同次重送沿用原歷史快照（含原 generatedAt），不以新時間戳覆寫。
             if (history.idempotent && history.report) storedCards = history.report;
         }
+        // 缺口／未驗證 fail-closed：目前欄位也不存原正文，只存安全占位。
+        const effectiveBody = isObj(storedCards)
+            && (storedCards.state === 'missing' || storedCards.state === 'unverified')
+            ? GAP_PLACEHOLDER_BODY : body;
         const saved = (await q(`INSERT INTO aihankapps_hub_commander_hourly (id, holder, body, updated_at, report_id, smart_cards)
             VALUES (1, $1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO UPDATE
             SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at,
                 report_id = EXCLUDED.report_id, smart_cards = EXCLUDED.smart_cards
             RETURNING holder, body, updated_at, report_id, smart_cards`,
-            [holder, body, new Date(now), histReport ? histReport.reportId : null,
+            [holder, effectiveBody, new Date(now), histReport ? histReport.reportId : null,
                 storedCards ? JSON.stringify(storedCards) : null])).rows[0];
         if (client) await q('COMMIT');
         return { saved };
@@ -662,7 +763,12 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
  *  子句整段遮蔽，只遮關鍵字會讓同子句的細節外流。不信任送出者填的
  *  scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
 function filterForActor(report, actor, currentPermissions) {
-    if (!isObj(report) || !Array.isArray(report.items)) return report;
+    if (!isObj(report)) return report;
+    // 缺口／未驗證報告無法確認權限範圍：任何角色只回安全占位（fail-closed），
+    // 舊版已存的原正文／事項／缺口原文同樣不外流。
+    if (report.state === 'missing' || report.state === 'unverified')
+        return gapPlaceholder(report);
+    if (!Array.isArray(report.items)) return report;
     // 只有 Hank 本人（actor hank）看得到 hank-only（Dot 第三輪第 4 組）：
     // admin 僅證明 is_admin、沒有可信的 Hank 本人識別，console 是 Mac
     // 輪詢角色，兩者都不等同本人，一律遮蔽。讀取當下以目前權限
@@ -771,7 +877,8 @@ function filterForActor(report, actor, currentPermissions) {
  *  的卡即時降為無權限占位（不回私密摘要與附件引用），不只相信儲存當時
  *  的 scope/state；權限查詢資料庫失敗明示無法核實、全卡占位，不照舊放行。 */
 async function filterForActorLive(pool, report, actor) {
-    if (!isObj(report) || !Array.isArray(report.items) || !report.items.length)
+    if (!isObj(report) || report.state === 'missing' || report.state === 'unverified'
+        || !Array.isArray(report.items) || !report.items.length)
         return filterForActor(report, actor);
     const taskIds = new Set(), attachmentIds = new Set(), decisionIds = new Set(), alertIds = new Set();
     for (const item of report.items) {
@@ -875,4 +982,4 @@ async function withLiveState(pool, report, now = Date.now()) {
 module.exports = { SCHEMA, TYPES, STATES, SCOPES, METRIC_SOURCES, bodyClauses, validateReport, buildReport, freezeReport,
     withCurrentState, gapReport, HISTORY_TABLE, REFUSAL_TABLE, DB_SCHEMA, checkReport,
     checkMissing, saveHistory, getHistory, saveHourly, filterForActor, filterForActorLive,
-    parseDecisionOptions, matterSpan, uncoveredChunks, withLiveState, deepEqual };
+    parseDecisionOptions, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, withLiveState, deepEqual };

@@ -1225,7 +1225,7 @@ async function readHourly(pool, actor) {
         return {
             holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
             report: { id: null, author: stored.holder,
-                body: filtered && filtered.body ? filtered.body : stored.body,
+                body: filtered ? filtered.body : stored.body,
                 createdAt: isoMs(stored.updated_at), updatedAt: isoMs(stored.updated_at),
                 source: 'field', reportId: stored.report_id || null, smartCards: storedCards },
         };
@@ -1290,7 +1290,10 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     const saved = outcome.saved;
     return {
         holder: row.holder, me: row.holder,
-        report: { id: null, author: saved.holder, body: saved.body,
+        report: { id: null, author: saved.holder,
+            body: saved.smart_cards && (saved.smart_cards.state === 'missing'
+                || saved.smart_cards.state === 'unverified')
+                ? saved.smart_cards.body : saved.body,
             createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
             source: 'field', reportId: saved.report_id || null,
             smartCards: saved.smart_cards || null },
