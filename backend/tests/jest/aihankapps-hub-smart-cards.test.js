@@ -1173,3 +1173,136 @@ describe('Dot 2026-12-31 複審共同規則（結構不可信＋任一層 no-per
             expect(cards.filterForActor(missing, actor).body).toBe(secretBody);
     });
 });
+
+describe('Dot 2026-12-31 正向契約（嚴格權限結構＋占位只回已驗證欄位）', () => {
+    const secretBody = '公開事項完成；私密事項 PRIVATE-SECRET-1422 細節';
+    const secret = () => buildReport({ reportId: 'r-dot9-unverified',
+        generatedAt: '2026-12-31T10:20:00+08:00', authorSeat: 'muse-11', body: secretBody,
+        matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                card: base({ keyword: '公開事項' }) },
+            { matterId: 'b', keyword: '私密事項', bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                card: base({ cardId: 'r-dot9-secret', keyword: '私密事項',
+                    permission: { scope: 'hub', state: 'ok' } }) }] });
+    const actors = ['hank', 'admin', 'console', 'muse-17', 'commander'];
+    const gapOf = src => cards.gapReport('muse-11', secretBody, [], 'unverified',
+        Date.parse('2026-12-31T10:20:00+08:00'), src);
+    const expectWholeJson = out => {
+        expect(out.body).toBe('（智慧卡未驗證，內容不顯示）');
+        expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+        expect(JSON.stringify(out)).not.toContain('私密事項');
+        expect(JSON.stringify(out)).not.toContain('公開事項完成');
+    };
+    // 修前（head d7bdac0fe）：權限收集遇錯型巢狀資料停下不往下檢查，
+    // permission 物件裡藏一層 no-permission 被忽略，Hank 與 muse 都
+    // 讀到原文；全份占位的中繼資料（reportId／generatedAt／
+    // authorSeat／matterId／owner／gaps.field）直接沿用未驗證輸入，
+    // 整包 JSON 查得到私密字串。
+    test('巢狀錯型權限宣告全深度收集：任一層拒絕＋結構不可信全占位', () => {
+        const variants = {
+            nestedInPermission: s => {
+                s.matters[1].permission = { scope: 'hub', state: 'ok',
+                    nested: { state: 'no-permission' } };
+                s.items[1].permission = { scope: 'hub', state: 'ok',
+                    nested: { state: 'no-permission' } }; },
+            nestedStringInPermission: s => {
+                s.items[1].permission = { scope: 'hub', state: 'ok',
+                    extra: 'no-permission' }; },
+            stateObject: s => { s.items[1].state = { value: 'no-permission' }; },
+            permissionArrayNested: s => {
+                s.items[1].permission = [{ scope: 'hub', state: 'ok' },
+                    { deep: [{ permission: 'no-permission' }] }]; },
+            spacedToken: s => { s.items[1].permission = ' no-permission '; },
+            unknownStateNested: s => {
+                s.items[1].permission = { scope: 'hub', state: 'ok',
+                    nested: { permission: { scope: 'hub', state: 'denied' } } }; },
+            hankOnlyNested: s => {
+                s.items[1].permission = { scope: 'hub', state: 'ok',
+                    nested: { permission: 'hank-only' } }; },
+        };
+        for (const [name, mutate] of Object.entries(variants)) {
+            const src = secret(); mutate(src);
+            const gap = gapOf(src);
+            expect(gap.body).toBe(secretBody); // 原文保存於受控歷史
+            expect(gap.scopeUnknown).toBe(true);
+            for (const actor of actors) {
+                const out = cards.filterForActor(gap, actor);
+                // hankOnlyNested 對 Hank 本人照 Mac 規則看原文，
+                // 其餘拒絕宣告所有角色整包占位。
+                if (name === 'hankOnlyNested' && actor === 'hank')
+                    expect(out.body).toBe(secretBody);
+                else expectWholeJson(out);
+            }
+        }
+        // 已存報告形狀：巢狀拒絕直接讀取同樣全占位
+        const stored = gapOf(secret());
+        stored.matters[1].permission = { scope: 'hub', state: 'ok',
+            nested: { state: 'no-permission' } };
+        for (const actor of actors) expectWholeJson(cards.filterForActor(stored, actor));
+    });
+    test('整包 JSON 安全邊界：占位中繼資料不沿用未驗證自由文字', () => {
+        const stored = { schema: SCHEMA, reportId: 'PRIVATE-SECRET-1422',
+            generatedAt: 'PRIVATE-SECRET-1422', authorSeat: 'PRIVATE-SECRET-1422',
+            body: secretBody, state: 'unverified', permissionUnverified: true,
+            scopeUnknown: true, title: 'PRIVATE-SECRET-1422',
+            matters: [{ matterId: 'PRIVATE-SECRET-1422', keyword: '私密事項',
+                occurrence: 1, bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                owner: 'PRIVATE-SECRET-1422',
+                permission: { scope: 'hank-only', state: 'no-permission' } }],
+            items: [],
+            gaps: [{ cardId: 'PRIVATE-SECRET-1422', field: 'PRIVATE-SECRET-1422',
+                reason: 'PRIVATE-SECRET-1422', owner: 'PRIVATE-SECRET-1422' }] };
+        for (const actor of actors) {
+            const out = cards.filterForActor(stored, actor);
+            expectWholeJson(out);
+            expect(out.reportId).toBeNull();
+            expect(out.generatedAt).toBeNull();
+            expect(out.authorSeat).toBeNull();
+            expect(out.matters[0].matterId).toBe('gap-matter-1');
+            expect(out.matters[0].owner).toBe('muse-11');
+            expect(out.gaps[0].field).toBeNull();
+            expect(out.gaps[0].owner).toBe('muse-11');
+        }
+        // 可定位遮段時受限事項與中繼資料同樣不沿用未驗證文字
+        const located = secret();
+        located.items[1].permission = { scope: 'hank-only', state: 'no-permission' };
+        located.matters[1].permission = { scope: 'hank-only', state: 'no-permission' };
+        located.matters[1].matterId = 'PRIVATE-SECRET-1422';
+        located.items[1].matterId = 'PRIVATE-SECRET-1422';
+        const gap = gapOf(located);
+        gap.reportId = 'PRIVATE-SECRET-1422';
+        gap.authorSeat = 'PRIVATE-SECRET-1422';
+        const hankOut = cards.filterForActor(gap, 'hank');
+        expect(hankOut.body).toContain('公開事項完成');
+        expect(JSON.stringify(hankOut)).not.toContain('PRIVATE-SECRET-1422');
+        // missing 正文照看，額外欄位與中繼資料不外流
+        const missing = cards.gapReport('muse-11', secretBody, [], 'missing',
+            Date.parse('2026-12-31T10:20:00+08:00'));
+        missing.title = 'PRIVATE-SECRET-1422';
+        missing.authorSeat = 'PRIVATE-SECRET-1422';
+        const missingOut = cards.filterForActor(missing, 'muse-17');
+        expect(missingOut.body).toBe(secretBody);
+        expect(missingOut.title).toBeUndefined();
+        expect(missingOut.authorSeat).toBeNull();
+        expect(missingOut.reportId).toMatch(/^gap-[0-9a-f]{24}$/);
+    });
+    test('正常 missing／hank-only／可定位 no-permission／身分不退步', () => {
+        const hankOnly = secret();
+        hankOnly.items[1].permission = { scope: 'hank-only', state: 'ok' };
+        hankOnly.matters[1].permission = { scope: 'hank-only', state: 'ok' };
+        const gap = gapOf(hankOnly);
+        expect(cards.filterForActor(gap, 'hank').body).toBe(secretBody);
+        const other = cards.filterForActor(gap, 'muse-17');
+        expect(other.body).toContain('公開事項完成');
+        expect(JSON.stringify(other)).not.toContain('PRIVATE-SECRET-1422');
+        const located = secret();
+        located.items[1].permission = { scope: 'hank-only', state: 'no-permission' };
+        located.matters[1].permission = { scope: 'hank-only', state: 'no-permission' };
+        const hankOut = cards.filterForActor(gapOf(located), 'hank');
+        expect(hankOut.body).toContain('公開事項完成');
+        expect(JSON.stringify(hankOut)).not.toContain('PRIVATE-SECRET-1422');
+        const missing = cards.gapReport('muse-11', secretBody, [], 'missing',
+            Date.parse('2026-12-31T10:20:00+08:00'));
+        for (const actor of actors)
+            expect(cards.filterForActor(missing, actor).body).toBe(secretBody);
+    });
+});

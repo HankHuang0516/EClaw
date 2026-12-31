@@ -616,8 +616,13 @@ function structuralScopeOk(body, authorSeat, matters, items) {
         });
         if (hit.length !== 1) return false;
     }
-    const permOk = perm => isObj(perm) && SCOPES.includes(perm.scope)
-        && STATES.includes(perm.state || 'ok');
+    // 正向契約（Dot 2026-12-31 複審）：permission 必須恰好是
+    // {scope, state?} 且值在已知集合內；多出巢狀欄位、錯型或未知值
+    // 一律結構不可信，不靠收集程式猜錯型。
+    const permOk = perm => isObj(perm)
+        && Object.keys(perm).every(k => k === 'scope' || k === 'state')
+        && SCOPES.includes(perm.scope)
+        && (perm.state === undefined || STATES.includes(perm.state));
     if (items === undefined)
         return matters.every(m => permOk(m.permission));
     const seenCards = new Set(), covered = new Set();
@@ -650,20 +655,40 @@ function structuralScopeOk(body, authorSeat, matters, items) {
  *  任一 no-permission／未知 state 照 no-permission（結構失敗時不能
  *  確認允許就拒絕）；permission 錯型寫成字串 'no-permission'／
  *  'hank-only' 同樣是明確拒絕宣告，不因錯型丟失。 */
+const permToken = v => typeof v === 'string' ? v.trim().toLowerCase() : null;
 function strictestPermission(declared) {
     const list = (Array.isArray(declared) ? declared : [])
         .filter(p => isObj(p) || typeof p === 'string');
     if (!list.length) return undefined;
     return {
-        scope: list.some(p => p === 'hank-only' || p === 'no-permission'
-            || (isObj(p) && (p.scope === 'hank-only' || !SCOPES.includes(p.scope))))
-            ? 'hank-only' : list.some(p => isObj(p) && p.scope === 'hub') ? 'hub' : 'public',
-        state: list.some(p => p === 'no-permission'
-            || (isObj(p) && (p.state === 'no-permission' || !STATES.includes(p.state || 'ok'))))
-            ? 'no-permission' : list.some(p => isObj(p) && p.state === 'no-data')
+        scope: list.some(p => ['hank-only', 'no-permission'].includes(permToken(p))
+            || (typeof p === 'string' && !SCOPES.includes(permToken(p))
+                && !STATES.includes(permToken(p)))
+            || (isObj(p) && (permToken(p.scope) === 'hank-only'
+                || !SCOPES.includes(permToken(p.scope)))))
+            ? 'hank-only' : list.some(p => isObj(p) && permToken(p.scope) === 'hub'
+                || permToken(p) === 'hub') ? 'hub' : 'public',
+        state: list.some(p => permToken(p) === 'no-permission'
+            || (isObj(p) && (permToken(p.state) === 'no-permission'
+                || !STATES.includes(permToken(p.state) || 'ok'))))
+            ? 'no-permission' : list.some(p => isObj(p) && permToken(p.state) === 'no-data')
                 ? 'no-data' : 'ok',
     };
 }
+/** 已驗證識別資料的正向格式（Dot 2026-12-31 複審）：占位與遮蔽輸出
+ *  只回固定安全欄位及符合已知格式的識別資料，未驗證自由文字（就算
+ *  長得像編號）不直接沿用輸入。 */
+const safeSeat = (v, fallback = 'muse-11') =>
+    typeof v === 'string' && /^muse-\d{1,3}$/.test(v) ? v : fallback;
+const safeGapReportId = v =>
+    typeof v === 'string' && /^gap-[0-9a-f]{24}$/.test(v) ? v : null;
+const safeId = v => typeof v === 'string'
+    && /^[a-z0-9][a-z0-9._:-]{0,63}$/.test(v) ? v : null;
+const safeGeneratedAt = v => typeof v === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/.test(v)
+    && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null;
+const safeGapField = v => typeof v === 'string'
+    && /^[A-Za-z][A-Za-z0-9.]{0,63}$/.test(v) ? v : null;
 /** 收集所有宣告位置的權限（共同規則，Dot 2026-12-31 複審）：報告層、
  *  matters 物件或陣列、items、巢狀欄位、permission 物件／字串／陣列、
  *  直接寫在物件上的 state／scope，任一處宣告 no-permission 都算拒絕
@@ -672,39 +697,60 @@ function strictestPermission(declared) {
  *  拒絕宣告出現在其他位置＝結構不可信、範圍不可定位。 */
 function collectPermissionDeclarations(value) {
     const found = [], seen = new WeakSet();
+    let malformed = false;
+    const declValid = x => (isObj(x)
+        && Object.keys(x).every(k => k === 'scope' || k === 'state')
+        && SCOPES.includes(permToken(x.scope))
+        && (x.state === undefined || STATES.includes(permToken(x.state))))
+        || (typeof x === 'string'
+            && (SCOPES.includes(permToken(x)) || STATES.includes(permToken(x))));
+    // 正向契約：全深度走訪、不跳過任何巢狀位置。permission 物件裡再
+    // 藏一層、state／scope 值是物件、陣列裡的宣告，全部照樣收集；
+    // permission 值不符合嚴格格式就標 malformed（結構不可信）。
     const walk = (v, path) => {
         if (typeof v === 'string') {
-            if (v === 'no-permission' || v === 'hank-only')
-                found.push({ permission: v, path });
+            const t = permToken(v);
+            if (t === 'no-permission' || t === 'hank-only')
+                found.push({ permission: t, path });
             return;
         }
         if (!v || typeof v !== 'object' || seen.has(v)) return;
         seen.add(v);
         if (Array.isArray(v)) { v.forEach((x, i) => walk(x, path + '[' + i + ']')); return; }
-        if (v.state === 'no-permission' || v.scope === 'no-permission')
+        if (permToken(v.state) === 'no-permission'
+            || permToken(v.scope) === 'no-permission')
             found.push({ permission: { scope: 'hank-only', state: 'no-permission' }, path });
         for (const [k, x] of Object.entries(v)) {
-            if (k === 'permission' && (isObj(x) || typeof x === 'string')) {
-                found.push({ permission: x, path: path + '.permission' });
-                continue; // 物件內的 state／scope 字串不重複計為額外宣告
+            if (k === 'permission') {
+                if (!declValid(x)) malformed = true;
+                if (isObj(x) || typeof x === 'string')
+                    found.push({ permission: x, path: path + '.permission' });
+                else if (x !== undefined && x !== null) malformed = true;
             }
-            if (k === 'state' || k === 'scope') continue; // 上方物件層已計
             walk(x, path + '.' + k);
         }
     };
     walk(value, '$');
+    found.malformed = malformed;
     return found;
 }
 const isRefusalDecl = p => {
     const s = strictestPermission([p]);
     return !!(s && s.state === 'no-permission');
 };
+const isHankOnlyDecl = p => {
+    const s = strictestPermission([p]);
+    return !!(s && s.scope === 'hank-only' && s.state !== 'no-permission');
+};
 function refusalInfo(value) {
     const decls = collectPermissionDeclarations(value);
-    const accounted = /^\$\.(matters|items)\[\d+\]\.permission$/;
+    const accounted = /^\$\.(matters|items)\[\d+\]\.permission(\.(state|scope))?$/;
     return {
         any: decls.some(d => isRefusalDecl(d.permission)),
         extra: decls.some(d => isRefusalDecl(d.permission) && !accounted.test(d.path)),
+        hankOnlyExtra: decls.some(d => isHankOnlyDecl(d.permission)
+            && !accounted.test(d.path)),
+        malformed: decls.malformed === true,
         strict: strictestPermission(decls.map(d => d.permission)),
     };
 }
@@ -806,9 +852,10 @@ function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), sour
             // 結構完整且拒絕宣告都在可定位位置才准部分遮蔽；任一層
             // 額外 no-permission（報告層、matters 錯型物件、巢狀欄位）
             // 視為結構不可信，讀取全角色安全占位（原文照存歷史）。
-            ...(isObj(source) && !refusalInfo(source).extra
-                && structuralScopeOk(body, holder, source.matters, source.items)
-                ? {} : { scopeUnknown: true }) } : {}) };
+            ...(() => { const r = isObj(source) ? refusalInfo(source) : null;
+                return r && !r.extra && !r.hankOnlyExtra && !r.malformed
+                    && structuralScopeOk(body, holder, source.matters, source.items)
+                    ? {} : { scopeUnknown: true }; })() } : {}) };
 }
 /** 缺件／未驗證報告讀取過濾（Mac 審查第 1、2、3 點）：missing 正文照原樣
  *  給所有人；unverified Hank 本人看原文（未驗證卡不顯示），其他人只遮
@@ -817,10 +864,26 @@ function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), sour
  *  舊版已存占位正文的報告原文已不在，只能照存的樣子回。 */
 function filterGapReport(report, actor, reader) {
     if (report.state === 'missing') {
-        const next = structuredClone(report);
-        next.items = [];
-        next.smartCardsMissing = true;
-        return next;
+        // 正文照原樣給所有人（Mac 第 1 點），但輸出照白名單：額外欄位
+        // 與未驗證自由文字中繼資料不沿用輸入（正向契約）。
+        const body = typeof report.body === 'string' ? report.body : '';
+        return { schema: SCHEMA, reportId: safeGapReportId(report.reportId),
+            generatedAt: safeGeneratedAt(report.generatedAt),
+            authorSeat: safeSeat(report.authorSeat, null), body,
+            matters: (Array.isArray(report.matters) ? report.matters.filter(isObj) : [])
+                .map((m, i) => ({ matterId: safeId(m.matterId) || 'gap-matter-' + (i + 1),
+                    keyword: nonEmpty(m.keyword) && body.includes(m.keyword)
+                        ? m.keyword : '（未驗證）',
+                    occurrence: posInt(m.occurrence) ? m.occurrence : 1,
+                    ...(nonEmpty(m.bodyText) && body.includes(m.bodyText)
+                        ? { bodyText: m.bodyText } : {}),
+                    owner: safeSeat(m.owner) })),
+            items: [], state: 'missing',
+            gaps: (Array.isArray(report.gaps) ? report.gaps : []).map(g => ({
+                cardId: null, field: isObj(g) ? safeGapField(g.field) : null,
+                reason: '這份沒有智慧卡',
+                owner: safeSeat(isObj(g) ? g.owner : null) })),
+            smartCardsMissing: true };
     }
     // Hank 本人：actor hank，或管理員登入且帳號編號在伺服器設定
     // HUB_OWNER_USER_IDS 名單內（Mac 身分判定；reader 由 commander
@@ -838,22 +901,21 @@ function filterGapReport(report, actor, reader) {
                 [permByMatter.get(item.matterId), item.permission]));
     const permOfMatter = m => strictestPermission(
         [m.permission, permByMatter.get(m.matterId)]);
-    const ownerOf = m => nonEmpty(m.owner) ? m.owner
-        : report.authorSeat || 'muse-11';
+    const ownerOf = m => safeSeat(m.owner, safeSeat(report.authorSeat));
     const cleanGaps = () => (Array.isArray(report.gaps) ? report.gaps : []).map(g => ({
-        cardId: null, field: isObj(g) && typeof g.field === 'string' ? g.field : null,
+        cardId: null, field: isObj(g) ? safeGapField(g.field) : null,
         reason: '智慧卡未驗證，內容不顯示',
-        owner: isObj(g) && nonEmpty(g.owner) ? g.owner : report.authorSeat || 'muse-11' }));
+        owner: safeSeat(isObj(g) ? g.owner : null, safeSeat(report.authorSeat)) }));
     // 整包安全占位：白名單輸出，body／matters.bodyText／keyword／gaps
     // 及其他原文字欄位全清，整包 JSON 搜不到正文或事項原文字。
     const wholePlaceholder = () => ({
         schema: SCHEMA,
-        reportId: report.reportId || null,
-        generatedAt: report.generatedAt || null,
-        authorSeat: report.authorSeat || null,
+        reportId: safeGapReportId(report.reportId),
+        generatedAt: safeGeneratedAt(report.generatedAt),
+        authorSeat: safeSeat(report.authorSeat, null),
         body: GAP_PLACEHOLDER_BODY,
         matters: matters.map((m, i) => ({
-            matterId: nonEmpty(m.matterId) ? m.matterId : 'gap-matter-' + (i + 1),
+            matterId: 'gap-matter-' + (i + 1),
             keyword: '（無權限）', occurrence: posInt(m.occurrence) ? m.occurrence : 1,
             owner: ownerOf(m),
             permission: { scope: 'hank-only', state: 'no-permission' } })),
@@ -874,22 +936,27 @@ function filterGapReport(report, actor, reader) {
     // 存在 no-permission，所有讀者一律安全占位；拒絕宣告在可定位位置
     // 之外（extra）同樣不可信。結構完整且可定位才按事項遮段。
     const refusal = refusalInfo(report);
-    if (refusal.any && (!scopeKnown || refusal.extra)) return wholePlaceholder();
-    if (!privileged && !scopeKnown) return wholePlaceholder();
+    if (refusal.any && (!scopeKnown || refusal.extra || refusal.malformed))
+        return wholePlaceholder();
+    if (!privileged && (!scopeKnown || refusal.hankOnlyExtra || refusal.malformed))
+        return wholePlaceholder();
     // 白名單輸出：未驗證卡不顯示，額外欄位不外流。
     const baseOut = body => ({
         schema: SCHEMA,
-        reportId: report.reportId || null,
-        generatedAt: report.generatedAt || null,
-        authorSeat: report.authorSeat || null,
+        reportId: safeGapReportId(report.reportId),
+        generatedAt: safeGeneratedAt(report.generatedAt),
+        authorSeat: safeSeat(report.authorSeat, null),
         body,
-        matters: matters.map(m => restricted.includes(m)
-            ? { matterId: m.matterId, keyword: '（無權限）',
+        matters: matters.map((m, i) => restricted.includes(m)
+            ? { matterId: 'gap-matter-' + (i + 1), keyword: '（無權限）',
                 occurrence: posInt(m.occurrence) ? m.occurrence : 1, owner: ownerOf(m),
                 permission: { scope: permOfMatter(m).scope, state: 'no-permission' } }
-            : { matterId: m.matterId, keyword: m.keyword,
+            : { matterId: safeId(m.matterId) || 'gap-matter-' + (i + 1),
+                keyword: nonEmpty(m.keyword) && report.body.includes(m.keyword)
+                    ? m.keyword : '（未驗證）',
                 occurrence: posInt(m.occurrence) ? m.occurrence : 1,
-                ...(nonEmpty(m.bodyText) ? { bodyText: m.bodyText } : {}),
+                ...(nonEmpty(m.bodyText) && report.body.includes(m.bodyText)
+                    ? { bodyText: m.bodyText } : {}),
                 ...(posInt(m.bodyOccurrence) ? { bodyOccurrence: m.bodyOccurrence } : {}),
                 owner: ownerOf(m),
                 ...(permOfMatter(m) ? { permission: permOfMatter(m) } : {}) }),
@@ -1169,6 +1236,16 @@ function filterForActor(report, actor, currentPermissions, reader) {
     };
     if (!report.items.some(restrictedOf)) return report;
     const next = structuredClone(report);
+    // 正向契約：有受限卡時頂層只留已知欄位，中繼資料只回已驗證格式，
+    // 未驗證自由文字不沿用輸入。
+    for (const k of Object.keys(next))
+        if (!['schema', 'reportId', 'generatedAt', 'authorSeat', 'body',
+            'matters', 'items', 'gaps', 'state', 'permissionUnverified',
+            'smartCardsMissing', 'scopeUnknown'].includes(k)) delete next[k];
+    next.schema = SCHEMA;
+    next.reportId = safeId(next.reportId);
+    next.generatedAt = safeGeneratedAt(next.generatedAt);
+    next.authorSeat = safeSeat(next.authorSeat, null);
     const sensitive = new Set();
     const collect = (v, skip = []) => {
         if (typeof v === 'string') { if (v.trim().length >= 4) sensitive.add(v.trim()); }
@@ -1226,12 +1303,15 @@ function filterForActor(report, actor, currentPermissions, reader) {
         }
     }
     if (Array.isArray(next.matters)) {
-        next.matters = next.matters.map(m => restrictedMatters.has(m.matterId)
-            ? { matterId: m.matterId, keyword: '（無權限）', occurrence: m.occurrence || 1 } : m);
+        next.matters = next.matters.map((m, i) => restrictedMatters.has(m.matterId)
+            ? { matterId: 'gap-matter-' + (i + 1), keyword: '（無權限）',
+                occurrence: posInt(m.occurrence) ? m.occurrence : 1 }
+            : { ...m, matterId: safeId(m.matterId) || 'gap-matter-' + (i + 1) });
     }
     if (Array.isArray(next.gaps)) {
         next.gaps = next.gaps.map(g => restrictedIds.has(g.cardId)
-            ? { cardId: g.cardId, field: g.field || null, reason: '無權限，內容不顯示', owner: g.owner || null } : g);
+            ? { cardId: safeId(g.cardId), field: safeGapField(g.field),
+                reason: '無權限，內容不顯示', owner: safeSeat(g.owner, null) } : g);
     }
     const scrub = v => {
         if (Array.isArray(v)) v.forEach(scrub);
@@ -1245,9 +1325,12 @@ function filterForActor(report, actor, currentPermissions, reader) {
         if (!restrictedOf(item)) continue;
         const unverified = permOf(item).unverified === true;
         if (unverified) next.permissionUnverified = true;
-        const keep = { cardId: item.cardId || null, matterId: item.matterId || null,
-            type: item.type || null, keyword: '（無權限）',
-            permission: { scope: permOf(item).scope, state: 'no-permission',
+        const keep = { cardId: safeId(item.cardId),
+            matterId: safeId(item.matterId),
+            type: TYPES.includes(item.type) ? item.type : null,
+            keyword: '（無權限）',
+            permission: { scope: SCOPES.includes(permOf(item).scope)
+                    ? permOf(item).scope : 'hank-only', state: 'no-permission',
                 ...(unverified ? { unverified: true } : {}) },
             noDataReason: unverified ? '權限無法核實，內容不顯示' : '無權限，內容不顯示',
             currentState: { fetchedAt: null, status: 'unknown', source: null,
