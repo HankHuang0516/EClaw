@@ -1899,7 +1899,7 @@
   function storedPaneHash() { try { return validPaneHash(localStorage.getItem(PANE_HASH_KEY)); } catch (e) { return ''; } }
   function rememberPaneHash(h) { const v = validPaneHash(h); if (!v) return; try { localStorage.setItem(PANE_HASH_KEY, v); } catch (e) { /* 存不了就不存 */ } }
   const reportPaneHash = () => { if (inPane) window.parent.postMessage({ hubPane: 'hash', hash: location.hash }, location.origin); };
-  if (inPane) { window.addEventListener('hashchange', reportPaneHash); reportPaneHash(); }
+  // 註冊在捲動還原的 hashchange 之後（見下方）：右格換頁時先記捲動位置、再回報頁面。
   window.addEventListener('message', e => {
     if (e.origin !== location.origin || !e.data) return;
     if (inPane && e.source === window.parent && e.data.hubPane === 'live' && typeof e.data.on === 'boolean' && e.data.on !== S.live) {
@@ -2283,6 +2283,8 @@
     // 改捲到任務流／接力／排程那一段；後面的 settle 蓋掉上面那個，不跟使用者搶；arrive() 也會重試。
     if (aj) { const ay = () => agentsJumpYFor(aj); window.scrollTo(0, ay()); settleViewScroll(ay); }
   });
+  // 看板卡 1453：右格換頁回報父頁存起來（定義在分割畫面那段），載入時也先回報一次。
+  if (inPane) { window.addEventListener('hashchange', reportPaneHash); reportPaneHash(); }
   // 看板標題要等清單掛上去才有位置，所以給函式，還原時再算
   const jumpY = () => {
     const head = S.jump === 'board' ? document.querySelector('.task-board-summary') : null;

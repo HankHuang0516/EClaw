@@ -99,7 +99,7 @@ describe('hub split view toggle (board #132)', () => {
     });
 
     test('an invalid saved pane page falls back instead of breaking the pane', () => {
-        const m = app.match(/const validPaneHash = h => \(typeof h === 'string' && (\/[^/]+\/)\\.test\(h\) \? h : ''\);/);
+        const m = app.match(/const validPaneHash = h => \(typeof h === 'string' && (\/[^/]+\/)\.test\(h\) \? h : ''\);/);
         expect(m).not.toBeNull();
         const validPaneHash = h => (typeof h === 'string' && eval(m[1]).test(h) ? h : '');
         expect(validPaneHash('#alerts')).toBe('#alerts');
