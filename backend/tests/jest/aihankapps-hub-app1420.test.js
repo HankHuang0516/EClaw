@@ -458,14 +458,15 @@ function loadWorker() {
 describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
     test('activate 只清中樞自己前綴快取，其他 App 快取不受影響', async () => {
         const w = loadWorker();
-        for (const name of ['aihankapps-hub-shell-v1', 'aihankapps-hub-badge-v1', 'hub-shell-v1', 'other-app-cache-v3', 'kids-app-v9', 'workbox-precache']) {
+        for (const name of ['aihankapps-hub-shell-v1', 'aihankapps-hub-shell-v2', 'aihankapps-hub-badge-v1', 'hub-shell-v1', 'other-app-cache-v3', 'kids-app-v9', 'workbox-precache']) {
             await w.caches.open(name);
         }
         await w.fire('install', {});
         await w.fire('activate', {});
         const keys = await w.caches.keys();
-        expect(keys).toContain('aihankapps-hub-shell-v2');
+        expect(keys).toContain('aihankapps-hub-shell-v3');
         expect(keys).not.toContain('aihankapps-hub-shell-v1');
+        expect(keys).not.toContain('aihankapps-hub-shell-v2');
         expect(keys).not.toContain('hub-shell-v1');
         expect(keys).not.toContain('aihankapps-hub-badge-v1'); // 私人角標紀錄不得留在 Cache Storage
         expect(keys).toContain('other-app-cache-v3'); // 其他 App 不受影響（回歸）
@@ -522,7 +523,7 @@ describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
         expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['clear']);
         // 私人狀態只在 IndexedDB 專用 store，Cache Storage 只有公開殼
         const cacheNames = await w.caches.keys();
-        expect(cacheNames).toEqual(['aihankapps-hub-shell-v2']);
+        expect(cacheNames).toEqual(['aihankapps-hub-shell-v3']);
         for (const m of w.stores.values()) for (const url of m.keys())
             expect(url).not.toContain('badge-state');
     });
