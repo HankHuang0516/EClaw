@@ -403,6 +403,6 @@ async function submitParentFeedback(pool, input) {
     return { received: true, stored: r.rows.length > 0 };
 }
 
-module.exports = { SCHEMA, FEEDBACK_DAYS, ACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive,
+module.exports = { SCHEMA, FEEDBACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive,
     validateMute, setMute, removeMute, UNMUTABLE, validateAck, setAck, removeAck, ACK_DAYS, PLAN_MAX,
     validateParentFeedback, submitParentFeedback, PARENT_FEEDBACK_CATEGORIES };
