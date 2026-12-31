@@ -205,7 +205,7 @@ describe('阿拉伯文由右到左：日期、比數、加減點數不可以倒�
   test('規章頁首的日期不斷行、方向隔開（每種語言）', () => {
     const rule = read(path.join(COOP, 'rules', 'rules.css')).match(/^\.version \[data-rule\] \{([^}]*)\}/m);
     for (const css of ['white-space: nowrap', 'direction: ltr', 'unicode-bidi: isolate']) expect(rule && rule[1]).toContain(css);
-    expect(read(path.join(COOP, 'rules', 'index.html'))).toContain('rules.css?v=1226a');
+    expect(read(path.join(COOP, 'rules', 'index.html'))).toContain('rules.css?v=1231a');
   });
 });
 
