@@ -1205,13 +1205,72 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
  *  （matters／gaps）照讀者實際權限過濾：正文含受限關鍵字或私密字串的
  *  子句整段遮蔽，只遮關鍵字會讓同子句的細節外流。不信任送出者填的
  *  scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
+/** 整包安全占位（白名單輸出）：正文與事項原文字全清，只留固定安全
+ *  欄位及已驗證格式的識別資料；原文仍保存於受控歷史。 */
+function wholePlaceholderReport(report) {
+    const matters = Array.isArray(report.matters) ? report.matters.filter(isObj) : [];
+    return { schema: SCHEMA,
+        reportId: safeGapReportId(report.reportId) || safeId(report.reportId),
+        generatedAt: safeGeneratedAt(report.generatedAt),
+        authorSeat: safeSeat(report.authorSeat, null),
+        body: GAP_PLACEHOLDER_BODY,
+        matters: matters.map((m, i) => ({ matterId: 'gap-matter-' + (i + 1),
+            keyword: '（無權限）', occurrence: posInt(m.occurrence) ? m.occurrence : 1,
+            owner: safeSeat(m.owner, safeSeat(report.authorSeat)),
+            permission: { scope: 'hank-only', state: 'no-permission' } })),
+        items: [], state: 'unverified',
+        gaps: (Array.isArray(report.gaps) ? report.gaps : []).map(g => ({
+            cardId: null, field: isObj(g) ? safeGapField(g.field) : null,
+            reason: '智慧卡未驗證，內容不顯示',
+            owner: safeSeat(isObj(g) ? g.owner : null, safeSeat(report.authorSeat)) })),
+        permissionUnverified: true, scopeUnknown: true };
+}
+/** 讀取端正向驗證報告形狀（muse-37 2026-12-31 重核未解釋 1）：只認
+ *  三種正式形狀——missing／unverified（state 明示、matters 與 items
+ *  都是物件陣列）、已驗證（無 state 與缺口旗標、matters 不帶權限
+ *  宣告、權限宣告只在 items[i].permission 且格式嚴格合法）。其餘
+ *  形狀（state 竄改、items 錯型或被刪、旗標竄改、宣告位置異常）
+ *  一律無法確認；任一層有受限宣告或缺口旗標時預設拒絕整包占位，
+ *  不逐一猜 state 值。無受限宣告的 legacy 舊報告照常顯示。 */
+function reportShapeOk(report, refusal) {
+    const mattersOk = Array.isArray(report.matters) && report.matters.every(isObj);
+    const itemsOk = Array.isArray(report.items) && report.items.every(isObj);
+    if (report.state === 'missing')
+        // missing 正式形狀不帶任何權限宣告；帶受限宣告即形狀竄改。
+        return mattersOk && itemsOk && !refusal.any && !refusal.hankOnlyExtra
+            && !refusal.malformed
+            && !(refusal.strict && refusal.strict.scope === 'hank-only');
+    if (report.state === 'unverified') return mattersOk && itemsOk;
+    if (report.state !== undefined) return false;
+    if (!mattersOk || !itemsOk) return false;
+    if (report.permissionUnverified !== undefined
+        || report.smartCardsMissing !== undefined
+        || report.scopeUnknown !== undefined) return false;
+    if (refusal.extra || refusal.hankOnlyExtra || refusal.malformed) return false;
+    if (report.matters.some(m => m.permission !== undefined)) return false;
+    return true;
+}
 function filterForActor(report, actor, currentPermissions, reader) {
     if (!isObj(report)) return report;
+    const refusal = refusalInfo(report);
+    const restrictedDeclared = refusal.any || refusal.hankOnlyExtra
+        || refusal.malformed
+        || (refusal.strict && refusal.strict.scope === 'hank-only')
+        || report.permissionUnverified !== undefined
+        || report.smartCardsMissing !== undefined
+        || report.scopeUnknown !== undefined
+        || report.state !== undefined;
+    if (!reportShapeOk(report, refusal)) {
+        // 形狀無法確認且任一層有受限宣告／缺口旗標／state：預設拒絕，
+        // 所有讀者整包安全占位（原文照存歷史）。完全沒有受限宣告的
+        // legacy 舊報告（無 state、無旗標、無權限宣告）照常顯示。
+        if (restrictedDeclared) return wholePlaceholderReport(report);
+        return report;
+    }
     // 缺件／未驗證：missing 正文照看；unverified Hank 看原文、其他人遮
     // hank-only 段落（Mac 審查第 1、2 點，filterGapReport）。
     if (report.state === 'missing' || report.state === 'unverified')
         return filterGapReport(report, actor, reader);
-    if (!Array.isArray(report.items)) return report;
     // Hank 本人：actor hank，或管理員登入且帳號編號在伺服器設定
     // HUB_OWNER_USER_IDS 名單內（Mac 2026-12-31 身分判定；正式站
     // 管理員不只一個，admin 角色本身、chatAuthor 顯示名稱都不算
@@ -1246,6 +1305,11 @@ function filterForActor(report, actor, currentPermissions, reader) {
     next.reportId = safeId(next.reportId);
     next.generatedAt = safeGeneratedAt(next.generatedAt);
     next.authorSeat = safeSeat(next.authorSeat, null);
+    // 中繼資料只回固定安全值（muse-37 未解釋 2）：已驗證報告無 state，
+    // 缺口旗標只認布林 true，未驗證自由文字不沿用輸入。
+    delete next.state;
+    for (const k of ['permissionUnverified', 'smartCardsMissing', 'scopeUnknown'])
+        if (next[k] !== true) delete next[k];
     const sensitive = new Set();
     const collect = (v, skip = []) => {
         if (typeof v === 'string') { if (v.trim().length >= 4) sensitive.add(v.trim()); }

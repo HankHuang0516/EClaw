@@ -1306,3 +1306,81 @@ describe('Dot 2026-12-31 正向契約（嚴格權限結構＋占位只回已驗�
             expect(cards.filterForActor(missing, actor).body).toBe(secretBody);
     });
 });
+
+describe('muse-37 2026-12-31 重核未解釋 2（形狀竄改＋中繼資料）', () => {
+    const secretBody = '公開事項完成；私密事項 PRIVATE-SECRET-1422 細節';
+    const actors = ['hank', 'admin', 'console', 'muse-17', 'commander', ''];
+    const src = () => buildReport({ reportId: 'r-muse37-shape',
+        generatedAt: '2026-12-31T10:20:00+08:00', authorSeat: 'muse-11', body: secretBody,
+        matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                card: base({ keyword: '公開事項' }) },
+            { matterId: 'b', keyword: '私密事項', bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                card: base({ cardId: 'r-muse37-secret', keyword: '私密事項',
+                    permission: { scope: 'hank-only', state: 'no-permission' } }) }] });
+    const gapOf = s => cards.gapReport('muse-11', secretBody, [], 'unverified',
+        Date.parse('2026-12-31T10:20:00+08:00'), s);
+    const expectWholeJson = out => {
+        expect(out.body).toBe('（智慧卡未驗證，內容不顯示）');
+        expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+        expect(JSON.stringify(out)).not.toContain('私密事項');
+        expect(JSON.stringify(out)).not.toContain('公開事項完成');
+    };
+    // 修前（head 11abef4e6）：unverified 報告 state 竄改成 ok／verified／
+    // 空字串／null／數字／物件／陣列／no-permission／任意字串後不再走
+    // filterGapReport，整包 JSON 全角色讀到私密原文（54/54）；已驗證
+    // 形狀 items 錯型或被刪原樣回傳（15/15）。讀取端正向驗證形狀，
+    // 無法確認且任一層有受限宣告預設拒絕整包占位。
+    test('報告形狀竄改預設拒絕：state 與 items 竄改全角色整包占位', () => {
+        for (const st of ['ok', 'verified', '', null, 42, {}, [], 'no-permission', 'whatever']) {
+            const stored = gapOf(src());
+            stored.state = st;
+            for (const actor of actors) expectWholeJson(cards.filterForActor(stored, actor));
+        }
+        for (const items of [null, 'x', {}, 42, undefined]) {
+            const stored = src();
+            stored.matters[1].permission = { scope: 'hank-only', state: 'ok' };
+            if (items === undefined) delete stored.items; else stored.items = items;
+            for (const actor of actors) expectWholeJson(cards.filterForActor(stored, actor));
+        }
+        // matters 錯型、missing 帶受限宣告同樣無法確認
+        const mattersBad = gapOf(src());
+        mattersBad.matters = { permission: { scope: 'hank-only', state: 'no-permission' } };
+        for (const actor of actors) expectWholeJson(cards.filterForActor(mattersBad, actor));
+        const missingBad = cards.gapReport('muse-11', secretBody, [], 'missing',
+            Date.parse('2026-12-31T10:20:00+08:00'));
+        missingBad.matters = [{ matterId: 'b', keyword: '私密事項',
+            bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+            permission: { scope: 'hank-only', state: 'no-permission' } }];
+        for (const actor of actors) expectWholeJson(cards.filterForActor(missingBad, actor));
+        // legacy 無受限宣告照常顯示不退步
+        const legacy = { legacy: true, body: '公開事項完成' };
+        expect(cards.filterForActor(legacy, 'muse-17').body).toBe('公開事項完成');
+    });
+    // 修前：已驗證受限輸出頂層 state／permissionUnverified／
+    // smartCardsMissing／scopeUnknown 竄改成私密字串原樣回傳，整包
+    // JSON 查得到 4 處。只回固定安全值。
+    test('已驗證受限輸出中繼資料只回固定安全值', () => {
+        for (const field of ['state', 'permissionUnverified', 'smartCardsMissing', 'scopeUnknown']) {
+            const stored = src();
+            stored[field] = 'PRIVATE-SECRET-1422';
+            for (const actor of actors) {
+                const out = cards.filterForActor(stored, actor);
+                expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+            }
+        }
+        const all = src();
+        all.state = 'PRIVATE-SECRET-1422';
+        all.permissionUnverified = 'PRIVATE-SECRET-1422';
+        all.smartCardsMissing = 'PRIVATE-SECRET-1422';
+        all.scopeUnknown = 'PRIVATE-SECRET-1422';
+        for (const actor of actors) expectWholeJson(cards.filterForActor(all, actor));
+        // 正常已驗證受限遮段不退步：公開照看、私密遮、Hank 看原文卡
+        const normal = src();
+        normal.items[1].permission = { scope: 'hank-only', state: 'ok' };
+        const other = cards.filterForActor(normal, 'muse-17');
+        expect(other.body).toContain('公開事項完成');
+        expect(JSON.stringify(other)).not.toContain('PRIVATE-SECRET-1422');
+        expect(other.state).toBeUndefined();
+        expect(cards.filterForActor(normal, 'hank').body).toBe(secretBody);
+    });
+});
