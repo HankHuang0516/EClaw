@@ -20,6 +20,7 @@ const inbox = require('./aihankapps-hub-inbox');
 const deputy = require('./aihankapps-hub-deputy');
 const friendly = require('./aihankapps-hub-friendly');
 const hourlyAsks = require('./aihankapps-hub-hourly-asks');
+const smartCards = require('./aihankapps-hub-smart-cards');
 
 const SEAT_TABLE = 'aihankapps_hub_commander_seat';
 const COMMAND_TABLE = 'aihankapps_hub_commands';
@@ -148,6 +149,7 @@ const SCHEMA = [
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL, body TEXT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
     ...hourlyAsks.SCHEMA,
+    ...smartCards.DB_SCHEMA,
 ];
 
 // §1 eligibility: muse-1…50, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
@@ -1187,6 +1189,7 @@ async function readAgents(pool, actor) {
 // refused with the actual count, never truncated into a fake success. 字數
 // counts characters (code points), so an emoji is one 字, not two UTF-16 units.
 const HOURLY_BODY_MAX = 500;
+const isObjLike = v => v && typeof v === 'object' && !Array.isArray(v);
 function hourlyBody(value, holder) {
     if (typeof value !== 'string') {
         fieldFail('body', value == null ? 'missing_field' : 'wrong_type',
@@ -1210,15 +1213,23 @@ function hourlyBody(value, holder) {
     }
     return maskSecrets(cleaned);
 }
-async function readHourly(pool, actor) {
+async function readHourly(pool, actor, reader) {
     const row = await seatRow(pool);
-    const stored = (await pool.query(`SELECT holder, body, updated_at FROM ${HOURLY_TABLE} WHERE id = 1`)).rows[0];
+    const stored = (await pool.query(
+        `SELECT holder, body, updated_at, report_id, smart_cards, smart_cards_sha FROM ${HOURLY_TABLE} WHERE id = 1`)).rows[0];
     if (stored) {
+        // 看板卡 1422：智慧卡歷史快照照存的樣子回，現在狀態另讀即時任務表，
+        // hank-only 卡對非 Hank 讀者不帶 payload；舊報告沒有智慧卡就回 null，不猜歷史。
+        const hasCards = stored.smart_cards !== null && stored.smart_cards !== undefined
+            && stored.smart_cards !== '';
+        const filtered = hasCards ? await smartCards.filterForActorLive(pool, stored.smart_cards, actor, reader, stored.smart_cards_sha) : null;
+        const storedCards = filtered ? await smartCards.withLiveState(pool, filtered) : null;
         return {
             holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
-            report: { id: null, author: stored.holder, body: stored.body,
+            report: { id: null, author: stored.holder,
+                body: filtered ? filtered.body : stored.body,
                 createdAt: isoMs(stored.updated_at), updatedAt: isoMs(stored.updated_at),
-                source: 'field' },
+                source: 'field', reportId: stored.report_id || null, smartCards: storedCards },
         };
     }
     const msg = (await pool.query(`SELECT id, author, body, created_at FROM ${CHAT_TABLE}
@@ -1231,7 +1242,7 @@ async function readHourly(pool, actor) {
     };
 }
 async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
-    shape(body, ['body']);
+    shape(body, ['body', 'smartCards']);
     const row = await seatRow(pool);
     // Only the current seat holder writes the field — not admin, commander,
     // console, a former holder, or any other muse (Hank #321: 值班自己更新欄位).
@@ -1240,16 +1251,65 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     // 12/29：要問 Hank 的每一題都要是警示頁上他還沒回答的
     const asks = await hourlyAsks.check(pool, row.holder, body.body, now());
     if (asks && asks.detail) shapeFail(asks.detail);
-    const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at)
-        VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE
-        SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at
-        RETURNING holder, body, updated_at`, [row.holder, cleaned, new Date(now())])).rows[0];
+    // 看板卡 1422（Hank：寫回報時有意識地把有效資訊推送到智慧卡內）：
+    // 附了 smartCards 就出送前逐項檢查（缺欄位／無效引用／附件未交／一般數字
+    // 誤連都擋下並列缺口與負責人，不填假資料）；沒附先退一次列缺口，同一份
+    // 正文 30 分鐘內再送照 hourlyAsks 慣例放行留紀錄，不讓回報卡死。
+    // 正文以欄位版 cleaned 為準，智慧卡 body 必須與出送正文一致，關鍵字才對得上。
+    let smartNote = null, smartReport = null, storedCards = null;
+    if (body.smartCards === undefined || body.smartCards === null) {
+        const missing = await smartCards.checkMissing(pool, row.holder, cleaned, now());
+        if (missing && missing.detail) shapeFail(missing.detail);
+        smartNote = missing && missing.note;
+        storedCards = missing && missing.gapReport;
+    } else {
+        // 產生入口：只給 matters（每條帶卡）時由 buildReport 算唯一引用位置；
+        // 已組好的報告照原樣檢查。legacy 新報告在 checkReport 被擋。
+        const input = isObjLike(body.smartCards) && Array.isArray(body.smartCards.matters)
+            && !Array.isArray(body.smartCards.items)
+            ? smartCards.buildReport({ ...body.smartCards, body: cleaned, authorSeat: row.holder })
+            : body.smartCards;
+        smartReport = { ...input, body: cleaned, authorSeat: row.holder };
+        // 章只由伺服器算：送來的內容帶 smart_cards_sha 一律不採用。
+        delete smartReport.smart_cards_sha;
+        const checked = await smartCards.checkReport(pool, smartReport);
+        if (!checked.ok && checked.unavailable) {
+            // 驗證不可用（Mac 審查第 2 點）：原文存下來，Hank 本人看得到
+            // 原文、不顯示未驗證的卡；其他人只遮 hank-only 事項段落。
+            // 事項範圍與權限標記一併存，讀取時才依身分遮。
+            smartNote = '智慧卡實體驗證讀不到資料庫，原文照存、未假裝驗過，未驗證卡不顯示。';
+            storedCards = smartCards.gapReport(row.holder, cleaned, checked.gaps, 'unverified',
+                undefined, smartReport);
+            smartReport = null;
+        } else if (!checked.ok) {
+            shapeFail({ field: 'smartCards', reason: 'smart_cards_invalid', gaps: checked.gaps });
+        } else storedCards = smartReport;
+    }
+    // 歷史快照與目前欄位同一交易：失敗整批回滾，衝突不覆寫歷史。
+    const outcome = await smartCards.saveHourly(pool, { holder: row.holder, body: cleaned,
+        now: now(), report: smartReport, storedCards });
+    if (outcome.conflict) {
+        shapeFail({ field: 'smartCards', reason: 'smart_cards_history_conflict',
+            gaps: [{ cardId: null, field: 'reportId',
+                reason: '同一 reportId 已有不同內容的歷史快照，歷史不被新狀態覆寫，請換新 reportId',
+                owner: row.holder }] });
+    }
+    const saved = outcome.saved;
+    // 冪等回應遵循同一驗證邊界（Dot 2026-12-31 複審）：沿用無章舊
+    // 快照時回固定占位，不把未驗證舊內容當已驗證回給寫入者。
+    const filtered = saved.smart_cards
+        ? smartCards.filterForActor(saved.smart_cards, actor, undefined, undefined,
+            saved.smart_cards_sha)
+        : null;
     return {
         holder: row.holder, me: row.holder,
-        report: { id: null, author: saved.holder, body: saved.body,
+        report: { id: null, author: saved.holder,
+            body: filtered ? filtered.body : saved.body,
             createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
-            source: 'field' },
+            source: 'field', reportId: saved.report_id || null,
+            smartCards: filtered },
         ...(asks && asks.note ? { asksNote: asks.note } : {}),
+        ...(smartNote ? { smartCardsNote: smartNote } : {}),
     };
 }
 // 看板 #1341: 編號撞號唯讀查詢。看板卡、指令、Hank 訊息共用 #數字，舊訊息的裸編號
@@ -1451,7 +1511,7 @@ async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
-function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, ownerUserIds, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
     const parseChatJson = express.json({ limit: '5mb' });
     const parseChatRaw = express.raw({ type: 'application/octet-stream', limit: '3211264' });
@@ -1483,7 +1543,18 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         const actor = (match && mailbox.identify(secret, match[1], { version, disabled }))
             || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null); // 看板 #121: session actor, same role limits (chat/seat unchanged)
         if (actor) req.commanderActor = actor;
-        else if (await isAdmin?.(req)) req.commanderActor = 'admin';
+        else if (await isAdmin?.(req)) {
+            req.commanderActor = 'admin';
+            // Hank 本人接線（Mac 2026-12-31 身分判定）：管理員登入且
+            // 帳號編號在伺服器設定 HUB_OWNER_USER_IDS 名單內才算本人。
+            // 帳號編號只取登入驗證後的伺服器端 req.user，不收前端／
+            // 網址／標頭的值；通行碼／Bearer 身分走上面 actor 分支，
+            // 不算本人。名單空白／格式不對／拿不到編號一律非本人。
+            // 只存布林，不記錄編號、名單或在不在名單的原因。
+            req.commanderReader = { isHubOwner: smartCards.isHubOwner(
+                { isAdmin: true, userId: req.user && req.user.userId },
+                ownerUserIds !== undefined ? ownerUserIds : process.env.HUB_OWNER_USER_IDS) };
+        }
         else fail('COMMANDER_UNAUTHORIZED');
         if (!isReady()) return reply(res, 503, 'COMMANDER_UNAVAILABLE');
         return next();
@@ -1533,11 +1604,18 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/commander/agents', guard(async (req, res) => res.json({ success: true,
         ...await readAgents(getPool(), req.commanderActor) })));
     api.get('/commander/hourly', guard(async (req, res) => res.json({ success: true,
-        ...await readHourly(getPool(), req.commanderActor) })));
+        ...await readHourly(getPool(), req.commanderActor, req.commanderReader) })));
     // #473 (Hank #321): the holder updates the hourly field directly; this never
     // creates a chat message. Unauthenticated 401 (auth above), non-holder 403.
     api.post('/commander/hourly', guard(async (req, res) => res.json({ success: true,
         ...await writeHourly(getPool(), req.commanderActor, req.body, { now }) })));
+    // 看板卡 1422：同一報告的歷史快照可讀（照存的樣子＋即時狀態另讀，失權過濾同上）。
+    api.get('/commander/hourly/history/:reportId', guard(async (req, res) => {
+        const history = await smartCards.getHistory(getPool(), req.params.reportId);
+        if (!history) fail('COMMANDER_NOT_FOUND');
+        const filtered = await smartCards.filterForActorLive(getPool(), history.report, req.commanderActor, req.commanderReader, history.sha);
+        res.json({ success: true, report: await smartCards.withLiveState(getPool(), filtered) });
+    }));
     api.get('/commander/chat', guard(async (req, res) => res.json({ success: true,
         ...await listChat(getPool(), req.commanderActor, req.query) })));
     api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,
