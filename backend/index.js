@@ -5461,7 +5461,21 @@ nodeCron.schedule('23 4 * * *', async () => {
 // observation of railway logs showing `[PetdexRecoverCron]` rows with
 // non-zero `promoted` counts as upstream slugs come back.
 const petdexRouter = companionModule.router || companionModule;
+const { isPetdexAutoUploadEnabled } = require('./petdex-bridge');
+let petdexRecoverSkipLoggedDay = null;
 nodeCron.schedule('*/30 * * * *', async () => {
+    // Board card 1486: same auto-upload switch as the daily sync and the
+    // manual route. Off = skip entirely (no upstream fetch, no R2 write),
+    // logging at most one line per day instead of every 30 minutes.
+    if (!isPetdexAutoUploadEnabled()) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (petdexRecoverSkipLoggedDay !== today) {
+            petdexRecoverSkipLoggedDay = today;
+            serverLog('info', 'companion',
+                '[PetdexRecoverCron] skipped: PETDEX_AUTO_UPLOAD_SPRITES is off');
+        }
+        return;
+    }
     if (typeof petdexRouter._runPetdexRecovery !== 'function') {
         serverLog('warn', 'companion', '[PetdexRecoverCron] helper not exported — skipping');
         return;

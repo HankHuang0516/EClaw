@@ -238,9 +238,11 @@ async function upsertPetdexCompanion(pool, pet, { r2, bucket, apiBase, log, spri
     // Phase 2: try to self-host the sprite. On success, the descriptor + DB
     // columns point at the EClaw-owned proxy URL. On any failure, fall back
     // to the upstream URL so the Phase 1 renderer emoji fallback still fires.
-    const upload = spriteResult || await fetchAndUploadSprite({
-        r2, bucket, slug: pet.slug, upstreamUrl: pet.spritesheetUrl, log,
-    });
+    const upload = spriteResult || (isPetdexAutoUploadEnabled()
+        ? await fetchAndUploadSprite({
+            r2, bucket, slug: pet.slug, upstreamUrl: pet.spritesheetUrl, log,
+        })
+        : { ok: false, reason: 'missing_auto_upload_off' });
     const url = upload.ok ? spriteProxyUrl(apiBase, pet.slug) : pet.spritesheetUrl;
     const needsRecovery = !upload.ok;
     const descriptor = buildDescriptor({ ...pet, spritesheetUrl: url });
@@ -312,6 +314,20 @@ function defaultR2Client() {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FAILURE_RETRY_MS = 7 * DAY_MS;
 
+// The ONE auto-upload switch, shared by every path that can write a sprite
+// to R2: the daily sync, the 30-minute recovery cron, and the manual
+// POST /petdex-recover route (board card 1486). OFF unless explicitly
+// enabled — the R2 free space is account-wide and nearly full, so turning
+// this on needs the commander's approval. Accepts an explicit override
+// (boolean or '1') for tests/callers, else reads the env var.
+function isPetdexAutoUploadEnabled(override) {
+    if (override != null) return override === true || override === '1';
+    return process.env.PETDEX_AUTO_UPLOAD_SPRITES === '1';
+}
+
+const PETDEX_AUTO_UPLOAD_OFF_REASON =
+    'PETDEX_AUTO_UPLOAD_SPRITES 未開啟（需設為 1），未抓上游、未寫 R2';
+
 // List every existing sprite key under the prefix, 1,000 per request.
 // Throws on any page failure: a partial list must never be treated as
 // "the rest is missing" (that would re-upload / mislabel existing pets).
@@ -355,6 +371,23 @@ async function ensureSyncTables(pool) {
     )`);
 }
 
+async function recordSpriteFailure(pool, slug, now, reason) {
+    await pool.query(
+        `INSERT INTO petdex_sprite_failures (slug, failed_at, reason)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (slug) DO UPDATE
+            SET failed_at = EXCLUDED.failed_at, reason = EXCLUDED.reason`,
+        [slug, now, reason || 'unknown'],
+    );
+}
+
+async function clearSpriteFailure(pool, slug) {
+    await pool.query(
+        `DELETE FROM petdex_sprite_failures WHERE slug = $1`,
+        [slug],
+    );
+}
+
 // Atomically claim today's run. The conditional UPDATE is the lock: two
 // containers racing, only one sees rowCount 1; the loser (and every boot
 // for the next 24h) skips without touching R2. A run that fails midway
@@ -393,9 +426,7 @@ async function syncPetdexCatalog(pool, options = {}) {
     // the R2 free space is account-wide and nearly full, so turning this
     // on needs the commander's approval (board card 1486). While off we
     // still compare daily and only count what is missing.
-    const autoUpload = options.autoUpload != null
-        ? !!options.autoUpload
-        : process.env.PETDEX_AUTO_UPLOAD_SPRITES === '1';
+    const autoUpload = isPetdexAutoUploadEnabled(options.autoUpload);
 
     const result = {
         total: 0, inserted: 0, failed: 0, needsRecovery: 0, cached: 0,
@@ -461,19 +492,10 @@ async function syncPetdexCatalog(pool, options = {}) {
                     });
                     if (spriteResult.ok) {
                         result.uploaded++;
-                        await pool.query(
-                            `DELETE FROM petdex_sprite_failures WHERE slug = $1`,
-                            [pet.slug],
-                        );
+                        await clearSpriteFailure(pool, pet.slug);
                     } else {
                         result.uploadFailed++;
-                        await pool.query(
-                            `INSERT INTO petdex_sprite_failures (slug, failed_at, reason)
-                             VALUES ($1, $2, $3)
-                             ON CONFLICT (slug) DO UPDATE
-                                SET failed_at = EXCLUDED.failed_at, reason = EXCLUDED.reason`,
-                            [pet.slug, now, spriteResult.reason || 'unknown'],
-                        );
+                        await recordSpriteFailure(pool, pet.slug, now, spriteResult.reason);
                     }
                 }
             }
@@ -507,8 +529,102 @@ async function syncPetdexCatalog(pool, options = {}) {
     return result;
 }
 
+// Recovery sweep for needs_recovery companions (orphan slugs the manifest
+// sync no longer touches). Shared by the 30-minute cron in index.js and the
+// manual POST /petdex-recover route. Board card 1486: this path MUST obey
+// the same auto-upload switch as the daily sync — with the switch off it
+// returns before any DB query, upstream fetch, or R2 write. With it on, a
+// pet that failed within 7 days is excluded by the query itself, and rows
+// are taken oldest-first, so each batch rotates to the next pets instead
+// of rescanning the same front of the queue.
+async function runPetdexRecovery(pool, options = {}) {
+    const log = typeof options.log === 'function' ? options.log : console.log;
+    const autoUpload = isPetdexAutoUploadEnabled(options.autoUpload);
+    if (!autoUpload) {
+        return {
+            scanned: 0, promoted: 0, stillBroken: 0, errors: [],
+            skipped: 'auto_upload_off', autoUpload: false,
+            reason: PETDEX_AUTO_UPLOAD_OFF_REASON,
+        };
+    }
+    const safeLimit = Math.max(1, Math.min(parseInt(options.limit, 10) || 50, 500));
+    const base = options.apiBase
+        || process.env.PUBLIC_BASE_URL
+        || process.env.BASE_URL
+        || process.env.API_BASE
+        || 'https://eclawbot.com';
+    const now = typeof options.now === 'number' ? options.now : Date.now();
+    const r2 = options.r2 || defaultR2Client();
+    const bucket = options.bucket || process.env.R2_BUCKET_NAME || 'eclaw-files';
+    if (!r2 || !bucket) {
+        throw new Error('R2 not configured (credentials missing)');
+    }
+
+    await ensureSyncTables(pool);
+    const rows = (await pool.query(
+        `SELECT c.id, c.asset_url, c.descriptor
+           FROM companions c
+           LEFT JOIN petdex_sprite_failures f
+             ON f.slug = substring(c.id FROM 8)
+          WHERE c.asset_type = 'spritesheet'
+            AND (c.needs_recovery = TRUE OR c.asset_url NOT LIKE $1)
+            AND c.id LIKE 'petdex-%'
+            AND (f.failed_at IS NULL OR f.failed_at <= $2)
+          ORDER BY COALESCE(f.failed_at, 0) ASC, c.updated_at ASC, c.id ASC
+          LIMIT $3`,
+        [`%${PROXY_PATH_PREFIX}/%`, now - FAILURE_RETRY_MS, safeLimit],
+    )).rows;
+
+    let promoted = 0;
+    let stillBroken = 0;
+    const errors = [];
+
+    for (const row of rows) {
+        const slug = row.id.replace(/^petdex-/, '');
+        const upstreamUrl = row.asset_url;
+        if (!slug || !upstreamUrl) {
+            stillBroken++;
+            if (slug) await recordSpriteFailure(pool, slug, now, 'missing_upstream_url');
+            continue;
+        }
+        const upload = await fetchAndUploadSprite({
+            r2, bucket, slug, upstreamUrl, log,
+        });
+        if (!upload.ok) {
+            stillBroken++;
+            await recordSpriteFailure(pool, slug, now, upload.reason);
+            if (errors.length < 5) errors.push({ slug, reason: upload.reason });
+            continue;
+        }
+        const newUrl = spriteProxyUrl(base, slug);
+        let descriptor = row.descriptor;
+        if (typeof descriptor === 'string') {
+            try { descriptor = JSON.parse(descriptor); } catch (_) { descriptor = null; }
+        }
+        if (descriptor && descriptor.asset) descriptor.asset.url = newUrl;
+        await pool.query(
+            `UPDATE companions
+                SET asset_url = $1,
+                    avatar_url = $1,
+                    thumbnail_url = $1,
+                    descriptor = COALESCE($2::jsonb, descriptor),
+                    needs_recovery = FALSE,
+                    updated_at = $3
+              WHERE id = $4`,
+            [newUrl, descriptor ? JSON.stringify(descriptor) : null, now, row.id],
+        );
+        await clearSpriteFailure(pool, slug);
+        promoted++;
+    }
+
+    return { scanned: rows.length, promoted, stillBroken, errors, skipped: null, autoUpload: true };
+}
+
 module.exports = {
     syncPetdexCatalog,
+    runPetdexRecovery,
+    isPetdexAutoUploadEnabled,
+    PETDEX_AUTO_UPLOAD_OFF_REASON,
     listExistingSpriteKeys,
     claimDailyRun,
     fetchPetdexManifest,

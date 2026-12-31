@@ -270,6 +270,153 @@ describe('syncPetdexCatalog (daily, list-compare, no per-pet HEAD)', () => {
     });
 });
 
+describe('runPetdexRecovery (auto-upload switch, failure rotation)', () => {
+    const originalFetch = global.fetch;
+    const originalEnv = process.env.PETDEX_AUTO_UPLOAD_SPRITES;
+    afterEach(() => {
+        global.fetch = originalFetch;
+        if (originalEnv == null) delete process.env.PETDEX_AUTO_UPLOAD_SPRITES;
+        else process.env.PETDEX_AUTO_UPLOAD_SPRITES = originalEnv;
+    });
+
+    const T0 = 1_800_000_000_000;
+    function recoveryPool(rows) {
+        const state = {
+            rows: rows.map((r) => ({ descriptor: { asset: { url: r.asset_url } }, ...r })),
+            failures: new Map(),
+        };
+        return {
+            state,
+            query: jest.fn(async (sql, params = []) => {
+                if (/CREATE TABLE/.test(sql)) return { rows: [], rowCount: 0 };
+                if (/INSERT INTO petdex_sprite_failures/.test(sql)) {
+                    state.failures.set(params[0], params[1]);
+                    return { rows: [], rowCount: 1 };
+                }
+                if (/DELETE FROM petdex_sprite_failures/.test(sql)) {
+                    state.failures.delete(params[0]);
+                    return { rows: [], rowCount: 1 };
+                }
+                if (/FROM companions/.test(sql)) {
+                    const cutoff = params[1];
+                    const limit = params[2];
+                    const eligible = state.rows
+                        .filter((r) => {
+                            const failedAt = state.failures.get(r.id.replace(/^petdex-/, ''));
+                            return failedAt == null || failedAt <= cutoff;
+                        })
+                        .sort((a, b) => (a.updated_at - b.updated_at) || a.id.localeCompare(b.id))
+                        .slice(0, limit);
+                    return { rows: eligible, rowCount: eligible.length };
+                }
+                if (/UPDATE companions/.test(sql)) {
+                    const row = state.rows.find((r) => r.id === params[3]);
+                    if (row) {
+                        row.asset_url = params[0];
+                        row.needs_recovery = false;
+                        row.updated_at = params[2];
+                    }
+                    return { rows: [], rowCount: row ? 1 : 0 };
+                }
+                throw new Error('unexpected sql: ' + sql.slice(0, 80));
+            }),
+        };
+    }
+    function countingR2() {
+        const counts = {};
+        return {
+            counts,
+            send: jest.fn(async (cmd) => {
+                counts[cmd.constructor.name] = (counts[cmd.constructor.name] || 0) + 1;
+                return {};
+            }),
+        };
+    }
+    const row = (slug, updated_at) => ({
+        id: 'petdex-' + slug,
+        asset_url: 'https://upstream/' + slug + '.webp',
+        updated_at,
+        needs_recovery: true,
+    });
+
+    it('switch helper: only explicit 1 / true enables', () => {
+        delete process.env.PETDEX_AUTO_UPLOAD_SPRITES;
+        expect(bridge.isPetdexAutoUploadEnabled()).toBe(false);
+        process.env.PETDEX_AUTO_UPLOAD_SPRITES = '0';
+        expect(bridge.isPetdexAutoUploadEnabled()).toBe(false);
+        process.env.PETDEX_AUTO_UPLOAD_SPRITES = '1';
+        expect(bridge.isPetdexAutoUploadEnabled()).toBe(true);
+        expect(bridge.isPetdexAutoUploadEnabled(true)).toBe(true);
+        expect(bridge.isPetdexAutoUploadEnabled(false)).toBe(false);
+    });
+
+    it('switch off: zero upstream fetches, zero R2 writes, zero DB queries', async () => {
+        const pool = recoveryPool([row('a', 1), row('b', 2)]);
+        const r2 = countingR2();
+        global.fetch = jest.fn(async () => ({ ok: true, arrayBuffer: async () => Buffer.from('x') }));
+        const result = await bridge.runPetdexRecovery(pool, {
+            r2, bucket: 'b', limit: 50, now: T0, autoUpload: false, log: () => {},
+        });
+        expect(result.skipped).toBe('auto_upload_off');
+        expect(result.reason).toMatch(/PETDEX_AUTO_UPLOAD_SPRITES/);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(r2.counts.PutObjectCommand || 0).toBe(0);
+        expect(pool.query).not.toHaveBeenCalled();
+    });
+
+    it('switch on: failures wait 7 days and the next batch rotates to other pets', async () => {
+        const pool = recoveryPool([row('a', 400), row('b', 300), row('c', 200), row('d', 100)]);
+        const r2 = countingR2();
+        const fetched = [];
+        global.fetch = jest.fn(async (url) => {
+            fetched.push(url);
+            return { ok: false, status: 404 };
+        });
+        const run = (now) => bridge.runPetdexRecovery(pool, {
+            r2, bucket: 'b', limit: 2, now, autoUpload: true, log: () => {},
+        });
+        const first = await run(T0);
+        expect(first.scanned).toBe(2);
+        expect(first.stillBroken).toBe(2);
+        const second = await run(T0 + 30 * 60000);
+        expect(second.scanned).toBe(2);
+        // No slug fetched twice across the two batches: rotation, not rescan.
+        expect(new Set(fetched).size).toBe(4);
+        const third = await run(T0 + 60 * 60000);
+        expect(third.scanned).toBe(0);
+        expect(fetched.length).toBe(4);
+        expect(r2.counts.PutObjectCommand || 0).toBe(0);
+        const afterWeek = await run(T0 + 8 * 24 * 3600 * 1000);
+        expect(afterWeek.scanned).toBe(2);
+        expect(fetched.length).toBe(6);
+    });
+
+    it('switch on: success promotes to proxy URL and clears the failure record', async () => {
+        const pool = recoveryPool([row('a', 100)]);
+        pool.state.failures.set('a', T0 - 8 * 24 * 3600 * 1000);
+        const r2 = countingR2();
+        global.fetch = jest.fn(async () => ({ ok: true, arrayBuffer: async () => Buffer.from('img') }));
+        const result = await bridge.runPetdexRecovery(pool, {
+            r2, bucket: 'b', limit: 50, now: T0, autoUpload: true,
+            apiBase: 'https://eclawbot.com', log: () => {},
+        });
+        expect(result.promoted).toBe(1);
+        expect(r2.counts.PutObjectCommand).toBe(1);
+        expect(pool.state.rows[0].asset_url).toBe('https://eclawbot.com/api/petdx/a/sprite.webp');
+        expect(pool.state.rows[0].needs_recovery).toBe(false);
+        expect(pool.state.failures.has('a')).toBe(false);
+    });
+
+    it('cron + manual entry points share the same switch helper', () => {
+        const companion = fs.readFileSync(path.resolve(__dirname, '../../companion-api.js'), 'utf8');
+        const index = fs.readFileSync(path.resolve(__dirname, '../../index.js'), 'utf8');
+        expect(companion).toContain('isPetdexAutoUploadEnabled');
+        expect(index).toContain('isPetdexAutoUploadEnabled');
+        // Cron skip logs at most once per day.
+        expect(index).toContain('petdexRecoverSkipLoggedDay');
+    });
+});
+
 describe('OpenAPI Petdex action state contract', () => {
     it('documents all native Petdex action keys for entity state', () => {
         const yaml = fs.readFileSync(path.resolve(__dirname, '../../openapi.yaml'), 'utf8');
