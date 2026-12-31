@@ -31,7 +31,7 @@
     sources: ['more', '資料來源', 'sources'], 'coop-admin': ['apps-zone', '社群總表', 'kpi'],
     kids: ['apps-zone', '兒童產品資料', 'report'], videos: ['apps-zone', '影片資料', 'report'],
     accounts: ['apps-zone', '帳號註冊人數', 'report'], gap: ['monitor', '每日回歸／缺口掃描', 'report'],
-    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac'],
+    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac'], finance: ['apps-zone', '收支總覽', 'report'],
     devices: ['more', '我的裝置', 'lock']
   };
   // 總覽「卡住／待驗收」的任務清單快取（/api/aihankapps/hub/tasks，5 分鐘內不重讀）。
@@ -89,7 +89,7 @@
   if (!LIVE_WIN[S.win]) S.win = '24h';
   const CH = {};          // 有名字的圖表（複製 CSV 用）
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
-  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {};
+  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {}, disposeFinance = () => {};
   const openFolds = new Set(['al-fyi']);   // 「讓你知道」預設展開：收起來就等於沒告訴他
   document.addEventListener('hub-host-rerender', () => paintHost());
   document.addEventListener('toggle', event => {
@@ -1007,7 +1007,8 @@
     'apps-zone': [
       ['應用管理', [
         ['APP 清單', '搜尋、收藏、依安裝數排序', 'apps', '#apps', null],
-        ['績效指標', '版本、期間、走勢與排名', 'kpi', '#kpi', null]
+        ['績效指標', '版本、期間、走勢與排名', 'kpi', '#kpi', null],
+        ['收支總覽', '本月收支、各 App 與共用費用', 'report', '#finance', null]
       ]],
       ['產品資料', [
         ['社群總表', '社群營運資訊', 'kpi', '#coop-admin', null],
@@ -2003,7 +2004,7 @@
     location.href = '/AiHankApps/hub/login';
   }
 
-  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices };
+  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices, finance: el => { if (window.HubFinance) { const k = viewKey(); disposeFinance = window.HubFinance.mount(el, { month:S.financeMonth, app:S.financeApp, restore:() => { if (viewKey()===k && pendingViewScroll!==null) settleViewScroll(viewScroll[k]||0); } }); } } };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
@@ -2035,6 +2036,7 @@
       disposeAgents = () => {};
       disposeTasks();
       disposeTasks = () => {};
+      disposeFinance(); disposeFinance = () => {};
       disposeStrayReview();
       disposeStrayReview = () => {};
       V.destroyAll();
@@ -2112,13 +2114,28 @@
   if (inPane) document.body.classList.add('hub-in-pane');
   const paneWindow = () => { const p = $('#hub-split-pane'); return p && p.contentWindow; };
   function sendPaneLive() { const w = paneWindow(); if (w) w.postMessage({ hubPane: 'live', on: S.live }, location.origin); }
+  // 看板卡 1453：右格自己選的頁要存起來。以前建右格用左格當下的 hash，
+  // 重新整理（或收起再展開）右格就跳回左格那頁／默認畫面。右格每次換頁
+  // 回報父頁存進瀏覽器儲存；建右格優先還原存的頁。只收形狀合法的 hash，
+  // 不合法就不用（退回左格頁）；頁面已不存在時 parseHash 本來就退總覽。
+  // 自動更新只重畫資料、不重建右格，所以不會重置選頁。
+  const PANE_HASH_KEY = 'hub.splitPaneHash';
+  const validPaneHash = h => (typeof h === 'string' && /^#[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(h) ? h : '');
+  function storedPaneHash() { try { return validPaneHash(localStorage.getItem(PANE_HASH_KEY)); } catch (e) { return ''; } }
+  function rememberPaneHash(h) { const v = validPaneHash(h); if (!v) return; try { localStorage.setItem(PANE_HASH_KEY, v); } catch (e) { /* 存不了就不存 */ } }
+  const reportPaneHash = () => { if (inPane) window.parent.postMessage({ hubPane: 'hash', hash: location.hash }, location.origin); };
+  // 註冊在捲動還原的 hashchange 之後（見下方）：右格換頁時先記捲動位置、再回報頁面。
   window.addEventListener('message', e => {
     if (e.origin !== location.origin || !e.data) return;
     if (inPane && e.source === window.parent && e.data.hubPane === 'live' && typeof e.data.on === 'boolean' && e.data.on !== S.live) {
       S.live = e.data.on; syncLiveUi(); if (S.live) refreshLive();
     }
     if (!inPane && e.source === paneWindow() && e.data.hubPane === 'live-toggle') toggleLive();
+    if (!inPane && e.source === paneWindow() && e.data.hubPane === 'hash') rememberPaneHash(e.data.hash);
   });
+  // 切完右格頁馬上重新整理也不能丟：離開前再直接讀一次右格當下的頁記下來。
+  const rememberPaneNow = () => { const w = paneWindow(); try { if (w) rememberPaneHash(w.location.hash); } catch (e) { /* 右格還沒載入好 */ } };
+  if (!inPane) { window.addEventListener('beforeunload', rememberPaneNow); window.addEventListener('pagehide', rememberPaneNow); }
   let splitWanted = false;
   try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
   const splitEligible = () => !splitEmbedded && window.innerWidth >= 1200;
@@ -2137,8 +2154,11 @@
     if (on && !pane) {
       pane = document.createElement('iframe');
       pane.id = 'hub-split-pane'; pane.className = 'hub-split-pane'; pane.title = '管理中樞第二頁';
-      pane.src = location.pathname + '?hubPane=split' + location.hash;
-      pane.addEventListener('load', () => { if (!S.live) sendPaneLive(); });   // 已經暫停時才開雙頁：右格也要停
+      pane.src = location.pathname + '?hubPane=split' + (storedPaneHash() || location.hash);
+      pane.addEventListener('load', () => {
+        if (!S.live) sendPaneLive();   // 已經暫停時才開雙頁：右格也要停
+        try { rememberPaneHash(pane.contentWindow.location.hash); } catch (e) { /* 右格還沒載入好就等它自己回報 */ }
+      });
       $('.shell').after(pane);
     }
     if (!on && pane) pane.remove();
@@ -2161,7 +2181,7 @@
   // 看板 #498：離開一個 view 前記住它的捲動位置，返回（瀏覽器返回或點導覽）時
   // 還原到原來的位置，不再一律跳回頂部。APP 頁以 app id 區分；沒去過的 view 從頂部開始。
   const viewScroll = {};
-  const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view;
+  const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view === 'finance' ? 'finance-'+S.financeMonth+'-'+(S.financeApp||'') : S.view;
   // 返回還原後，總覽外掛區塊（每日回歸報告／Mac 小卡）藏/露會被瀏覽器捲動
   // 錨定在下一幀推走一塊高（1280 實測 Mac 小卡 250+16=266，600 返回變 866）。
   // 一秒內多次拉回目標值；使用者自己捲（wheel/touch/鍵盤）就取消，不跟使用者搶。
@@ -2186,7 +2206,9 @@
     // 看板卡 1359 Mac 15 點：Agent 動態深連結，停在任務流／接力／排程那一段（不用跟星圖同一個位置）。
     const AGENT_JUMP = { 'agents-flow': 'flow', 'agents-relay': 'relay', 'agents-sched': 'sched' };
     S.agentsJump = AGENT_JUMP[h] || null;
-    if (S.agentsJump) { S.view = 'agents'; S.app = null; }
+    const fin = /^finance(?:\/(20\d{2}-(?:0[1-9]|1[0-2]))(?:\/([a-z0-9-]+))?)?$/.exec(h);
+    if (fin && window.HubFinanceModel) { S.view='finance'; S.app=null; S.financeMonth=window.HubFinanceModel.clampMonth(fin[1]); S.financeApp=Object.hasOwn(window.HubFinanceModel.APPS,fin[2])?fin[2]:null; if(fin[1]&&fin[1]!==S.financeMonth) window.history.replaceState(null,'','#finance/'+S.financeMonth+(S.financeApp?'/'+S.financeApp:'')); }
+    else if (S.agentsJump) { S.view = 'agents'; S.app = null; }
     else if (card || S.jump) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
     // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
     // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
@@ -2239,7 +2261,7 @@
       ['排程／接力', '工作', 'clock', 'agents-relay'], ['Mac 排隊', '工作', 'mac', 'mac'],
       ['即時監控', '監控', 'live', 'live'], ['Agent 星圖與總覽', '監控', 'agents', 'agents'],
       ['每日回歸／缺口掃描', '監控', 'report', 'gap'], ['警示詳細', '監控', 'alerts', 'alerts'],
-      ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'],
+      ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'], ['收支總覽', '應用', 'report', 'finance'],
       ['社群總表', '應用', 'kpi', 'coop-admin'], ['影片資料', '應用', 'report', 'videos'],
       ['兒童產品資料', '應用', 'report', 'kids'], ['帳號註冊人數', '應用', 'report', 'accounts'],
       ['資料來源', '更多', 'sources', 'sources'], ['席位／交班', '更多', 'work', 'commander'],
@@ -2491,6 +2513,8 @@
     // 改捲到任務流／接力／排程那一段；後面的 settle 蓋掉上面那個，不跟使用者搶；arrive() 也會重試。
     if (aj) { const ay = () => agentsJumpYFor(aj); window.scrollTo(0, ay()); settleViewScroll(ay); }
   });
+  // 看板卡 1453：右格換頁回報父頁存起來（定義在分割畫面那段），載入時也先回報一次。
+  if (inPane) { window.addEventListener('hashchange', reportPaneHash); reportPaneHash(); }
   // 看板標題要等清單掛上去才有位置，所以給函式，還原時再算
   const jumpY = () => {
     const head = S.jump === 'board' ? document.querySelector('.task-board-summary') : null;

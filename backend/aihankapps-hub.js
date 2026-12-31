@@ -1045,6 +1045,9 @@ function createRouters(options) {
     // ---- the API: /api/aihankapps/hub/ ----
     const api = express.Router();
     api.use(apiHeaders);
+    // #1464: isolated finance routes, private owner read / console collector write.
+    hubFinance.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        who, ownerUserIds: options.ownerUserIds, sessionIdentity: req => passcodeLogin.identityOf(req), now: clock });
     // 看板卡 1420：先解析裝置身分（有 cookie 才查），之後所有既有 API 授權統一認裝置身分。
     api.use(async (req, res, next) => {
         // Set-Cookie 一律合併不覆蓋（裝置 cookie 清除/延長與登入 session cookie 同回應送出）。
@@ -1073,9 +1076,6 @@ function createRouters(options) {
     });
     // 看板 #121: passcode login/logout/me/audit, before adminOnly. A passcode session may then use the
     // management API below, except the forbidden paths (enroll-codes, seat/switch, own permissions).
-    // #1464: isolated finance routes, private owner read / console collector write.
-    hubFinance.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        who, ownerUserIds: options.ownerUserIds, sessionIdentity: sessionIdentitySync, now: clock });
     passcodeLogin.mount(api);
     api.use(async (req, res, next) => {
         // 裝置 cookie 授權的寫入與通行碼 session 同規則：同源（CSRF）+稽核；禁止路徑只擋非管理者身分。
