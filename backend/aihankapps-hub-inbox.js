@@ -113,7 +113,10 @@ const SENSITIVE = [/[A-Za-z0-9_\-+/]{40,}={0,2}/, /\b09\d{2}[- ]?\d{3}[- ]?\d{3}
 // with a link failed NOTE_SENSITIVE. Links are now checked part by part (path segments, query values): a long random
 // segment such as a signed file token still counts, an ordinary path does not.
 const linkParts = text => String(text).replace(/https?:\/\/[^\s<>"'）」]+/g, url => url.split(/[/?&=#]/).join(' '));
-const sensitive = text => SENSITIVE.some(re => re.test(linkParts(text)));
+// 12/31: a divider line (the same mark typed 8 times or more, e.g. 62 hyphens) is not a token; shortened before the check, so
+// a real key next to one is still refused.
+const collapseRuns = text => String(text).replace(/([-=_*·~.#+/—─━…])\1{7,}/g, (_, mark) => mark.repeat(3));
+const sensitive = text => { const plain = linkParts(collapseRuns(text)); return SENSITIVE.some(re => re.test(plain)); };
 
 // ---- reading (inside the hub answer's read-only transaction) ---------------------------------------------------------
 async function exists(query, table) {
@@ -403,6 +406,6 @@ async function submitParentFeedback(pool, input) {
     return { received: true, stored: r.rows.length > 0 };
 }
 
-module.exports = { SCHEMA, FEEDBACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive,
+module.exports = { SCHEMA, FEEDBACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive, collapseRuns,
     validateMute, setMute, removeMute, UNMUTABLE, validateAck, setAck, removeAck, ACK_DAYS, PLAN_MAX,
     validateParentFeedback, submitParentFeedback, PARENT_FEEDBACK_CATEGORIES };
