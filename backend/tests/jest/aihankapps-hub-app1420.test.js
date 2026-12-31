@@ -11,7 +11,9 @@ const vm = require('vm');
 
 function fakePool() {
     const rows = [], push = [];
-    const pool = { rows, push, fail: {}, query: async (sql, v) => {
+    const pool = { rows, push, badgeState: null, fail: {}, query: async (sql, v) => {
+        if (/FROM aihankapps_hub_badge_push_state/.test(sql)) return { rows: pool.badgeState !== null ? [{ last_count: pool.badgeState }] : [] };
+        if (/INSERT INTO aihankapps_hub_badge_push_state/.test(sql)) { pool.badgeState = v[0]; return { rows: [], rowCount: 1 }; }
         if (pool.fail.revoke && /SET revoked_at/.test(sql)) throw new Error('db write failed');
         if (pool.fail.pushDelete && /DELETE FROM aihankapps_hub_push_registrations/.test(sql)) throw new Error('db write failed');
         if (/INSERT INTO aihankapps_hub_devices/.test(sql)) {
@@ -863,6 +865,37 @@ describe('hub app 1420 Mac event47871 伺服器送待裁決數字', () => {
         state2.sendPush = null; state2.alerts = human(0);
         expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 0, delivered: 1 });
         expect(state2.sent.map(x => x.payload.count)).toEqual([0]);
+    });
+    test('看板卡 1483 重開後同件數不重送、變了送1次、處理完送0；失敗不誤記已送', async () => {
+        const pool = fakePool(), state = { t: 11000, epoch: '1', alerts: human(2) };
+        const first = await registered(pool, state);
+        expect(await first.mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 1 });
+        expect(pool.badgeState).toBe(2); // 上次實際送出存資料庫，不只記憶體
+        // 重開＝同 pool（資料庫）新建模組實例（記憶體基準歸零）：同件數送 0 次。
+        // 舊版只記記憶體，重開同件數會再送一次（delivered 1）——此為修前反例。
+        const restarted = app(pool, state);
+        expect(await restarted.mod.checkBadgePush()).toMatchObject({ sent: false, reason: 'unchanged', count: 2 });
+        expect(state.sent).toHaveLength(1);
+        state.alerts = human(3);
+        expect(await restarted.mod.checkBadgePush()).toMatchObject({ sent: true, count: 3, delivered: 1 });
+        state.alerts = human(0);
+        expect(await restarted.mod.checkBadgePush()).toMatchObject({ sent: true, count: 0, delivered: 1 });
+        expect(state.sent.map(x => x.payload.count)).toEqual([2, 3, 0]);
+        expect(pool.badgeState).toBe(0);
+        // 處理完送 0 後重開、同為 0 不重送（存入的 0 是有列，不是無資料）。
+        const restartedZero = app(pool, state);
+        expect(await restartedZero.mod.checkBadgePush()).toMatchObject({ sent: false, reason: 'unchanged', count: 0 });
+        expect(state.sent.map(x => x.payload.count)).toEqual([2, 3, 0]);
+        // 送出失敗不誤記已送：失敗後重開同件數仍要送，成功才寫入資料庫。
+        const pool2 = fakePool(), state2 = { t: 12000, epoch: '1', alerts: human(1) };
+        const r2 = await registered(pool2, state2);
+        state2.sendPush = async () => { throw Object.assign(new Error('boom'), { statusCode: 500 }); };
+        expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 1, failed: 1 });
+        expect(pool2.badgeState).toBeNull();
+        state2.sendPush = null;
+        const restarted2 = app(pool2, state2);
+        expect(await restarted2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 1, delivered: 1 });
+        expect(pool2.badgeState).toBe(1);
     });
     test('真送出路徑設定缺失不刪註冊、不假成功（VAPID/Firebase 名稱沿用主機既有）', async () => {
         const pool = fakePool(), state = { t: 8000, epoch: '1', alerts: human(1),
