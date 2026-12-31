@@ -864,6 +864,13 @@ function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), sour
  *  舊版已存占位正文的報告原文已不在，只能照存的樣子回。 */
 function filterGapReport(report, actor, reader) {
     if (report.state === 'missing') {
+        // missing 正式形狀不帶權限宣告；帶受限宣告即形狀竄改，整包占位
+        // （與 filterForActor 同一閘門，直接呼叫也不繞過）。
+        const refusal = refusalInfo(report);
+        if (refusal.any || refusal.hankOnlyExtra || refusal.malformed
+            || (refusal.strict && refusal.strict.scope === 'hank-only')
+            || (Array.isArray(report.items) && report.items.length > 0))
+            return wholePlaceholderReport(report);
         // 正文照原樣給所有人（Mac 第 1 點），但輸出照白名單：額外欄位
         // 與未驗證自由文字中繼資料不沿用輸入（正向契約）。
         const body = typeof report.body === 'string' ? report.body : '';
@@ -890,6 +897,11 @@ function filterGapReport(report, actor, reader) {
     // 伺服器端算好）。admin 角色本身不足以證明是 Hank。
     const privileged = isPrivilegedReader(actor, reader);
     const matters = Array.isArray(report.matters) ? report.matters.filter(isObj) : [];
+    // 正文有實質單位但 matters 為空：宣告被拿掉、形狀不可信，所有
+    // 讀者整包占位（原文照存歷史），不因沒有受限宣告就照原樣給。
+    if (!matters.length && typeof report.body === 'string'
+        && bodyUnits(report.body, report.authorSeat).length > 0)
+        return wholePlaceholderReport(report);
     const legacyItems = Array.isArray(report.items) ? report.items.filter(isObj)
         : isObj(report.items) ? [report.items] : [];
     // 同 matterId 多個宣告取最嚴格，不可被後來 hub 覆蓋，也不能用
@@ -1225,30 +1237,82 @@ function wholePlaceholderReport(report) {
             owner: safeSeat(isObj(g) ? g.owner : null, safeSeat(report.authorSeat)) })),
         permissionUnverified: true, scopeUnknown: true };
 }
-/** 讀取端正向驗證報告形狀（muse-37 2026-12-31 重核未解釋 1）：只認
- *  三種正式形狀——missing／unverified（state 明示、matters 與 items
- *  都是物件陣列）、已驗證（無 state 與缺口旗標、matters 不帶權限
- *  宣告、權限宣告只在 items[i].permission 且格式嚴格合法）。其餘
- *  形狀（state 竄改、items 錯型或被刪、旗標竄改、宣告位置異常）
- *  一律無法確認；任一層有受限宣告或缺口旗標時預設拒絕整包占位，
- *  不逐一猜 state 值。無受限宣告的 legacy 舊報告照常顯示。 */
+/** 讀取端正向驗證報告形狀（muse-37 2026-12-31 重核未解釋 1、2）：
+ *  單一 fail-closed 閘門，只認三種正式形狀——missing／unverified
+ *  （state 與缺口旗標明示、matters 物件陣列、items 空陣列）、已驗證
+ *  （無 state 與缺口旗標、matters 不帶權限宣告、matters 與 items
+ *  一對一、權限宣告只在 items[i].permission 且恰好 {scope,state?}
+ *  值在已知集合）。帶 v1 結構（schema／matters／items／reportId 等
+ *  正式欄位）但不符合任一正式形狀者一律無法確認、預設拒絕整包
+ *  占位，不靠「還剩受限宣告」判斷、不逐一猜錯型：宣告被整段拿掉
+ *  （items 竄改或刪除、permission 錯型或刪除、matters 空陣列）同樣
+ *  擋下。只有真正 legacy（無 v1 結構）照常顯示。 */
+const strictPermissionOk = perm => isObj(perm)
+    && Object.keys(perm).every(k => k === 'scope' || k === 'state')
+    && SCOPES.includes(perm.scope)
+    && (perm.state === undefined || STATES.includes(perm.state));
+const hasV1Structure = report => ['schema', 'reportId', 'generatedAt',
+    'authorSeat', 'matters', 'items', 'gaps', 'state', 'permissionUnverified',
+    'smartCardsMissing', 'scopeUnknown'].some(k => k in report);
 function reportShapeOk(report, refusal) {
     const mattersOk = Array.isArray(report.matters) && report.matters.every(isObj);
     const itemsOk = Array.isArray(report.items) && report.items.every(isObj);
+    // 三種正式形狀共同條件：schema 明示 v1、正文是字串、matters／items
+    // 都是物件陣列。任一不合即結構不可信。
+    if (report.schema !== SCHEMA || typeof report.body !== 'string'
+        || !mattersOk || !itemsOk) return false;
+    if (report.gaps !== undefined
+        && (!Array.isArray(report.gaps) || !report.gaps.every(isObj))) return false;
     if (report.state === 'missing')
-        // missing 正式形狀不帶任何權限宣告；帶受限宣告即形狀竄改。
-        return mattersOk && itemsOk && !refusal.any && !refusal.hankOnlyExtra
-            && !refusal.malformed
+        // missing 正式形狀：旗標明示、items 空、matters 不帶任何權限
+        // 宣告；帶受限宣告即形狀竄改。
+        return report.smartCardsMissing === true
+            && report.permissionUnverified === undefined
+            && report.scopeUnknown === undefined
+            && report.items.length === 0
+            && report.matters.every(m => m.permission === undefined)
+            && !refusal.any && !refusal.hankOnlyExtra && !refusal.malformed
             && !(refusal.strict && refusal.strict.scope === 'hank-only');
-    if (report.state === 'unverified') return mattersOk && itemsOk;
+    if (report.state === 'unverified')
+        // unverified 正式形狀：旗標明示、items 空（未驗證卡不存）、
+        // 正文有實質單位時 matters 不得為空（宣告被拿掉不算沒事）。
+        return report.permissionUnverified === true
+            && report.smartCardsMissing === undefined
+            && (report.scopeUnknown === undefined || report.scopeUnknown === true)
+            && report.items.length === 0
+            && (report.matters.length > 0
+                || bodyUnits(report.body, report.authorSeat).length === 0);
     if (report.state !== undefined) return false;
-    if (!mattersOk || !itemsOk) return false;
+    // 已驗證正式形狀：無缺口旗標、宣告只在 items[i].permission 且
+    // 嚴格合法、matters 與 items 一對一對應（matterId 唯一、每項恰好
+    // 一張卡、關鍵字一致）。permission 錯型／缺失、items 竄改或被刪、
+    // 對應關係破壞，一律形狀不可信。
     if (report.permissionUnverified !== undefined
         || report.smartCardsMissing !== undefined
         || report.scopeUnknown !== undefined) return false;
     if (refusal.extra || refusal.hankOnlyExtra || refusal.malformed) return false;
     if (report.matters.some(m => m.permission !== undefined)) return false;
-    return true;
+    if (report.matters.length === 0)
+        return report.items.length === 0
+            && bodyUnits(report.body, report.authorSeat).length === 0;
+    if (report.items.length !== report.matters.length) return false;
+    const matterById = new Map();
+    for (const m of report.matters) {
+        if (!nonEmpty(m.matterId) || !nonEmpty(m.keyword)
+            || matterById.has(m.matterId)) return false;
+        matterById.set(m.matterId, m);
+    }
+    const seenCards = new Set(), covered = new Set();
+    for (const item of report.items) {
+        if (!nonEmpty(item.cardId) || seenCards.has(item.cardId)) return false;
+        seenCards.add(item.cardId);
+        const matter = matterById.get(item.matterId);
+        if (!matter || covered.has(item.matterId)
+            || item.keyword !== matter.keyword) return false;
+        covered.add(item.matterId);
+        if (!strictPermissionOk(item.permission)) return false;
+    }
+    return covered.size === report.matters.length;
 }
 function filterForActor(report, actor, currentPermissions, reader) {
     if (!isObj(report)) return report;
@@ -1261,10 +1325,12 @@ function filterForActor(report, actor, currentPermissions, reader) {
         || report.scopeUnknown !== undefined
         || report.state !== undefined;
     if (!reportShapeOk(report, refusal)) {
-        // 形狀無法確認且任一層有受限宣告／缺口旗標／state：預設拒絕，
-        // 所有讀者整包安全占位（原文照存歷史）。完全沒有受限宣告的
-        // legacy 舊報告（無 state、無旗標、無權限宣告）照常顯示。
-        if (restrictedDeclared) return wholePlaceholderReport(report);
+        // 形狀無法確認：帶 v1 結構（正式形狀被竄改、宣告被拿掉）或
+        // 任一層有受限宣告／缺口旗標／state，預設拒絕，所有讀者整包
+        // 安全占位（原文照存歷史）。只有真正 legacy（無 v1 結構、無
+        // 受限宣告）照常顯示，不猜歷史。
+        if (restrictedDeclared || hasV1Structure(report))
+            return wholePlaceholderReport(report);
         return report;
     }
     // 缺件／未驗證：missing 正文照看；unverified Hank 看原文、其他人遮
@@ -1387,14 +1453,16 @@ function filterForActor(report, actor, currentPermissions, reader) {
     scrub(next.matters); scrub(next.gaps);
     for (const item of next.items) {
         if (!restrictedOf(item)) continue;
-        const unverified = permOf(item).unverified === true;
+        // permission 缺失／錯型不得 throw（形狀閘門已擋，覆寫路徑再防一層）
+        const perm = permOf(item);
+        const unverified = isObj(perm) && perm.unverified === true;
         if (unverified) next.permissionUnverified = true;
         const keep = { cardId: safeId(item.cardId),
             matterId: safeId(item.matterId),
             type: TYPES.includes(item.type) ? item.type : null,
             keyword: '（無權限）',
-            permission: { scope: SCOPES.includes(permOf(item).scope)
-                    ? permOf(item).scope : 'hank-only', state: 'no-permission',
+            permission: { scope: isObj(perm) && SCOPES.includes(perm.scope)
+                    ? perm.scope : 'hank-only', state: 'no-permission',
                 ...(unverified ? { unverified: true } : {}) },
             noDataReason: unverified ? '權限無法核實，內容不顯示' : '無權限，內容不顯示',
             currentState: { fetchedAt: null, status: 'unknown', source: null,

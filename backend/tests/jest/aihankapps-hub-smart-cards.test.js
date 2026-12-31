@@ -1384,3 +1384,88 @@ describe('muse-37 2026-12-31 重核未解釋 2（形狀竄改＋中繼資料）'
         expect(cards.filterForActor(normal, 'hank').body).toBe(secretBody);
     });
 });
+
+describe('muse-37 2026-12-31 重核未解釋 2（正式形狀 items 竄改＋permission 錯型）', () => {
+    const secretBody = '公開事項完成；私密事項 PRIVATE-SECRET-1422 細節';
+    const actors = ['hank', 'admin', 'console', 'muse-17', 'commander', ''];
+    // 正式已驗證形狀：matters 不帶 permission，宣告只在 items
+    const src = () => buildReport({ reportId: 'r-muse37-formal',
+        generatedAt: '2026-12-31T10:20:00+08:00', authorSeat: 'muse-11', body: secretBody,
+        matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                card: base({ keyword: '公開事項' }) },
+            { matterId: 'b', keyword: '私密事項', bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                card: base({ cardId: 'r-muse37-formal-secret', keyword: '私密事項',
+                    permission: { scope: 'hank-only', state: 'no-permission' } }) }] });
+    const expectWholeJson = out => {
+        expect(out.body).toBe('（智慧卡未驗證，內容不顯示）');
+        expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+        expect(JSON.stringify(out)).not.toContain('私密事項');
+        expect(JSON.stringify(out)).not.toContain('公開事項完成');
+    };
+    // 修前（head a32766396）：正式形狀 items 改 null／字串／物件／
+    // 數字／布林／刪除，matters 不帶宣告，restrictedDeclared 為假走
+    // legacy 原樣回傳，全角色整包讀到私密原文（36/36）。帶 v1 結構
+    // 但不符合正式形狀一律整包占位，不靠還剩受限宣告判斷。
+    test('正式形狀 items 竄改與對應破壞全角色整包占位', () => {
+        for (const items of [null, 'x', {}, 42, true, undefined, []]) {
+            const stored = src();
+            if (items === undefined) delete stored.items; else stored.items = items;
+            for (const actor of actors) expectWholeJson(cards.filterForActor(stored, actor));
+            expectWholeJson(cards.filterForActor(stored, 'admin', undefined,
+                { isHubOwner: true }));
+        }
+        // matters／items 對應破壞、schema 竄改同屬形狀不可信
+        for (const mutate of [
+            r => { r.matters = []; },
+            r => { r.items = [r.items[0]]; },
+            r => { r.items[1].matterId = 'a'; },
+            r => { r.items[1].keyword = '公開事項'; },
+            r => { delete r.schema; },
+            r => { r.schema = 'whatever'; },
+        ]) {
+            const stored = src(); mutate(stored);
+            for (const actor of actors) expectWholeJson(cards.filterForActor(stored, actor));
+        }
+        // unverified matters 空陣列：宣告被拿掉，Hank 也不讀原文
+        const gap = cards.gapReport('muse-11', secretBody, [], 'unverified',
+            Date.parse('2026-12-31T10:20:00+08:00'), src());
+        gap.matters = [];
+        for (const actor of actors) expectWholeJson(cards.filterForActor(gap, actor));
+        // 真正 legacy（無 v1 結構）照常顯示不退步
+        expect(cards.filterForActor({ legacy: true, body: '公開事項完成' },
+            'muse-17').body).toBe('公開事項完成');
+    });
+    // 修前：items[i].permission 改字串 'no-permission' Hank 讀到原文；
+    // permission 刪除 Hank 讀到原文、非 Hank 直接 TypeError。已驗證
+    // 形狀要求每張卡 permission 恰好 {scope,state?} 已知值，無法
+    // 確認預設拒絕且不得 throw。
+    test('已驗證 permission 錯型或缺失預設拒絕不 throw', () => {
+        for (const perm of ['no-permission', 'hank-only', null, 42, true,
+            [{ scope: 'hank-only', state: 'no-permission' }],
+            { scope: 'hank-only', state: 'no-permission', nested: { state: 'ok' } },
+            { scope: 'whatever', state: 'ok' },
+            { scope: 'hub', state: 'whatever' },
+            { state: 'no-permission' }, undefined]) {
+            const stored = src();
+            if (perm === undefined) delete stored.items[1].permission;
+            else stored.items[1].permission = perm;
+            for (const actor of actors) expectWholeJson(cards.filterForActor(stored, actor));
+        }
+        // 正常已驗證不退步：no-permission 只遮該段、公開照看；
+        // hank-only 本人看原文、其他人只遮私密段；missing 正文照看
+        const located = src();
+        const hankOut = cards.filterForActor(located, 'hank');
+        expect(hankOut.body).toContain('公開事項完成');
+        expect(JSON.stringify(hankOut)).not.toContain('PRIVATE-SECRET-1422');
+        const hankOnly = src();
+        hankOnly.items[1].permission = { scope: 'hank-only', state: 'ok' };
+        expect(cards.filterForActor(hankOnly, 'hank').body).toBe(secretBody);
+        const other = cards.filterForActor(hankOnly, 'muse-17');
+        expect(other.body).toContain('公開事項完成');
+        expect(JSON.stringify(other)).not.toContain('PRIVATE-SECRET-1422');
+        const missing = cards.gapReport('muse-11', secretBody, [], 'missing',
+            Date.parse('2026-12-31T10:20:00+08:00'));
+        for (const actor of actors)
+            expect(cards.filterForActor(missing, actor).body).toBe(secretBody);
+    });
+});
