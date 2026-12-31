@@ -17,7 +17,7 @@ const TEST_SECRET = 'board1420-lifecycle-test-secret-0123456789';
 
 function fakePool() {
     const devices = [], push = [];
-    const pool = { devices, push, admins: new Set(['u1', 'u2']), authDown: false, failRevoke: false };
+    const pool = { devices, push, admins: new Set(['u1', 'u2']), authDown: false, failRevoke: false, failPushDelete: false };
     const query = async (sql, v = []) => {
         // 當前伺服器帳戶權限（user_accounts.is_admin）：降權/刪除即時反映，authDown 模擬查不到
         if (/FROM user_accounts/.test(sql)) {
@@ -25,6 +25,7 @@ function fakePool() {
             return { rows: pool.admins.has(v[0]) ? [{ is_admin: true }] : [{ is_admin: false }] };
         }
         if (pool.failRevoke && /SET revoked_at/.test(sql)) throw new Error('db write failed');
+        if (pool.failPushDelete && /DELETE FROM aihankapps_hub_push_registrations/.test(sql)) throw new Error('db write failed');
         if (/INSERT INTO aihankapps_hub_devices/.test(sql)) {
             devices.push({ id: v[0], identity: v[1], token_hash: v[2], label: v[3], epoch: v[4],
                 created_at: v[5], last_seen_at: v[6], expires_at: v[7], revoked_at: null });
@@ -60,6 +61,11 @@ function fakePool() {
         if (/WHERE identity = \$1 AND epoch/.test(sql)) {
             return { rows: devices.filter(r => r.identity === v[0] && r.epoch === v[1] && !r.revoked_at && r.expires_at > v[2]) };
         }
+        if (/COALESCE\(revoked_at/.test(sql)) {
+            const r = devices.find(x => x.id === v[0] && x.identity === v[1]);
+            if (r && !r.revoked_at) r.revoked_at = v[2];
+            return { rows: [], rowCount: r ? 1 : 0 };
+        }
         if (/SET revoked_at = \$3/.test(sql)) {
             const r = devices.find(x => x.id === v[0] && x.identity === v[1] && !x.revoked_at);
             if (r) r.revoked_at = v[2];
@@ -77,7 +83,20 @@ function fakePool() {
         return { rows: [], rowCount: 0 };
     };
     pool.query = query;
-    pool.connect = async () => ({ query: async () => ({ rows: [] }), release: () => {} });
+    // 交易 client：BEGIN 快照、ROLLBACK 還原、COMMIT 保留（照 pg pool.connect 語意）；
+    // 其他模組借 client 的查詢照常走同一 query。
+    pool.connect = async () => {
+        let snap = null;
+        return { release: () => {}, query: async (sql, v) => {
+            if (/^BEGIN/.test(sql)) { snap = { devices: devices.map(r => ({ ...r })), push: push.map(r => ({ ...r })) }; return { rows: [], rowCount: 0 }; }
+            if (/^COMMIT/.test(sql)) { snap = null; return { rows: [], rowCount: 0 }; }
+            if (/^ROLLBACK/.test(sql)) {
+                if (snap) { devices.length = 0; devices.push(...snap.devices); push.length = 0; push.push(...snap.push); snap = null; }
+                return { rows: [], rowCount: 0 };
+            }
+            return query(sql, v);
+        } };
+    };
     return pool;
 }
 
@@ -310,6 +329,29 @@ describe('hub app 1420 正式瀏覽器重開完整流程（真 server + cookie j
         } finally { pool.admins.add('u1'); }
         // 已撤銷裝置降權恢復後也不復活，須重新登入記住
         expect((await copy2.reopened().request(base, '/api/aihankapps/hub/app/me')).status).toBe(401);
+    });
+
+    test('Dot剩兩項1：通行碼登出推播解除失敗不半套，同請求重試兩者皆完成', async () => {
+        const jar = new CookieJar();
+        await jar.request(base, '/api/aihankapps/hub/app/devices',
+            { method: 'POST', headers: { 'x-test-user': 'u1' }, body: { label: '交易測試' } });
+        const reopened = jar.reopened();
+        await reopened.request(base, '/api/aihankapps/hub/app/push-registrations',
+            { method: 'POST', body: { platform: 'android', endpoint: 'fcm-tx-u1' } });
+        const pushBefore = pool.push.length;
+        expect(pushBefore).toBeGreaterThan(0);
+        pool.failPushDelete = true;
+        const failed = await reopened.request(base, '/api/aihankapps/hub/passcode/logout', { method: 'POST', body: {} });
+        expect(failed.status).toBe(503);
+        expect(failed.json.success).toBe(false);
+        expect(pool.push).toHaveLength(pushBefore); // rollback：推播未刪、裝置未撤銷
+        expect(reopened.headerFor('/api/aihankapps/hub/app/me')).toContain('aihankapps_hub_device=');
+        expect((await reopened.request(base, '/api/aihankapps/hub/app/me')).status).toBe(200); // 裝置仍有效，不假成功
+        pool.failPushDelete = false;
+        const retry = await reopened.request(base, '/api/aihankapps/hub/passcode/logout', { method: 'POST', body: {} });
+        expect(retry.status).toBe(200);
+        expect(pool.push).toHaveLength(pushBefore - 1);
+        expect((await reopened.request(base, '/api/aihankapps/hub/app/me')).status).toBe(401);
     });
 
     test('Dot三項2：登入世代登出後重登不同，舊世代不沿用', async () => {

@@ -41,7 +41,7 @@ class MainActivity : Activity() {
                 super.onPageFinished(view, url)
                 val path = Uri.parse(url).path ?: ""
                 if (path == "/AiHankApps/hub/login") {
-                    BadgeNotifier.clearAll(this@MainActivity) // 登出/撤銷/失權同步清角標
+                    BadgeNotifier.clearVerified(this@MainActivity, null, null) // 核實當前世代才清，不清新登入
                 } else if (path.startsWith("/AiHankApps/hub/")) {
                     PushRegistrar.registerIfPossible(this@MainActivity) // 登入後註冊/補註冊 FCM
                 }
@@ -61,7 +61,13 @@ class MainActivity : Activity() {
                     generation.takeIf { it.isNotBlank() && it.length <= 160 })
             }
             @JavascriptInterface
-            fun clear() { BadgeNotifier.clearAll(this@MainActivity) }
+            fun clear(identity: String, generation: String) {
+                // 清除帶世代：只清該世代，新登入世代已建立時舊清除不套用
+                if (generation.isBlank()) BadgeNotifier.clearVerified(this@MainActivity, null, null)
+                else BadgeNotifier.clearFor(this@MainActivity,
+                    identity.takeIf { it.isNotBlank() && it.length <= 160 },
+                    generation.takeIf { it.isNotBlank() && it.length <= 160 })
+            }
         }, "HubNativeBadge")
         web.loadUrl(targetFor(intent))
         BadgeNotifier.requestPermissionIfNeeded(this)

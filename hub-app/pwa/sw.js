@@ -2,6 +2,10 @@
 // 中樞 service worker（看板卡 1420）
 // 快取只限公開靜態殼：manifest 與圖示。登入、API、附件、裁決、私人資料一律不快取。
 // Dot 必修 4：啟用時只清中樞自己前綴（aihankapps-hub-）的舊快取，同來源其他 App 的快取不碰。
+// Dot 剩兩項2（2026-12-31 複審）：世代建立/清除同一權威狀態——所有角標
+// 轉換經序列化佇列（enqueueBadge）逐一處理，建立不同世代與清除類推播都
+// 先向伺服器核實當前世代（/app/me）才套用；被取代/清除的世代進退休清單，
+// 舊分頁/在途回覆的 establish 不覆蓋新世代，舊世代清除不動新世代。
 // Dot 三項（2026-12-31 複審）：
 // 2) 角標以當前已驗證登入世代（generation）為準：頁面以 /app/me 核實後
 //    hub-badge-establish 建立世代；更新（頁面/push）世代或身分不符一律不套用，
@@ -55,7 +59,7 @@ async function idbOp(mode, run) {
     });
   } finally { if (db.close) db.close(); }
 }
-const emptyState = () => ({ count: null, generatedAt: null, identity: null, generation: null });
+const emptyState = () => ({ count: null, generatedAt: null, identity: null, generation: null, revision: 0, retired: [] });
 async function readBadgeState() {
   if (memoryState) return memoryState;
   try {
@@ -65,6 +69,9 @@ async function readBadgeState() {
       generatedAt: Number.isFinite(s.generatedAt) ? s.generatedAt : null,
       identity: typeof s.identity === 'string' ? s.identity : null,
       generation: typeof s.generation === 'string' ? s.generation : null,
+      revision: Number.isFinite(s.revision) ? s.revision : 0,
+      retired: Array.isArray(s.retired) ? s.retired.filter(r => r && typeof r.identity === 'string'
+        && typeof r.generation === 'string').slice(-8) : [],
     } : emptyState();
   } catch (_) { memoryState = emptyState(); }
   return memoryState;
@@ -73,10 +80,20 @@ async function writeBadgeState(state) {
   memoryState = state;
   try { await idbOp('readwrite', (store) => store.put(state, IDB_KEY)); } catch (_) { /* 僅記憶體 */ }
 }
-async function deleteBadgeState() {
-  memoryState = emptyState();
-  try { await idbOp('readwrite', (store) => store.delete(IDB_KEY)); } catch (_) { /* 僅記憶體 */ }
+// 清除後保留退休世代與 revision（同一權威狀態），舊世代不得復活/覆蓋新世代；
+// 身分/世代/件數等私人值清除，退休清單只留世代雜湊配對。
+async function deleteBadgeState(prev) {
+  const retired = prev ? retire(prev, prev.identity, prev.generation) : [];
+  memoryState = { ...emptyState(), count: 0, revision: (prev ? prev.revision : 0) + 1, retired };
+  try { await idbOp('readwrite', (store) => store.put(memoryState, IDB_KEY)); } catch (_) { /* 僅記憶體 */ }
 }
+function retire(state, identity, generation) {
+  const list = (state.retired || []).filter(r => !(r.identity === identity && r.generation === generation));
+  if (identity && generation) list.push({ identity, generation });
+  return list.slice(-8);
+}
+const isRetired = (state, identity, generation) =>
+  (state.retired || []).some(r => r.identity === identity && r.generation === generation);
 // 序列化角標操作，避免登出清除與在途更新交錯套用。
 let badgeQueue = Promise.resolve();
 const enqueueBadge = (fn) => { badgeQueue = badgeQueue.then(fn, fn); return badgeQueue; };
@@ -95,13 +112,37 @@ async function showBadge(count) {
     ns.forEach((n) => n.close());
   }
 }
-// 建立當前已驗證登入世代（頁面核實 /app/me 後呼叫）。世代/身分變更即重置基準
-// 並清除舊帳號角標顯示，等新世代計數同步；同世代重複建立不動現值。
-async function establishBadge({ identity, generation }) {
+// 向伺服器核實當前登入世代（同一權威）：回 {identity,generation}／
+// null（401/403 無當前登入）／undefined（核實不到，保留現值不套用）。
+async function verifyCurrentGeneration() {
+  try {
+    const r = await fetch('/api/aihankapps/hub/app/me', { credentials: 'same-origin', cache: 'no-store' });
+    if (r.status === 401 || r.status === 403) return null;
+    if (!(r.status >= 200 && r.status < 300)) return undefined;
+    const me = await r.json().catch(() => null);
+    return me && typeof me.identity === 'string' && typeof me.generation === 'string' && me.generation
+      ? { identity: me.identity, generation: me.generation } : undefined;
+  } catch (_) { return undefined; }
+}
+// 建立世代（權威轉換，佇列內執行）：同世代不動現值；不同世代必須經伺服器
+// 核實為當前世代（verified）才建立，舊分頁/在途回覆的舊世代不覆蓋新世代；
+// 被取代的世代進退休清單。核實不到保留現值，等下次同步再建立。
+async function establishBadge({ identity, generation }, verified = false) {
   if (typeof identity !== 'string' || !identity || typeof generation !== 'string' || !generation) return readBadgeState();
   const prev = await readBadgeState();
   if (prev.identity === identity && prev.generation === generation) return prev;
-  const next = { count: null, generatedAt: null, identity, generation };
+  if (!verified) {
+    const current = await verifyCurrentGeneration();
+    if (current === undefined) return prev; // 核實不到不建立未核實世代
+    if (current === null) { await clearBadge(); return readBadgeState(); } // 伺服器已無登入
+    if (current.identity !== identity || current.generation !== generation) {
+      return establishBadge(current, true); // 權威同步為伺服器當前世代，舊請求不套用
+    }
+  }
+  const retired = retire(prev, prev.identity, prev.generation)
+    .filter(r => !(r.identity === identity && r.generation === generation));
+  const next = { count: null, generatedAt: null, identity, generation,
+    revision: prev.revision + 1, retired };
   await writeBadgeState(next);
   await showBadge(0);
   return next;
@@ -115,21 +156,42 @@ async function applyBadge({ count, generatedAt, identity, generation }) {
   if (!Number.isFinite(count) || count < 0) return prev; // 未知保留，不跳 0
   const gen = Number.isFinite(generatedAt) ? generatedAt : null;
   if (prev.generatedAt !== null && gen !== null && gen < prev.generatedAt) return prev; // 晚到不倒退
-  const next = { count, generatedAt: gen !== null ? gen : prev.generatedAt,
-    identity: prev.identity, generation: prev.generation };
+  const next = { ...prev, count, generatedAt: gen !== null ? gen : prev.generatedAt };
   await writeBadgeState(next);
   await showBadge(count);
   return next;
 }
-async function clearBadge() {
-  await deleteBadgeState(); // 登出清除私人狀態與世代，舊世代延遲更新不再套用
+// 清除（權威轉換）：帶 identity+generation 只清該世代，當前已是新世代時
+// 舊清除不套用；無參數為伺服器已核實無登入時的權威清除。
+async function clearBadge(target) {
+  const prev = await readBadgeState();
+  if (target && (target.identity || target.generation) && prev.generation
+      && (target.identity !== prev.identity || target.generation !== prev.generation)) return prev;
+  await deleteBadgeState(prev);
   await showBadge(0);
+  return readBadgeState();
+}
+// 清除類事件核實（與普通更新同樣核實當前世代）：伺服器當前仍是被清世代
+// 或已換新世代都不清新世代；伺服器無登入才清被指世代；核實不到保留。
+async function clearBadgeVerified(target) {
+  const prev = await readBadgeState();
+  if (target && target.generation && prev.generation
+      && (target.identity !== prev.identity || target.generation !== prev.generation)) return prev;
+  const current = await verifyCurrentGeneration();
+  if (current === undefined) return prev; // 核實不到保留最後確認值
+  if (current === null) return clearBadge(target && target.generation ? target : undefined);
+  if (prev.identity === current.identity && prev.generation === current.generation) return prev;
+  return establishBadge(current, true); // 已換新世代：權威同步新世代，不清掉它
 }
 self.addEventListener('message', (e) => {
   const data = e.data || {};
   if (data.type === 'hub-badge-establish') e.waitUntil(enqueueBadge(() => establishBadge(data)));
   else if (data.type === 'hub-badge-apply') e.waitUntil(enqueueBadge(() => applyBadge(data)));
-  else if (data.type === 'hub-badge-clear') e.waitUntil(enqueueBadge(() => clearBadge()));
+  else if (data.type === 'hub-badge-clear') {
+    e.waitUntil(enqueueBadge(() => (data.generation
+      ? clearBadge({ identity: data.identity, generation: data.generation })
+      : clearBadgeVerified())));
+  }
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
@@ -143,7 +205,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fetch(e.request).then(async (res) => {
       const finalPath = (() => { try { return new URL(res.url || e.request.url).pathname; } catch (_) { return ''; } })();
       if (res.status === 401 || res.status === 403 || finalPath.endsWith('/AiHankApps/hub/login')) {
-        await enqueueBadge(() => clearBadge()).catch(() => {});
+        // 舊分頁延遲導航回應不得清掉新登入世代：佇列內再核實當前世代才清。
+        await enqueueBadge(() => clearBadgeVerified()).catch(() => {});
       }
       return res;
     }));
@@ -152,22 +215,21 @@ self.addEventListener('fetch', (e) => {
 });
 self.addEventListener('push', (e) => {
   // 推播只帶件數+generatedAt+identity+generation，不帶私人內容；
-  // 世代不符（舊世代延遲推播）不套用，未知保留（applyBadge）。
-  // 套用前先向伺服器核實當前登入世代（/app/me）：裝置已被撤銷/登出/換帳號
-  // 時延遲推播不套用並清除；核實不到（斷線）不套用、保留最後確認值。
+  // 普通更新與清除類推播同樣先向伺服器核實當前登入世代（/app/me）：
+  // 舊世代延遲推播/清除不套用、不清新世代；核實不到保留最後確認值。
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch (_) {}
-  if (data.badgeClear) { e.waitUntil(enqueueBadge(() => clearBadge())); return; }
+  if (data.badgeClear) {
+    e.waitUntil(enqueueBadge(() => clearBadgeVerified(
+      data.generation ? { identity: data.identity, generation: data.generation } : undefined)));
+    return;
+  }
   e.waitUntil(enqueueBadge(async () => {
-    let me = null;
-    try {
-      const r = await fetch('/api/aihankapps/hub/app/me', { credentials: 'same-origin', cache: 'no-store' });
-      if (r.status === 401 || r.status === 403) { await clearBadge(); return; }
-      if (!r.ok) return;
-      me = await r.json().catch(() => null);
-    } catch (_) { return; }
-    if (!me || me.identity !== data.identity || me.generation !== data.generation) return;
-    await establishBadge({ identity: me.identity, generation: me.generation });
+    const current = await verifyCurrentGeneration();
+    if (current === undefined) return;
+    if (current === null) { await clearBadge(); return; }
+    if (current.identity !== data.identity || current.generation !== data.generation) return;
+    await establishBadge(current, true);
     await applyBadge({ count: data.count, generatedAt: data.generatedAt,
       identity: data.identity, generation: data.generation });
   }));

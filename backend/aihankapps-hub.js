@@ -890,6 +890,8 @@ function createRouters(options) {
         if (visitor === 'error') return null; // 伺服器帳戶狀態無法確認：裝置不放行（不撤銷）
         const primary = passcodeLogin.identityOf(req) || (visitor === 'admin' ? adminKeyOf(req) : null);
         if (visitor === 'member' || (primary && !hubApp1420.sameIdentity(device.identity, primary))) {
+            // 撤銷交易失敗不放行、不清 cookie（revokeIfMismatch 成功才清），
+            // 下次請求同路徑重試到裝置+推播兩者皆完成，不把半套當完成。
             await hubApp.revokeIfMismatch(req, res, primary || 'member').catch(() => {});
             return null;
         }

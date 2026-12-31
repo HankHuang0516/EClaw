@@ -1846,7 +1846,16 @@
   // 防晚到覆蓋；401/403（登出/撤銷/失權）清角標與世代，讀不到保留最後確認值。
   // 套用三路：PWA Badging API、service worker（postMessage，worker 內同一世代
   // 判斷，私人狀態存 IndexedDB）、Android 原生 bridge（只收件數/世代，不收憑證）。
-  const badgeSync = { count: null, generatedAt: null, identity: null, generation: null, seq: 0 };
+  // Dot 剩兩項2：世代建立/清除同一權威狀態（worker 序列化佇列+伺服器核實
+  // 為權威，本頁 retired 擋同分頁舊回覆、清除帶世代供 worker/原生核實，
+  // 舊分頁清除/建立不動新登入世代）。
+  const badgeSync = { count: null, generatedAt: null, identity: null, generation: null, seq: 0, retired: [] };
+  function retireBadgeLocal(identity, generation) {
+    if (!identity || !generation) return;
+    badgeSync.retired = badgeSync.retired.filter(r => !(r.identity === identity && r.generation === generation));
+    badgeSync.retired.push({ identity, generation });
+    if (badgeSync.retired.length > 8) badgeSync.retired = badgeSync.retired.slice(-8);
+  }
   function postBadgeWorker(msg) {
     try {
       if (navigator.serviceWorker && navigator.serviceWorker.controller) {
@@ -1858,6 +1867,8 @@
   function establishBadgeLocal(identity, generation) {
     if (!identity || !generation) return false;
     if (badgeSync.identity === identity && badgeSync.generation === generation) return true;
+    retireBadgeLocal(badgeSync.identity, badgeSync.generation);
+    badgeSync.retired = badgeSync.retired.filter(r => !(r.identity === identity && r.generation === generation));
     badgeSync.count = null; badgeSync.generatedAt = null;
     badgeSync.identity = identity; badgeSync.generation = generation;
     badgeSync.seq++; // 作廢舊世代在途 syncBadge 回應
@@ -1896,10 +1907,17 @@
   }
   function clearBadgeLocal() {
     badgeSync.seq++; // 作廢登出前在途的 syncBadge，晚到回應不得重新套用
+    const identity = badgeSync.identity, generation = badgeSync.generation;
+    retireBadgeLocal(identity, generation);
     badgeSync.count = 0; badgeSync.generatedAt = null; badgeSync.identity = null; badgeSync.generation = null;
     try { if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {}); } catch (_) {}
-    postBadgeWorker({ type: 'hub-badge-clear' });
-    try { if (window.HubNativeBadge && window.HubNativeBadge.clear) window.HubNativeBadge.clear(); } catch (_) {}
+    // 清除帶世代：worker/原生只清該世代，新登入世代已建立時舊清除不套用。
+    postBadgeWorker({ type: 'hub-badge-clear', identity, generation });
+    try {
+      if (window.HubNativeBadge && window.HubNativeBadge.clear) {
+        window.HubNativeBadge.clear(identity || '', generation || '');
+      }
+    } catch (_) {}
   }
   async function syncBadge() {
     const seq = ++badgeSync.seq;

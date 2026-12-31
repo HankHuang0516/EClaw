@@ -81,4 +81,18 @@ ok('裝置逐身分隔離、登出撤銷這台', () => {
   assert(store.revokeToken(b.token));
   assert.strictEqual(store.touch(b.token), null);
 });
+ok('Dot剩兩項2 跨登入清除/更新隔離、退休世代不覆蓋新世代', () => {
+  const s = new BadgeState();
+  const a = { identity: 'admin:u1', generation: 'gen-a' };
+  const b = { identity: 'admin:u1', generation: 'gen-b' };
+  s.establish(a); assert.strictEqual(s.apply({ count: 3, generatedAt: 100, ...a }).count, 3);
+  s.clear(a); s.establish(b);
+  assert.strictEqual(s.apply({ count: 5, generatedAt: 200, ...b }).count, 5);
+  assert.strictEqual(s.clear(a).count, 5); // 舊世代清除不動新世代
+  assert.strictEqual(s.establish(a).generation, 'gen-b'); // 舊分頁 establish 不覆蓋
+  assert.strictEqual(s.clear(b).count, 0);
+  assert.strictEqual(s.establish(b).generation, null); // 未核實不復活
+  s.establish({ ...b, verified: true });
+  assert.strictEqual(s.apply({ count: 2, generatedAt: 500, ...b }).count, 2);
+});
 console.log(`PASS ${passed} tests`);

@@ -23,6 +23,7 @@ object PushRegistrar {
     }
     private fun post(ctx: Context, token: String) {
         val prefs = ctx.getSharedPreferences("hub-badge", Context.MODE_PRIVATE)
+        val (pairIdentity, pairGeneration) = BadgeNotifier.storedPair(ctx)
         try {
             val cookies = CookieManager.getInstance().getCookie("https://eclawbot.com/")
             if (cookies.isNullOrBlank()) { prefs.edit().putBoolean("tokenDirty", true).apply(); return }
@@ -43,7 +44,7 @@ object PushRegistrar {
                 401 -> prefs.edit().putBoolean("tokenDirty", true).apply() // 還沒登入，登入後重試
                 403 -> { // 無裁決權限：清角標，不再註冊
                     prefs.edit().putBoolean("tokenDirty", false).apply()
-                    BadgeNotifier.clearAll(ctx)
+                    BadgeNotifier.clearFor(ctx, pairIdentity, pairGeneration) // 只清註冊當下世代，不清新登入
                 }
                 else -> prefs.edit().putBoolean("tokenDirty", true).apply()
             }

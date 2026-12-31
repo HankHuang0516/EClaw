@@ -11,6 +11,13 @@
 //    以當前已驗證登入世代（generation）為準，舊世代更新一律不套用（見 sw.js/badge-state）。
 // 4) PWA worker 只清中樞自己前綴的快取（sw.js CACHE_PREFIX），不碰其他 App；
 //    私人角標狀態存 IndexedDB 專用 store，Cache Storage 只留公開靜態殼。
+// Dot 剩兩項（2026-12-31 複審）：
+// 1) 裝置撤銷與推播註冊解除同一 DB 交易（pool client BEGIN/COMMIT/ROLLBACK），
+//    任一步失敗整筆 rollback 回 503、不半套；cookie 成功才清，同請求可安全
+//    重試到兩者皆完成。舊半套（裝置已撤銷、推播還在）重試/下次請求補刪推播，
+//    不假成功。登出/單台/全部/失權同步撤銷/換帳號所有路徑一致。
+// 2) 清除類推播與普通更新同樣核實當前世代，世代建立/清除同一權威狀態
+//    （見 sw.js/badge-state：序列化佇列+伺服器核實+退休世代）。
 // Dot 三項（2026-12-31 複審）：
 // 1) 裝置身分每次使用都以當前伺服器帳戶權限核實（verifyIdentity，主程式查
 //    user_accounts.is_admin／通行碼身分清單）；權限已撤銷同步撤銷裝置，
@@ -139,16 +146,45 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             .update([id, device ? device.id : 'primary', String(epochOf())].join('|'))
             .digest('hex').slice(0, 32);
     }
-    async function deletePushWhere(where, values) {
-        await getPool().query(`DELETE FROM aihankapps_hub_push_registrations WHERE ${where}`, values);
+    // Dot 剩兩項1：撤銷+推播解除同一交易。pool 必須能開 client 交易，
+    // 不能交易就失敗回 503（不退回兩步分開寫入的半套路徑）。
+    async function withTransaction(fn) {
+        const pool = getPool();
+        if (!pool || typeof pool.connect !== 'function') throw new Error('POOL_TRANSACTION_UNAVAILABLE');
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const out = await fn(client);
+            await client.query('COMMIT');
+            return out;
+        } catch (e) {
+            try { await client.query('ROLLBACK'); } catch (_) {}
+            throw e;
+        } finally {
+            if (client.release) client.release();
+        }
     }
+    const deletePushWhere = (client, where, values) =>
+        client.query(`DELETE FROM aihankapps_hub_push_registrations WHERE ${where}`, values);
+    // 冪等：裝置已撤銷（舊半套）仍刪其推播註冊，重試可完成剩餘步驟。
     async function revokeRow(rec) {
-        if (!rec || rec.revoked_at) return 0;
-        const out = await getPool().query(
-            'UPDATE aihankapps_hub_devices SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL',
-            [rec.id, new Date(now())]);
-        await deletePushWhere('device_id = $1', [rec.id]);
-        return out.rowCount || 0;
+        if (!rec) return 0;
+        return withTransaction(async client => {
+            const out = await client.query(
+                'UPDATE aihankapps_hub_devices SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL',
+                [rec.id, new Date(now())]);
+            await deletePushWhere(client, 'device_id = $1', [rec.id]);
+            return out.rowCount || 0;
+        });
+    }
+    // 不論撤銷狀態讀這台瀏覽器帶的裝置（單台撤銷判斷是否撤到這台/舊半套補完成用）。
+    async function rawDeviceOf(req) {
+        const token = parseCookies(req)[DEVICE_COOKIE];
+        if (!token) return null;
+        await prepare(getPool());
+        const rows = (await getPool().query(
+            'SELECT * FROM aihankapps_hub_devices WHERE token_hash = $1', [hashToken(token)])).rows;
+        return rows[0] || null;
     }
     async function deviceOf(req) {
         const token = parseCookies(req)[DEVICE_COOKIE];
@@ -157,7 +193,13 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
         const rows = (await getPool().query(
             'SELECT * FROM aihankapps_hub_devices WHERE token_hash = $1', [hashToken(token)])).rows;
         const rec = rows[0];
-        if (!rec || rec.revoked_at || ms(rec.expires_at) <= now()) return null;
+        if (!rec) return null;
+        if (rec.revoked_at || ms(rec.expires_at) <= now()) {
+            // 已撤銷/過期：補完成推播解除（舊半套重試路徑），失敗往外拋不放行、
+            // cookie 不清，下次請求再試到兩者皆完成，不把半套當完成。
+            await revokeRow(rec);
+            return null;
+        }
         // 換通行碼或身分被停用（權限變化）：裝置與其推播註冊一併撤銷，不等下次登入才清。
         // 撤銷寫入失敗往外拋（不放行、下次再試），不假裝已撤銷。
         if (String(rec.epoch) !== String(epochOf()) || disabled(rec.identity)) {
@@ -192,16 +234,12 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
     }
     // 登出同步撤銷：撤銷這台瀏覽器帶的裝置（不論目前登入身分）+ 刪其推播註冊 + 清 cookie。
     // 回被撤銷的裝置紀錄或 null；呼叫端據此清角標。
-    // 寫入失敗往外拋，呼叫端回 503 不報成功；本機 cookie 照清（裝置端不再帶憑證），
-    // 但伺服器裝置紀錄未撤銷成功前不宣稱已登出撤銷。
+    // 寫入失敗往外拋，呼叫端回 503 不報成功；交易 rollback 後裝置仍有效，
+    // cookie 成功才清，同一請求帶原 cookie 重試可完成撤銷+推播解除兩者。
     async function revokeCurrent(req, res) {
-        let rec = null;
-        try {
-            rec = await deviceOf(req);
-            if (rec) await revokeRow(rec);
-        } finally {
-            if (res) clearDeviceCookie(res);
-        }
+        const rec = await deviceOf(req);
+        if (rec) await revokeRow(rec);
+        if (res) clearDeviceCookie(res);
         return rec;
     }
     // 換帳號/權限變化時主程式呼叫：裝置身分與目前正式登入不符即撤銷（逐帳戶隔離）。
@@ -210,11 +248,8 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
         if (!rec) return null;
         if (primaryIdentity && sameIdentity(rec.identity, primaryIdentity)) return rec;
         if (!primaryIdentity) return rec; // 沒有正式登入時裝置就是登入本身
-        try {
-            await revokeRow(rec); // 寫入失敗往外拋，不報撤銷成功
-        } finally {
-            if (res) clearDeviceCookie(res);
-        }
+        await revokeRow(rec); // 寫入失敗往外拋、不清 cookie，下次請求重試完成
+        if (res) clearDeviceCookie(res);
         if (audit) audit(req, primaryIdentity, 'hub_device_revoke_mismatch', 'success');
         return null;
     }
@@ -297,11 +332,16 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             if (!/^[0-9a-f-]{36}$/i.test(String(req.params.id || ''))) return res.status(400).json({ success: false, error: 'Invalid device id' });
             try {
                 await prepare(getPool());
-                const current = await deviceOf(req).catch(() => null);
-                const out = await getPool().query(
-                    'UPDATE aihankapps_hub_devices SET revoked_at = $3 WHERE id = $1 AND identity = $2 AND revoked_at IS NULL',
-                    [req.params.id, id, new Date(now())]);
-                if (out.rowCount) await deletePushWhere('device_id = $1', [req.params.id]);
+                const current = await rawDeviceOf(req).catch(() => null);
+                // 同一交易撤銷+刪推播；已撤銷的自己裝置（舊半套）重試仍刪推播補完成。
+                const revoked = await withTransaction(async client => {
+                    const out = await client.query(
+                        'UPDATE aihankapps_hub_devices SET revoked_at = COALESCE(revoked_at, $3) WHERE id = $1 AND identity = $2',
+                        [req.params.id, id, new Date(now())]);
+                    if (out.rowCount) await deletePushWhere(client, 'device_id = $1', [req.params.id]);
+                    return out.rowCount || 0;
+                });
+                const out = { rowCount: revoked };
                 const isCurrent = !!(current && current.id === req.params.id && out.rowCount);
                 if (isCurrent) clearDeviceCookie(res);
                 if (audit) audit(req, id, 'hub_device_revoke_one', out.rowCount ? 'success' : 'not_found');
@@ -315,10 +355,13 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             if (!id) return res.status(401).json({ success: false, error: 'Not authenticated' });
             try {
                 await prepare(getPool());
-                const out = await getPool().query(
-                    'UPDATE aihankapps_hub_devices SET revoked_at = $2 WHERE identity = $1 AND revoked_at IS NULL',
-                    [id, new Date(now())]);
-                await deletePushWhere('identity = $1', [id]);
+                const out = await withTransaction(async client => {
+                    const updated = await client.query(
+                        'UPDATE aihankapps_hub_devices SET revoked_at = $2 WHERE identity = $1 AND revoked_at IS NULL',
+                        [id, new Date(now())]);
+                    await deletePushWhere(client, 'identity = $1', [id]);
+                    return updated;
+                });
                 if (audit) audit(req, id, 'hub_device_revoke_all', 'success');
                 clearDeviceCookie(res);
                 return res.json({ success: true, revoked: out.rowCount || 0, badgeClear: true });

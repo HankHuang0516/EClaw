@@ -46,10 +46,24 @@ function fakePool() {
         if (/SET last_seen_at/.test(sql)) { const r = rows.find(x => x.id === v[0]); if (r) { r.last_seen_at = v[1]; r.expires_at = v[2]; } return { rows: [], rowCount: r ? 1 : 0 }; }
         if (/WHERE identity = \$1 AND epoch/.test(sql)) return { rows: rows.filter(r => r.identity === v[0] && r.epoch === v[1] && !r.revoked_at && r.expires_at > v[2]) };
         if (/SET revoked_at = \$3/.test(sql)) { const r = rows.find(x => x.id === v[0] && x.identity === v[1] && !x.revoked_at); if (r) r.revoked_at = v[2]; return { rows: [], rowCount: r ? 1 : 0 }; }
+        if (/COALESCE\(revoked_at/.test(sql)) { const r = rows.find(x => x.id === v[0] && x.identity === v[1]); if (r && !r.revoked_at) r.revoked_at = v[2]; return { rows: [], rowCount: r ? 1 : 0 }; }
         if (/SET revoked_at = \$2 WHERE identity/.test(sql)) { let n = 0; rows.forEach(r => { if (r.identity === v[0] && !r.revoked_at) { r.revoked_at = v[1]; n++; } }); return { rows: [], rowCount: n }; }
         if (/SET revoked_at = \$2 WHERE id/.test(sql)) { const r = rows.find(x => x.id === v[0] && !x.revoked_at); if (r) r.revoked_at = v[1]; return { rows: [], rowCount: r ? 1 : 0 }; }
         return { rows: [], rowCount: 0 };
     } };
+    // 交易 client：BEGIN 快照、ROLLBACK 還原、COMMIT 保留（照 pg pool.connect 語意）
+    pool.connect = async () => {
+        let snap = null;
+        return { release: () => {}, query: async (sql, v) => {
+            if (/^BEGIN/.test(sql)) { snap = { rows: rows.map(r => ({ ...r })), push: push.map(r => ({ ...r })) }; return { rows: [], rowCount: 0 }; }
+            if (/^COMMIT/.test(sql)) { snap = null; return { rows: [], rowCount: 0 }; }
+            if (/^ROLLBACK/.test(sql)) {
+                if (snap) { rows.length = 0; rows.push(...snap.rows); push.length = 0; push.push(...snap.push); snap = null; }
+                return { rows: [], rowCount: 0 };
+            }
+            return pool.query(sql, v);
+        } };
+    };
     return pool;
 }
 // identityOf＝任一登入（x-test-id），primaryIdentityOf＝正式登入（x-test-primary，預設同 x-test-id）。
@@ -262,6 +276,80 @@ describe('hub app 1420 生命週期：登出/撤銷/失權/換帳號逐帳戶隔
     });
 });
 
+describe('hub app 1420 Dot剩兩項1：撤銷+推播解除同一交易/可安全重試', () => {
+    async function deviceWithPush(pool, state, id = 'admin:u1') {
+        const { a } = app(pool, state);
+        const ok = await primary(supertest(a).post('/app/devices'), id).send({ label: '手機' });
+        const cookie = cookieOf(ok);
+        await supertest(a).post('/app/push-registrations').set('Cookie', cookie)
+            .send({ platform: 'android', endpoint: 'fcm-' + ok.body.device.id });
+        expect(pool.push).toHaveLength(1);
+        return { a, ok, cookie };
+    }
+    test('登出：推播解除失敗整筆 rollback（裝置未撤銷、cookie 不清），同請求重試兩者皆完成', async () => {
+        const pool = fakePool(), state = { t: 5000, epoch: '1' };
+        const { a, cookie } = await deviceWithPush(pool, state);
+        pool.fail.pushDelete = true;
+        const out = await supertest(a).post('/app/logout').set('Cookie', cookie);
+        expect(out.status).toBe(503); expect(out.body.success).toBe(false);
+        expect(pool.rows[0].revoked_at).toBeFalsy(); // 不得半套撤銷
+        expect(pool.push).toHaveLength(1);
+        expect((out.headers['set-cookie'] || []).some(c => c.includes('aihankapps_hub_device=;'))).toBe(false); // cookie 保留供重試
+        pool.fail.pushDelete = false;
+        const retry = await supertest(a).post('/app/logout').set('Cookie', cookie); // 同一請求重試
+        expect(retry.body).toMatchObject({ success: true, revokedDevice: true, badgeClear: true });
+        expect(pool.rows[0].revoked_at).toBeTruthy();
+        expect(pool.push).toHaveLength(0);
+    });
+    test('單台撤銷：推播解除失敗 rollback 重試完成；舊半套（已撤銷推播還在）重試補刪不假成功', async () => {
+        const pool = fakePool(), state = { t: 5000, epoch: '1' };
+        const { a, ok, cookie } = await deviceWithPush(pool, state);
+        pool.fail.pushDelete = true;
+        const del = await supertest(a).delete('/app/devices/' + ok.body.device.id).set('Cookie', cookie);
+        expect(del.status).toBe(503);
+        expect(pool.rows[0].revoked_at).toBeFalsy();
+        expect(pool.push).toHaveLength(1);
+        pool.fail.pushDelete = false;
+        const retry = await supertest(a).delete('/app/devices/' + ok.body.device.id).set('Cookie', cookie);
+        expect(retry.body).toMatchObject({ success: true, revoked: 1, badgeClear: true });
+        expect(pool.push).toHaveLength(0);
+        // 舊版半套殘留：裝置已 revoked 但推播還在，重試同一請求須補刪推播
+        const second = await deviceWithPush(pool, state);
+        pool.rows[1].revoked_at = new Date(state.t);
+        expect(pool.push).toHaveLength(1);
+        const fix = await primary(supertest(second.a).delete('/app/devices/' + second.ok.body.device.id), 'admin:u1')
+            .set('Cookie', second.cookie);
+        expect(fix.body.success).toBe(true);
+        expect(pool.push).toHaveLength(0); // 不得回成功卻留推播
+        expect(fix.body.badgeClear).toBe(true);
+    });
+    test('全部撤銷與失權同步撤銷：推播解除失敗不半套，恢復後重試/下次請求完成兩者', async () => {
+        const pool = fakePool(), state = { t: 5000, epoch: '1' };
+        const { a, cookie } = await deviceWithPush(pool, state);
+        pool.fail.pushDelete = true;
+        const all = await supertest(a).post('/app/devices/revoke-all').set('Cookie', cookie);
+        expect(all.status).toBe(503);
+        expect(pool.rows[0].revoked_at).toBeFalsy();
+        expect(pool.push).toHaveLength(1);
+        pool.fail.pushDelete = false;
+        const retry = await supertest(a).post('/app/devices/revoke-all').set('Cookie', cookie);
+        expect(retry.body).toMatchObject({ success: true, revoked: 1, badgeClear: true });
+        expect(pool.push).toHaveLength(0);
+        // 失權同步撤銷（身分停用）：解除失敗不放行也不半套，下次請求補完成
+        const pool2 = fakePool(), state2 = { t: 5000, epoch: '1', disabled: [] };
+        const cmd = await deviceWithPush(pool2, state2, 'commander');
+        state2.disabled = ['commander'];
+        pool2.fail.pushDelete = true;
+        expect((await supertest(cmd.a).get('/app/badge-count').set('Cookie', cmd.cookie)).status).toBe(401);
+        expect(pool2.rows[0].revoked_at).toBeFalsy(); // rollback，不半套
+        expect(pool2.push).toHaveLength(1);
+        pool2.fail.pushDelete = false;
+        expect((await supertest(cmd.a).get('/app/badge-count').set('Cookie', cmd.cookie)).status).toBe(401);
+        expect(pool2.rows[0].revoked_at).toBeTruthy();
+        expect(pool2.push).toHaveLength(0);
+    });
+});
+
 // ---- PWA worker 實跑（vm 載入真的 sw.js）：快取隔離 + 角標 generatedAt ----
 function loadWorker() {
     const page = path.join(__dirname, '..', '..', 'aihankapps-hub');
@@ -411,6 +499,52 @@ describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
         expect(cacheNames).toEqual(['aihankapps-hub-shell-v2']);
         for (const m of w.stores.values()) for (const url of m.keys())
             expect(url).not.toContain('badge-state');
+    });
+    test('Dot剩兩項2：跨登入清除/舊分頁 establish 不得清掉或覆蓋新世代（隔離）', async () => {
+        const w = loadWorker();
+        await w.fire('install', {}); await w.fire('activate', {});
+        const establish = (identity, generation) =>
+            w.fire('message', { data: { type: 'hub-badge-establish', identity, generation } });
+        const apply = (count, generatedAt, identity, generation) =>
+            w.fire('message', { data: { type: 'hub-badge-apply', count, generatedAt, identity, generation } });
+        const last = () => w.badgeCalls[w.badgeCalls.length - 1];
+        // 登入世代 A 建立+套用，登出清除 A，重新登入世代 B 建立+套用
+        w.server.me = { identity: 'admin:u1', generation: 'gen-a' };
+        await establish('admin:u1', 'gen-a');
+        await apply(3, 100, 'admin:u1', 'gen-a');
+        expect(last()).toEqual(['set', 3]);
+        w.server.me = null;
+        await w.fire('message', { data: { type: 'hub-badge-clear', identity: 'admin:u1', generation: 'gen-a' } });
+        expect(last()).toEqual(['clear']);
+        w.server.me = { identity: 'admin:u1', generation: 'gen-b' }; // 新登入世代 B
+        await establish('admin:u1', 'gen-b');
+        await apply(5, 200, 'admin:u1', 'gen-b');
+        expect(last()).toEqual(['set', 5]);
+        // 舊世代 A 的清除類推播延遲到達：不得清掉 B
+        await w.fire('push', { data: { json: () => ({ badgeClear: true, identity: 'admin:u1', generation: 'gen-a' }) } });
+        expect(last()).toEqual(['set', 5]);
+        // 無世代的清除推播：伺服器當前仍是 B，不得清
+        await w.fire('push', { data: { json: () => ({ badgeClear: true }) } });
+        expect(last()).toEqual(['set', 5]);
+        // 舊分頁清除訊息（帶 A 世代）不得清 B
+        await w.fire('message', { data: { type: 'hub-badge-clear', identity: 'admin:u1', generation: 'gen-a' } });
+        expect(last()).toEqual(['set', 5]);
+        // 舊分頁/在途回覆 establish A 不得覆蓋 B；A 更新不套用、B 更新照套
+        await establish('admin:u1', 'gen-a');
+        await apply(9, 999, 'admin:u1', 'gen-a');
+        expect(last()).toEqual(['set', 5]);
+        await apply(6, 300, 'admin:u1', 'gen-b');
+        expect(last()).toEqual(['set', 6]);
+        // 當前世代 B 的清除推播且伺服器已無登入：才清除，之後 B 延遲更新不套用
+        w.server.me = null;
+        await w.fire('push', { data: { json: () => ({ badgeClear: true, identity: 'admin:u1', generation: 'gen-b' }) } });
+        expect(last()).toEqual(['clear']);
+        await apply(6, 400, 'admin:u1', 'gen-b');
+        expect(last()).toEqual(['clear']);
+        // 清除後舊世代 establish（未經伺服器核實為當前）不得復活
+        await establish('admin:u1', 'gen-b');
+        await apply(6, 500, 'admin:u1', 'gen-b');
+        expect(last()).toEqual(['clear']);
     });
     test('manifest 專屬圖示、index 連結、sw 只快取公開殼', () => {
         expect(hubApp.MANIFEST.icons).toEqual([

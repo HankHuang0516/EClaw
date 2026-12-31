@@ -53,6 +53,27 @@ describe('hub-app badge state (1420 A)', () => {
     expect(s.apply({ count: 7, generatedAt: 999, ...g1 }).count).toBeNull();
     expect(s.apply({ count: 1, generatedAt: 55, identity: 'admin:u2', generation: 'gen-u2' }).count).toBe(1);
   });
+  test('Dot剩兩項2: cross-login clear/update isolation, retired generation cannot overwrite', () => {
+    const s = new BadgeState();
+    const a = { identity: 'admin:u1', generation: 'gen-a' };
+    const b = { identity: 'admin:u1', generation: 'gen-b' };
+    s.establish(a);
+    expect(s.apply({ count: 3, generatedAt: 100, ...a }).count).toBe(3);
+    s.clear(a); // 登出清除 A
+    s.establish(b); // 新登入 B
+    expect(s.apply({ count: 5, generatedAt: 200, ...b }).count).toBe(5);
+    // 舊世代清除/更新/establish 都不得動 B
+    expect(s.clear(a).count).toBe(5);
+    expect(s.apply({ count: 9, generatedAt: 999, ...a }).count).toBe(5);
+    expect(s.establish(a).generation).toBe('gen-b');
+    expect(s.apply({ count: 6, generatedAt: 300, ...b }).count).toBe(6);
+    // 當前世代清除才清；清除後未核實的同世代 establish 不復活，伺服器核實後才可
+    expect(s.clear(b).count).toBe(0);
+    expect(s.establish(b).generation).toBeNull();
+    expect(s.apply({ count: 6, generatedAt: 400, ...b }).count).toBe(0);
+    s.establish({ ...b, verified: true });
+    expect(s.apply({ count: 2, generatedAt: 500, ...b }).count).toBe(2);
+  });
   test('device sessions are per-identity; logout revokes current token only', () => {
     const store = new DeviceSessionStore({ now: () => 1700000000000 });
     const a = store.issue('phone', 'admin:u1');
@@ -119,6 +140,14 @@ describe('hub-app MainActivity hardening (1420 A)', () => {
     expect(main).toContain('"/AiHankApps/hub/login"');
     expect(main).toContain('PushRegistrar.registerIfPossible');
     expect(msg).toContain('badgeClear');
+    // Dot剩兩項2：清除類推播帶世代核實、建立核實當前世代、退休世代不覆蓋
+    expect(msg).toContain('clearVerified(this, msg.data["identity"], msg.data["generation"])');
+    expect(badge).toContain('fun clearVerified');
+    expect(badge).toContain('fun clearFor');
+    expect(badge).toContain('verifyCurrentGeneration');
+    expect(badge).toContain('/api/aihankapps/hub/app/me');
+    expect(badge).toContain('"retired"');
+    expect(main).toContain('fun clear(identity: String, generation: String)');
     expect(msg).toContain('PushRegistrar.registerIfPossible');
     expect(reg).toContain('/api/aihankapps/hub/app/push-registrations');
     expect(reg).not.toContain('Log.');
