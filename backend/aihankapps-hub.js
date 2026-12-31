@@ -76,6 +76,7 @@ const hubSupportMail = require('./aihankapps-hub-support-mail');
 const hubSecrets = require('./aihankapps-hub-secrets');
 const hubHost = require('./aihankapps-hub-host');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
+const hubApp1420 = require('./aihankapps-hub-app1420');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 const { TAPPAY_FORMAL_SQL, TOPUP_FORMAL_SQL } = require('./payment-formality');
 
@@ -152,7 +153,7 @@ try { registerPageAssets(PAGE_FILES, fs.readdirSync(PAGE_DIR)); } catch (error) 
 // Scripts and styles only from this path; inline style attributes are needed for bar widths the page computes.
 const CONTENT_SECURITY_POLICY = [
     "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'self'", "frame-src 'self'", "form-action 'none'",
-    "worker-src 'none'", "script-src 'self'", "script-src-attr 'none'", "style-src 'self' https://fonts.googleapis.com",
+    "worker-src 'none'", "manifest-src 'self'", "script-src 'self'", "script-src-attr 'none'", "style-src 'self' https://fonts.googleapis.com",
     "style-src-attr 'unsafe-inline'", 'font-src https://fonts.gstatic.com', "img-src 'self' data: https:", "media-src 'self'", "connect-src 'self'",
 ].join('; ');
 const PASSCODE_LOGIN_PAGE = '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -822,6 +823,14 @@ function createRouters(options) {
         const admin = await decide(adminMiddleware, req);
         return admin.pass ? 'admin' : admin.status === 403 ? 'member' : 'error';
     }
+    // 看板卡 1420 B段：記住裝置 + 待裁決計數。身分沿用既有登入（通行碼 session／管理者），
+    // 或有效的裝置憑證（伺服器只存雜湊，換通行碼版本即全失效）。
+    const hubApp = hubApp1420.create({ getPool, now: clock,
+        identityOf: async req => passcodeLogin.identityOf(req)
+            || (await who(req) === 'admin' ? 'admin' : null)
+            || ((await hubApp.deviceOf(req).catch(() => null)) || {}).identity || null,
+        loadAlerts: () => alerts.load({}),
+        audit: (req, id, action, result) => passcodeLogin.audit(req, id, action, result) });
     function readOnlySameOrigin(req, res, next) {
         const origin = req.get('origin');
         if (origin && !['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin)) return res.status(403).json({ success: false, error: 'Same-origin access required' });
@@ -870,8 +879,17 @@ function createRouters(options) {
     const page = express.Router();
     page.use(privateHeaders, ready, readOnlySameOrigin);
     page.use(async (req, res, next) => {
+        // 看板卡 1420：manifest 與圖示公開可抓（Hank 核准），只放安裝資訊，中樞內容照舊登入。
+        if (req.method === 'GET' && req.path === '/manifest.webmanifest') {
+            res.set({ 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'application/manifest+json; charset=utf-8' });
+            res.removeHeader('Pragma'); res.removeHeader('Expires');
+            return res.send(JSON.stringify(hubApp1420.MANIFEST));
+        }
+        if (req.method === 'GET' && req.path === '/eclaw-icon.png') return next();
         const visitor = await who(req);
-        if (visitor === 'admin' || passcodeLogin.identityOf(req)) {
+        const device = (visitor === 'admin' || passcodeLogin.identityOf(req)) ? null
+            : await hubApp.touch(req, res).catch(() => null);
+        if (visitor === 'admin' || passcodeLogin.identityOf(req) || device) {
             if (req.method === 'GET' && req.path === '/login') return res.redirect(302, req.baseUrl + '/');
             return next();
         }
@@ -911,7 +929,7 @@ function createRouters(options) {
         // max-age or immutable: releases are frequent, and an old script stuck in a phone is worse than a slow one. These
         // files are in the public repository; index.html, the login page, refusals and the API keep their headers.
         if (req.params.name !== 'index.html') {
-            res.set({ 'Cache-Control': 'private, no-cache', ETag: file.etag, Vary: 'Accept-Encoding' });
+            res.set({ 'Cache-Control': req.params.name === 'eclaw-icon.png' ? 'public, max-age=86400' : 'private, no-cache', ETag: file.etag, Vary: 'Accept-Encoding' });
             res.removeHeader('Pragma');
             res.removeHeader('Expires');
             if (req.fresh) return res.status(304).end();
@@ -949,6 +967,9 @@ function createRouters(options) {
         }
         return next();
     });
+    // 看板卡 1420 B段 API（裝置清單/撤銷/待裁決計數）：掛在 sameOriginApi 之前，
+    // 模組內自做同源與登入/權限檢查，未登入不給私人資料與件數。
+    hubApp.mountApi(api);
     // 中樞信箱 (派工 #25): mounted before sameOriginApi and adminOnly — a passcode derived from JWT_SECRET is the
     // only credential (the administrator session reads all and writes authorization); see aihankapps-hub-mailbox.js.
     // The administrator's session counts for a write only from the hub page itself (same rule as sameOriginApi), so
