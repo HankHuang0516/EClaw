@@ -139,6 +139,7 @@ function requireAdmin(req, opts = {}) {
 const { isProductionRuntime } = require('./lib/runtime-env');
 const { isRentedOut, ownerMessage } = require('./lib/rental-view');
 const { readOwnLogLines, RENTAL_REPLY } = require('./lib/own-log-lines');
+const { callerName, oncePer } = require('./lib/caller-name');
 const app = express();
 app.disable('x-powered-by');  // hide server technology from crawlers/attackers
 if (isProductionRuntime()) app.set('env', 'production'); // Express default error page: short message only
@@ -20378,6 +20379,15 @@ app.get('/api/bot/push-status', async (req, res) => {
     res.json(result);
 });
 
+// Name the calling program (no ids, no IP) at most once an hour, so a broken poller can be found.
+const badPollDue = oncePer(60 * 60 * 1000);
+function noteBadPoll(req, reason) {
+    const caller = callerName(req.get('user-agent'));
+    if (badPollDue(`${reason} ${caller}`)) {
+        serverLog('warn', 'pending_messages', `[Poll] 400 ${reason} from ${caller}`);
+    }
+}
+
 /**
  * POST /api/bot/pending-messages
  * Bot polls for pending messages (alternative to webhook push).
@@ -20390,11 +20400,13 @@ app.post('/api/bot/pending-messages', async (req, res) => {
     const { deviceId, entityId, botSecret } = req.body;
 
     if (!deviceId) {
+        noteBadPoll(req, 'deviceId required');
         return res.status(400).json({ success: false, message: "deviceId required" });
     }
 
     const eId = parseInt(entityId) ?? 0;
     if (eId < 0) {
+        noteBadPoll(req, 'invalid entityId');
         return res.status(400).json({ success: false, message: "Invalid entityId" });
     }
 
@@ -20404,6 +20416,7 @@ app.post('/api/bot/pending-messages', async (req, res) => {
     }
 
     if (!isValidEntityId(device, eId)) {
+        noteBadPoll(req, 'invalid entityId');
         return res.status(400).json({ success: false, message: "Invalid entityId" });
     }
 
