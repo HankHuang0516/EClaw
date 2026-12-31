@@ -43,7 +43,7 @@ function harness({ photos = [], describe = () => CLEAN, verdictStatus = 200, lis
             const offset = Number(new URL(url).searchParams.get('offset'));
             return reply(listStatus, listStatus === 200 ? { photos: offset === 0 ? photos : [] } : { error: 'unauthorized' });
         }
-        const verdict = /^https:\/\/api-production-8bc1\.up\.railway\.app\/v1\/admin\/photos\/([^/]+)\/worker-verdict$/.exec(url);
+        const verdict = /^https:\/\/straymap\.eclawbot\.com\/v1\/admin\/photos\/([^/]+)\/worker-verdict$/.exec(url);
         if (verdict) {
             const body = JSON.parse(options.body);
             sent.push({ id: verdict[1], body, options });

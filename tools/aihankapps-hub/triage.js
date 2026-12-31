@@ -13,7 +13,9 @@
 //   node triage.js note <ID> --state auto|done --note "…"                 what the schedule decided
 //   node triage.js note <ID> --state human --note "…" --ask "…" [--title "…"]   only Hank can clear it: say what he must do
 //   node triage.js raise <slug> --title "…" --ask "…" --note "…" [--app <id>]   a problem no rule shows (ID human-<slug>)
-//   node triage.js resolve <ID> --note "…"                               close a note (e.g. the problem is gone)
+//        He already confirmed that ID and the ask or title differs: refused with ALREADY_ANSWERED and his answer; use a new
+//        slug. --recur (automatic watchers): moves to <slug>-v2, -v3… by itself. --check: only asks whether the slug is free.
+//   node triage.js resolve <ID> --note "…" [--recur]                     close a note (e.g. the problem is gone); --recur: its -v2, -v3… too
 //   node triage.js notes [--all] [--full]   the schedule's notes: open and closed in the last 7 days (--all: every one; --full: with history)
 //   node triage.js notes --refs        every note ever written, only its ID and state (was this ID used before?)
 //   node triage.js acks               what Hank confirmed on the page, and the countermeasures (對策) he wrote
@@ -76,7 +78,7 @@ function remote(script, request, { run = runRailway } = {}) {
     const result = run(HUB, containerScript(script, request), { timeoutMs: 240000 });
     // OUTPUT_TOO_LONG is ours to fix; HUB_NO_RESULT is the line or the server. Neither means "there is nothing".
     if (!result.value) fail(result.problem === 'OUTPUT_TOO_LONG' ? 'OUTPUT_TOO_LONG' : 'HUB_NO_RESULT', result.detail);
-    if (!result.value.success) fail(result.value.error || 'SCRIPT_FAILED');
+    if (!result.value.success) fail(result.value.error || 'SCRIPT_FAILED', result.value.detail);
     return result.value;
 }
 
@@ -553,6 +555,18 @@ async function sync(now = Date.now(), options = {}) {
     return { synced: actions.filter(a => a.action !== 'error').length, actions };
 }
 
+// The server checks, writes and reads back in one go (backend/aihankapps-hub-raise.js, 2026-12-31): this file reaches the Mac
+// minutes before a deploy finishes, so a server that does not know the action yet is asked the old way.
+function withOld(ask, old) {
+    try { return ask(); } catch (error) { if (error.code !== 'NOTE_ACTION') throw error; return old(); }
+}
+function raise(slug, argv, options) {
+    const request = noteRequest('human-' + slug, argv, 'human'), check = argv.includes('--check');
+    return withOld(
+        () => remote('aihankapps-hub-note.js', { ...request, action: 'raise', ...(argv.includes('--recur') ? { recur: true } : {}), ...(check ? { check: true } : {}) }, options),
+        () => (check ? { ref: request.ref, ok: true, unchecked: true } : { ...remote('aihankapps-hub-note.js', request, options), unchecked: true }));
+}
+
 async function main(argv = process.argv.slice(2), options = {}) {
     const [command, target] = argv;
     switch (command) {
@@ -564,15 +578,19 @@ async function main(argv = process.argv.slice(2), options = {}) {
         }
         case 'note': {
             if (!target) fail('ID_REQUIRED');
+            // 用 note 問 Hank 跟 raise 一樣，也要檢查
+            if (target.startsWith('human-') && flag(argv, 'state') === 'human') return raise(target.slice('human-'.length), argv, options);
             return remote('aihankapps-hub-note.js', noteRequest(target, argv), options);
         }
         case 'raise': {
             if (!target || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(target)) fail('SLUG_REQUIRED');
-            return remote('aihankapps-hub-note.js', noteRequest('human-' + target, argv, 'human'), options);
+            return raise(target, argv, options);
         }
         case 'resolve': {
             if (!target) fail('ID_REQUIRED');
-            return remote('aihankapps-hub-note.js', noteRequest(target, argv, 'done'), options);
+            const request = noteRequest(target, argv, 'done');
+            if (!argv.includes('--recur')) return remote('aihankapps-hub-note.js', request, options);
+            return withOld(() => remote('aihankapps-hub-note.js', { ...request, action: 'resolve' }, options), () => remote('aihankapps-hub-note.js', request, options));
         }
         case 'acks': return { acks: alerts(options).acks || [] };
         case 'notes': return remote('aihankapps-hub-note.js', { action: 'list', ...Object.fromEntries(['all', 'full', 'refs'].filter(name => argv.includes('--' + name)).map(name => [name, true])) }, options);
@@ -592,4 +610,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { HUB, JOBS, RECHECK, PLAN_DAYS, TIMEHUT_FEEDBACK_URL, BOARD_TASKS_URL, containerScript, due, brief, pending, noteRequest, wireFailure, pull, kick, decideRule, decide, card, sync, cardsOff, decideOff, readConsolePasscode, main };
+module.exports = { HUB, JOBS, RECHECK, PLAN_DAYS, TIMEHUT_FEEDBACK_URL, BOARD_TASKS_URL, containerScript, due, brief, pending, noteRequest, RAISE_CHECK: true, wireFailure, pull, kick, decideRule, decide, card, sync, cardsOff, decideOff, readConsolePasscode, main };

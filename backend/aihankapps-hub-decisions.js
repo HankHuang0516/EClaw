@@ -11,6 +11,7 @@ const { choiceOf } = require('./aihankapps-hub-answer');
 const express = require('express');
 const crypto = require('crypto');
 const mailbox = require('./aihankapps-hub-mailbox');
+const { collapseRuns } = require('./aihankapps-hub-inbox');
 
 const TABLE = 'aihankapps_hub_decisions';
 const SCHEMA = [
@@ -60,7 +61,7 @@ function fail(code, status) { const e = new Error(code); e.code = code; e.status
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const clean = (v, max) => (typeof v === 'string'? v.replace(CONTROL, ' ').trim().slice(0, max): '');
 const SENSITIVE = [/[A-Za-z0-9_\-+/]{40,}={0,2}/, /\b09\d{2}[-]?\d{3}[-]?\d{3}\b/, /\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9]{12,}/i, /BEGIN [A-Z]*PRIVATE KEY/];
-const sensitive = t => SENSITIVE.some(re => re.test(t));
+const sensitive = t => { const plain = collapseRuns(t); return SENSITIVE.some(re => re.test(plain)); };   // 分隔線不算金鑰
 function questionKey(question) {
 return crypto.createHash('sha256').update(String(question).replace(/\s+/g, ' ').trim()).digest('hex');
 }

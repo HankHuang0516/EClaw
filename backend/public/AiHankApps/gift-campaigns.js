@@ -944,7 +944,7 @@
       ],
       "claimEndsAt": "2026-10-25T16:00:00.000Z",
       "record": {
-        "statusUrl": "https://rebound-api-production-801c.up.railway.app/v1/campaigns/public-gift"
+        "statusUrl": "https://rebound-api.eclawbot.com/v1/campaigns/public-gift"
       }
     },
     {

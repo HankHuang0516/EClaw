@@ -104,3 +104,17 @@ test('missing fields, an unknown device and an unknown entity answer as before',
     expect((await poll({ deviceId: 'nobody' })).status).toBe(404);
     expect((await poll({ entityId: 77 })).body).toEqual({ messages: [], unreadCount: 0 });
 });
+
+test('a polling request with no device names the calling program once, without ids', async () => {
+    const lines = () => pools.flatMap(pool => pool.query.mock.calls)
+        .filter(([sql, values]) => /INSERT INTO server_logs/.test(String(sql)) && values[1] === 'pending_messages');
+    const before = lines().length;
+    const bad = () => request(server).post('/api/bot/pending-messages')
+        .set({ Host: 'localhost', 'User-Agent': 'example-poller/1.2 (id 1234567890)' }).send({ entityId: 0 });
+    expect((await bad()).status).toBe(400);
+    expect((await bad()).status).toBe(400);
+    const added = lines().slice(before);
+    expect(added).toHaveLength(1);
+    expect(added[0][1][2]).toBe('[Poll] 400 deviceId required from example-poller/1.2 (id )');
+    expect(added[0][1].slice(3).every(value => value === null)).toBe(true);
+});
