@@ -76,4 +76,17 @@ function choiceOf(ask, plan) {
     if (picks.some(p => !list[p])) return lead && /\d/.test(lead[1]) ? null : NO_MATCH;   // 「3 天後再說」is his own words
     return 'Hank 選 ' + picks.map(p => p + '＝' + list[p]).join('；') + (lead ? '（後面還有他寫的話，一起看）' : '');
 }
-module.exports = { choiceOf, options, questions, NO_MATCH };
+// The question as he saw it, options included. 2026-12-31: the question said only「請選 A 或 B：…嗎？」and the options stood in the
+// explanation under it (「A（建議）照這樣填」⏎「B 先不要送」), so his「A」matched nothing. Those lines are added to the question, but
+// only when the question has no options itself, the explanation has exactly one block, and every letter still reads as its own line.
+function withOptions(ask, note) {
+    if (!ask || !note || questions(ask) || lineOptions(ask) || ['ABCDEFGH', '123456789'].some(l => Object.keys(options(ask, l)).length)) return ask;
+    const found = lineOptions(note);
+    if (!found) return ask;
+    const full = ask + '\n' + Object.entries(found).map(([label, words]) => `${label} ${words}`).join('\n');
+    return Object.entries(found).every(([label, words]) => {
+        const got = choiceOf(full, label), head = `Hank 選 ${label}＝`;
+        return got.startsWith(head) && got.length > head.length && words.startsWith(got.slice(head.length));
+    }) ? full : ask;
+}
+module.exports = { choiceOf, options, questions, withOptions, NO_MATCH };

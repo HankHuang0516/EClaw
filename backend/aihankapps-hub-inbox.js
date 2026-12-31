@@ -34,7 +34,7 @@
  */
 
 'use strict';
-const { choiceOf, options } = require('./aihankapps-hub-answer');
+const { choiceOf, options, withOptions } = require('./aihankapps-hub-answer');
 
 const DAY_MS = 86400000;
 const FEEDBACK_DAYS = 30;
@@ -199,13 +199,15 @@ function validateAck(input) {
     if (input.plan !== undefined && input.plan !== null && (typeof input.plan !== 'string' || input.plan.length > PLAN_MAX)) fail('ACK_PLAN');
     return { ref: input.ref, title: clean(input.title, 200) || null, plan: clean(input.plan, PLAN_MAX) || null };
 }
-// The question he answered: the note's ask, or, when the alert was closed a moment before, the last one it carried.
+// The question he answered: the note's ask, or, when the alert was closed a moment before, the last one it carried;
+// options that stood only in that same entry's explanation come with it.
 // closed: he answered from a page that still showed an alert already dealt with; the page tells him when that was.
 async function askedFor(pool, ref) {
     const n = (await pool.query('SELECT state, note, ask, updated_at, history FROM aihankapps_hub_notes WHERE ref = $1', [ref])).rows[0];
     if (!n) return { ask: null, closed: null };
     const last = (Array.isArray(n.history) ? n.history : []).filter(h => h && h.ask).pop();
-    return { ask: n.ask || (last && last.ask) || null, closed: n.state === 'done' ? { at: ms(n.updated_at), note: n.note || null } : null };
+    const at = n.ask ? n : last;
+    return { ask: at ? withOptions(at.ask, at.note) : null, closed: n.state === 'done' ? { at: ms(n.updated_at), note: n.note || null } : null };
 }
 async function setAck(pool, input) {
     const a = validateAck(input);
