@@ -1511,7 +1511,7 @@ async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
-function mount(router, { getPool, secret, isAdmin, sessionIdentity, ownerUserIds, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, ownerUserIds, verifiedOwnerUserId, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
     const parseChatJson = express.json({ limit: '5mb' });
     const parseChatRaw = express.raw({ type: 'application/octet-stream', limit: '3211264' });
@@ -1551,8 +1551,11 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, ownerUserIds
             // 網址／標頭的值；通行碼／Bearer 身分走上面 actor 分支，
             // 不算本人。名單空白／格式不對／拿不到編號一律非本人。
             // 只存布林，不記錄編號、名單或在不在名單的原因。
+            // 看板卡1476: 正式登入過期只剩記住裝置時,帳號編號取主程式已核實的
+            // 裝置綁定編號(verifiedOwnerUserId);通行碼裝置回 null,不算本人。
             req.commanderReader = { isHubOwner: smartCards.isHubOwner(
-                { isAdmin: true, userId: req.user && req.user.userId },
+                { isAdmin: true, userId: (req.user && req.user.userId)
+                    || (typeof verifiedOwnerUserId === 'function' ? verifiedOwnerUserId(req) : null) },
                 ownerUserIds !== undefined ? ownerUserIds : process.env.HUB_OWNER_USER_IDS) };
         }
         else fail('COMMANDER_UNAUTHORIZED');

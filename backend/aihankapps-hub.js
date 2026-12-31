@@ -905,6 +905,14 @@ function createRouters(options) {
     const sessionIdentitySync = req => passcodeLogin.identityOf(req)
         || (deviceIdentityOf(req) && !hubApp1420.isAdminIdentity(deviceIdentityOf(req)) ? deviceIdentityOf(req) : null);
     const isAdminDevice = async req => hubApp1420.isAdminIdentity((await resolveDevice(req).catch(() => null) || {}).identity);
+    // 看板卡1476: 已核實裝置綁的帳號編號,交同一個本人判斷(名單只在伺服器設定)。
+    // _hubDevice 只在 resolveDevice 核實通過後才有(當前管理者權限、未撤銷、
+    // 未換通行碼 epoch、與正式登入不衝突);通行碼裝置身分非 admin:<id> 回 null。
+    const verifiedOwnerUserIdOf = req => {
+        const id = deviceIdentityOf(req);
+        return id && hubApp1420.isAdminIdentity(id) && id !== 'admin'
+            ? id.slice('admin:'.length) : null;
+    };
     hubApp = hubApp1420.create({ getPool, now: clock,
         primaryIdentityOf, verifyIdentity: verifyDeviceIdentity, generationOf,
         identityOf: async req => await primaryIdentityOf(req)
@@ -1045,9 +1053,6 @@ function createRouters(options) {
     // ---- the API: /api/aihankapps/hub/ ----
     const api = express.Router();
     api.use(apiHeaders);
-    // #1464: isolated finance routes, private owner read / console collector write.
-    hubFinance.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        who, ownerUserIds: options.ownerUserIds, sessionIdentity: req => passcodeLogin.identityOf(req), now: clock });
     // 看板卡 1420：先解析裝置身分（有 cookie 才查），之後所有既有 API 授權統一認裝置身分。
     api.use(async (req, res, next) => {
         // Set-Cookie 一律合併不覆蓋（裝置 cookie 清除/延長與登入 session cookie 同回應送出）。
@@ -1055,6 +1060,13 @@ function createRouters(options) {
         await resolveDevice(req, res).catch(() => null);
         next();
     });
+    // #1464 收支總覽(看板卡1476 移到裝置解析後):本人裝置同本人正式登入;
+    // sessionIdentitySync 擋通行碼 session/裝置,管理者裝置為 null 照常進本人判斷。
+    hubFinance.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        who: async req => verifiedOwnerUserIdOf(req) ? 'admin' : who(req),
+        ownerUserIds: options.ownerUserIds !== undefined ? options.ownerUserIds
+            : (options.hubOwnerUserIds !== undefined ? options.hubOwnerUserIds : undefined),
+        sessionIdentity: sessionIdentitySync, verifiedOwnerUserId: verifiedOwnerUserIdOf, now: clock });
     // 登出同步撤銷記住裝置（Dot 必修 2）：既有通行碼登出前先撤銷這台裝置+推播註冊+清 cookie，
     // 並讓後面 handler 的 Set-Cookie 與裝置清除 cookie 合併送出，不互相覆蓋。
     api.post('/passcode/logout', async (req, res, next) => {
@@ -1115,7 +1127,7 @@ function createRouters(options) {
             && (await who(req) === 'admin' || await isAdminDevice(req));
     };
     hubCommander.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync, now: options.now,
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync, verifiedOwnerUserId: verifiedOwnerUserIdOf, now: options.now,
         // Hank 本人接線（看板卡 1422，Mac 身分判定）：伺服器設定
         // HUB_OWNER_USER_IDS（帳號編號逗號分隔）由 Mac 設定，值不
         // 寫進程式／紀錄／回應；未設定時 commander 照非 Hank 處理。
