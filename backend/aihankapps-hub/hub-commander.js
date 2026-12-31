@@ -1136,6 +1136,10 @@
     // 送出失敗都不丟；只有明確按「確認送出」才走既有 /decisions/:id/reply
     // 入口（管理者 session，伺服器核身分與版本），讀卡／滑過／固定／選
     // 選項都不送出。已回答／已撤回／版本更新顯示最新狀態，不覆寫。
+    // Dot 必修：版本與實際作答畫面綁定——表單的問題與選項只取最新正式
+    // 裁決（GET /decisions/:id），不用回報快照選項配最新版本送出；未取得
+    // 有效版本（讀取中／讀取失敗／版本或選項形狀壞）禁止送出；版本更新
+    // 保留草稿，但須按「我已看過新版」再次確認新版內容才可送出。
     const smartDrafts = new Map();
     const smartDecisionId = card => {
       const payload = (card && card.payload) || {};
@@ -1146,9 +1150,75 @@
     };
     const smartDraft = id => {
       if (!smartDrafts.has(id)) smartDrafts.set(id,
-        { choice: '', text: '', state: 'pending', message: '', latest: null, loading: false });
+        { choice: '', text: '', state: 'pending', message: '', latest: null,
+          loading: false, loadError: false, boundVersion: null, boundQuestion: '',
+          boundOptions: [], needsReconfirm: false, refreshSeq: 0 });
       return smartDrafts.get(id);
     };
+    // 正式選項格式同伺服器 parseDecisionOptions：陣列、JSON 陣列字串，
+    // 或以／、換行等分隔的普通文字；形狀壞回 null（視同讀取失敗）。
+    const smartDecisionOptions = value => {
+      if (Array.isArray(value))
+        return value.length && value.every(v => typeof v === 'string' && v.trim())
+          ? value.map(v => v.trim()) : null;
+      if (value == null || value === '') return [];
+      if (typeof value !== 'string') return null;
+      const text = value.trim();
+      if (!text) return [];
+      if (text.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(text);
+          return Array.isArray(parsed) && parsed.length
+            && parsed.every(v => typeof v === 'string' && v.trim())
+            ? parsed.map(v => v.trim()) : null;
+        } catch (_) { return null; }
+      }
+      const parts = text.split(/[\n、／\/；;|]+/).map(v => v.trim()).filter(Boolean);
+      return parts.length ? parts : null;
+    };
+    // 把最新正式裁決綁到草稿：問題、選項、版本三者同源才可送出。
+    // 回 true 表示綁定成功（open 且形狀有效，或已回答／已撤回終態）。
+    function smartBindDecision(draft, decision) {
+      if (!decision || typeof decision !== 'object') return false;
+      const options = smartDecisionOptions(decision.options);
+      const versionOk = Number.isSafeInteger(decision.version) && decision.version > 0;
+      const questionOk = typeof decision.question === 'string' && !!decision.question.trim();
+      if (decision.status !== 'open') {
+        draft.latest = decision;
+        draft.boundVersion = versionOk ? decision.version : null;
+        draft.boundQuestion = questionOk ? decision.question : draft.boundQuestion;
+        draft.boundOptions = options || [];
+        draft.loadError = false; draft.needsReconfirm = false;
+        return true;
+      }
+      if (!versionOk || !questionOk || options === null) return false;
+      const changed = draft.boundVersion != null
+        && (draft.boundVersion !== decision.version
+          || draft.boundQuestion !== decision.question
+          || JSON.stringify(draft.boundOptions) !== JSON.stringify(options));
+      draft.latest = decision;
+      draft.boundVersion = decision.version;
+      draft.boundQuestion = decision.question;
+      draft.boundOptions = options;
+      draft.loadError = false;
+      if (changed) {
+        // 版本更新：草稿文字保留；舊選項不在新版選項內就清掉，不誤裁決；
+        // 還在也要再次確認新版內容才可送出。
+        if (draft.choice && !options.includes(draft.choice)) draft.choice = '';
+        draft.needsReconfirm = true;
+        draft.message = '問題或選項已更新為新版；草稿保留，請看完新版後按'
+          + '「我已看過新版」再次確認，才可送出。';
+      }
+      return true;
+    }
+    function smartDecisionLoadFailed(draft, message) {
+      // 讀不到最新正式版就解除綁定：舊畫面選項不得配任何版本送出。
+      draft.loadError = true;
+      draft.boundVersion = null; draft.boundQuestion = ''; draft.boundOptions = [];
+      draft.needsReconfirm = false;
+      draft.message = message
+        || '最新問題讀取失敗，暫時不能送出；草稿保留，請重新讀取。';
+    }
     async function smartDecisionApi(id, body) {
       const response = await fetch(endpoint + '/decisions/' + id + (body ? '/reply' : ''), {
         method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
@@ -1161,49 +1231,76 @@
       const draft = smartDraft(id);
       if (draft.loading || draft.state === 'sending' || draft.state === 'confirmed') return;
       draft.loading = true;
+      const seq = ++draft.refreshSeq;
       smartDecisionApi(id).then(({ status, data }) => {
+        if (seq !== draft.refreshSeq) return;
         draft.loading = false;
-        if (status === 404) { draft.state = 'withdrawn'; draft.message = '這題已撤回，不用再回答。'; }
-        else if (data && data.success && data.decision) {
-          draft.latest = data.decision;
+        if (status === 404) {
+          draft.state = 'withdrawn'; draft.loadError = false;
+          draft.message = '這題已撤回，不用再回答。';
+        } else if (data && data.success && data.decision
+          && smartBindDecision(draft, data.decision)) {
           if (data.decision.status !== 'open') {
             draft.state = 'answered';
             draft.message = '已回答：' + (data.decision.answer || '')
               + '（已回覆不等於執行完成，值班收到後續原流程）';
           } else if (draft.state === 'answered' || draft.state === 'withdrawn') {
             draft.state = 'pending'; draft.message = '';
-          }
+          } else if (!draft.needsReconfirm
+            && /讀取失敗|只有 Hank/.test(draft.message)) draft.message = '';
         } else if (status === 401 || status === 403) {
-          draft.message = '只有 Hank 本人登入才能在卡上作答。';
+          smartDecisionLoadFailed(draft, '只有 Hank 本人登入才能在卡上作答。');
+        } else {
+          smartDecisionLoadFailed(draft);
         }
         if (smartCard && smartDecisionId(smartCard) === id && !smartFloat.hidden) smartRender();
-      }).catch(() => { draft.loading = false; });
+      }).catch(() => {
+        if (seq !== draft.refreshSeq) return;
+        draft.loading = false;
+        smartDecisionLoadFailed(draft);
+        if (smartCard && smartDecisionId(smartCard) === id && !smartFloat.hidden) smartRender();
+      });
     }
     async function smartDecisionSubmit(id) {
       const draft = smartDraft(id);
       if (draft.state === 'sending' || draft.state === 'confirmed'
         || draft.state === 'answered' || draft.state === 'withdrawn') return;
+      // 未綁定有效版本／待再次確認新版：一律不送，不拿快照選項配版本。
+      if (draft.loading || draft.loadError || draft.boundVersion == null
+        || draft.needsReconfirm) {
+        draft.message = draft.needsReconfirm
+          ? '問題或選項已更新為新版；草稿保留，請看完新版後按'
+            + '「我已看過新版」再次確認，才可送出。'
+          : '尚未取得最新問題與版本，暫時不能送出；草稿保留，請重新讀取。';
+        smartRender(); return;
+      }
+      if (draft.choice && !draft.boundOptions.includes(draft.choice)) {
+        draft.choice = '';
+        draft.message = '原選項已不在最新版選項內，請重新選新版選項。';
+        smartRender(); return;
+      }
       const answer = [draft.choice, draft.text.trim() ? '補充：' + draft.text.trim() : '']
         .filter(Boolean).join('\n');
       if (!answer) { draft.message = '先選一個選項，或寫補充指示。'; smartRender(); return; }
+      const version = draft.boundVersion;
       draft.state = 'sending'; draft.message = '送出中…'; smartRender();
       try {
-        const version = draft.latest && draft.latest.version != null ? draft.latest.version
-          : (smartCard && smartCard.currentState ? smartCard.currentState.version : null);
         const { status, data } = await smartDecisionApi(id,
-          { answer, ...(version != null ? { expectedVersion: version } : {}) });
+          { answer, expectedVersion: version });
         if (data && data.success && data.decision) {
-          draft.latest = data.decision; draft.state = 'confirmed';
+          smartBindDecision(draft, data.decision);
+          draft.state = 'confirmed';
           draft.message = '已確認收到：' + (data.decision.answer || answer)
             + '（已回覆不等於執行完成，值班收到後續原流程）';
-        } else if (status === 409 && data && data.decision) {
-          draft.latest = data.decision;
+        } else if (status === 409 && data && data.decision
+          && smartBindDecision(draft, data.decision)) {
           if (data.decision.status !== 'open') {
             draft.state = 'answered';
             draft.message = '這題已經回答過了，不覆寫。已回答：' + (data.decision.answer || '');
           } else {
             draft.state = 'pending';
-            draft.message = '問題版本已更新，已顯示最新問題；草稿保留，請確認後再送出。';
+            if (!draft.needsReconfirm)
+              draft.message = '問題版本已更新，已顯示最新問題與選項；草稿保留，請確認後再送出。';
           }
         } else if (status === 404) {
           draft.state = 'withdrawn'; draft.message = '這題已撤回，不用再回答；草稿保留在這裡。';
@@ -1230,29 +1327,27 @@
       // 狀態／回執放表單最上方，送出後不用捲過背景等段落就看得到。
       const status = node('p', 'commander-smart-answer-status'
         + (draft.state === 'confirmed' ? ' is-ok' : ''), draft.message
-        || '待回答：選好選項或寫補充指示，按「確認送出」才會送出。');
+        || (draft.loading ? '正在讀取最新問題與選項…'
+          : '待回答：選好選項或寫補充指示，按「確認送出」才會送出。'));
       status.setAttribute('aria-live', 'polite');
       wrap.append(status);
-      const latest = draft.latest;
-      if (latest && latest.question && latest.question !== payload.question)
-        wrap.append(smartDetail('最新問題', latest.question));
+      // 問題與選項只用綁定的最新正式版，不用回報快照（Dot 必修）。
+      if (draft.boundQuestion) wrap.append(smartDetail('最新問題', draft.boundQuestion));
       if (payload.background) wrap.append(smartDetail('背景', payload.background));
       if (payload.recommendation) wrap.append(smartDetail('建議', payload.recommendation));
       const done = ['confirmed', 'answered', 'withdrawn'].includes(draft.state);
       if (!done) {
-        const options = Array.isArray(payload.options) ? payload.options : [];
+        const bound = draft.boundVersion != null && !draft.loadError;
         const group = node('div', 'commander-smart-choices');
         group.setAttribute('role', 'radiogroup');
         group.setAttribute('aria-label', '裁決選項');
-        options.forEach(option => {
-          const label = smartText(option);
-          if (!label) return;
+        (bound ? draft.boundOptions : []).forEach(label => {
           const btn = node('button', 'commander-smart-choice'
             + (draft.choice === label ? ' is-selected' : ''), label);
           btn.type = 'button';
           btn.setAttribute('role', 'radio');
           btn.setAttribute('aria-checked', String(draft.choice === label));
-          btn.disabled = draft.state === 'sending';
+          btn.disabled = draft.state === 'sending' || draft.needsReconfirm;
           btn.addEventListener('click', () => {
             draft.choice = draft.choice === label ? '' : label;
             if (draft.state === 'pending') draft.message = '';
@@ -1273,12 +1368,31 @@
         const cancel = node('button', 'commander-smart-cancel', '取消');
         cancel.type = 'button';
         cancel.addEventListener('click', () => smartClose(true));
+        actions.append(cancel);
+        if (draft.loadError) {
+          const retry = node('button', 'commander-smart-submit commander-smart-retry',
+            '重新讀取最新問題');
+          retry.type = 'button';
+          retry.addEventListener('click', () => { smartDecisionRefresh(id); smartRender(); });
+          actions.append(retry);
+        } else if (draft.needsReconfirm) {
+          const again = node('button', 'commander-smart-submit commander-smart-reconfirm',
+            '我已看過新版，確認用新版作答');
+          again.type = 'button';
+          again.addEventListener('click', () => {
+            draft.needsReconfirm = false;
+            draft.message = '已確認新版內容；請選新版選項後再按「確認送出」。';
+            smartRender();
+          });
+          actions.append(again);
+        }
         const submit = node('button', 'commander-smart-submit',
           draft.state === 'sending' ? '送出中…' : '確認送出');
         submit.type = 'button';
-        submit.disabled = draft.state === 'sending';
+        submit.disabled = draft.state === 'sending' || draft.loading
+          || !bound || draft.needsReconfirm;
         submit.addEventListener('click', () => smartDecisionSubmit(id));
-        actions.append(cancel, submit);
+        actions.append(submit);
         wrap.append(actions);
       }
       return wrap;
@@ -1333,8 +1447,9 @@
           parts.push(demo);
           parts.push(smartField('版本', payload.version));
         } else if (card.type === 'decision' || card.type === 'alert') {
-          parts.push(smartDetail('問題', payload.question));
           const decisionId = card.type === 'decision' ? smartDecisionId(card) : null;
+          if (!(decisionId && smartPinned))
+            parts.push(smartDetail('問題', payload.question));
           if (decisionId && smartPinned) {
             // 固定後才作答；滑過預覽只看，不出現送出鈕。
             parts.push(smartDecisionForm(card));
@@ -1455,6 +1570,12 @@
       if (onlyStateChanged) {
         // 只換狀態行：浮窗內容、媒體與捲動位置原地不動。
         smartStatus.textContent = smartStatusText(fresh);
+        if (smartPinned && fresh.type === 'decision' && smartDecisionId(fresh)) {
+          const d = smartDraft(smartDecisionId(fresh));
+          const v = fresh.currentState && fresh.currentState.version;
+          if (Number.isSafeInteger(v) && d.boundVersion != null && v !== d.boundVersion)
+            smartDecisionRefresh(smartDecisionId(fresh));
+        }
         return;
       }
       const bodyScroll = smartBody.scrollTop;
@@ -1487,6 +1608,9 @@
       if (!smartActive) return;
       smartPinned = !smartPinned;
       smartRender(); smartPlace();
+      if (smartPinned && smartCard && smartCard.type === 'decision'
+        && smartDecisionId(smartCard))
+        smartDecisionRefresh(smartDecisionId(smartCard));
       if (!smartPinned) smartLater();
     });
     smartCloseBtn.addEventListener('click', () => smartClose(true));

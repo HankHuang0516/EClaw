@@ -95,17 +95,20 @@ window.HubPhoto={create(){const el=document.createElement('div');return{el,bindP
 const REPORT=${JSON.stringify(REPORT)};
 window.__nextReport=null;
 window.__decisionPosts=[]; window.__decisionMode='ok';
+window.__decisionGetMode='ok'; window.__decisionGet=null;
 window.fetch=async (url,opts)=>{
   const u=String(url); let data={success:true};
   if(u.includes('/decisions/7001/reply')) {
     window.__decisionPosts.push(JSON.parse(opts.body));
     if(window.__decisionMode==='fail') return {ok:false,status:503,json:async()=>({success:false,error:'DECISION_UNAVAILABLE'})};
-    if(window.__decisionMode==='conflict') return {ok:false,status:409,json:async()=>({success:false,error:'DECISION_VERSION_CONFLICT',decision:{id:7001,status:'open',version:434343,question:'招募文示範可以發嗎？（更新版）',options:'A 可以發／B 先不要',answer:null}})};
+    if(window.__decisionMode==='conflict') return {ok:false,status:409,json:async()=>({success:false,error:'DECISION_VERSION_CONFLICT',decision:{id:7001,status:'open',version:434343,question:'招募文示範可以發嗎？（更新版）',options:'A 可以發（新版）／C 改天再發',answer:null}})};
     return {ok:true,status:200,json:async()=>({success:true,decision:{id:7001,status:'decided',state:'answered',version:444444,answer:JSON.parse(opts.body).answer,answeredAt:Date.now()}})};
   }
-  if(u.includes('/decisions/7001')) data={success:true,decision:{id:7001,status:'open',state:'pending',version:424242,question:'招募文示範可以發嗎？',options:'A 可以發／B 先不要',answer:null}};
-  else
-  if(u.includes('/commander/hourly')) data={success:true,report:window.__nextReport||REPORT,me:'hank',holder:'muse-11'};
+  if(u.includes('/decisions/7001')) {
+    if(window.__decisionGetMode==='fail') return {ok:false,status:503,json:async()=>({success:false,error:'DECISION_UNAVAILABLE'})};
+    if(window.__decisionGetMode==='badversion') return {ok:true,status:200,json:async()=>({success:true,decision:{id:7001,status:'open',state:'pending',version:null,question:'招募文示範可以發嗎？',options:'A 可以發／B 先不要',answer:null}})};
+    data={success:true,decision:window.__decisionGet||{id:7001,status:'open',state:'pending',version:424242,question:'招募文示範可以發嗎？',options:'A 可以發／B 先不要',answer:null}};
+  } else if(u.includes('/commander/hourly')) data={success:true,report:window.__nextReport||REPORT,me:'hank',holder:'muse-11'};
   else if(u.includes('/commander/chat')) data={success:true,messages:[],me:'hank',holder:'muse-11',seq:0};
   else if(u.endsWith('/seat')) data={success:true,seat:{holder:'muse-11',since:Date.now(),by:'muse-11',history:[],commandsEnabled:true}};
   else if(u.includes('/commands')) data={success:true,commands:[]};
@@ -268,21 +271,32 @@ async function main() {
       check('1280 送出失敗保留草稿可再送',
         (await page.locator('.commander-smart-float').innerText()).includes('送出失敗，草稿保留')
           && await page.locator('.commander-smart-answer-text').inputValue() === '等核對完再發');
-      // 版本衝突顯示最新、不覆寫、草稿保留
+      // 版本衝突（選項確實不同）：顯示新版問題與新版選項、舊選項清除、
+      // 草稿文字保留、未再次確認前禁止送出，不誤裁決
       await page.evaluate(() => { window.__decisionMode = 'conflict'; });
-      await page.locator('.commander-smart-submit').click();
+      await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').click();
       await page.waitForTimeout(200);
-      check('1280 版本衝突顯示最新問題且草稿保留',
-        (await page.locator('.commander-smart-float').innerText()).includes('版本已更新')
-          && await page.locator('.commander-smart-answer-text').inputValue() === '等核對完再發');
-      // 確認送出成功回執
+      const conflictText = await page.locator('.commander-smart-float').innerText();
+      check('1280 版本衝突顯示新版問題與不同選項、舊選項不殘留、草稿保留',
+        conflictText.includes('更新版') && conflictText.includes('A 可以發（新版）')
+          && conflictText.includes('C 改天再發') && !conflictText.includes('B 先不要')
+          && await page.locator('.commander-smart-answer-text').inputValue() === '等核對完再發',
+        conflictText.slice(0, 300));
+      check('1280 版本衝突未再次確認前送出鈕停用且不再送出',
+        await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').isDisabled()
+          && await page.locator('.commander-smart-reconfirm').isVisible()
+          && await page.evaluate(() => window.__decisionPosts.length) === 2);
+      // 再次確認新版後選新版選項送出
+      await page.locator('.commander-smart-reconfirm').click();
+      await page.locator('.commander-smart-choice', { hasText: 'C 改天再發' }).click();
       await page.evaluate(() => { window.__decisionMode = 'ok'; });
-      await page.locator('.commander-smart-submit').click();
+      await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').click();
       await page.waitForTimeout(200);
       const posts = await page.evaluate(() => window.__decisionPosts);
-      check('1280 確認送出回填原 ID 帶版本、已確認收到',
+      check('1280 再次確認新版後以新版選項與新版本送出、已確認收到',
         posts.length === 3 && posts[2].expectedVersion === 434343
-          && posts[2].answer.includes('B 先不要') && posts[2].answer.includes('等核對完再發')
+          && posts[2].answer.includes('C 改天再發') && !posts[2].answer.includes('B 先不要')
+          && posts[2].answer.includes('等核對完再發')
           && (await page.locator('.commander-smart-float').innerText()).includes('已確認收到'),
         JSON.stringify(posts));
       const confirmedGeo = await page.evaluate(() => {
@@ -407,6 +421,80 @@ async function main() {
         JSON.stringify(geo));
       await shot(page, '1423-390-largefont');
       check('大字型390 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    // ---- 看板卡 1425 Dot 必修：讀取失敗禁止送出、版本更新再次確認 ----
+    {
+      const { context, page, errors } = await openPage(browser, base, { width: 1280, height: 800 });
+      // 讀取失敗：不渲染快照選項、送出停用、草稿可填但不送出
+      await page.evaluate(() => { window.__decisionGetMode = 'fail'; });
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(250);
+      check('讀取失敗 不渲染快照選項、送出停用、顯示重新讀取',
+        await page.locator('.commander-smart-choice').count() === 0
+          && await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').isDisabled()
+          && await page.locator('.commander-smart-retry').isVisible()
+          && (await page.locator('.commander-smart-float').innerText()).includes('讀取失敗'));
+      await page.locator('.commander-smart-answer-text').fill('讀不到先不裁決');
+      check('讀取失敗 填草稿也不送出',
+        await page.evaluate(() => window.__decisionPosts.length) === 0);
+      // 版本形狀壞（無有效版本）同樣禁止送出
+      await page.evaluate(() => { window.__decisionGetMode = 'badversion'; });
+      await page.locator('.commander-smart-retry').click();
+      await page.waitForTimeout(250);
+      check('無有效版本 禁止送出且不渲染選項',
+        await page.locator('.commander-smart-choice').count() === 0
+          && await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').isDisabled()
+          && await page.evaluate(() => window.__decisionPosts.length) === 0);
+      // 重新讀取成功：綁定最新問題與選項、草稿保留、送出啟用
+      await page.evaluate(() => { window.__decisionGetMode = 'ok'; });
+      await page.locator('.commander-smart-retry').click();
+      await page.waitForTimeout(250);
+      check('重新讀取成功 顯示最新選項、草稿保留、送出啟用',
+        await page.locator('.commander-smart-choice').count() === 2
+          && await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').isEnabled()
+          && await page.locator('.commander-smart-answer-text').inputValue() === '讀不到先不裁決');
+      check('讀取失敗情境 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    {
+      const { context, page, errors } = await openPage(browser, base, { width: 1280, height: 800 });
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(250);
+      await page.locator('.commander-smart-choice', { hasText: 'B 先不要' }).click();
+      await page.locator('.commander-smart-answer-text').fill('新版再確認');
+      // 正式版更新（問題與選項都變，B 標籤不變）：重新固定觸發重讀
+      await page.evaluate(() => {
+        window.__decisionGet = { id: 7001, status: 'open', state: 'pending',
+          version: 555555, question: '招募文示範可以發嗎？（新版）',
+          options: 'A 可以發／B 先不要／C 改天再發', answer: null };
+      });
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(150);
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(300);
+      const updatedText = await page.locator('.commander-smart-float').innerText();
+      check('版本更新 顯示新版問題與新選項、草稿與同名選項保留',
+        updatedText.includes('（新版）') && updatedText.includes('C 改天再發')
+          && await page.locator('.commander-smart-answer-text').inputValue() === '新版再確認'
+          && await page.locator('.commander-smart-choice.is-selected').innerText() === 'B 先不要',
+        updatedText.slice(0, 300));
+      check('版本更新 未再次確認前送出停用且不送出',
+        await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').isDisabled()
+          && await page.locator('.commander-smart-reconfirm').isVisible()
+          && await page.evaluate(() => window.__decisionPosts.length) === 0);
+      await page.locator('.commander-smart-reconfirm').click();
+      check('再次確認新版後送出啟用',
+        await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').isEnabled());
+      await page.locator('.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)').click();
+      await page.waitForTimeout(250);
+      const posts2 = await page.evaluate(() => window.__decisionPosts);
+      check('再次確認後以新版本送出、不誤裁決',
+        posts2.length === 1 && posts2[0].expectedVersion === 555555
+          && posts2[0].answer.includes('B 先不要')
+          && (await page.locator('.commander-smart-float').innerText()).includes('已確認收到'),
+        JSON.stringify(posts2));
+      check('版本更新情境 console/pageerror 0', errors.length === 0, errors.join(' | '));
       await context.close();
     }
     // ---- 同份回報即時狀態同步（Dot 必修）：狀態變更/失權/恢復 ----
