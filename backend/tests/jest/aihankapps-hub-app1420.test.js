@@ -30,6 +30,11 @@ function fakePool() {
             const n = push.length; for (let i = push.length - 1; i >= 0; i--) if (push[i].device_id === v[0]) push.splice(i, 1);
             return { rows: [], rowCount: n - push.length };
         }
+        if (/DELETE FROM aihankapps_hub_push_registrations WHERE identity = \$1 AND device_id IS NULL/.test(sql)) {
+            const n = push.length; for (let i = push.length - 1; i >= 0; i--)
+                if (push[i].identity === v[0] && !push[i].device_id) push.splice(i, 1);
+            return { rows: [], rowCount: n - push.length };
+        }
         if (/DELETE FROM aihankapps_hub_push_registrations WHERE identity/.test(sql)) {
             const n = push.length; for (let i = push.length - 1; i >= 0; i--) if (push[i].identity === v[0]) push.splice(i, 1);
             return { rows: [], rowCount: n - push.length };
@@ -39,12 +44,25 @@ function fakePool() {
             if (i >= 0) push.splice(i, 1);
             return { rows: [], rowCount: i >= 0 ? 1 : 0 };
         }
+        if (/FROM aihankapps_hub_push_registrations p\s+LEFT JOIN/.test(sql)) {
+            return { rows: push.filter(r => !r.revoked_at && r.epoch === v[0]
+                && (!r.device_id || rows.some(d => d.id === r.device_id && !d.revoked_at
+                    && d.expires_at > v[1] && d.epoch === v[0] && d.identity === r.identity))) };
+        }
+        if (/DELETE FROM aihankapps_hub_push_registrations WHERE id/.test(sql)) {
+            const i = push.findIndex(r => r.id === v[0]);
+            if (i >= 0) push.splice(i, 1);
+            return { rows: [], rowCount: i >= 0 ? 1 : 0 };
+        }
         if (/FROM aihankapps_hub_push_registrations WHERE identity/.test(sql)) {
             return { rows: push.filter(r => r.identity === v[0] && !r.revoked_at) };
         }
         if (/pg_advisory_xact_lock/.test(sql)) { if (pool.onIdentityLock) pool.onIdentityLock(v[0]); return { rows: [], rowCount: 0 }; }
         if (/FROM aihankapps_hub_devices WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: (pool.rows||pool.devices).filter(r => r.id === v[0]) };
-        if (/WHERE token_hash/.test(sql)) return { rows: rows.filter(r => r.token_hash === v[0]) };
+        if (/WHERE token_hash/.test(sql)) { pool.tokenReads = (pool.tokenReads || 0) + 1;
+            if (pool.fail.deviceRead) throw new Error('device store read failed');
+            if (pool.onTokenRead) pool.onTokenRead(pool.tokenReads);
+            return { rows: rows.filter(r => r.token_hash === v[0]) }; }
         if (/SET last_seen_at/.test(sql)) { const r = rows.find(x => x.id === v[0]); if (r) { r.last_seen_at = v[1]; r.expires_at = v[2]; } return { rows: [], rowCount: r ? 1 : 0 }; }
         if (/WHERE identity = \$1 AND epoch/.test(sql)) return { rows: rows.filter(r => r.identity === v[0] && r.epoch === v[1] && !r.revoked_at && r.expires_at > v[2]) };
         if (/SET revoked_at = \$3/.test(sql)) { const r = rows.find(x => x.id === v[0] && x.identity === v[1] && !x.revoked_at); if (r) r.revoked_at = v[2]; return { rows: [], rowCount: r ? 1 : 0 }; }
@@ -83,6 +101,12 @@ function app(pool, state) {
                 return (state.admins || new Set(['admin:u1', 'admin:u2'])).has(id);
             return ['commander', 'console', 'dot'].includes(id) || /^muse-\d+$/.test(id || '');
         },
+        ...(state.useRealSender ? {} : { sendPushNotification: async (reg, payload) => {
+            if (state.sendPush) return state.sendPush(reg, payload);
+            (state.sent = state.sent || []).push({ platform: reg.platform, endpoint: reg.endpoint, payload });
+        } }),
+        env: state.env || {},
+        logPushFailure: f => { (state.pushFailures = state.pushFailures || []).push(f); },
         loadAlerts: async () => {
             if (state.alertsDown) throw new Error('down');
             return { computedAt: state.t, alerts: state.alerts || [
@@ -262,9 +286,9 @@ describe('hub app 1420 生命週期：登出/撤銷/失權/換帳號逐帳戶隔
             .send({ platform: 'android', endpoint: 'tok' })).status).toBe(403);
         expect((await supertest(a).post('/app/push-registrations')
             .send({ platform: 'android', endpoint: 'tok' })).status).toBe(401);
-        await supertest(a).post('/app/push-registrations').set('x-test-id', 'admin:u1')
+        await primary(supertest(a).post('/app/push-registrations'), 'admin:u1')
             .send({ platform: 'web', endpoint: 'https://push.example/sub/1', keys: { p256dh: 'k1', auth: 'a1' } });
-        await supertest(a).post('/app/push-registrations').set('x-test-id', 'admin:u2')
+        await primary(supertest(a).post('/app/push-registrations'), 'admin:u2')
             .send({ platform: 'web', endpoint: 'https://push.example/sub/1', keys: { p256dh: 'k2', auth: 'a2' } });
         expect(pool.push).toHaveLength(1);
         expect(pool.push[0].identity).toBe('admin:u2'); // 改綁新帳號，舊帳號不再收到
@@ -556,7 +580,8 @@ describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
             { src: 'icons/hub-180.png', sizes: '180x180', type: 'image/png', purpose: 'any' }]);
         const page = path.join(__dirname, '..', '..', 'aihankapps-hub');
         for (const icon of hubApp.MANIFEST.icons) {
-            let body; try { body = fs.readFileSync(path.join(page, icon.src)); } catch (_) { body = Buffer.from(fs.readFileSync(path.join(page, icon.src + '.b64'), 'utf8').trim(), 'base64'); }
+            // .b64 存在＝connector 推的新版圖示待 Mac 解碼，優先驗它；解碼後無 .b64 驗真檔。
+        let body; try { body = Buffer.from(fs.readFileSync(path.join(page, icon.src + '.b64'), 'utf8').trim(), 'base64'); } catch (_) { body = fs.readFileSync(path.join(page, icon.src)); }
             expect(body.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
             expect(body.readUInt32BE(16)).toBe(Number(icon.sizes.split('x')[0]));
         }
@@ -631,6 +656,45 @@ describe('hub app 1420 我的裝置 UI + 角標同步（併入既有 hub-app.js�
         expect(out.status).toBe(200);
         expect(pool.push).toHaveLength(0);
     });
+    test('Mac event47875 推播競態：撤銷落在 identityOf 與 deviceOf 兩次讀取之間，401清角標不寫未綁裝置註冊（固定重現）', async () => {
+        const pool = fakePool(), state = { t: 5000, epoch: '1' }, { a } = app(pool, state);
+        const ok = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '手機' });
+        const cookie = cookieOf(ok);
+        pool.tokenReads = 0;
+        // 第1次讀（identityOf 認出裝置身分）正常；第2次讀（handler deviceOf）前撤銷已落 DB。
+        pool.onTokenRead = n => { if (n === 2) pool.rows[0].revoked_at = new Date(state.t); };
+        const raced = await supertest(a).post('/app/push-registrations').set('Cookie', cookie)
+            .send({ platform: 'android', endpoint: 'fcm-revoked-between-reads' });
+        expect(raced.status).toBe(401);
+        expect(raced.body.badgeClear).toBe(true);
+        expect(pool.push).toHaveLength(0); // 不得留沒綁裝置的註冊
+        pool.onTokenRead = null;
+        // 帶裝置 cookie 但裝置不屬於目前身分：一律 401，不改當未綁裝置寫入。
+        const ok2 = await primary(supertest(a).post('/app/devices'), 'admin:u2').send({ label: '別人的' });
+        const mismatch = await primary(supertest(a).post('/app/push-registrations'), 'admin:u1')
+            .set('Cookie', cookieOf(ok2)).send({ platform: 'android', endpoint: 'fcm-mismatch' });
+        expect(mismatch.status).toBe(401);
+        expect(mismatch.body.badgeClear).toBe(true);
+        expect(pool.push).toHaveLength(0);
+        // deviceOf 讀取出錯回 503，不吞成 null 寫未綁裝置。
+        const ok3 = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '手機3' });
+        pool.fail.deviceRead = true;
+        const down = await primary(supertest(a).post('/app/push-registrations'), 'admin:u1')
+            .set('Cookie', cookieOf(ok3)).send({ platform: 'android', endpoint: 'fcm-read-down' });
+        expect(down.status).toBe(503);
+        expect(pool.push).toHaveLength(0);
+        pool.fail.deviceRead = false;
+        // 只有真的正式登入（無裝置 cookie）才可寫未綁裝置註冊；只有身分、非正式登入不可。
+        const unbound = await primary(supertest(a).post('/app/push-registrations'), 'admin:u1')
+            .send({ platform: 'android', endpoint: 'fcm-primary-unbound' });
+        expect(unbound.status).toBe(200);
+        expect(unbound.body.deviceBound).toBe(false);
+        const notPrimary = await supertest(a).post('/app/push-registrations').set('x-test-id', 'admin:u1')
+            .send({ platform: 'android', endpoint: 'fcm-not-primary' });
+        expect(notPrimary.status).toBe(401);
+        expect(notPrimary.body.badgeClear).toBe(true);
+        expect(pool.push).toHaveLength(1);
+    });
     test('Dot event47089-2/3+event47352-3 Android bridge 三方法皆 @JavascriptInterface、非同步核實延遲結果以 revision 擋', () => {
         // 此斷言只證明標註存在；真 WebView 實際呼叫與角標顯示留 Mac+Hank 實機驗證，不假驗。
         const main = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hub-app', 'android',
@@ -644,6 +708,113 @@ describe('hub app 1420 我的裝置 UI + 角標同步（併入既有 hub-app.js�
         expect((bn.match(/startRevision/g) || []).length).toBeGreaterThanOrEqual(5);
         expect(bn).toContain('clearFor(app, identity, generation, startRevision)');
         expect(bn).toContain('establishVerified(app, current.identity, current.generation, startRevision)');
+    });
+});
+
+
+describe('hub app 1420 Mac event47871 伺服器送待裁決數字', () => {
+    const human = n => Array.from({ length: n }, () => ({ triage: { state: 'human' } }));
+    async function registered(pool, state) {
+        const { a, mod } = app(pool, state);
+        const reg = await primary(supertest(a).post('/app/push-registrations'), 'admin:u1')
+            .send({ platform: 'web', endpoint: 'https://push.example/sub/badge',
+                keys: { p256dh: 'k', auth: 'a' } });
+        expect(reg.status).toBe(200);
+        return { a, mod };
+    }
+    test('0→3→2→0 件數變才送、處理完送0、內容只件數/時間/身分/世代', async () => {
+        const pool = fakePool(), state = { t: 1000, epoch: '1', alerts: human(0) };
+        const { mod } = await registered(pool, state);
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 0, delivered: 1 });
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: false, reason: 'unchanged', count: 0 });
+        state.t = 2000; state.alerts = human(3);
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 3, delivered: 1 });
+        state.t = 3000; state.alerts = human(2);
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 1 });
+        state.t = 4000; state.alerts = human(0);
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 0, delivered: 1 });
+        expect(state.sent.map(x => x.payload.count)).toEqual([0, 3, 2, 0]);
+        for (const x of state.sent) {
+            expect(Object.keys(x.payload).sort()).toEqual(['count', 'generatedAt', 'generation', 'identity']);
+            expect(x.payload.identity).toBe('admin:u1');
+            expect(x.payload.generation).toBeTruthy();
+            expect(JSON.stringify(x.payload)).not.toMatch(/title|ask|triage/);
+        }
+        expect(state.sent.map(x => x.payload.generatedAt)).toEqual([1000, 2000, 3000, 4000]);
+    });
+    test('登出後不送、無裁決權限/已撤銷裝置不送', async () => {
+        const pool = fakePool(), state = { t: 5000, epoch: '1', alerts: human(1) };
+        const { a, mod } = app(pool, state);
+        const ok = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '手機' });
+        const cookie = cookieOf(ok);
+        await supertest(a).post('/app/push-registrations').set('Cookie', cookie)
+            .send({ platform: 'android', endpoint: 'fcm-logout' });
+        expect(pool.push).toHaveLength(1);
+        await supertest(a).post('/app/logout').set('Cookie', cookie);
+        expect(pool.push).toHaveLength(0);
+        state.alerts = human(2);
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 0 });
+        expect(state.sent || []).toHaveLength(0);
+        // 手工塞無裁決權限身分與已撤銷裝置的註冊（舊資料），送出時一律跳過。
+        pool.push.push({ id: 'x1', identity: 'muse-6', device_id: null, platform: 'android',
+            endpoint: 'fcm-low', endpoint_hash: 'h1', epoch: '1', generation: 'g1', revoked_at: null });
+        pool.push.push({ id: 'x2', identity: 'admin:u1', device_id: ok.body.device.id, platform: 'android',
+            endpoint: 'fcm-revoked-device', endpoint_hash: 'h2', epoch: '1', generation: 'g2', revoked_at: null });
+        state.alerts = human(3);
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 3, delivered: 0 });
+        expect(state.sent || []).toHaveLength(0);
+        // 正式登入未綁裝置註冊：登出同步刪，登出後不送；其他身分未綁註冊不受影響。
+        const pool2 = fakePool(), state2 = { t: 5500, epoch: '1', alerts: human(1) };
+        const r2 = await registered(pool2, state2);
+        await primary(supertest(r2.a).post('/app/push-registrations'), 'commander')
+            .send({ platform: 'android', endpoint: 'fcm-other-unbound' });
+        expect(pool2.push).toHaveLength(2);
+        await primary(supertest(r2.a).post('/app/logout'), 'admin:u1');
+        expect(pool2.push.map(r => r.identity)).toEqual(['commander']);
+        state2.alerts = human(2);
+        expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 1 });
+        expect(state2.sent.map(x => x.payload.identity)).toEqual(['commander']);
+    });
+    test('讀不到件數不送0、失效註冊404/410清掉、送失敗記一筆下次變動再送', async () => {
+        const pool = fakePool(), state = { t: 6000, epoch: '1', alerts: human(3) };
+        const { mod } = await registered(pool, state);
+        state.alertsDown = true;
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: false, reason: 'count_unavailable' });
+        expect(state.sent || []).toHaveLength(0); // 不送 0
+        expect(mod.badgePushState().lastFailure).toMatchObject({ reason: 'count_unavailable' });
+        state.alertsDown = false;
+        // 410 失效：清註冊，不算失敗重送。
+        state.sendPush = async () => { throw Object.assign(new Error('gone'), { statusCode: 410 }); };
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 3, removed: 1, failed: 0 });
+        expect(pool.push).toHaveLength(0);
+        state.alerts = human(2);
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 0, removed: 0 });
+        // 404 同樣清掉；一般失敗記一筆、同件數不重送、下次變動再送成功。
+        const pool2 = fakePool(), state2 = { t: 7000, epoch: '1', alerts: human(1) };
+        const r2 = await registered(pool2, state2);
+        let attempts = 0;
+        state2.sendPush = async () => { attempts++; throw Object.assign(new Error('boom'), { statusCode: 500 }); };
+        expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 1, failed: 1 });
+        expect(state2.pushFailures).toHaveLength(1);
+        expect(state2.pushFailures[0]).toMatchObject({ count: 1, failed: 1, reason: 'send_failed' });
+        expect(JSON.stringify(state2.pushFailures)).not.toContain('push.example');
+        expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: false, reason: 'unchanged' });
+        expect(attempts).toBe(1); // 同件數不重送
+        state2.sendPush = null; state2.alerts = human(0);
+        expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 0, delivered: 1 });
+        expect(state2.sent.map(x => x.payload.count)).toEqual([0]);
+    });
+    test('真送出路徑設定缺失不刪註冊、不假成功（VAPID/Firebase 名稱沿用主機既有）', async () => {
+        const pool = fakePool(), state = { t: 8000, epoch: '1', alerts: human(1),
+            useRealSender: true, env: {} };
+        const { mod } = await registered(pool, state);
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 1, delivered: 0, failed: 1 });
+        expect(pool.push).toHaveLength(1); // 設定缺失不是失效註冊，不清掉
+        expect(state.pushFailures).toHaveLength(1);
+        const src = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub-app1420.js'), 'utf8');
+        for (const name of ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT',
+            'FIREBASE_SERVICE_ACCOUNT__B64', "require('web-push')", "require('firebase-admin')"])
+            expect(src).toContain(name);
     });
 });
 

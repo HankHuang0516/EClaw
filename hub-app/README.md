@@ -23,12 +23,12 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
 - 網頁推播：`backend/index.js` web-push，設定名稱 `VAPID_PUBLIC_KEY`／`VAPID_PRIVATE_KEY`／
   `VAPID_SUBJECT`（預設 mailto:admin@eclawbot.com），公開金鑰端點 `/api/push/vapid-public-key`；
   訂閱存 `backend/notifications.js` push_subscriptions。iOS 16.4+ Web App 與桌面 PWA 沿用同一組 VAPID。
-- 手機推播：`firebase-admin`，設定名稱 `FIREBASE_SERVICE_ACCOUNT`（伺服器端，值不貼卡不進 repo）；
+- 手機推播：`firebase-admin`，設定名稱 `FIREBASE_SERVICE_ACCOUNT__B64`（伺服器端 base64，值不貼卡不進 repo；Mac 2026-12-31 確認主機四個名稱都有值）；
   既有 Firebase 專案已有 Android App `com.hank.clawlive`（repo 根 google-services.json）。
 - 中樞外殼新增需求（Mac 建）：
   1. 在既有 Firebase 專案新增 Android App `com.hank.hub`，下載其 google-services.json 放
      `hub-app/android/app/`，再啟用 build.gradle.kts 內 google-services plugin 那一行。
-     伺服器沿用同一 `FIREBASE_SERVICE_ACCOUNT`，不需新服務帳號。
+     伺服器沿用同一 `FIREBASE_SERVICE_ACCOUNT__B64`，不需新服務帳號。
   2. Android 簽名 keystore（不上架，僅本機安裝簽名）：由 Mac 保管，路徑/密碼不進 repo；
      debug 安裝可先用 debug 簽名實測角標。
   3. 若正式站 `VAPID_*` 尚未設定（程式為條件啟用，本卡未驗正式值），Mac 補上三個設定名稱即可，
@@ -48,7 +48,9 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
 - 角標同一登入後計數同步：頁面讀 badge-count（generatedAt+identity+generation）套用到
   PWA Badging、service worker、Android bridge；晚到不覆蓋、未知保留、失權/登出清除。
   推播註冊 POST /app/push-registrations（Web Push 沿用既有 VAPID、Android FCM），
-  綁身分+裝置，登出/撤銷/失權同步刪；實際送出待 Mac 憑證。
+  綁身分+裝置，登出/撤銷/失權同步刪；伺服器送出已接：件數有變才送、處理完送 0、
+  內容只件數/產生時間/身分/世代、404/410 刪註冊、送失敗記一筆下次變動再送、
+  不拖慢裁決（背景送＋每分鐘核件數）。
 - 伺服器只存 SHA-256 雜湊＋裝置標籤/建立/最後使用/到期/passcodeEpoch，不存明文、不寫紀錄檔。
 - 每次打開驗證並滑動延長到期（上限 400 天）；有在用就不被登出。
 - 「我的裝置」清單：列每台標籤/最後使用，一鍵登出單台或全部（撤銷雜湊紀錄，立即失效，
@@ -64,6 +66,17 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
 3. 圖示已是真正的 PNG 檔（hub-app/pwa/icons/、hub-app/android/.../mipmap-xxxhdpi/、backend/aihankapps-hub/icons/）。
 4. Dot 四項必修（自動登入接通/登出撤銷生命週期/角標同步防舊覆蓋/worker 快取隔離）
    已實作，隔離測試含真 server+cookie jar 重開流程、worker 實跑 0→3→2→0 與其他 App
-   快取不受影響回歸。尚未做：FCM/Web Push 實際送出（Mac 憑證）、實機/模擬器截圖
+   快取不受影響回歸。尚未做：Android 原生登記新 App（Mac，網頁安裝版實機後）、實機/模擬器截圖
    （Android 主畫面數字角標、處理完消失、隔天免登入、登出單台後重登；iPhone 主畫面圖示與角標）。
    launcher 只顯示點如實判數字項未過。
+
+## Pixel 主畫面數字/圓點（查證，未實機驗）
+現行穩定版 Pixel Launcher 主畫面只顯示通知圓點、不顯示數字（數字選項僅在
+beta，未實機驗不宣稱可用）；支援數字角標的 launcher 才顯示 setNumber 數字。
+替代做法（已在外殼/通知）：單一專用通知文字「有 N 件待裁決」＋setNumber(N)，
+長按圖示圓點或看通知列即精確數，App 內顯示精確數，處理完送 0 取消通知、
+圓點消失。實機型號/launcher/OS 與實際結果等 Hank 實機驗時如實記錄，
+圓點不算數字通過。
+圖示：中字口四邊封口重畫版（深綠 #1f6350、暖白中、右下金點），
+`pwa/icons/*.png.b64`＋Android `ic_launcher.png.b64` 待 Mac assets.decode
+解回真檔並複製到 `backend/aihankapps-hub/icons/`。

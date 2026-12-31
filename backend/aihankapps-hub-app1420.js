@@ -24,6 +24,9 @@
 //    無法確認（查詢失敗）不放行也不誤殺；登出/撤銷寫入失敗回 503 不報成功。
 // 2) 角標 generation 綁登入世代（裝置/正式 session），登出/換帳號/撤銷後舊世代不套用。
 // 3) 私人狀態不進 Cache Storage（sw.js IndexedDB）。
+// Mac event47871/47875（2026-12-31）：伺服器送待裁決數字（件數變才送、處理完送 0、
+// 內容只件數/產生時間/身分/世代、404/410 刪註冊、不拖慢裁決）；推播註冊競態修法
+// （帶裝置 cookie 但裝置已撤銷/不屬於身分回 401 清角標、讀錯回 503，見 push-registrations）。
 const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
@@ -102,7 +105,8 @@ const publicDevice = r => ({ id: r.id, label: r.label, createdAt: ms(r.created_a
 //   throw 無法確認不放行；未注入時管理者裝置一律無法確認不放行，通行碼身分查身分清單），
 // generationOf（登入世代，由主程式依裝置/正式 session 產生；未注入時以身分+裝置+epoch 雜湊）
 function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), identityOf, primaryIdentityOf, loadAlerts, audit,
-    disabledOf = () => mailbox.disabledOf(), verifyIdentity, generationOf } = {}) {
+    disabledOf = () => mailbox.disabledOf(), verifyIdentity, generationOf,
+    sendPushNotification, env = process.env, logPushFailure } = {}) {
     if (typeof identityOf !== 'function' || typeof loadAlerts !== 'function') throw new Error('hub app requires identityOf and loadAlerts');
     const primaryOf = typeof primaryIdentityOf === 'function' ? primaryIdentityOf : identityOf;
     const cookieHeader = (value, maxAgeSec, path = DEVICE_COOKIE_PATH) =>
@@ -172,6 +176,139 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
         client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['hub1420:' + id]);
     const deletePushWhere = (client, where, values) =>
         client.query(`DELETE FROM aihankapps_hub_push_registrations WHERE ${where}`, values);
+
+    // ---- 伺服器送待裁決數字（Mac event47871）----
+    // 件數有變才送（同一 needsHank 算法），處理完送 0 清角標；內容只放
+    // count/generatedAt/identity/generation，不放警示標題或內文。只送有裁決
+    // 權限（badgeEligible＋當前伺服器權限核實）且已註冊、裝置仍有效的裝置；
+    // 對方回 404/410（或 FCM token 失效）刪註冊。送出在背景跑（watcher/裁決
+    // 後 schedule 都不 await），不拖慢裁決本身；送失敗記一筆（不含 endpoint/
+    // 身分），同一件數不重送，下次件數變動再送。讀不到件數不送、不當 0，
+    // 也不更新 lastBadgeCount，恢復後照當時件數送。
+    // 設定沿用主機既有名稱（值不進 repo/log）：web 用 web-push＋VAPID_*，
+    // android 用 firebase-admin＋FIREBASE_SERVICE_ACCOUNT__B64（base64 服務帳號）。
+    let vapidConfiguredFor = null, firebaseApp = null;
+    const pushNotConfigured = () => Object.assign(new Error('Push not configured'), { code: 'PUSH_NOT_CONFIGURED' });
+    async function defaultSendPush(reg, payload) {
+        if (reg.platform === 'web') {
+            const pub = env.VAPID_PUBLIC_KEY, priv = env.VAPID_PRIVATE_KEY, subject = env.VAPID_SUBJECT;
+            if (!pub || !priv || !subject) throw pushNotConfigured();
+            const webpush = require('web-push');
+            const key = hashToken([subject, pub].join('|'));
+            if (vapidConfiguredFor !== key) { webpush.setVapidDetails(subject, pub, priv); vapidConfiguredFor = key; }
+            let keys = null;
+            try { keys = JSON.parse(reg.keys_json || 'null'); } catch (_) { keys = null; }
+            if (!keys || !keys.p256dh || !keys.auth) throw Object.assign(new Error('Invalid push keys'), { statusCode: 410 });
+            return webpush.sendNotification({ endpoint: reg.endpoint, keys }, JSON.stringify(payload),
+                { TTL: 86400, urgency: 'high', topic: 'hub-badge' });
+        }
+        if (reg.platform === 'android') {
+            const b64 = env.FIREBASE_SERVICE_ACCOUNT__B64;
+            if (!b64) throw pushNotConfigured();
+            if (!firebaseApp) {
+                const admin = require('firebase-admin');
+                let cred = null;
+                try { cred = JSON.parse(Buffer.from(String(b64), 'base64').toString('utf8')); } catch (_) { cred = null; }
+                if (!cred) throw pushNotConfigured();
+                // 具名 app，不碰既有 EClawbot 推播的預設 Firebase app。
+                try { firebaseApp = admin.app('hub1420-badge'); }
+                catch (_) { firebaseApp = admin.initializeApp({ credential: admin.credential.cert(cred) }, 'hub1420-badge'); }
+            }
+            return firebaseApp.messaging().send({ token: reg.endpoint,
+                data: { count: String(payload.count), generatedAt: String(payload.generatedAt),
+                    identity: payload.identity, generation: payload.generation },
+                android: { priority: 'high', ttl: 86400000, collapseKey: 'hub-badge' } });
+        }
+        throw Object.assign(new Error('Unsupported push platform'), { statusCode: 410 });
+    }
+    const sendPush = typeof sendPushNotification === 'function' ? sendPushNotification : defaultSendPush;
+    const isGonePushError = e => {
+        const status = e && (e.statusCode || e.status);
+        if (status === 404 || status === 410) return true;
+        return !!e && (e.code === 'messaging/registration-token-not-registered'
+            || e.code === 'messaging/invalid-registration-token');
+    };
+    let lastBadgeCount = null, badgePushInFlight = null, badgePushRecheck = false, lastBadgePushFailure = null;
+    function recordBadgePushFailure(count, failed, reason) {
+        lastBadgePushFailure = { at: now(), count, failed, reason };
+        try {
+            if (typeof logPushFailure === 'function') logPushFailure({ ...lastBadgePushFailure });
+            else console.error('[hub1420] badge push failed', { count, failed, reason });
+        } catch (_) { /* 記錄失敗不影響送出流程 */ }
+    }
+    async function runBadgePush() {
+        let answer;
+        try { answer = await loadAlerts(); } catch (_) { answer = null; }
+        if (!answer || !Array.isArray(answer.alerts)) {
+            recordBadgePushFailure(null, 0, 'count_unavailable'); // 讀不到不送 0、不更新基準
+            return { sent: false, reason: 'count_unavailable', count: null };
+        }
+        const count = countNeedsHank(answer.alerts);
+        const generatedAt = Number.isFinite(answer.computedAt) ? answer.computedAt : now();
+        if (count === lastBadgeCount) return { sent: false, reason: 'unchanged', count };
+        lastBadgeCount = count; // 已嘗試此件數：失敗記一筆，下次變動再送
+        let rows;
+        try {
+            await prepare(getPool());
+            rows = (await getPool().query(
+                `SELECT p.* FROM aihankapps_hub_push_registrations p
+                 LEFT JOIN aihankapps_hub_devices d ON d.id = p.device_id
+                 WHERE p.revoked_at IS NULL AND p.epoch = $1
+                   AND (p.device_id IS NULL OR (d.revoked_at IS NULL AND d.expires_at > $2
+                        AND d.epoch = $1 AND d.identity = p.identity))`,
+                [String(epochOf()), new Date(now())])).rows;
+        } catch (_) {
+            lastBadgeCount = null; // 註冊清單讀不到：不算已送，watcher 下一輪重試
+            recordBadgePushFailure(count, 1, 'push_store_unavailable');
+            return { sent: false, reason: 'push_store_unavailable', count, failed: 1 };
+        }
+        const permission = new Map();
+        let delivered = 0, removed = 0, failed = 0, skipped = 0;
+        for (const reg of rows) {
+            if (!badgeEligible(reg.identity) || !reg.generation) { skipped++; continue; }
+            if (!permission.has(reg.identity)) {
+                let ok = false;
+                try { ok = (await verifyCurrentPermission(reg.identity)) === true && !disabled(reg.identity); }
+                catch (_) { ok = false; } // 無法確認權限不送
+                permission.set(reg.identity, ok);
+            }
+            if (!permission.get(reg.identity)) { skipped++; continue; }
+            const payload = { count, generatedAt, identity: reg.identity, generation: reg.generation };
+            try { await sendPush(reg, payload); delivered++; }
+            catch (e) {
+                if (isGonePushError(e)) {
+                    try {
+                        await getPool().query(
+                            'DELETE FROM aihankapps_hub_push_registrations WHERE id = $1', [reg.id]);
+                        removed++;
+                    } catch (_) { failed++; }
+                } else failed++;
+            }
+        }
+        if (failed) recordBadgePushFailure(count, failed, 'send_failed');
+        return { sent: true, count, generatedAt, delivered, removed, failed, skipped };
+    }
+    // 背景送出入口：不 await 就不拖慢裁決；送出中又有變動只標 recheck，
+    // 本輪送完立刻以最新件數再核一次，不漏最後一次變動。
+    function checkBadgePush() {
+        if (badgePushInFlight) { badgePushRecheck = true; return badgePushInFlight; }
+        badgePushInFlight = (async () => {
+            let out;
+            do { badgePushRecheck = false; out = await runBadgePush(); } while (badgePushRecheck);
+            return out;
+        })().catch(() => {
+            recordBadgePushFailure(lastBadgeCount, 1, 'push_failed');
+            return { sent: false, reason: 'push_failed', count: lastBadgeCount };
+        }).finally(() => { badgePushInFlight = null; });
+        return badgePushInFlight;
+    }
+    function startBadgePushWatcher(intervalMs = 60000) {
+        const tick = () => { void checkBadgePush(); };
+        tick();
+        const timer = setInterval(tick, intervalMs);
+        if (timer.unref) timer.unref();
+        return () => clearInterval(timer);
+    }
     // 冪等：裝置已撤銷（舊半套）仍刪其推播註冊，重試可完成剩餘步驟。
     async function revokeRow(rec) {
         if (!rec) return 0;
@@ -243,9 +380,24 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
     // 回被撤銷的裝置紀錄或 null；呼叫端據此清角標。
     // 寫入失敗往外拋，呼叫端回 503 不報成功；交易 rollback 後裝置仍有效，
     // cookie 成功才清，同一請求帶原 cookie 重試可完成撤銷+推播解除兩者。
-    async function revokeCurrent(req, res) {
+    async function revokeCurrent(req, res, identityHint) {
         const rec = await deviceOf(req);
-        if (rec) await revokeRow(rec);
+        // 登出後不送：這台裝置的註冊＋同身分未綁裝置註冊（正式登入註冊）一併刪，
+        // 與裝置撤銷同一交易；其他身分、其他已綁裝置不受影響（下次開頁會重註冊）。
+        const identity = identityHint || (rec && rec.identity)
+            || await identityOf(req).catch(() => null);
+        if (rec || identity) {
+            await withTransaction(async client => {
+                if (identity) await lockIdentity(client, identity);
+                if (rec) {
+                    await client.query(
+                        'UPDATE aihankapps_hub_devices SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL',
+                        [rec.id, new Date(now())]);
+                    await deletePushWhere(client, 'device_id = $1', [rec.id]);
+                }
+                if (identity) await deletePushWhere(client, 'identity = $1 AND device_id IS NULL', [identity]);
+            });
+        }
         if (res) clearDeviceCookie(res);
         return rec;
     }
@@ -323,7 +475,7 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             const id = await identityOf(req).catch(() => null);
             let rec;
             try {
-                rec = await revokeCurrent(req, res);
+                rec = await revokeCurrent(req, res, id);
             } catch (_) { // 撤銷寫入失敗不得回報成功（cookie 已清，伺服器紀錄待重試）
                 if (audit) audit(req, id, 'hub_app_logout', 'revoke_failed');
                 return res.status(503).json({ success: false, error: 'Logout revocation failed', badgeClear: true });
@@ -380,7 +532,9 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
         // 同一 endpoint 換帳號重新註冊時改綁新身分，舊身分不再收到（逐帳戶隔離）。
         router.post('/app/push-registrations', jsonPush, async (req, res) => {
             if (!sameOrigin(req)) return res.status(403).json({ success: false, error: 'Same-origin access required' });
-            const id = await identityOf(req);
+            let id;
+            try { id = await identityOf(req); }
+            catch (_) { return res.status(503).json({ success: false, error: 'Identity unavailable' }); }
             if (!id) return res.status(401).json({ success: false, error: 'Not authenticated', badgeClear: true });
             if (!badgeEligible(id)) return res.status(403).json({ success: false, error: 'Decision access required', badgeClear: true });
             const platform = req.body && req.body.platform;
@@ -401,8 +555,26 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             }
             try {
                 await prepare(getPool());
-                const device = await deviceOf(req).catch(() => null);
-                const ownDevice = device && sameIdentity(device.identity, id) ? device : null;
+                // Mac event47875 競態修法：帶裝置 cookie 的請求，裝置必須仍有效且
+                // 屬於目前身分，否則 401 清角標，絕不改當沒綁裝置寫入（撤銷落在
+                // identityOf 與 deviceOf 兩次讀取之間時，舊版會漏一筆未綁註冊）。
+                // deviceOf/primaryOf 讀取出錯回 503，不吞成 null。只有真的正式
+                // 登入（primary 同身分）且沒帶裝置 cookie，才可寫未綁裝置註冊。
+                const hasDeviceCookie = !!parseCookies(req)[DEVICE_COOKIE];
+                let device = null, primary = null;
+                try { device = await deviceOf(req); }
+                catch (_) { return res.status(503).json({ success: false, error: 'Device store unavailable' }); }
+                try { primary = await primaryOf(req); }
+                catch (_) { return res.status(503).json({ success: false, error: 'Identity unavailable' }); }
+                if (hasDeviceCookie) {
+                    if (!device || !sameIdentity(device.identity, id)
+                        || (primary && !sameIdentity(primary, id))) {
+                        return res.status(401).json({ success: false, error: 'Device revoked', badgeClear: true });
+                    }
+                } else if (!primary || !sameIdentity(primary, id)) {
+                    return res.status(401).json({ success: false, error: 'Not authenticated', badgeClear: true });
+                }
+                const ownDevice = hasDeviceCookie ? device : null;
                 const deviceId = ownDevice ? ownDevice.id : null;
                 const generation = await generationFor(req, id, ownDevice);
                 const t = new Date(now());
@@ -480,7 +652,9 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             } catch (_) { return res.status(503).json({ success: false, error: 'Count unavailable' }); }
         });
     }
-    return { mountApi, deviceOf, touch, revokeCurrent, revokeIfMismatch, clearDeviceCookie, generationFor, MANIFEST };
+    return { mountApi, deviceOf, touch, revokeCurrent, revokeIfMismatch, clearDeviceCookie, generationFor, MANIFEST,
+        checkBadgePush, startBadgePushWatcher,
+        badgePushState: () => ({ lastCount: lastBadgeCount, lastFailure: lastBadgePushFailure }) };
 }
 // Set-Cookie 合併不覆蓋。res.set 有兩種用法：set(名稱, 值) 與 set({一整組})；
 // 物件寫法要逐項設定，不能帶著 undefined 往下傳，否則 Express 會把物件當標頭名稱而丟錯
