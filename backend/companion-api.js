@@ -1265,8 +1265,8 @@ module.exports = function companionFactory({ authenticateBot, authenticateDevice
 
     // ── POST /petdex-sync — manual Petdex catalog refresh ──────────
     // deviceSecret-auth (owner-only) on top of authReader's `deviceSecret`
-    // branch; runs the same upsert as boot-time init. Cheap to retry, the
-    // bridge is idempotent.
+    // branch; runs the same daily list-compare sync as boot-time init
+    // (once-a-day DB gate, no per-pet R2 HEAD).
     router.post('/petdex-sync', authReader, async (req, res) => {
         if (req.botAuth.authMode !== 'device') {
             return res.status(403).json({ success: false, error: 'deviceSecret_required' });
@@ -1289,7 +1289,7 @@ module.exports = function companionFactory({ authenticateBot, authenticateDevice
     // existing upstream asset_url with the bridge's Referer trick, and
     // promotes the row to the EClaw R2 proxy URL when it succeeds.
     //
-    // deviceSecret-auth (owner-only). Idempotent via the bridge's R2 HEAD.
+    // deviceSecret-auth (owner-only). Only needs_recovery rows are fetched.
     const {
         fetchAndUploadSprite,
         spriteProxyUrl,

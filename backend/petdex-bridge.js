@@ -182,23 +182,10 @@ async function fetchAndUploadSprite({ r2, bucket, slug, upstreamUrl, log }) {
         return { ok: false, reason: 'r2_unconfigured', key };
     }
 
-    // Idempotency: HEAD R2 first. Distinguish true 404 (NotFound / NoSuchKey)
-    // from auth/config failure so we never silently mistake bad creds for a
-    // cache miss + write garbage.
-    try {
-        const { HeadObjectCommand } = require('@aws-sdk/client-s3');
-        await r2.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-        return { ok: true, cached: true, key };
-    } catch (err) {
-        const code = err && (err.name || err.Code);
-        const status = err && err.$metadata && err.$metadata.httpStatusCode;
-        const isNotFound = code === 'NotFound' || code === 'NoSuchKey' || status === 404;
-        if (!isNotFound) {
-            log('error', 'petdex-bridge', `[Petdex] R2 HEAD ${key} failed (not 404): ${code || status || err.message}`);
-            return { ok: false, reason: 'r2_head_failed', key };
-        }
-    }
-
+    // No HeadObject here, ever: callers that need to know what already
+    // exists list the prefix once (syncPetdexCatalog) and only call this
+    // for keys known to be missing. Per-object HEADs on every boot were
+    // burning the R2 free read quota (board card 1486).
     let upstream;
     try {
         // Petdex's raillyhugo Worker enforces a Referer allowlist matching the
@@ -241,7 +228,7 @@ function spriteProxyUrl(apiBase, slug) {
     return `${apiBase}${PROXY_PATH_PREFIX}/${slug}/sprite.webp`;
 }
 
-async function upsertPetdexCompanion(pool, pet, { r2, bucket, apiBase, log }) {
+async function upsertPetdexCompanion(pool, pet, { r2, bucket, apiBase, log, spriteResult }) {
     const id = `petdex-${pet.slug}`;
     const category = KIND_TO_CATEGORY[pet.kind] || 'mascot';
     const supportedStates = Object.keys(STATE_TO_ANIMATION);
@@ -251,7 +238,7 @@ async function upsertPetdexCompanion(pool, pet, { r2, bucket, apiBase, log }) {
     // Phase 2: try to self-host the sprite. On success, the descriptor + DB
     // columns point at the EClaw-owned proxy URL. On any failure, fall back
     // to the upstream URL so the Phase 1 renderer emoji fallback still fires.
-    const upload = await fetchAndUploadSprite({
+    const upload = spriteResult || await fetchAndUploadSprite({
         r2, bucket, slug: pet.slug, upstreamUrl: pet.spritesheetUrl, log,
     });
     const url = upload.ok ? spriteProxyUrl(apiBase, pet.slug) : pet.spritesheetUrl;
@@ -304,6 +291,9 @@ async function upsertPetdexCompanion(pool, pet, { r2, bucket, apiBase, log }) {
 // Keeps backward-compat with the original (pool, logger) signature and lets
 // existing prod callers in companion-api.js work without any change.
 function defaultR2Client() {
+    if (!process.env.R2_ACCOUNT_ID || !process.env.R2_ACCESS_KEY_ID || !process.env.R2_SECRET_ACCESS_KEY) {
+        return null;
+    }
     try {
         const { S3Client } = require('@aws-sdk/client-s3');
         return new S3Client({
@@ -319,9 +309,76 @@ function defaultR2Client() {
     }
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const FAILURE_RETRY_MS = 7 * DAY_MS;
+
+// List every existing sprite key under the prefix, 1,000 per request.
+// Throws on any page failure: a partial list must never be treated as
+// "the rest is missing" (that would re-upload / mislabel existing pets).
+async function listExistingSpriteKeys(r2, bucket) {
+    const { ListObjectsV2Command } = require('@aws-sdk/client-s3');
+    const keys = new Set();
+    let existingBytes = 0;
+    let listCalls = 0;
+    let token;
+    do {
+        const page = await r2.send(new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: `${R2_KEY_PREFIX}/`,
+            MaxKeys: 1000,
+            ContinuationToken: token,
+        }));
+        listCalls++;
+        for (const obj of page.Contents || []) {
+            if (obj && obj.Key) {
+                keys.add(obj.Key);
+                existingBytes += Number(obj.Size) || 0;
+            }
+        }
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+        if (page.IsTruncated && !token) {
+            throw new Error('R2 list truncated without continuation token');
+        }
+    } while (token);
+    return { keys, existingBytes, listCalls };
+}
+
+async function ensureSyncTables(pool) {
+    await pool.query(`CREATE TABLE IF NOT EXISTS petdex_sync_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_run_at BIGINT
+    )`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS petdex_sprite_failures (
+        slug TEXT PRIMARY KEY,
+        failed_at BIGINT NOT NULL,
+        reason TEXT
+    )`);
+}
+
+// Atomically claim today's run. The conditional UPDATE is the lock: two
+// containers racing, only one sees rowCount 1; the loser (and every boot
+// for the next 24h) skips without touching R2. A run that fails midway
+// keeps its claim, so the retry happens the next day, not in a boot loop.
+async function claimDailyRun(pool, now) {
+    await ensureSyncTables(pool);
+    await pool.query(
+        `INSERT INTO petdex_sync_state (id, last_run_at) VALUES (1, NULL)
+         ON CONFLICT (id) DO NOTHING`,
+    );
+    const claimed = await pool.query(
+        `UPDATE petdex_sync_state SET last_run_at = $1
+          WHERE id = 1 AND (last_run_at IS NULL OR last_run_at <= $2)
+          RETURNING last_run_at`,
+        [now, now - DAY_MS],
+    );
+    return claimed.rowCount === 1;
+}
+
 async function syncPetdexCatalog(pool, options = {}) {
     // Old positional shape: syncPetdexCatalog(pool, logger). New shape:
-    // syncPetdexCatalog(pool, { r2, bucket, apiBase, serverLog }).
+    // syncPetdexCatalog(pool, { r2, bucket, apiBase, serverLog, now,
+    // autoUpload, pets }). Manual POST /petdex-sync uses this same path,
+    // so it obeys the same once-a-day gate and never HEADs per pet.
     if (typeof options === 'function') options = { serverLog: options };
     const log = typeof options.serverLog === 'function' ? options.serverLog : console.log;
     const r2 = options.r2 || defaultR2Client();
@@ -331,42 +388,129 @@ async function syncPetdexCatalog(pool, options = {}) {
         || process.env.BASE_URL
         || process.env.API_BASE
         || 'https://eclawbot.com';
+    const now = typeof options.now === 'number' ? options.now : Date.now();
+    // Auto-uploading missing sprites is OFF unless explicitly enabled:
+    // the R2 free space is account-wide and nearly full, so turning this
+    // on needs the commander's approval (board card 1486). While off we
+    // still compare daily and only count what is missing.
+    const autoUpload = options.autoUpload != null
+        ? !!options.autoUpload
+        : process.env.PETDEX_AUTO_UPLOAD_SPRITES === '1';
 
-    let inserted = 0;
-    let failed = 0;
-    let needsRecovery = 0;
-    let cached = 0;
-    let total = 0;
+    const result = {
+        total: 0, inserted: 0, failed: 0, needsRecovery: 0, cached: 0,
+        listCalls: 0, missing: 0, uploaded: 0, uploadFailed: 0,
+        skippedRecentFailures: 0, existingBytes: 0, autoUpload,
+        skipped: null,
+    };
+    if (!r2 || !bucket) {
+        result.skipped = 'r2_unconfigured';
+        log('warn', 'petdex-bridge', '[Petdex] sync skipped: R2 not configured');
+        return result;
+    }
+    let claimed;
     try {
-        const pets = await fetchPetdexManifest();
-        total = pets.length;
-        log('info', 'petdex-bridge', `[Petdex] fetched ${total} pets from manifest`);
+        claimed = await claimDailyRun(pool, now);
+    } catch (err) {
+        result.skipped = 'claim_failed';
+        result.failed = 1;
+        log('error', 'petdex-bridge', `[Petdex] sync claim failed: ${err.message}`);
+        return result;
+    }
+    if (!claimed) {
+        result.skipped = 'already_ran_today';
+        log('info', 'petdex-bridge', '[Petdex] sync skipped: already ran within 24h');
+        return result;
+    }
+
+    try {
+        const pets = options.pets || await fetchPetdexManifest();
+        result.total = pets.length;
+        const existing = await listExistingSpriteKeys(r2, bucket);
+        result.listCalls = existing.listCalls;
+        result.existingBytes = existing.existingBytes;
+
+        const failureRows = await pool.query(
+            `SELECT slug, failed_at FROM petdex_sprite_failures`,
+        );
+        const recentFailures = new Map(
+            (failureRows.rows || []).map((r) => [r.slug, Number(r.failed_at)]),
+        );
+
         for (const pet of pets) {
             if (!pet || !pet.slug || !pet.spritesheetUrl) {
-                failed++;
+                result.failed++;
                 continue;
             }
+            const key = `${R2_KEY_PREFIX}/${pet.slug}/sprite.webp`;
+            let spriteResult;
+            if (existing.keys.has(key)) {
+                spriteResult = { ok: true, cached: true, key };
+                result.cached++;
+            } else {
+                result.missing++;
+                const failedAt = recentFailures.get(pet.slug);
+                if (!autoUpload) {
+                    spriteResult = { ok: false, reason: 'missing_auto_upload_off', key };
+                } else if (failedAt != null && now - failedAt < FAILURE_RETRY_MS) {
+                    result.skippedRecentFailures++;
+                    spriteResult = { ok: false, reason: 'recent_failure', key };
+                } else {
+                    spriteResult = await fetchAndUploadSprite({
+                        r2, bucket, slug: pet.slug, upstreamUrl: pet.spritesheetUrl, log,
+                    });
+                    if (spriteResult.ok) {
+                        result.uploaded++;
+                        await pool.query(
+                            `DELETE FROM petdex_sprite_failures WHERE slug = $1`,
+                            [pet.slug],
+                        );
+                    } else {
+                        result.uploadFailed++;
+                        await pool.query(
+                            `INSERT INTO petdex_sprite_failures (slug, failed_at, reason)
+                             VALUES ($1, $2, $3)
+                             ON CONFLICT (slug) DO UPDATE
+                                SET failed_at = EXCLUDED.failed_at, reason = EXCLUDED.reason`,
+                            [pet.slug, now, spriteResult.reason || 'unknown'],
+                        );
+                    }
+                }
+            }
             try {
-                const result = await upsertPetdexCompanion(pool, pet, { r2, bucket, apiBase, log });
-                inserted++;
-                if (result.cached) cached++;
-                if (!result.ok) needsRecovery++;
+                await upsertPetdexCompanion(pool, pet, {
+                    r2, bucket, apiBase, log, spriteResult,
+                });
+                result.inserted++;
+                if (!spriteResult.ok) result.needsRecovery++;
             } catch (err) {
-                failed++;
-                if (failed <= 3) {
+                result.failed++;
+                if (result.failed <= 3) {
                     log('warn', 'petdex-bridge', `[Petdex] upsert ${pet.slug} failed: ${err.message}`);
                 }
             }
         }
-        log('info', 'petdex-bridge', `[Petdex] sync complete — ok=${inserted} cached=${cached} needs_recovery=${needsRecovery} failed=${failed} total=${total}`);
     } catch (err) {
+        // Manifest or list failure: abort before treating anything as
+        // missing. The daily claim stands; tomorrow retries.
+        result.failed++;
+        result.error = err.message;
         log('error', 'petdex-bridge', `[Petdex] sync failed: ${err.message}`);
     }
-    return { total, inserted, failed, needsRecovery, cached };
+    log('info', 'petdex-bridge',
+        `[Petdex] daily sync listCalls=${result.listCalls} missing=${result.missing} ` +
+        `uploaded=${result.uploaded} uploadFailed=${result.uploadFailed} ` +
+        `skippedRecentFailures=${result.skippedRecentFailures} ` +
+        `existingBytes=${result.existingBytes} autoUpload=${autoUpload ? 1 : 0} ` +
+        `ok=${result.inserted} cached=${result.cached} needs_recovery=${result.needsRecovery} ` +
+        `failed=${result.failed} total=${result.total}`);
+    return result;
 }
 
 module.exports = {
     syncPetdexCatalog,
+    listExistingSpriteKeys,
+    claimDailyRun,
     fetchPetdexManifest,
     fetchAndUploadSprite,
     upsertPetdexCompanion,
