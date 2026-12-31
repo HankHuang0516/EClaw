@@ -729,7 +729,7 @@ describe('delivery to the games', () => {
   const ASLEEP = { status: 1, stdout: '', stderr: 'state\n\nThis may happen because the service is serverless (sleeping) and has scaled to zero.' };
   const ANSWER = { status: 0, stdout: 'GIFT_RESULT {"mode":"status","audience":3}\n', stderr: '' };
   test('a sleeping service is woken through its health check before the shell connects', () => {
-    const target = reboundGame.delivery.railway;
+    const target = { ...reboundGame.delivery.railway, wakeUrl: 'https://rebound-api.eclawbot.com/health' };
     const spawn = jest.fn(cmd => (cmd === 'curl' ? { status: 0 } : ANSWER));
     const result = transport.runRailway(target, 'true', { spawn, pause: jest.fn() });
     expect(result.value).toEqual({ mode: 'status', audience: 3 });
@@ -740,7 +740,7 @@ describe('delivery to the games', () => {
     const answers = [{ status: 0 }, ASLEEP, { status: 0 }, ANSWER];
     const spawn = jest.fn(() => answers.shift());
     const pause = jest.fn();
-    const result = transport.runRailway(typeforgeGame.delivery.railway, 'true', { spawn, pause });
+    const result = transport.runRailway({ ...typeforgeGame.delivery.railway, wakeUrl: 'https://summit-api.eclawbot.com/health' }, 'true', { spawn, pause });
     expect(result.value).toEqual({ mode: 'status', audience: 3 });
     expect(spawn.mock.calls.map(call => call[0])).toEqual(['curl', 'railway', 'curl', 'railway']);
     expect(pause).toHaveBeenCalledWith(10000);
@@ -748,7 +748,7 @@ describe('delivery to the games', () => {
   test('waking retries a health check that does not answer yet, then gives up and lets the shell report', () => {
     const spawn = jest.fn(cmd => (cmd === 'curl' ? { status: 28 } : ASLEEP));
     const pause = jest.fn();
-    const result = transport.runRailway(reboundGame.delivery.railway, 'true', { spawn, pause });
+    const result = transport.runRailway({ ...reboundGame.delivery.railway, wakeUrl: 'https://rebound-api.eclawbot.com/health' }, 'true', { spawn, pause });
     expect(result.value).toBeNull();
     expect(result.detail).toContain('serverless (sleeping)');
     expect(spawn.mock.calls.filter(call => call[0] === 'curl')).toHaveLength(12);
@@ -766,7 +766,7 @@ describe('delivery to the games', () => {
       const asleep = sleepy.find(item => item.service === target.service);
       if (asleep) { matched += 1; expect(target.wakeUrl).toBe(asleep.url); } else expect(target.wakeUrl).toBeUndefined();
     }
-    expect(matched).toBeGreaterThanOrEqual(4);
+    expect(matched).toBe(targets.filter(target => sleepy.some(item => item.service === target.service)).length);
   });
 });
 
