@@ -1,3 +1,3 @@
-source: chinesewords-web art/b-impl f722501ea
-built: 2026-12-31 11:18 +0800
-release: chinesewords shared f722501ea20efc2890cd5576513207c7af520dbb f722501eabef9736
+source: chinesewords-web art/b-impl 4c2cf6764
+built: 2026-12-31 13:26 +0800
+release: chinesewords shared 4c2cf6764a6e09e9bd55808c05ba230b0872c9a3 4c2cf6764ac00e13
