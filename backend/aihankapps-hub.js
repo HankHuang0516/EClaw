@@ -885,7 +885,15 @@ function createRouters(options) {
             res.removeHeader('Pragma'); res.removeHeader('Expires');
             return res.send(JSON.stringify(hubApp1420.MANIFEST));
         }
-        if (req.method === 'GET' && req.path === '/eclaw-icon.png') return next();
+        if (req.method === 'GET' && req.path === '/app-icon.png') {
+            // 公開圖示走專屬路徑，不放寬既有頁面檔的登入檢查（eclaw-icon.png 照舊要登入）。
+            try {
+                const body = fs.readFileSync(path.join(pageDir, 'eclaw-icon.png'));
+                res.set({ 'Cache-Control': 'public, max-age=86400', 'Content-Type': 'image/png', 'Content-Length': String(body.length) });
+                res.removeHeader('Pragma'); res.removeHeader('Expires');
+                return res.end(body);
+            } catch (_) { return unavailable(res); }
+        }
         const visitor = await who(req);
         const device = (visitor === 'admin' || passcodeLogin.identityOf(req)) ? null
             : await hubApp.touch(req, res).catch(() => null);
@@ -929,7 +937,7 @@ function createRouters(options) {
         // max-age or immutable: releases are frequent, and an old script stuck in a phone is worse than a slow one. These
         // files are in the public repository; index.html, the login page, refusals and the API keep their headers.
         if (req.params.name !== 'index.html') {
-            res.set({ 'Cache-Control': req.params.name === 'eclaw-icon.png' ? 'public, max-age=86400' : 'private, no-cache', ETag: file.etag, Vary: 'Accept-Encoding' });
+            res.set({ 'Cache-Control': 'private, no-cache', ETag: file.etag, Vary: 'Accept-Encoding' });
             res.removeHeader('Pragma');
             res.removeHeader('Expires');
             if (req.fresh) return res.status(304).end();
