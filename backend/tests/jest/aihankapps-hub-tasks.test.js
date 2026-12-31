@@ -995,6 +995,22 @@ describe('V2 priority and same-status notes', () => {
             .send({ note: '非同源登入' }).expect(401);
     });
 
+    test('a mailbox or phone number in a note or evidence is refused with what to write instead, never echoed', async () => {
+        const { client, pool, log } = await setup();
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        const before = pool.data.events.length;
+        for (const [value, kind] of [['店家信箱 fake.shop@mail-host.tw 已回', 'email'], ['電話 0900-000-000', 'phone']]) {
+            const r = await note(client, 1, 'commander', { note: value }).expect(400);
+            expect(r.body).toMatchObject({ error: 'TASK_CONTACT', detail: { kind, fix: expect.stringContaining('代號') } });
+            const m = await move(client, 1, OWN, 'awaiting_acceptance', { evidence: value }).expect(400);
+            expect(m.body).toMatchObject({ error: 'TASK_CONTACT', detail: { field: 'evidence' } });
+            expect(JSON.stringify([r.body, m.body, log.error.mock.calls])).not.toMatch(/fake\.shop|0900-000/);
+        }
+        expect(pool.data.events).toHaveLength(before);
+        await note(client, 1, 'commander', { note: '收到 registration@facebookmail.com 的確認信；商家A的信箱在原信' }).expect(200);
+    });
+
     test('secret-like notes are not stored, returned or logged, and length is measured in UTF-8 bytes', async () => {
         const { client, pool, log } = await setup();
         await create(client).expect(201);
