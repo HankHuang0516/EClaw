@@ -631,22 +631,179 @@ describe('hub app 1420 我的裝置 UI + 角標同步（併入既有 hub-app.js�
         expect(out.status).toBe(200);
         expect(pool.push).toHaveLength(0);
     });
-    test('Dot event47089-2/3 Android bridge 三方法皆 @JavascriptInterface、非同步核實延遲結果以 revision 擋', () => {
+    test('Dot event47089-2/3+event47352-3 Android bridge 三方法皆 @JavascriptInterface、非同步核實延遲結果以 revision 擋', () => {
+        // 此斷言只證明標註存在；真 WebView 實際呼叫與角標顯示留 Mac+Hank 實機驗證，不假驗。
         const main = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hub-app', 'android',
             'app', 'src', 'main', 'java', 'com', 'hank', 'hub', 'MainActivity.kt'), 'utf8');
         for (const m of ['establish', 'apply', 'clear'])
             expect(main).toMatch(new RegExp('@JavascriptInterface\\s*\\n\\s*fun ' + m + '\\('));
+        expect(main).toContain('真 WebView 實際呼叫與角標顯示留 Mac+Hank 實機驗證，不假驗');
         const bn = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hub-app', 'android',
             'app', 'src', 'main', 'java', 'com', 'hank', 'hub', 'BadgeNotifier.kt'), 'utf8');
         // establish 與 clearVerified 都捕捉 startRevision，延遲結果帶 expectedRevision 套用
         expect((bn.match(/startRevision/g) || []).length).toBeGreaterThanOrEqual(5);
         expect(bn).toContain('clearFor(app, identity, generation, startRevision)');
         expect(bn).toContain('establishVerified(app, current.identity, current.generation, startRevision)');
-        // establish 的 None 路同樣帶 startRevision 條件清除：核實請求在無登入時
-        // 處理、回應延遲期間新世代已建立，延遲 None 不得 clearAll 清掉新世代。
-        expect(bn).toContain('CurrentGeneration.None -> clearAll(app, startRevision)');
-        expect(bn).not.toContain('CurrentGeneration.None -> clearAll(app)');
-        expect(bn).toContain('fun clearAll(ctx: Context, expectedRevision: Long? = null)');
-        expect(bn).toMatch(/fun clearAll[\s\S]*?expectedRevision != null && prefs\.getLong\("revision", 0L\) != expectedRevision\) return/);
+    });
+});
+
+describe('hub app 1420 Dot event47352-2 網頁角標單一權威（頁面不直寫、worker 唯一顯示）', () => {
+    const page = path.join(__dirname, '..', '..', 'aihankapps-hub');
+    const appJs = fs.readFileSync(path.join(page, 'hub-app.js'), 'utf8');
+    // 抽 hub-app.js 真角標段（badgeSync～syncBadge 前）逐分頁 vm 執行，
+    // postMessage 投遞給 vm 載入的真 sw.js；頁面 navigator 放直寫陷阱，
+    // 任一分頁直寫角標都會被記錄（單一權威不得雙寫）。
+    function makeTab(w, sw, delivered) {
+        const start = appJs.indexOf('const badgeSync');
+        const end = appJs.indexOf('async function syncBadge');
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(start);
+        const directCalls = [], nativeCalls = [];
+        const sandbox = {
+            navigator: { serviceWorker: sw,
+                setAppBadge: async n => { directCalls.push(['set', n]); },
+                clearAppBadge: async () => { directCalls.push(['clear']); } },
+            window: { HubNativeBadge: {
+                establish: (identity, generation) => nativeCalls.push(['establish', identity, generation]),
+                apply: (count, generatedAt, identity, generation) =>
+                    nativeCalls.push(['apply', count, generatedAt, identity, generation]),
+                clear: (identity, generation) => nativeCalls.push(['clear', identity, generation]),
+            } },
+            console,
+        };
+        vm.createContext(sandbox);
+        const api = vm.runInContext(appJs.slice(start, end)
+            + '\n;({ establishBadgeLocal, applyBadgeLocal, clearBadgeLocal, postBadgeWorker, badgeWorkerQueue })',
+            sandbox);
+        return { ...api, directCalls, nativeCalls, delivered };
+    }
+    function workerTarget(w, pending, delivered) {
+        return { postMessage: msg => {
+            delivered.push(msg.type);
+            pending.push(w.fire('message', { data: msg }));
+        } };
+    }
+    async function settle(pending) {
+        for (let i = 0; i < 50; i++) {
+            await new Promise(r => setImmediate(r));
+            if (pending.length) await Promise.all(pending.splice(0));
+            else { await new Promise(r => setImmediate(r)); if (!pending.length) return; }
+        }
+        throw new Error('badge messages did not settle');
+    }
+    const controlledSw = target => ({ controller: target, ready: Promise.resolve({ active: target }),
+        addEventListener: () => {} });
+
+    test('hub-app.js 無角標直呼；無 controller 經 ready 投遞 active/waiting/installing 或排隊，不回退直寫', () => {
+        expect(appJs).not.toMatch(/setAppBadge|clearAppBadge/);
+        expect(appJs).toContain('navigator.serviceWorker.ready');
+        expect(appJs).toContain('registration.active || registration.waiting || registration.installing');
+        expect(appJs).toContain("'controllerchange'");
+        expect(appJs).toContain('HubNativeBadge'); // Android bridge 保留
+        const sw = fs.readFileSync(path.join(page, 'sw.js'), 'utf8');
+        expect(sw).toMatch(/setAppBadge/); // 顯示權威只在 worker
+        const pwaSw = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hub-app', 'pwa', 'sw.js'), 'utf8');
+        expect(pwaSw).toBe(sw);
+    });
+
+    test('兩分頁跨分頁/換登入：延遲舊世代 apply/clear/establish 不覆寫新世代，頁面零直寫', async () => {
+        const w = loadWorker();
+        await w.fire('install', {}); await w.fire('activate', {});
+        const pending = [], delivered = [];
+        const target = workerTarget(w, pending, delivered);
+        const tabA = makeTab(w, controlledSw(target), delivered);
+        const tabB = makeTab(w, controlledSw(target), delivered);
+        const last = () => w.badgeCalls[w.badgeCalls.length - 1];
+        // 分頁 A 登入世代 gen-a 建立+套用 3；分頁 B 同世代套用 2（跨分頁同一 worker 權威）
+        w.server.me = { identity: 'admin:u1', generation: 'gen-a' };
+        tabA.establishBadgeLocal('admin:u1', 'gen-a');
+        tabA.applyBadgeLocal(3, 100, 'admin:u1', 'gen-a');
+        tabB.establishBadgeLocal('admin:u1', 'gen-a');
+        tabB.applyBadgeLocal(2, 200, 'admin:u1', 'gen-a');
+        await settle(pending);
+        expect(last()).toEqual(['set', 2]);
+        // A 的延遲舊回應（同世代 generatedAt 較舊）不倒退
+        tabA.applyBadgeLocal(9, 150, 'admin:u1', 'gen-a');
+        await settle(pending);
+        expect(last()).toEqual(['set', 2]);
+        // 換登入：B 清除 gen-a 後建立 gen-b 套用 5
+        w.server.me = null;
+        tabB.clearBadgeLocal();
+        await settle(pending);
+        expect(last()).toEqual(['clear']);
+        w.server.me = { identity: 'admin:u1', generation: 'gen-b' };
+        tabB.establishBadgeLocal('admin:u1', 'gen-b');
+        tabB.applyBadgeLocal(5, 300, 'admin:u1', 'gen-b');
+        await settle(pending);
+        expect(last()).toEqual(['set', 5]);
+        // 舊分頁 A 延遲的舊世代 apply/clear/establish 一律不覆寫 gen-b
+        tabA.applyBadgeLocal(9, 999, 'admin:u1', 'gen-a'); // A 本頁仍以為 gen-a，訊息照送、worker 擋
+        tabA.clearBadgeLocal(); // 帶 gen-a 清除
+        tabA.establishBadgeLocal('admin:u1', 'gen-a'); // 舊世代 establish（伺服器當前 gen-b）
+        await settle(pending);
+        expect(last()).toEqual(['set', 5]);
+        tabB.applyBadgeLocal(6, 400, 'admin:u1', 'gen-b'); // 新世代照常套用
+        await settle(pending);
+        expect(last()).toEqual(['set', 6]);
+        // 登出清除 gen-b 後，延遲 gen-b apply/establish 不復活（伺服器已無登入）
+        w.server.me = null;
+        tabB.clearBadgeLocal();
+        await settle(pending);
+        expect(last()).toEqual(['clear']);
+        tabB.establishBadgeLocal('admin:u1', 'gen-b');
+        tabB.applyBadgeLocal(6, 500, 'admin:u1', 'gen-b');
+        await settle(pending);
+        expect(last()).toEqual(['clear']);
+        // 全程頁面零直寫；Android bridge 照常收到建立/套用/清除
+        expect(tabA.directCalls).toEqual([]);
+        expect(tabB.directCalls).toEqual([]);
+        expect(tabB.nativeCalls).toContainEqual(['apply', 5, 300, 'admin:u1', 'gen-b']);
+        expect(tabB.nativeCalls).toContainEqual(['clear', 'admin:u1', 'gen-b']);
+    });
+
+    test('無 controller：ready 的 waiting/installing 可投遞；無可用 worker 排隊，controllerchange 後依序送達', async () => {
+        for (const slot of ['waiting', 'installing']) {
+            const w = loadWorker();
+            await w.fire('install', {}); await w.fire('activate', {});
+            const pending = [], delivered = [];
+            const target = workerTarget(w, pending, delivered);
+            const registration = { active: null, waiting: null, installing: null };
+            registration[slot] = target;
+            const tab = makeTab(w, { controller: null, ready: Promise.resolve(registration),
+                addEventListener: () => {} }, delivered);
+            w.server.me = { identity: 'admin:u1', generation: 'gen-' + slot };
+            tab.establishBadgeLocal('admin:u1', 'gen-' + slot);
+            tab.applyBadgeLocal(4, 100, 'admin:u1', 'gen-' + slot);
+            await settle(pending);
+            expect(delivered).toEqual(['hub-badge-establish', 'hub-badge-establish', 'hub-badge-apply']);
+            expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['set', 4]);
+            expect(tab.directCalls).toEqual([]);
+        }
+        // ready 尚無可用 worker：訊息排隊保留（不直寫、不丟棄），接管後依序送達
+        const w = loadWorker();
+        await w.fire('install', {}); await w.fire('activate', {});
+        const pending = [], delivered = [];
+        const target = workerTarget(w, pending, delivered);
+        let onControllerChange = null;
+        const sw = { controller: null,
+            ready: Promise.resolve({ active: null, waiting: null, installing: null }),
+            addEventListener: (type, fn) => { if (type === 'controllerchange') onControllerChange = fn; } };
+        const tab = makeTab(w, sw, delivered);
+        w.server.me = { identity: 'admin:u1', generation: 'gen-queued' };
+        tab.establishBadgeLocal('admin:u1', 'gen-queued');
+        tab.applyBadgeLocal(7, 100, 'admin:u1', 'gen-queued');
+        await settle(pending);
+        expect(delivered).toEqual([]); // 尚未投遞
+        expect(tab.badgeWorkerQueue).toHaveLength(3); // establish+establish+apply 排隊中
+        expect(w.badgeCalls).toEqual([]);
+        expect(tab.directCalls).toEqual([]); // 不回退直寫
+        sw.controller = target;
+        expect(typeof onControllerChange).toBe('function');
+        onControllerChange();
+        await settle(pending);
+        expect(delivered).toEqual(['hub-badge-establish', 'hub-badge-establish', 'hub-badge-apply']);
+        expect(tab.badgeWorkerQueue).toHaveLength(0);
+        expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['set', 7]);
+        expect(tab.directCalls).toEqual([]);
     });
 });

@@ -48,6 +48,8 @@ class MainActivity : Activity() {
             }
         }
         // 角標 bridge：只給中樞頁面（WebView 只載中樞路徑）套用計數/清除，不提供其他能力。
+        // 三方法皆 @JavascriptInterface（無標註真 WebView 呼叫不到）；自動化測試
+        // 只斷言標註存在，真 WebView 實際呼叫與角標顯示留 Mac+Hank 實機驗證，不假驗。
         web.addJavascriptInterface(object {
             @JavascriptInterface
             fun establish(identity: String, generation: String) {

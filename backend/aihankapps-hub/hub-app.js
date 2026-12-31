@@ -32,7 +32,7 @@
     kids: ['apps-zone', '兒童產品資料', 'report'], videos: ['apps-zone', '影片資料', 'report'],
     accounts: ['apps-zone', '帳號註冊人數', 'report'], gap: ['monitor', '每日回歸／缺口掃描', 'report'],
     inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac'],
-    devices: ['more', '我的裝置', 'lock'], finance: ['apps-zone', '收支總覽', 'report']
+    devices: ['more', '我的裝置', 'lock']
   };
   // 總覽「卡住／待驗收」的任務清單快取（/api/aihankapps/hub/tasks，5 分鐘內不重讀）。
   // 讀不到時 tasksCache.error 為真，總覽寫「讀不到」不顯示 0。
@@ -89,7 +89,7 @@
   if (!LIVE_WIN[S.win]) S.win = '24h';
   const CH = {};          // 有名字的圖表（複製 CSV 用）
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
-  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {}, disposeFinance = () => {};
+  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {};
   const openFolds = new Set(['al-fyi']);   // 「讓你知道」預設展開：收起來就等於沒告訴他
   document.addEventListener('hub-host-rerender', () => paintHost());
   document.addEventListener('toggle', event => {
@@ -1007,8 +1007,7 @@
     'apps-zone': [
       ['應用管理', [
         ['APP 清單', '搜尋、收藏、依安裝數排序', 'apps', '#apps', null],
-        ['績效指標', '版本、期間、走勢與排名', 'kpi', '#kpi', null],
-        ['收支總覽', '本月收支、各 App 與共用費用', 'report', '#finance', null]
+        ['績效指標', '版本、期間、走勢與排名', 'kpi', '#kpi', null]
       ]],
       ['產品資料', [
         ['社群總表', '社群營運資訊', 'kpi', '#coop-admin', null],
@@ -1845,8 +1844,9 @@
   // 以當前已驗證登入世代（generation，/app/me 核實後建立）為準：舊世代更新
   // （登出後在途、換帳號前、撤銷後延遲）一律不套用；同世代依 generatedAt
   // 防晚到覆蓋；401/403（登出/撤銷/失權）清角標與世代，讀不到保留最後確認值。
-  // 套用三路：PWA Badging API、service worker（postMessage，worker 內同一世代
-  // 判斷，私人狀態存 IndexedDB）、Android 原生 bridge（只收件數/世代，不收憑證）。
+  // Dot event47352-2：網頁角標單一權威——頁面不直寫角標，只 postMessage 給
+  // service worker（worker 為唯一顯示權威，內同一世代判斷、私人狀態存
+  // IndexedDB）；Android 原生 bridge 保留（只收件數/世代，不收憑證）。
   // Dot 剩兩項2：世代建立/清除同一權威狀態（worker 序列化佇列+伺服器核實
   // 為權威，本頁 retired 擋同分頁舊回覆、清除帶世代供 worker/原生核實，
   // 舊分頁清除/建立不動新登入世代）。
@@ -1857,13 +1857,44 @@
     badgeSync.retired.push({ identity, generation });
     if (badgeSync.retired.length > 8) badgeSync.retired = badgeSync.retired.slice(-8);
   }
-  function postBadgeWorker(msg) {
+  // 頁面→worker 訊息一律排隊依序投遞（建立/套用/清除不交錯、不被後訊息超車）。
+  // 無 controller（首載/更新中）時經 serviceWorker.ready 取得 registration，
+  // 投遞給 active/waiting/installing；暫時無可用 worker 就留在佇列，
+  // controllerchange 或下次投遞時再送——不回退頁面直寫角標（雙寫會與
+  // worker 權威狀態打架，舊分頁延遲直寫能蓋掉新世代顯示）。
+  const badgeWorkerQueue = [];
+  let badgeWorkerDraining = false;
+  async function drainBadgeWorkerQueue() {
+    if (badgeWorkerDraining) return;
+    badgeWorkerDraining = true;
     try {
-      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-        navigator.serviceWorker.controller.postMessage(msg);
+      while (badgeWorkerQueue.length) {
+        const sw = navigator.serviceWorker;
+        if (!sw) break; // 無 worker 環境（原生外殼走 bridge）：訊息留佇列，不直寫
+        let target = sw.controller || null;
+        if (!target && sw.ready) {
+          try {
+            const registration = await sw.ready;
+            target = registration && (registration.active || registration.waiting || registration.installing);
+          } catch (_) { target = null; }
+          if (sw.controller) target = sw.controller; // 等待期間已接管，改投新 controller
+        }
+        if (!target) break; // 尚無可用 worker：排隊等 controllerchange/下次投遞
+        try { target.postMessage(badgeWorkerQueue[0]); } catch (_) { break; }
+        badgeWorkerQueue.shift();
       }
-    } catch (_) {}
+    } catch (_) { /* 投遞失敗留佇列，下次再試；不直寫角標 */ }
+    badgeWorkerDraining = false;
   }
+  function postBadgeWorker(msg) {
+    badgeWorkerQueue.push(msg);
+    drainBadgeWorkerQueue();
+  }
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+      navigator.serviceWorker.addEventListener('controllerchange', drainBadgeWorkerQueue);
+    }
+  } catch (_) {}
   // 建立已驗證登入世代：世代/身分變更重置基準並清舊顯示，等新世代計數同步。
   function establishBadgeLocal(identity, generation) {
     if (!identity || !generation) return false;
@@ -1873,7 +1904,7 @@
     badgeSync.count = null; badgeSync.generatedAt = null;
     badgeSync.identity = identity; badgeSync.generation = generation;
     badgeSync.seq++; // 作廢舊世代在途 syncBadge 回應
-    try { if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {}); } catch (_) {}
+    // 清舊顯示由 worker 建立新世代時做（單一權威），頁面不直寫。
     postBadgeWorker({ type: 'hub-badge-establish', identity, generation });
     try {
       if (window.HubNativeBadge && window.HubNativeBadge.establish) {
@@ -1888,12 +1919,7 @@
     if (badgeSync.generatedAt !== null && generatedAt != null && generatedAt < badgeSync.generatedAt) return false;
     badgeSync.count = count;
     if (generatedAt != null) badgeSync.generatedAt = generatedAt;
-    try {
-      if ('setAppBadge' in navigator) {
-        if (count > 0) navigator.setAppBadge(count).catch(() => {});
-        else if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {});
-      }
-    } catch (_) {}
+    // 顯示只由 worker 套用（單一權威），頁面不直寫。
     postBadgeWorker({ type: 'hub-badge-establish', identity, generation });
     postBadgeWorker({ type: 'hub-badge-apply', count, generatedAt, identity, generation });
     try {
@@ -1911,8 +1937,8 @@
     const identity = badgeSync.identity, generation = badgeSync.generation;
     retireBadgeLocal(identity, generation);
     badgeSync.count = 0; badgeSync.generatedAt = null; badgeSync.identity = null; badgeSync.generation = null;
-    try { if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {}); } catch (_) {}
-    // 清除帶世代：worker/原生只清該世代，新登入世代已建立時舊清除不套用。
+    // 清除帶世代：worker/原生只清該世代，新登入世代已建立時舊清除不套用；
+    // 顯示清除由 worker 做（單一權威），頁面不直寫。
     postBadgeWorker({ type: 'hub-badge-clear', identity, generation });
     try {
       if (window.HubNativeBadge && window.HubNativeBadge.clear) {
@@ -1977,7 +2003,7 @@
     location.href = '/AiHankApps/hub/login';
   }
 
-  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices, finance: el => { if (window.HubFinance) { const k = viewKey(); disposeFinance = window.HubFinance.mount(el, { month:S.financeMonth, app:S.financeApp, restore:() => { if (viewKey()===k && pendingViewScroll!==null) settleViewScroll(viewScroll[k]||0); } }); } } };
+  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
@@ -2009,7 +2035,6 @@
       disposeAgents = () => {};
       disposeTasks();
       disposeTasks = () => {};
-      disposeFinance(); disposeFinance = () => {};
       disposeStrayReview();
       disposeStrayReview = () => {};
       V.destroyAll();
@@ -2087,28 +2112,13 @@
   if (inPane) document.body.classList.add('hub-in-pane');
   const paneWindow = () => { const p = $('#hub-split-pane'); return p && p.contentWindow; };
   function sendPaneLive() { const w = paneWindow(); if (w) w.postMessage({ hubPane: 'live', on: S.live }, location.origin); }
-  // 看板卡 1453：右格自己選的頁要存起來。以前建右格用左格當下的 hash，
-  // 重新整理（或收起再展開）右格就跳回左格那頁／默認畫面。右格每次換頁
-  // 回報父頁存進瀏覽器儲存；建右格優先還原存的頁。只收形狀合法的 hash，
-  // 不合法就不用（退回左格頁）；頁面已不存在時 parseHash 本來就退總覽。
-  // 自動更新只重畫資料、不重建右格，所以不會重置選頁。
-  const PANE_HASH_KEY = 'hub.splitPaneHash';
-  const validPaneHash = h => (typeof h === 'string' && /^#[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(h) ? h : '');
-  function storedPaneHash() { try { return validPaneHash(localStorage.getItem(PANE_HASH_KEY)); } catch (e) { return ''; } }
-  function rememberPaneHash(h) { const v = validPaneHash(h); if (!v) return; try { localStorage.setItem(PANE_HASH_KEY, v); } catch (e) { /* 存不了就不存 */ } }
-  const reportPaneHash = () => { if (inPane) window.parent.postMessage({ hubPane: 'hash', hash: location.hash }, location.origin); };
-  // 註冊在捲動還原的 hashchange 之後（見下方）：右格換頁時先記捲動位置、再回報頁面。
   window.addEventListener('message', e => {
     if (e.origin !== location.origin || !e.data) return;
     if (inPane && e.source === window.parent && e.data.hubPane === 'live' && typeof e.data.on === 'boolean' && e.data.on !== S.live) {
       S.live = e.data.on; syncLiveUi(); if (S.live) refreshLive();
     }
     if (!inPane && e.source === paneWindow() && e.data.hubPane === 'live-toggle') toggleLive();
-    if (!inPane && e.source === paneWindow() && e.data.hubPane === 'hash') rememberPaneHash(e.data.hash);
   });
-  // 切完右格頁馬上重新整理也不能丟：離開前再直接讀一次右格當下的頁記下來。
-  const rememberPaneNow = () => { const w = paneWindow(); try { if (w) rememberPaneHash(w.location.hash); } catch (e) { /* 右格還沒載入好 */ } };
-  if (!inPane) { window.addEventListener('beforeunload', rememberPaneNow); window.addEventListener('pagehide', rememberPaneNow); }
   let splitWanted = false;
   try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
   const splitEligible = () => !splitEmbedded && window.innerWidth >= 1200;
@@ -2127,11 +2137,8 @@
     if (on && !pane) {
       pane = document.createElement('iframe');
       pane.id = 'hub-split-pane'; pane.className = 'hub-split-pane'; pane.title = '管理中樞第二頁';
-      pane.src = location.pathname + '?hubPane=split' + (storedPaneHash() || location.hash);
-      pane.addEventListener('load', () => {
-        if (!S.live) sendPaneLive();   // 已經暫停時才開雙頁：右格也要停
-        try { rememberPaneHash(pane.contentWindow.location.hash); } catch (e) { /* 右格還沒載入好就等它自己回報 */ }
-      });
+      pane.src = location.pathname + '?hubPane=split' + location.hash;
+      pane.addEventListener('load', () => { if (!S.live) sendPaneLive(); });   // 已經暫停時才開雙頁：右格也要停
       $('.shell').after(pane);
     }
     if (!on && pane) pane.remove();
@@ -2154,7 +2161,7 @@
   // 看板 #498：離開一個 view 前記住它的捲動位置，返回（瀏覽器返回或點導覽）時
   // 還原到原來的位置，不再一律跳回頂部。APP 頁以 app id 區分；沒去過的 view 從頂部開始。
   const viewScroll = {};
-  const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view === 'finance' ? 'finance-'+S.financeMonth+'-'+(S.financeApp||'') : S.view;
+  const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view;
   // 返回還原後，總覽外掛區塊（每日回歸報告／Mac 小卡）藏/露會被瀏覽器捲動
   // 錨定在下一幀推走一塊高（1280 實測 Mac 小卡 250+16=266，600 返回變 866）。
   // 一秒內多次拉回目標值；使用者自己捲（wheel/touch/鍵盤）就取消，不跟使用者搶。
@@ -2179,9 +2186,7 @@
     // 看板卡 1359 Mac 15 點：Agent 動態深連結，停在任務流／接力／排程那一段（不用跟星圖同一個位置）。
     const AGENT_JUMP = { 'agents-flow': 'flow', 'agents-relay': 'relay', 'agents-sched': 'sched' };
     S.agentsJump = AGENT_JUMP[h] || null;
-    const fin = /^finance(?:\/(20\d{2}-(?:0[1-9]|1[0-2]))(?:\/([a-z0-9-]+))?)?$/.exec(h);
-    if (fin && window.HubFinanceModel) { S.view='finance'; S.app=null; S.financeMonth=window.HubFinanceModel.clampMonth(fin[1]); S.financeApp=Object.hasOwn(window.HubFinanceModel.APPS,fin[2])?fin[2]:null; if(fin[1]&&fin[1]!==S.financeMonth) window.history.replaceState(null,'','#finance/'+S.financeMonth+(S.financeApp?'/'+S.financeApp:'')); }
-    else if (S.agentsJump) { S.view = 'agents'; S.app = null; }
+    if (S.agentsJump) { S.view = 'agents'; S.app = null; }
     else if (card || S.jump) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
     // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
     // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
@@ -2234,7 +2239,7 @@
       ['排程／接力', '工作', 'clock', 'agents-relay'], ['Mac 排隊', '工作', 'mac', 'mac'],
       ['即時監控', '監控', 'live', 'live'], ['Agent 星圖與總覽', '監控', 'agents', 'agents'],
       ['每日回歸／缺口掃描', '監控', 'report', 'gap'], ['警示詳細', '監控', 'alerts', 'alerts'],
-      ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'], ['收支總覽', '應用', 'report', 'finance'],
+      ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'],
       ['社群總表', '應用', 'kpi', 'coop-admin'], ['影片資料', '應用', 'report', 'videos'],
       ['兒童產品資料', '應用', 'report', 'kids'], ['帳號註冊人數', '應用', 'report', 'accounts'],
       ['資料來源', '更多', 'sources', 'sources'], ['席位／交班', '更多', 'work', 'commander'],
@@ -2486,8 +2491,6 @@
     // 改捲到任務流／接力／排程那一段；後面的 settle 蓋掉上面那個，不跟使用者搶；arrive() 也會重試。
     if (aj) { const ay = () => agentsJumpYFor(aj); window.scrollTo(0, ay()); settleViewScroll(ay); }
   });
-  // 看板卡 1453：右格換頁回報父頁存起來（定義在分割畫面那段），載入時也先回報一次。
-  if (inPane) { window.addEventListener('hashchange', reportPaneHash); reportPaneHash(); }
   // 看板標題要等清單掛上去才有位置，所以給函式，還原時再算
   const jumpY = () => {
     const head = S.jump === 'board' ? document.querySelector('.task-board-summary') : null;
