@@ -247,6 +247,46 @@ async function macQueue(pool) {
             '組': (r.payload['組'] || []).map(g => ({ '名稱': g['名稱'], '狀態': g['狀態'], '正在做': (g['正在做'] || []).length, '排隊': (g['排隊'] || []).length })) })) };
 }
 
+// 看板卡 1479：GitHub 目前正在錄的。伺服器端用既有 GITHUB_TOKEN（有才帶）讀 GitHub Actions
+// 正在跑／排隊中、名稱像錄音工作（錄音／voice／audio／tts／speech）的工作；金鑰不回前端。
+// 要看哪幾個 repo 由環境變數 HUB_GITHUB_RECORDING_REPOS（逗號分隔 owner/repo）決定，
+// 沒設就只看 GITHUB_REPO。讀不到回 status:'failed'，不假裝 0；沒有正在錄的回 status:'ok'、items:[]。
+const RECORDING_RE = /錄音|配音|voice|audio|tts|speech/i;
+let recordingCache = { at: 0, value: null };
+async function githubRecording({ now = Date.now, fetchImpl = globalThis.fetch, env = process.env } = {}) {
+    if (recordingCache.value && now() - recordingCache.at < 60000) return recordingCache.value;
+    const repos = String(env.HUB_GITHUB_RECORDING_REPOS || env.GITHUB_REPO || '')
+        .split(',').map(r => r.trim()).filter(r => /^[\w.-]+\/[\w.-]+$/.test(r));
+    let value;
+    if (!repos.length || typeof fetchImpl !== 'function') {
+        value = { status: 'failed', checkedAt: now(), items: [] };
+    } else {
+        try {
+            const items = [];
+            for (const repo of repos) {
+                for (const status of ['in_progress', 'queued']) {
+                    const res = await fetchImpl('https://api.github.com/repos/' + repo + '/actions/runs?status=' + status + '&per_page=30', {
+                        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+                            ...(env.GITHUB_TOKEN ? { Authorization: 'Bearer ' + env.GITHUB_TOKEN } : {}) } });
+                    if (!res.ok) throw new Error('github ' + res.status);
+                    const body = await res.json();
+                    for (const run of body.workflow_runs || []) {
+                        const name = String(run.name || run.display_title || '');
+                        if (!RECORDING_RE.test(name + ' ' + (run.path || ''))) continue;
+                        items.push({ name: cleanString(name, 120), repo: repo.split('/')[1],
+                            state: status === 'queued' ? '排隊中' : '正在做',
+                            startedAt: run.run_started_at || run.created_at || '',
+                            url: typeof run.html_url === 'string' && run.html_url.startsWith('https://github.com/') ? run.html_url : '' });
+                    }
+                }
+            }
+            value = { status: 'ok', checkedAt: now(), items: items.slice(0, 50) };
+        } catch (_) { value = { status: 'failed', checkedAt: now(), items: [] }; }
+    }
+    recordingCache = { at: now(), value };
+    return value;
+}
+
 function cleanMuseSchedules(body) {
     const muses = {};
     for (const [id, entry] of Object.entries(plainObject(plainObject(body).muses))) {
@@ -386,7 +426,7 @@ async function summary(pool, actor, { now = Date.now } = {}) {
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
-function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console, onVideoLine } = {}) {
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console, onVideoLine, fetchImpl } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: BODY_MAX });
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
@@ -430,7 +470,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/ops/' + GAP_SCAN, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, gap: await gapScan(getPool(), now()) })));
     api.post('/ops/ingest/' + GAP_SCAN, auth, jsonWith(express.json({ limit: GAP_SCAN_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestLatest(getPool(), req.opsActor, GAP_SCAN, cleanGapScan, req.body, { now }, invariantWiring.gapCheck)) })));
-    api.get('/ops/' + MAC_QUEUE, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, mac: await macQueue(getPool()) })));
+    api.get('/ops/' + MAC_QUEUE, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, mac: await macQueue(getPool()), githubRecording: await githubRecording({ now, fetchImpl }) })));
     api.post('/ops/ingest/' + MAC_QUEUE, auth, jsonWith(express.json({ limit: MAC_QUEUE_MAX })), guard(async (req, res) =>
         res.status(201).json({ success: true, ...(await ingestMacQueue(getPool(), req.opsActor, req.body, { now })) })));
     api.get('/ops/' + IDLE_CARDS, auth, guard(async (req, res) => res.set('Cache-Control', 'no-store').json({ success: true, idle: await idleCards(getPool()) })));
@@ -460,4 +500,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/', api);
 }
 
-module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, cleanGapScan, gapScan, gapSummary, cleanMacQueue, macQueue, ingestMacQueue, latestAccounting, mount };
+module.exports = { OPS_TABLE, SCHEMA, KINDS, BODY_MAX, prepare, ingest, summary, cleanMuseSchedules, museSchedules, cleanIdleCards, idleCards, cleanGapScan, gapScan, gapSummary, cleanMacQueue, macQueue, ingestMacQueue, githubRecording, latestAccounting, mount };

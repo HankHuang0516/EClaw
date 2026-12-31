@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const h = (tag, cls, ...kids) => { const el = document.createElement(tag); if (cls) el.className = cls; el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== '')); return el; };
-  let data = null, failed = false, lastJson = '', macScroll = 0, overviewScroll = 0, prevHash = '', pendingScroll = null, clickScrollAt = 0;
+  let data = null, githubRec = null, failed = false, lastJson = '', macScroll = 0, overviewScroll = 0, prevHash = '', pendingScroll = null, clickScrollAt = 0;
   const clock = t => { const m = String(t || '').match(/T(\d{2}:\d{2})/) || String(t || '').match(/(\d{1,2}:\d{2})/); return m ? m[1] : ''; };
   // 預計完成不是今天要寫日期，不然「11:44」看起來像今天已經過了
   const eta = (t, now) => {
@@ -20,6 +20,13 @@
   };
   const stampMs = d => { const t = d && (d.ingestedAt || Date.parse(d['時間'] || '')); return Number.isFinite(t) ? t : null; };
   const stale = (d, now) => { const t = stampMs(d); return t === null || (now || Date.now()) - t > 10 * 60 * 1000; };
+  // 看板卡 1479：錄音分來源。GitHub 讀不到寫讀取失敗、不假裝 0；沒有正在錄的明寫無。
+  function githubLine() {
+    if (!githubRec) return 'GitHub：讀取失敗';
+    if (githubRec.status !== 'ok') return 'GitHub：讀取失敗';
+    const items = githubRec.items || [];
+    return items.length ? 'GitHub：正在做 ' + items.length + ' 件' : 'GitHub：無正在錄的';
+  }
   function line(g, isStale) {
     if (isStale) return g['名稱'] + '：沒有新資料';
     const doing = g['正在做'] || [], queue = g['排隊'] || [];
@@ -53,7 +60,7 @@
     if (!data) { host.append(h('p', 'mac-note', failed ? '讀不到，會自動再讀' : '還沒有資料（工作總站推送後這裡會顯示）')); return; }
     if (isStale) host.append(h('p', 'mac-stale', (clock(data['時間']) || '剛才') + ' 之後沒有更新'));
     else if (data['電腦']) host.append(h('p', 'mac-note', '電腦：' + data['電腦']['忙不忙']));
-    for (const g of data['組'] || []) host.append(h('p', 'mac-line', line(g, isStale)));
+    for (const g of data['組'] || []) { host.append(h('p', 'mac-line', line(g, isStale))); if (g['名稱'] === '錄音') host.append(h('p', 'mac-line', '錄音（' + githubLine() + '）')); }
     const go = h('a', 'mac-go', '看全部排隊 ›'); go.href = '#mac'; host.append(go);
   }
   function paintPage(host) {
@@ -68,7 +75,19 @@
       (data['電腦']['硬碟可用'] ? '｜硬碟可用 ' + data['電腦']['硬碟可用'] : '')));
     for (const g of data['組'] || []) {
       const sec = h('section', 'mac-group', h('h3', '', g['名稱'] + '（' + (isStale ? '沒有新資料' : g['狀態']) + '）'));
-      sec.append(h('h4', '', '正在做 ' + (g['正在做'] || []).length + ' 件'), ...(g['正在做'] || []).map(r => itemRow(r, 'doing')));
+      sec.append(h('h4', '', '正在做（Mac） ' + (g['正在做'] || []).length + ' 件'), ...(g['正在做'] || []).map(r => itemRow(r, 'doing')));
+      if (g['名稱'] === '錄音') {
+        const items = (githubRec && githubRec.status === 'ok' && githubRec.items) || [];
+        sec.append(h('h4', '', '正在做（' + githubLine() + '）'));
+        if (githubRec && githubRec.status === 'ok' && !items.length) sec.append(h('p', 'mac-note', 'GitHub 目前無正在錄的（0 件）'));
+        for (const r of items) {
+          const meta = [r.state || '正在做'];
+          if (r.repo) meta.push(r.repo);
+          if (r.startedAt) meta.push('開始 ' + (clock(r.startedAt) || r.startedAt));
+          const row = h('div', 'mac-row', h('b', '', r.name || '錄音工作'), h('div', 'mac-meta', meta.join('｜')));
+          sec.append(row);
+        }
+      }
       sec.append(h('h4', '', '排隊 ' + (g['排隊'] || []).length + ' 件'), ...(g['排隊'] || []).map(r => itemRow(r, 'queue')));
       sec.append(h('h4', '', '最近做完'), ...(g['最近'] || []).map(r => itemRow(r, 'recent')));
       host.append(sec);
@@ -79,7 +98,7 @@
       const res = await fetch('/api/aihankapps/hub/ops/mac-queue', { credentials: 'same-origin', cache: 'no-store' });
       const body = await res.json();
       if (!res.ok || body.success !== true) throw new Error('mac');
-      data = body.mac; failed = false;
+      data = body.mac; githubRec = body.githubRecording || null; failed = false;
     } catch (e) { failed = true; }
     paint();
   }
@@ -93,7 +112,7 @@
     if (host && host.insertBefore) { host.insertBefore(page, view); host.insertBefore(card, view); }
     else if (host) { host.prepend(page); host.prepend(card); } else view.append(page, card);
     const paint = () => {
-      const json = JSON.stringify(data) + '|' + failed + '|' + stale(data);
+      const json = JSON.stringify(data) + '|' + JSON.stringify(githubRec) + '|' + failed + '|' + stale(data);
       if (json === lastJson && (card.childNodes || card.children).length) return;
       lastJson = json; paintCard(card); paintPage(page);
     };
@@ -150,6 +169,6 @@
     prevHash = window.location.hash || '#overview';
     place();
   }
-  window.HubMac = { line, stale, eta, paintCard, paintPage, set: v => { data = v; lastJson = ''; } };
+  window.HubMac = { line, stale, eta, paintCard, paintPage, set: (v, g) => { data = v; if (g !== undefined) githubRec = g; lastJson = ''; }, githubLine };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();

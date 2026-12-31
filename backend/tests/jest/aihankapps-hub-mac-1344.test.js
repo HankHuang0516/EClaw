@@ -123,3 +123,40 @@ describe('看板卡 1344 page', () => {
         expect(page.textContent).toContain('預計完成：明天 11:44');
     });
 });
+
+describe('看板卡 1479 GitHub 正在錄的', () => {
+    const run = (name, status) => ({ name, path: '.github/workflows/x.yml', run_started_at: '2026-12-31T17:50:00+08:00', html_url: 'https://github.com/o/r/actions/runs/1' });
+    test('only recording runs listed, source state kept', async () => {
+        const fetchImpl = async url => ({ ok: true, json: async () => ({ workflow_runs: url.includes('queued')
+            ? [run('錄音佇列')] : [run('老師錄音'), run('backend ci')] }) });
+        const out = await ops.githubRecording({ now: () => NOW + 61000, fetchImpl, env: { HUB_GITHUB_RECORDING_REPOS: 'o/r' } });
+        expect(out.status).toBe('ok');
+        expect(out.items.map(i => i.name)).toEqual(['老師錄音', '錄音佇列']);
+        expect(out.items.map(i => i.state)).toEqual(['正在做', '排隊中']);
+    });
+    test('none is ok with empty items; failure is failed, not zero', async () => {
+        const empty = await ops.githubRecording({ now: () => NOW + 122000, fetchImpl: async () => ({ ok: true, json: async () => ({ workflow_runs: [] }) }), env: { GITHUB_REPO: 'o/r' } });
+        expect(empty).toMatchObject({ status: 'ok', items: [] });
+        const bad = await ops.githubRecording({ now: () => NOW + 183000, fetchImpl: async () => ({ ok: false, status: 500 }), env: { GITHUB_REPO: 'o/r' } });
+        expect(bad.status).toBe('failed');
+        const none = await ops.githubRecording({ now: () => NOW + 244000, fetchImpl: async () => ({ ok: true, json: async () => ({}) }), env: {} });
+        expect(none.status).toBe('failed');
+    });
+    test('page shows Mac and GitHub separately, none and failed wording', async () => {
+        const tab = openTab({ ids: ['view'], now: () => NOW,
+            fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, mac: { ...DATA, ingestedAt: NOW - 60000 },
+                githubRecording: { status: 'ok', items: [{ name: '老師錄音', repo: 'r', state: '正在做', startedAt: '2026-12-31T16:50:00+08:00' }] } }) }),
+            globals: { MutationObserver: class { observe() {} } } }).load(read('hub-mac.js'));
+        tab.window.location.hash = '#mac';
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentElement.querySelector('.mac-page');
+        expect(page.textContent).toContain('正在做（Mac） 1 件');
+        expect(page.textContent).toContain('GitHub：正在做 1 件');
+        expect(page.textContent).toContain('老師錄音');
+        expect(tab.window.HubMac.githubLine()).toContain('正在做 1 件');
+        tab.window.HubMac.set({ ...DATA, ingestedAt: NOW - 60000 }, { status: 'ok', items: [] });
+        expect(tab.window.HubMac.githubLine()).toContain('無正在錄的');
+        tab.window.HubMac.set({ ...DATA, ingestedAt: NOW - 60000 }, { status: 'failed', items: [] });
+        expect(tab.window.HubMac.githubLine()).toContain('讀取失敗');
+    });
+});
