@@ -1,0 +1,39 @@
+{
+  "name": "中樞",
+  "short_name": "中樞",
+  "description": "AiHankApps 管理中樞",
+  "id": "/AiHankApps/hub/",
+  "start_url": "/AiHankApps/hub/",
+  "scope": "/AiHankApps/hub/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "lang": "zh-Hant",
+  "background_color": "#f7f3ea",
+  "theme_color": "#1f6350",
+  "icons": [
+    {
+      "src": "icons/hub-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/hub-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/hub-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/hub-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
