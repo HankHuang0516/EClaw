@@ -449,5 +449,20 @@ eq(H1440.lineNow(p1440).text, '線路中斷', '1440 線路中斷');
 eq(H1440.cardHtml(p1440,'24h').includes('主機照常運作，斷的是線路'), true, '1440 主機線路分開文案');
 eq(H1440.stripHtml(p1440).includes('線路'), true, '1440 頂部條線路狀態');
 eq(/cht|cloudflare|google/i.test(lh), false, '1440 畫面無原欄位名');
+
+// Dot 最後一版兩項：放大按事件範圍涵蓋全部段＋編號；軸字級自適應
+const ptsZ=[]; const baseZ=Math.floor((Date.now()/1000+28800)/86400)*86400-28800; // 台北午夜
+for(let i=0;i<288;i++){const at=baseZ+i*300; const hr=(at-baseZ)/3600;
+ ptsZ.push({at,cpu:1,lineLossCht:(hr>=4.33&&hr<4.58)||(hr>=5.8&&hr<6.1)||(hr>=6.38&&hr<6.57)?100:0});}
+const pZ={now:{host:{line:{updatedAt:Date.now()/1000,lossPct:{cht:0},avgMs:{cht:1},badSince:{cht:null}}}},
+ history:{points5m:ptsZ}};
+const lhZ=H1440.lineHtml(pZ);
+eq(lhZ.includes('局部放大（04:00–07:00'),true,'1440放大涵蓋事件範圍04-07');
+eq((lhZ.match(/host-line-mark/g)||[]).length,3,'1440峰值編號三段');
+eq(lhZ.includes('①')&&lhZ.includes('③'),true,'1440編號與清單一致');
+global.window={innerWidth:360};
+const lhM=H1440.lineHtml(pZ);
+eq(lhM.includes('viewBox="0 0 328 190"'),true,'1440手機viewBox自適應字級不縮');
+delete global.window;
 console.log(fail ? 'FAILURES ' + fail : 'ALL PASS');
 process.exit(fail ? 1 : 0);

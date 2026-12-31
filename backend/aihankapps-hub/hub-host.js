@@ -329,8 +329,8 @@
     points.forEach(function (pt) {
       var v = pt ? pt.lineLossCht : null, at = pt && typeof pt.at === 'number' ? pt.at : null;
       if (v != null && v >= 50 && at != null) {
-        if (cur && at - cur.lastAt <= 450) { cur.lastAt = at; cur.peak = Math.max(cur.peak, v); cur.hostOk = cur.hostOk || pt.cpu != null; }
-        else { if (cur) out.push(cur); cur = { from: at, lastAt: at, peak: v, hostOk: pt.cpu != null }; }
+        if (cur && at - cur.lastAt <= 450) { cur.lastAt = at; if (v > cur.peak) { cur.peak = v; cur.peakAt = at; } cur.hostOk = cur.hostOk || pt.cpu != null; }
+        else { if (cur) out.push(cur); cur = { from: at, lastAt: at, peak: v, peakAt: at, hostOk: pt.cpu != null }; }
       } else if (cur) { cur.to = at != null && at - cur.lastAt <= 450 ? at : cur.lastAt + 300; out.push(cur); cur = null; }
     });
     if (cur) { cur.to = null; out.push(cur); }
@@ -367,8 +367,10 @@
     });
     return segs;
   }
-  function lineChart(points, from, to, label, tickH) {
-    var W = 640, H = 190, padL = 38, padT = 14, w = W - padL - 8, h = 130;
+  function lineChart(points, from, to, label, tickH, markers) {
+    // 自適應寬度：viewBox 跟著視窗寬，軸字級 12 在手機上實際約 12px，不被縮小。
+    var vw = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 640;
+    var W = Math.max(320, Math.min(640, vw - 32)), H = 190, padL = 38, padT = 22, w = W - padL - 8, h = 122;
     var y = function (v) { return padT + (100 - v) / 100 * h; };
     var grid = [100, 50, 5, 0].map(function (v) {
       return '<line x1="' + padL + '" y1="' + y(v) + '" x2="' + (padL + w) + '" y2="' + y(v) +
@@ -377,6 +379,7 @@
     }).join('');
     var ticks = '';
     var step = tickH * 3600;
+    while (step / (to - from) * w < 52) step *= 2;
     for (var t = Math.ceil(from / step) * step; t <= to; t += step) {
       var x = padL + (t - from) / (to - from) * w;
       ticks += '<text x="' + x.toFixed(1) + '" y="' + (padT + h + 30) + '" font-size="12" text-anchor="middle">' +
@@ -385,8 +388,15 @@
     var paths = lineSegs(points, from, to, w, h, padL, padT).map(function (s) {
       return '<path d="' + s.d + '" class="host-line-seg seg-' + s.lv + '"/>';
     }).join('');
+    var marks = (markers || []).map(function (m, i) {
+      var mx = padL + (m.at - from) / (to - from) * w;
+      var my = padT + (100 - Math.min(100, m.peak)) / 100 * h;
+      return '<text x="' + mx.toFixed(1) + '" y="' + Math.max(14, my - 6).toFixed(1) +
+        '" font-size="14" text-anchor="middle" class="host-line-mark">' +
+        '①②③④⑤⑥⑦⑧⑨⑩'.charAt(i) + '</text>';
+    }).join('');
     return '<svg class="host-line-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' +
-      esc(label) + '">' + grid + paths + ticks + '</svg>';
+      esc(label) + '">' + grid + paths + marks + ticks + '</svg>';
   }
   function lineHtml(p) {
     var hist = (p && p.history) || {};
@@ -398,7 +408,6 @@
     var win = from == null ? [] : points.filter(function (pt) { return pt.at >= from && pt.at < to; });
     var known = win.filter(function (pt) { return pt.lineLossCht != null; });
     var outages = lineOutages(win);
-    var peakPt = known.slice().sort(function (a, b) { return b.lineLossCht - a.lineLossCht; })[0];
     var line = p && p.now && p.now.host && p.now.host.line;
     var nowRows = LINE_NAMES.map(function (n) {
       var loss = line && line.lossPct ? line.lossPct[n[0]] : null;
@@ -411,14 +420,21 @@
         (loss == null ? '讀不到' : fmtPct(loss)) + '</b><span>平均延遲 ' +
         (ms == null ? '讀不到' : Math.round(ms) + ' ms') + '</span><span>' + badTxt + '</span></div>';
     }).join('');
-    var list = outages.length ? outages.map(function (o) {
-      return '<div class="host-line-out"><span>' + hm(o.from) + '–' +
+    var list = outages.length ? outages.map(function (o, i) {
+      return '<div class="host-line-out"><span>' + '①②③④⑤⑥⑦⑧⑨⑩'.charAt(i) + ' ' + hm(o.from) + '–' +
         (o.to == null ? '持續中' : hm(o.to)) + '</span><span>最高掉包 ' + fmtPct(o.peak) +
         '・' + (o.hostOk ? '主機正常，線路斷' : '主機當時讀不到') + '</span></div>';
     }).join('') : '<p class="muted">最近 24 小時沒有掉包 50% 以上的時段。</p>';
-    var zoom = peakPt && peakPt.lineLossCht >= 50
-      ? '<h3 class="host-h3">局部放大（最高點 ' + hm(peakPt.at) + ' 前後）</h3>' +
-        lineChart(win, peakPt.at - 5400, peakPt.at + 5400, '台灣線路掉包局部放大', 1) : '';
+    var zoom = '';
+    if (outages.length) {
+      var zFrom = Math.floor(outages[0].from / 3600) * 3600;
+      var zEnd = outages[outages.length - 1].to || outages[outages.length - 1].lastAt + 300;
+      var zTo = Math.ceil(zEnd / 3600) * 3600;
+      if (zTo - zFrom < 7200) { zFrom -= 1800; zTo += 1800; }
+      zoom = '<h3 class="host-h3">局部放大（' + hm(zFrom) + '–' + hm(zTo) + '，涵蓋全部斷線段）</h3>' +
+        lineChart(win, zFrom, zTo, '台灣線路掉包局部放大', 1,
+          outages.map(function (o) { return { at: o.peakAt, peak: o.peak }; }));
+    }
     return '<div class="host-line"><h3 class="host-h3">對外線路（主機到台灣）</h3>' +
       '<p class="muted">最近 24 小時掉包，固定 0～100%，每 5 分鐘一點；缺值留空不畫 0。' +
       '圖上時間比實際晚約 3～8 分鐘。</p>' +
