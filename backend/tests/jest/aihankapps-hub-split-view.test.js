@@ -40,7 +40,7 @@ describe('hub split view toggle (board #132)', () => {
     });
 
     test('second pane is a same-origin hub iframe that cannot recurse', () => {
-        expect(app).toContain("pane.src = location.pathname + '?hubPane=split' + location.hash");
+        expect(app).toContain("pane.src = location.pathname + '?hubPane=split' + (storedPaneHash() || location.hash)");
         expect(app).toContain("get('hubPane') === 'split'");
         expect(app).toContain('!splitEmbedded && window.innerWidth >= 1200');
         expect(css).toContain('body.hub-embedded #split-btn{display:none}');
@@ -78,6 +78,49 @@ describe('hub split view toggle (board #132)', () => {
         expect(nav).not.toContain('overflow-x:auto');
         // 黏在頂部的東西都跟著頂部列高度走，右格沒有頂部列時不會空一條
         expect(css).not.toMatch(/top:calc\(env\(safe-area-inset-top,0px\) \+ 52px\)/);
+    });
+
+    // 看板卡 1453：分割畫面重新整理／自動更新要維持之前的頁面。
+    // 右格選的頁存瀏覽器儲存，建右格優先還原；以前用左格 hash，
+    // 重新整理右格就跳回左格那頁／默認畫面。
+    test('the pane page is remembered and restored across reloads', () => {
+        expect(app).toContain("const PANE_HASH_KEY = 'hub.splitPaneHash'");
+        // 右格換頁回報父頁，父頁只存形狀合法的 hash
+        expect(app).toContain("{ hubPane: 'hash', hash: location.hash }");
+        expect(app).toContain("e.data.hubPane === 'hash') rememberPaneHash(e.data.hash)");
+        expect(app).toContain("window.addEventListener('hashchange', reportPaneHash)");
+        // 建右格先還原存的頁，沒有存的才跟左格同頁（第一次開雙頁的舊行為）
+        expect(app).toContain('(storedPaneHash() || location.hash)');
+        // 右格載入完成也記一次，涵蓋右格內點連結換頁後直接重新整理的情況
+        expect(app).toContain('rememberPaneHash(pane.contentWindow.location.hash)');
+        // 切完右格頁馬上重新整理：離開前直接讀右格當下的頁記下來
+        expect(app).toContain("window.addEventListener('beforeunload', rememberPaneNow)");
+        expect(app).toContain("window.addEventListener('pagehide', rememberPaneNow)");
+    });
+
+    test('an invalid saved pane page falls back instead of breaking the pane', () => {
+        const m = app.match(/const validPaneHash = h => \(typeof h === 'string' && (\/[^/]+\/)\.test\(h\) \? h : ''\);/);
+        expect(m).not.toBeNull();
+        const validPaneHash = h => (typeof h === 'string' && eval(m[1]).test(h) ? h : '');
+        expect(validPaneHash('#alerts')).toBe('#alerts');
+        expect(validPaneHash('#tasks-1453')).toBe('#tasks-1453');
+        expect(validPaneHash('#app-abc_1')).toBe('#app-abc_1');
+        expect(validPaneHash('')).toBe('');
+        expect(validPaneHash(null)).toBe('');
+        expect(validPaneHash('#<script>')).toBe('');
+        expect(validPaneHash('javascript:alert(1)')).toBe('');
+        expect(validPaneHash('#' + 'a'.repeat(65))).toBe('');
+        // 形狀合法但頁面不存在：parseHash 退回總覽，不白畫面
+        expect(app).toContain("else { S.view = 'overview'; S.app = null; }");
+    });
+
+    test('auto update redraws data without recreating the pane or resetting its page', () => {
+        // pane.src 只在建右格時設一次；自動更新的計時器不碰它
+        expect(app.match(/pane\.src =/g)).toHaveLength(1);
+        const timers = app.split('\n').filter(l => l.includes('setInterval(')).join('\n');
+        expect(timers).not.toContain('applySplit');
+        expect(timers).not.toContain('pane.src');
+        expect(timers).not.toContain('location.hash =');
     });
 
     test('pause and search still work in the pane without its own header', () => {

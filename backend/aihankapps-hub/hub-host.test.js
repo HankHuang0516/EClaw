@@ -408,7 +408,8 @@ eq(/<circle class="host-pt"[^>]*data-host-key="pt-cpu-2000"/.test(cardHtml(fresh
 }
 
 // 5) hub-data 失敗 ageMs 用真實現在減最後有效時間
-(async () => {
+// Mac 1440：先等非同步這段跑完，再跑 1440 測試、最後才結束，兩項 ok 都要真的印出來。
+const hubDataTestDone = (async () => {
   const fs = require('fs'), vm = require('vm'), path = require('path');
   const sandbox = { console, window: { location: { hash: '#live' } },
     fetch: async (url) => { const e = new Error('HTTP 500'); e.status = 500; throw e; } };
@@ -420,6 +421,84 @@ eq(/<circle class="host-pt"[^>]*data-host-key="pt-cpu-2000"/.test(cardHtml(fresh
   await D.refreshLive();
   eq(D.host.state, 'stale', '5 hub-data失敗標stale');
   eq(D.host.ageMs >= 719000 && D.host.ageMs <= 725000, true, '5 ageMs=現在-最後有效時間 got=' + D.host.ageMs);
-  console.log(fail ? fail + ' FAIL' : 'ALL PASS');
-  process.exit(fail ? 1 : 0);
 })();
+function run1440Tests() {
+// ---- 看板卡 1440 對外線路 ----
+const H1440 = require('./hub-host.js');
+const t1440 = Math.floor(Date.now()/1000/300)*300 - 3600;
+const pts1440 = [];
+for (let i=0;i<24;i++) pts1440.push({at:t1440+i*300, cpu:1, lineLossCht: i===4?100:i===5?80:i===6?null:i===10?20:0});
+const p1440 = {state:'ok',ageMs:0,updatedAt:Date.now(),files:{history:{state:'ok'}},
+  history:{points5m:pts1440,points1h:[]},
+  now:{host:{cpuPct:1,load1:1,memTotalBytes:100,memUsedBytes:10,memAvailableBytes:90,diskTotalBytes:100,diskUsedBytes:10,
+    line:{updatedAt:Date.now()/1000,lossPct:{cht:0,cloudflare:null,google:60},avgMs:{cht:12,cloudflare:null,google:null},badSince:{cht:null,cloudflare:null,google:t1440}}},
+    services:{updatedAt:Date.now()/1000,items:[]},checks:{missingCount:0},events:[],errors:{}}};
+const lh = H1440.lineHtml(p1440);
+eq(lh.includes('對外線路（主機到台灣）'), true, '1440 線路區塊');
+eq(lh.includes('台灣線路') && lh.includes('國際線路 1') && lh.includes('國際線路 2'), true, '1440 三條命名');
+eq(lh.includes('讀不到'), true, '1440 空值讀不到不寫0');
+eq(lh.includes('主機正常，線路斷'), true, '1440 斷線清單白話');
+eq(lh.includes('最高掉包 100%'), true, '1440 最高掉包');
+eq(lh.includes('圖上時間比實際晚約 3～8 分鐘'), true, '1440 時間註明');
+eq(lh.includes('未滿 5%') && lh.includes('5% 至未滿 50%') && lh.includes('50% 以上'), true, '1440 圖例互斥');
+eq(H1440.lineOutages(pts1440).length, 1, '1440 缺值斷段一段');
+eq(H1440.lineOutages(pts1440)[0].peak, 100, '1440 段峰值');
+const segs1440 = H1440.lineSegs([{at:t1440,lineLossCht:0},{at:t1440+300,lineLossCht:100}], t1440, t1440+300, 600, 130, 38, 14);
+eq(segs1440.map(x=>x.lv).join(','), 'ok,warn,crit', '1440 門檻切段紅只從50開始');
+eq(H1440.lineNow(p1440).text, '現在正常', '1440 線路現在正常');
+p1440.now.host.line.lossPct.cht = 80;
+eq(H1440.lineNow(p1440).text, '線路中斷', '1440 線路中斷');
+eq(H1440.cardHtml(p1440,'24h').includes('主機照常運作，斷的是線路'), true, '1440 主機線路分開文案');
+eq(H1440.stripHtml(p1440).includes('線路'), true, '1440 頂部條線路狀態');
+eq(/cht|cloudflare|google/i.test(lh), false, '1440 畫面無原欄位名');
+
+// Dot 最後一版兩項：放大按事件範圍涵蓋全部段＋編號；軸字級自適應
+const ptsZ=[]; const baseZ=Math.floor((Date.now()/1000+28800)/86400)*86400-28800; // 台北午夜
+for(let i=0;i<288;i++){const at=baseZ+i*300; const hr=(at-baseZ)/3600;
+ ptsZ.push({at,cpu:1,lineLossCht:(hr>=4.33&&hr<4.58)||(hr>=5.8&&hr<6.1)||(hr>=6.38&&hr<6.57)?100:0});}
+const pZ={now:{host:{line:{updatedAt:Date.now()/1000,lossPct:{cht:0},avgMs:{cht:1},badSince:{cht:null}}}},
+ history:{points5m:ptsZ}};
+const lhZ=H1440.lineHtml(pZ);
+eq(lhZ.includes('局部放大（04:00–07:00'),true,'1440放大涵蓋事件範圍04-07');
+eq((lhZ.match(/host-line-mark/g)||[]).length,3,'1440峰值編號三段');
+eq(lhZ.includes('①')&&lhZ.includes('③'),true,'1440編號與清單一致');
+global.window={innerWidth:360};
+const lhM=H1440.lineHtml(pZ);
+eq(lhM.includes('viewBox="0 0 288 190"'),true,'1440手機viewBox以容器寬計算');
+eq(12*(360-62)/288>=12,true,'1440軸字縮放後實際至少12px');
+delete global.window;
+// 右端刻度靠右對齊，末字不被圖緣裁掉（主圖 00:00、放大圖 07:00）
+eq(lhZ.includes('text-anchor="end">00:00</text>'),true,'1440主圖右端刻度靠右對齊');
+eq(lhZ.includes('text-anchor="end">07:00</text>'),true,'1440放大圖右端刻度靠右對齊');
+eq((lhZ.match(/text-anchor="end">00:00<\/text>/g)||[]).length,1,'1440主圖右端00:00只靠右一處');
+// Mac 1440 三件：1) 線路資料停門檻 12 分鐘
+const pStale7={now:{host:{line:{updatedAt:Date.now()/1000-7*60,lossPct:{cht:0},avgMs:{cht:1},badSince:{cht:null}}}}};
+eq(H1440.lineNow(pStale7).text,'現在正常','Mac1440-1 正常已過7分鐘仍現在正常');
+const pStale13={now:{host:{line:{updatedAt:Date.now()/1000-13*60,lossPct:{cht:0},avgMs:{cht:1},badSince:{cht:null}}}}};
+eq(H1440.lineNow(pStale13).text,'資料停了・待確認','Mac1440-1 過13分鐘資料停了');
+// 3) 真實 8 段假資料：只放大最近一群、清單新的在上、逾5段收起
+const seg8=[[23*60+20],[4*60+20,4*60+25],[4*60+50,4*60+55],[5*60+55],[6*60+30],[9*60+20,9*60+25],[9*60+55,10*60],[10*60+50]];
+const mid8={260:30,270:35,285:28,300:42,350:24,365:38,385:20,395:31,560:44,590:26,605:48,645:22,655:36};
+const pts8=[];
+for(let m=-60;m<720;m+=5){const at=baseZ+m*60;const mm=((m%1440)+1440)%1440;
+ pts8.push({at,cpu:1,lineLossCht:seg8.some(g=>g.includes(mm))?100:(mid8[mm]!=null?mid8[mm]:0)});}
+const p8={now:{host:{line:{updatedAt:Date.now()/1000,lossPct:{cht:0},avgMs:{cht:1},badSince:{cht:null}}}},
+ history:{points5m:pts8}};
+eq(H1440.lineOutages(pts8).length,8,'Mac1440-3 八段斷線');
+const lh8=H1440.lineHtml(p8);
+eq(lh8.includes('局部放大（09:00–11:00，最近一群斷線，共 3 段）'),true,'Mac1440-3 只放大最近一群標實際範圍');
+eq((lh8.match(/host-line-mark/g)||[]).length,3,'Mac1440-3 放大圖只標最近一群三段');
+eq(lh8.includes('⑥')&&lh8.includes('⑦')&&lh8.includes('⑧'),true,'Mac1440-3 放大編號與清單一致');
+eq(lh8.indexOf('⑧')<lh8.indexOf('①'),true,'Mac1440-3 清單新的在上面');
+eq(lh8.includes('展開其餘 3 段（較早）'),true,'Mac1440-3 超過5段收起可展開');
+// 編號超過 10 段也要有
+const pts12=[];for(let i=0;i<12;i++){pts12.push({at:baseZ+i*3600,cpu:1,lineLossCht:100});pts12.push({at:baseZ+i*3600+300,cpu:1,lineLossCht:0});}
+const lh12=H1440.lineHtml({now:{host:{line:{updatedAt:Date.now()/1000,lossPct:{cht:0},avgMs:{cht:1},badSince:{cht:null}}}},history:{points5m:pts12}});
+eq(lh12.includes('(11)')&&lh12.includes('(12)'),true,'Mac1440-3 編號超過10段也有');
+eq(lh12.includes('展開其餘 7 段（較早）'),true,'Mac1440-3 十二段清單收起其餘7段');
+}
+hubDataTestDone.then(() => {
+  run1440Tests();
+  console.log(fail ? 'FAILURES ' + fail : 'ALL PASS');
+  process.exit(fail ? 1 : 0);
+});

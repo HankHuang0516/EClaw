@@ -977,7 +977,12 @@ function createRouters(options) {
         return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
     };
     hubCommander.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now });
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now,
+        // Hank 本人接線（看板卡 1422，Mac 身分判定）：伺服器設定
+        // HUB_OWNER_USER_IDS（帳號編號逗號分隔）由 Mac 設定，值不
+        // 寫進程式／紀錄／回應；未設定時 commander 照非 Hank 處理。
+        ownerUserIds: options.hubOwnerUserIds !== undefined
+            ? options.hubOwnerUserIds : process.env.HUB_OWNER_USER_IDS });
     // 營運摘要 (看板 #50, G2): usage for every muse plus console-ingested pace/verifier/Dot/schedules;
     // administrator, commander, console and the current seat holder read, console alone writes.
     hubOps.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,

@@ -135,6 +135,7 @@
     return '<button type="button" class="card host-strip' + staleCls(p) + '" data-host-jump data-host-key="host-strip">' +
       '<b>主機</b><span class="pill ' +
       (health.lv === 'crit' ? 'crit' : health.lv === 'warn' ? 'warn' : 'ok') + '">' + pill + '</span>' +
+      '<span>線路</span><span class="pill ' + (lineNow(p).lv || 'info') + '">' + lineNow(p).text + '</span>' +
       '<span>磁碟 ' + fmtPct(diskPct) + '</span>' +
       '<span>' + (svcMissing ? '服務讀不到' : '服務 ' + running + '/' + total) + '</span>' +
       '<span>最接近上限：' + (near ? esc(near.name) + ' ' + fmtPct(near.pct) : '讀不到') + '</span>' +
@@ -304,6 +305,172 @@
       esc(stamp(to * 1000)) + '・涵蓋 ' + inWin.length + '/' + cfg.den + ' 點' +
       esc(startNote) + '</p>';
   }
+  // ---- 看板卡 1440 對外線路 ----
+  var LINE_NAMES = [['cht', '台灣線路'], ['cloudflare', '國際線路 1'], ['google', '國際線路 2']];
+  function lineLevel(v) { return v == null ? '' : v >= 50 ? 'crit' : v >= 5 ? 'warn' : 'ok'; }
+  function lineNow(p) {
+    var line = p && p.now && p.now.host && p.now.host.line;
+    if (!line || !line.lossPct) return { lv: '', text: '讀不到', loss: null };
+    var loss = line.lossPct.cht;
+    var at = line.updatedAt == null ? null : (line.updatedAt > 1e12 ? line.updatedAt : line.updatedAt * 1000);
+    if (loss == null) return { lv: '', text: '讀不到', loss: null };
+    // 線路每 5 分鐘才量一次再加搬檔，正常就可能隔 5 分鐘以上；超過 12 分鐘才算停（Mac 1440）。
+    if (at && Date.now() - at > 12 * 60 * 1000) return { lv: 'warn', text: '資料停了・待確認', loss: loss };
+    if (loss >= 50) return { lv: 'crit', text: '線路中斷', loss: loss };
+    if (loss >= 5) return { lv: 'warn', text: '掉包偏高', loss: loss };
+    return { lv: 'ok', text: '現在正常', loss: loss };
+  }
+  function hm(sec) {
+    var d = new Date(sec * 1000 + 8 * 3600000);
+    return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+  }
+  // 斷線段：連續 >=50% 的 5 分鐘桶；缺值或缺桶就斷段，不猜。
+  function lineOutages(points) {
+    var out = [], cur = null;
+    points.forEach(function (pt) {
+      var v = pt ? pt.lineLossCht : null, at = pt && typeof pt.at === 'number' ? pt.at : null;
+      if (v != null && v >= 50 && at != null) {
+        if (cur && at - cur.lastAt <= 450) { cur.lastAt = at; if (v > cur.peak) { cur.peak = v; cur.peakAt = at; } cur.hostOk = cur.hostOk || pt.cpu != null; }
+        else { if (cur) out.push(cur); cur = { from: at, lastAt: at, peak: v, peakAt: at, hostOk: pt.cpu != null }; }
+      } else if (cur) { cur.to = at != null && at - cur.lastAt <= 450 ? at : cur.lastAt + 300; out.push(cur); cur = null; }
+    });
+    if (cur) { cur.to = null; out.push(cur); }
+    return out;
+  }
+  // 一段線在 5%/50% 門檻處切開上色：紅色只出現在 >=50% 的部分。
+  function lineSegs(points, from, to, w, h, padL, padT) {
+    var segs = [], prev = null;
+    var xy = function (at, v) { return [padL + (at - from) / (to - from) * w, padT + (100 - Math.min(100, Math.max(0, v))) / 100 * h]; };
+    points.forEach(function (pt, idx) {
+      var v = pt ? pt.lineLossCht : null, at = pt && typeof pt.at === 'number' ? pt.at : null;
+      if (v == null || at == null || at < from || at > to) { prev = null; return; }
+      if (prev && at - prev.at <= 450) {
+        var cuts = [0, 1];
+        [5, 50].forEach(function (th) {
+          if ((prev.v - th) * (v - th) < 0) cuts.push((th - prev.v) / (v - prev.v));
+        });
+        cuts.sort(function (a, b) { return a - b; });
+        for (var i = 0; i + 1 < cuts.length; i++) {
+          var t0 = cuts[i], t1 = cuts[i + 1];
+          var a = xy(prev.at + (at - prev.at) * t0, prev.v + (v - prev.v) * t0);
+          var b = xy(prev.at + (at - prev.at) * t1, prev.v + (v - prev.v) * t1);
+          var mid = prev.v + (v - prev.v) * (t0 + t1) / 2;
+          segs.push({ lv: lineLevel(mid), d: 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) +
+            'L' + b[0].toFixed(1) + ' ' + b[1].toFixed(1) });
+        }
+      } else if (!(points[idx + 1] && points[idx + 1].lineLossCht != null &&
+                   points[idx + 1].at - at <= 450)) {
+        var c = xy(at, v);
+        segs.push({ lv: lineLevel(v), d: 'M' + c[0].toFixed(1) + ' ' + c[1].toFixed(1) +
+          'L' + (c[0] + 0.1).toFixed(1) + ' ' + c[1].toFixed(1) });
+      }
+      prev = { at: at, v: v };
+    });
+    return segs;
+  }
+  // 編號超過 10 段也要有：①～⑩ 之後用 (11)、(12)…，圖與清單共用同一編號。
+  function lineMark(i) { return i < 10 ? '①②③④⑤⑥⑦⑧⑨⑩'.charAt(i) : '(' + (i + 1) + ')'; }
+  function lineChart(points, from, to, label, tickH, markers) {
+    // 自適應寬度：圖表容器比視窗窄（頁邊距＋卡片內距約 62px，360 時容器約 298），
+    // viewBox 以容器寬再留 10px 餘裕計算，縮放比 >1，軸字級 12 實際至少 12px。
+    var vw = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 640;
+    var W = Math.max(280, Math.min(640, vw - 72)), H = 190, padL = 38, padT = 22, w = W - padL - 8, h = 122;
+    var y = function (v) { return padT + (100 - v) / 100 * h; };
+    var grid = [100, 50, 5, 0].map(function (v) {
+      return '<line x1="' + padL + '" y1="' + y(v) + '" x2="' + (padL + w) + '" y2="' + y(v) +
+        '" class="host-line-grid"/><text x="' + (padL - 4) + '" y="' + (y(v) + (v === 0 ? 12 : v === 5 ? -3 : 4)) +
+        '" font-size="12" text-anchor="end">' + v + '%</text>';
+    }).join('');
+    var ticks = '';
+    var step = tickH * 3600;
+    while (step / (to - from) * w < 52) step *= 2;
+    for (var t = Math.ceil(from / step) * step; t <= to; t += step) {
+      var x = padL + (t - from) / (to - from) * w;
+      // 靠右緣的刻度靠右對齊、靠左緣的靠左對齊，置中會把末字裁出圖外。
+      var anchor = x > W - 24 ? 'end' : x < 24 ? 'start' : 'middle';
+      ticks += '<text x="' + x.toFixed(1) + '" y="' + (padT + h + 30) + '" font-size="12" text-anchor="' +
+        anchor + '">' + hm(t) + '</text>';
+    }
+    var paths = lineSegs(points, from, to, w, h, padL, padT).map(function (s) {
+      return '<path d="' + s.d + '" class="host-line-seg seg-' + s.lv + '"/>';
+    }).join('');
+    var marks = (markers || []).map(function (m, i) {
+      var mx = padL + (m.at - from) / (to - from) * w;
+      var my = padT + (100 - Math.min(100, m.peak)) / 100 * h;
+      return '<text x="' + mx.toFixed(1) + '" y="' + Math.max(14, my - 6).toFixed(1) +
+        '" font-size="14" text-anchor="middle" class="host-line-mark">' +
+        lineMark(m.idx != null ? m.idx : i) + '</text>';
+    }).join('');
+    return '<svg class="host-line-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' +
+      esc(label) + '">' + grid + paths + marks + ticks + '</svg>';
+  }
+  function lineHtml(p) {
+    var hist = (p && p.history) || {};
+    var points = (hist.points5m || []).filter(function (pt) {
+      return pt && typeof pt.at === 'number' && isFinite(pt.at); })
+      .slice().sort(function (a, b) { return a.at - b.at; });
+    var lastAt = points.length ? points[points.length - 1].at : null;
+    var to = lastAt == null ? null : lastAt + 300, from = to == null ? null : to - 86400;
+    var win = from == null ? [] : points.filter(function (pt) { return pt.at >= from && pt.at < to; });
+    var known = win.filter(function (pt) { return pt.lineLossCht != null; });
+    var outages = lineOutages(win);
+    var line = p && p.now && p.now.host && p.now.host.line;
+    var nowRows = LINE_NAMES.map(function (n) {
+      var loss = line && line.lossPct ? line.lossPct[n[0]] : null;
+      var ms = line && line.avgMs ? line.avgMs[n[0]] : null;
+      var bad = line && line.badSince ? line.badSince[n[0]] : null;
+      var badTxt = loss == null ? '讀不到' : loss >= 50
+        ? (bad ? '線路中斷（自 ' + hm(bad > 1e12 ? bad / 1000 : bad) + '）' : '線路中斷')
+        : '目前未中斷';
+      return '<div class="host-line-now"><span>' + n[1] + '</span><b>' +
+        (loss == null ? '讀不到' : fmtPct(loss)) + '</b><span>平均延遲 ' +
+        (ms == null ? '讀不到' : Math.round(ms) + ' ms') + '</span><span>' + badTxt + '</span></div>';
+    }).join('');
+    // 清單新的在上面，編號照時間先後（與放大圖一致）；超過 5 段收起來、可展開。
+    var outRow = function (o, i) {
+      return '<div class="host-line-out"><span>' + lineMark(i) + ' ' + hm(o.from) + '–' +
+        (o.to == null ? '持續中' : hm(o.to)) + '</span><span>最高掉包 ' + fmtPct(o.peak) +
+        '・' + (o.hostOk ? '主機正常，線路斷' : '主機當時讀不到') + '</span></div>';
+    };
+    var rowsNewFirst = outages.map(outRow).reverse();
+    var list = outages.length ? rowsNewFirst.slice(0, 5).join('') +
+      (rowsNewFirst.length > 5
+        ? '<details class="host-line-more" data-host-key="host-line-more"' +
+          (detailsOpen['host-line-more'] ? ' open' : '') +
+          '><summary data-host-key="host-line-more-summary">展開其餘 ' +
+          (rowsNewFirst.length - 5) + ' 段（較早）</summary>' +
+          rowsNewFirst.slice(5).join('') + '</details>'
+        : '')
+      : '<p class="muted">最近 24 小時沒有掉包 50% 以上的時段。</p>';
+    var zoom = '';
+    if (outages.length) {
+      // 只放大最近一群：相隔不到 2 小時算同一群。全部段都放大會拉滿 24 小時、編號疊在一起。
+      var gStart = outages.length - 1;
+      while (gStart > 0) {
+        var prevEnd = outages[gStart - 1].to || outages[gStart - 1].lastAt + 300;
+        if (outages[gStart].from - prevEnd >= 7200) break;
+        gStart--;
+      }
+      var group = outages.slice(gStart);
+      var zFrom = Math.floor(group[0].from / 3600) * 3600;
+      var zEnd = group[group.length - 1].to || group[group.length - 1].lastAt + 300;
+      var zTo = Math.ceil(zEnd / 3600) * 3600;
+      if (zTo - zFrom < 7200) { zFrom -= 1800; zTo += 1800; }
+      zoom = '<h3 class="host-h3">局部放大（' + hm(zFrom) + '–' + hm(zTo) +
+        '，最近一群斷線，共 ' + group.length + ' 段）</h3>' +
+        lineChart(win, zFrom, zTo, '台灣線路掉包局部放大', 1,
+          group.map(function (o, i) { return { at: o.peakAt, peak: o.peak, idx: gStart + i }; }));
+    }
+    return '<div class="host-line"><h3 class="host-h3">對外線路（主機到台灣）</h3>' +
+      '<p class="muted">最近 24 小時掉包，固定 0～100%，每 5 分鐘一點；缺值留空不畫 0。' +
+      '圖上時間比實際晚約 3～8 分鐘。</p>' +
+      '<p class="host-line-legend"><span class="lg-ok">未滿 5%</span>' +
+      '<span class="lg-warn">5% 至未滿 50%</span><span class="lg-crit">50% 以上（線路中斷）</span></p>' +
+      (known.length ? lineChart(win, from, to, '台灣線路最近 24 小時掉包折線', 4) + zoom
+        : '<p class="muted">走勢讀不到。</p>') +
+      '<h3 class="host-h3">斷線清單</h3>' + list +
+      '<h3 class="host-h3">現在值</h3>' + nowRows + '</div>';
+  }
   function cardHtml(p, win) {
     var health = healthOf(p), near = nearest(p), big = biggestService(p);
     var h = (p && p.now && p.now.host) || {};
@@ -318,13 +485,16 @@
       : Math.floor(h.uptimeSec / 86400) + ' 天 ' + Math.floor(h.uptimeSec % 86400 / 3600) + ' 小時';
     return '<section class="card host-card' + staleCls(p) + '" id="host-monitor">' +
       '<header class="card-h"><div class="card-t"><h2>主機監控</h2>' +
-      '<p class="sub">' + esc(health.text) +
+      '<p class="sub">主機：' + esc(health.text) + '・線路：' + esc(lineNow(p).text) +
+      (lineNow(p).loss != null ? '（台灣線路掉包 ' + fmtPct(lineNow(p).loss) + '）' : '') +
+      (lineNow(p).lv === 'crit' ? '・主機照常運作，斷的是線路' : '') +
       (health.reasons.length ? '・' + esc(health.reasons.join('；')) : '') +
       '・' + esc(updatedLine(p)) + '</p></div></header>' +
       '<p class="host-near">最接近上限：' + (near
         ? '<b>' + esc(near.name) + ' ' + fmtPct(near.pct) + '</b>，注意 ' + near.warn +
           '%、警戒 ' + near.crit + '%' : NA) +
       '；吃最多的服務：' + (big ? nameHtml(big.name) + ' ' + fmtMb(big.memBytes) : NA) + '</p>' +
+      lineHtml(p) +
       '<div class="host-caps">' +
       capCard('CPU', h.cpuPct, 80, 95, '近 10 分鐘最高 ' + fmtPct(h.cpuPeak10mPct) +
         '・' + (h.cpus || '—') + ' 核心') +
@@ -615,10 +785,10 @@
       if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } }
     }
   }
-  if (typeof module !== 'undefined') module.exports = { level: level, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml, repaint: repaint };
+  if (typeof module !== 'undefined') module.exports = { level: level, lineHtml: lineHtml, lineOutages: lineOutages, lineSegs: lineSegs, lineNow: lineNow, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml, repaint: repaint };
   window.HubHost = { stripHtml: stripHtml, cardHtml: cardHtml,
                      svcSort: function (k) { svcSort = k; document.dispatchEvent(new Event('hub-host-rerender')); },
                      svcToggle: function () { svcAll = !svcAll; document.dispatchEvent(new Event('hub-host-rerender')); },
-                     servicesHtml: servicesHtml, checksHtml: checksHtml, repaint: repaint,
+                     servicesHtml: servicesHtml, checksHtml: checksHtml, repaint: repaint, lineHtml: lineHtml,
                      healthOf: healthOf, nearest: nearest };
 })();

@@ -59,3 +59,21 @@
   .host-svc-tbl .c-restart::before{content:"重啟 "}
   .host-svc-tbl .c-started{grid-area:started}
 }
+/* 看板卡 1440 對外線路 */
+.host-line{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}
+.host-line-chart{width:100%;height:auto;display:block}
+.host-line-chart text{fill:var(--muted,#888)}
+.host-line-grid{stroke:var(--line);stroke-width:.5}
+.host-line-seg{fill:none;stroke-width:2;stroke-linecap:round}
+.host-line-seg.seg-ok{stroke:#2e9e5b}
+.host-line-seg.seg-warn{stroke:#d99a00}
+.host-line-seg.seg-crit{stroke:#d64545}
+.host-line-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:4px 0}
+.host-line-legend span::before{content:"";display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;background:#2e9e5b}
+.host-line-legend span.lg-warn::before{background:#d99a00}
+.host-line-legend span.lg-crit::before{background:#d64545}
+.host-line-out,.host-line-now{display:grid;grid-template-columns:auto auto 1fr auto;gap:4px 16px;padding:5px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.host-line-out{grid-template-columns:auto 1fr}
+@media (max-width:700px){
+  .host-line-out,.host-line-now{grid-template-columns:1fr;gap:1px}
+}
