@@ -1388,7 +1388,9 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         await fillPictures(client, pool, tasks.ATTACHMENT_MAX_COUNT);
         const full = (await upload(client, 1, OWN, shot()).expect(409)).body;
         expect(full.error).toBe('TASK_ATTACHMENT_LIMIT');
-        expect(full.detail.hint).toMatch(/3 天/);
+        expect(full.detail.hint).toMatch(/最新的 80 張.*20 MB.*1 小時.*連結照常打得開/); // same numbers as the mover's
+        const { KEEP_PER_CARD, KEEP_BYTES_PER_CARD, FRESH_MS } = require('../../hub-attachment-archive');
+        expect([KEEP_PER_CARD, KEEP_BYTES_PER_CARD, FRESH_MS]).toEqual([80, 20 * 1024 * 1024, 3600000]);
     });
 
     test('#371: pictures already moved to Flickr do not use up the per-card cap', async () => {

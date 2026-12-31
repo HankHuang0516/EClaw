@@ -34,7 +34,7 @@ const ATTACHMENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024; // raw upload cap before c
 // card now gets the count routine cards had. Database space is held by the total bytes below, not by the count.
 const ATTACHMENT_MAX_COUNT = 150;
 const ATTACHMENT_MAX_TOTAL_BYTES = 40 * 1024 * 1024; // per-card total cap (看板 #97)
-const PICTURE_LIMIT_HINT = '這張卡的圖片滿了。滿 3 天的舊圖會自動搬走並空出位置；要馬上交，請把幾張畫面拼成一張再上傳。';
+const PICTURE_LIMIT_HINT = '這張卡的圖片滿了。每張卡留最新的 80 張（最多 20 MB），更早的圖傳上來滿 1 小時後會自動搬走、空出位置，原本的連結照常打得開。約 10 分鐘搬一輪，請晚點再傳；要馬上交，請把幾張畫面拼成一張再上傳。';
 const ATTACHMENT_TYPES = {
     'image/png': ['.png'],
     'image/jpeg': ['.jpg', '.jpeg'],
@@ -124,7 +124,8 @@ const SCHEMA = [
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_task_attachments_task ON ${ATTACHMENT_TABLE} (task_id, id)`,
-    // Pictures older than 3 days live on Flickr; the row keeps the link (hub-attachment-archive.js).
+    // Pictures past 3 days, or behind the newest ones of a busy card, live on Flickr; the row keeps the link
+    // (hub-attachment-archive.js).
     ...ARCHIVE_SCHEMA,
     // Routine cards also take finished clips (hub-task-video.js).
     ...video.VIDEO_SCHEMA(`mime IN (${sqlList(Object.keys(ATTACHMENT_TYPES))}) AND size <= ${ATTACHMENT_MAX_BYTES}`),
@@ -1526,6 +1527,7 @@ function presentAttachment(row) {
         id: Number(row.id), taskId: Number(row.task_id), filename: row.filename, mime: row.mime,
         size: Number(row.size), uploadedBy: row.uploaded_by, createdAt: isoMs(row.created_at),
         url: '/api/aihankapps/hub/tasks/' + Number(row.task_id) + '/attachments/' + Number(row.id),
+        ...(row.mime !== video.VIDEO_MIME && row.archived ? { archived: true } : {}), // takes no place on the card any more
         ...(row.mime === video.VIDEO_MIME && row.removed_at ? { removedAt: isoMs(row.removed_at) } : {}),
     };
 }
@@ -1704,7 +1706,7 @@ async function listAttachments(pool, id, { clearedVideos = true } = {}) {
     await prepare(pool);
     const task = (await pool.query(`SELECT 1 FROM ${TASK_TABLE} WHERE id = $1`, [id])).rows[0];
     if (!task) fail('TASK_NOT_FOUND');
-    const rows = (await pool.query(`SELECT id, task_id, filename, mime, size, uploaded_by, created_at, removed_at
+    const rows = (await pool.query(`SELECT id, task_id, filename, mime, size, uploaded_by, created_at, removed_at, data IS NULL AS archived
         FROM ${ATTACHMENT_TABLE} WHERE task_id = $1${clearedVideos ? '' : ` AND (mime <> '${video.VIDEO_MIME}' OR data IS NOT NULL)`}
         ORDER BY id`, [id])).rows;
     return rows.map(presentAttachment);

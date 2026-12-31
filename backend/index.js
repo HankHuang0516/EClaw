@@ -26674,7 +26674,7 @@ if (require.main === module) {
 
         // Initialize Flickr client
         flickr.initFlickr();
-        // Hub screenshots older than 3 days move from the database to Flickr
+        // Hub screenshots past 3 days, or too many on one card, move from the database to Flickr
         // (asked on every round: the database is usually still connecting at this point)
         require('./hub-attachment-archive').startArchiver(chatPool, flickr, { ready: () => usePostgreSQL });
 
