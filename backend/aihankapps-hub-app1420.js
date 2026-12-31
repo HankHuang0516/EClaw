@@ -269,28 +269,40 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             // 快照、權限不得快取——每筆送出前即時再核註冊仍在、裝置未撤銷/
             // 未過期/epoch/身分相符、當前伺服器權限仍在；排隊期間撤銷或降權
             // 的裝置不再收到私人待裁決數字。核查讀不到＝無法確認，不送（記失敗）。
+            // Dot 複審剩餘項：只確認註冊存在不夠——同一 endpoint 重新註冊會
+            // 保留 id 並更新身分/登入世代，舊通知不得送到已更新的註冊。送出前
+            // 以當前有效註冊為準：查詢帶待送身分+世代條件，再逐欄比對當前註冊
+            // 與待送資料（身分/世代/epoch/裝置/endpoint/platform），不一致或
+            // 核實失敗一律不送；權限核當前身分，payload 與送出用當前註冊。
             let still = null;
             try {
                 still = (await getPool().query(
-                    `SELECT p.id FROM aihankapps_hub_push_registrations p
+                    `SELECT p.* FROM aihankapps_hub_push_registrations p
                      LEFT JOIN aihankapps_hub_devices d ON d.id = p.device_id
                      WHERE p.revoked_at IS NULL AND p.epoch = $1 AND p.id = $3
+                       AND p.identity = $4 AND p.generation = $5
                        AND (p.device_id IS NULL OR (d.revoked_at IS NULL AND d.expires_at > $2
                             AND d.epoch = $1 AND d.identity = p.identity))`,
-                    [String(epochOf()), new Date(now()), reg.id])).rows;
+                    [String(epochOf()), new Date(now()), reg.id, reg.identity, reg.generation])).rows;
             } catch (_) { failed++; continue; }
-            if (!still || !still.length) { skipped++; continue; }
+            const current = still && still[0];
+            if (!current || current.identity !== reg.identity || current.generation !== reg.generation
+                || String(current.epoch) !== String(epochOf())
+                || (current.device_id || null) !== (reg.device_id || null)
+                || current.endpoint !== reg.endpoint || current.platform !== reg.platform) {
+                skipped++; continue;
+            }
             let ok = false;
-            try { ok = (await verifyCurrentPermission(reg.identity)) === true && !disabled(reg.identity); }
+            try { ok = (await verifyCurrentPermission(current.identity)) === true && !disabled(current.identity); }
             catch (_) { ok = false; } // 無法確認權限不送
             if (!ok) { skipped++; continue; }
-            const payload = { count, generatedAt, identity: reg.identity, generation: reg.generation };
-            try { await sendPush(reg, payload); delivered++; }
+            const payload = { count, generatedAt, identity: current.identity, generation: current.generation };
+            try { await sendPush(current, payload); delivered++; }
             catch (e) {
                 if (isGonePushError(e)) {
                     try {
                         await getPool().query(
-                            'DELETE FROM aihankapps_hub_push_registrations WHERE id = $1', [reg.id]);
+                            'DELETE FROM aihankapps_hub_push_registrations WHERE id = $1', [current.id]);
                         removed++;
                     } catch (_) { failed++; }
                 } else failed++;

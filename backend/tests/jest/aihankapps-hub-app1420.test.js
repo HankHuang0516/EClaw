@@ -46,6 +46,8 @@ function fakePool() {
         }
         if (/FROM aihankapps_hub_push_registrations p\s+LEFT JOIN/.test(sql) && /p\.id = \$3/.test(sql)) {
             return { rows: push.filter(r => r.id === v[2] && !r.revoked_at && r.epoch === v[0]
+                && (!/p\.identity = \$4/.test(sql) || r.identity === v[3])
+                && (!/p\.generation = \$5/.test(sql) || r.generation === v[4])
                 && (!r.device_id || rows.some(d => d.id === r.device_id && !d.revoked_at
                     && d.expires_at > v[1] && d.epoch === v[0] && d.identity === r.identity))) };
         }
@@ -810,6 +812,28 @@ describe('hub app 1420 Mac event47871 伺服器送待裁決數字', () => {
             pool2.rows.find(d => d.id === 'dev-q2').revoked_at = new Date(state2.t); };
         expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 1, skipped: 1 });
         expect(sent2).toEqual(['q1']); // 舊版快照清單會送出 q2（delivered 2）
+    });
+    test('Dot 複審剩餘項：註冊更新後舊通知不送（身分/世代與待送不一致一律擋）', async () => {
+        // 同一 endpoint 重新註冊保留 id、更新身分與世代（upsert 語意）：
+        // 排隊快照是舊身分/舊世代，送出前核當前註冊不一致就不得送。
+        // 以新物件取代 pool 內的列，模擬 DB 列已更新、快照仍是舊值。
+        for (const update of [
+            r => ({ ...r, identity: 'admin:u2', generation: 'g-new' }), // 換身分+世代
+            r => ({ ...r, generation: 'g-new' })]) { // 只換登入世代
+            const pool = fakePool(), state = { t: 9800, epoch: '1', alerts: human(2) };
+            const { mod } = app(pool, state);
+            pool.push.push({ id: 'q1', identity: 'admin:u1', device_id: null, platform: 'android',
+                endpoint: 'fcm-q1', endpoint_hash: 'hq1', epoch: '1', generation: 'gq1', revoked_at: null },
+                { id: 'q2', identity: 'admin:u1', device_id: null, platform: 'android',
+                    endpoint: 'fcm-q2', endpoint_hash: 'hq2', epoch: '1', generation: 'gq2', revoked_at: null });
+            const sent = [];
+            state.sendPush = async (reg, payload) => { sent.push({ id: reg.id, payload });
+                if (reg.id === 'q1') pool.push[1] = update(pool.push[1]); };
+            expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 1, skipped: 1 });
+            // 舊版只確認註冊存在會送出 q2 舊 payload（delivered 2）
+            expect(sent.map(x => x.id)).toEqual(['q1']);
+            expect(sent[0].payload).toMatchObject({ identity: 'admin:u1', generation: 'gq1' });
+        }
     });
     test('讀不到件數不送0、失效註冊404/410清掉、送失敗記一筆下次變動再送', async () => {
         const pool = fakePool(), state = { t: 6000, epoch: '1', alerts: human(3) };
