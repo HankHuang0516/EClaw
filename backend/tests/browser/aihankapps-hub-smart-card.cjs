@@ -72,8 +72,11 @@ const REPORT = {
       }),
       card('招募文示範', 'decision', {
         needsHankDecision: true,
-        payload: { title: '招募文示範（假資料）', question: '招募文示範可以發嗎？',
-          options: ['A 可以發', 'B 先不要'] },
+        entity: { kind: 'decision', sourceId: 7001, verified: true },
+        currentState: { fetchedAt: Date.now(), status: 'open', version: 424242, source: 'fake' },
+        payload: { title: '招募文示範（假資料）', decisionId: 7001,
+          question: '招募文示範可以發嗎？', background: '假背景：素材已備齊。',
+          recommendation: '建議 B，先等核對。', options: ['A 可以發', 'B 先不要'] },
       }),
     ],
   },
@@ -81,7 +84,7 @@ const REPORT = {
 
 function serve() {
   const harness = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
 <link rel="stylesheet" href="/hub-commander.css">
 <style>body{margin:0;font-family:-apple-system,"Microsoft JhengHei",sans-serif;background:#f2efe9}
 #app{max-width:900px;margin:0 auto} .commander-after{height:100dvh !important}</style></head>
@@ -91,8 +94,17 @@ window.HubPhoto={create(){const el=document.createElement('div');return{el,bindP
   ready(){return[]},failed(){return[]},processing(){return false}};}};
 const REPORT=${JSON.stringify(REPORT)};
 window.__nextReport=null;
-window.fetch=async url=>{
+window.__decisionPosts=[]; window.__decisionMode='ok';
+window.fetch=async (url,opts)=>{
   const u=String(url); let data={success:true};
+  if(u.includes('/decisions/7001/reply')) {
+    window.__decisionPosts.push(JSON.parse(opts.body));
+    if(window.__decisionMode==='fail') return {ok:false,status:503,json:async()=>({success:false,error:'DECISION_UNAVAILABLE'})};
+    if(window.__decisionMode==='conflict') return {ok:false,status:409,json:async()=>({success:false,error:'DECISION_VERSION_CONFLICT',decision:{id:7001,status:'open',version:434343,question:'招募文示範可以發嗎？（更新版）',options:'A 可以發／B 先不要',answer:null}})};
+    return {ok:true,status:200,json:async()=>({success:true,decision:{id:7001,status:'decided',state:'answered',version:444444,answer:JSON.parse(opts.body).answer,answeredAt:Date.now()}})};
+  }
+  if(u.includes('/decisions/7001')) data={success:true,decision:{id:7001,status:'open',state:'pending',version:424242,question:'招募文示範可以發嗎？',options:'A 可以發／B 先不要',answer:null}};
+  else
   if(u.includes('/commander/hourly')) data={success:true,report:window.__nextReport||REPORT,me:'hank',holder:'muse-11'};
   else if(u.includes('/commander/chat')) data={success:true,messages:[],me:'hank',holder:'muse-11',seq:0};
   else if(u.endsWith('/seat')) data={success:true,seat:{holder:'muse-11',since:Date.now(),by:'muse-11',history:[],commandsEnabled:true}};
@@ -237,11 +249,43 @@ async function main() {
       check('1280 逾時明示快照非最新',
         (await page.locator('.commander-smart-float').innerText()).includes('不是最新狀態'));
       await shot(page, '1423-1280-timeout');
-      // 待裁決只顯示不送出
+      // 看板卡 1425：待裁決固定後在卡上作答，確認送出才送
       await kws.nth(4).click();
+      await page.waitForTimeout(200);
       const decisionText = await page.locator('.commander-smart-float').innerText();
-      check('1280 待裁決顯示問題與選項、不代送',
-        decisionText.includes('A 可以發') && decisionText.includes('不會送出答案'));
+      check('1280 待裁決顯示問題/背景/建議/選項與確認送出',
+        decisionText.includes('A 可以發') && decisionText.includes('假背景')
+          && decisionText.includes('建議 B') && decisionText.includes('確認送出'));
+      await page.locator('.commander-smart-choice', { hasText: 'B 先不要' }).click();
+      await page.locator('.commander-smart-answer-text').fill('等核對完再發');
+      check('1280 選選項與填文字都不送出',
+        await page.evaluate(() => window.__decisionPosts.length) === 0);
+      await shot(page, '1425-1280-answer');
+      // 送出失敗保留草稿
+      await page.evaluate(() => { window.__decisionMode = 'fail'; });
+      await page.locator('.commander-smart-submit').click();
+      await page.waitForTimeout(200);
+      check('1280 送出失敗保留草稿可再送',
+        (await page.locator('.commander-smart-float').innerText()).includes('送出失敗，草稿保留')
+          && await page.locator('.commander-smart-answer-text').inputValue() === '等核對完再發');
+      // 版本衝突顯示最新、不覆寫、草稿保留
+      await page.evaluate(() => { window.__decisionMode = 'conflict'; });
+      await page.locator('.commander-smart-submit').click();
+      await page.waitForTimeout(200);
+      check('1280 版本衝突顯示最新問題且草稿保留',
+        (await page.locator('.commander-smart-float').innerText()).includes('版本已更新')
+          && await page.locator('.commander-smart-answer-text').inputValue() === '等核對完再發');
+      // 確認送出成功回執
+      await page.evaluate(() => { window.__decisionMode = 'ok'; });
+      await page.locator('.commander-smart-submit').click();
+      await page.waitForTimeout(200);
+      const posts = await page.evaluate(() => window.__decisionPosts);
+      check('1280 確認送出回填原 ID 帶版本、已確認收到',
+        posts.length === 3 && posts[2].expectedVersion === 434343
+          && posts[2].answer.includes('B 先不要') && posts[2].answer.includes('等核對完再發')
+          && (await page.locator('.commander-smart-float').innerText()).includes('已確認收到'),
+        JSON.stringify(posts));
+      await shot(page, '1425-1280-confirmed');
       // 點同一詞取消固定後離開關閉
       await kws.nth(4).click();
       await page.mouse.move(10, 780);
@@ -300,6 +344,23 @@ async function main() {
       });
       await page.waitForTimeout(150);
       await shot(page, `1423-${width}-formal`);
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(200);
+      const answerGeo = await page.evaluate(() => ({
+        over: document.documentElement.scrollWidth - window.innerWidth,
+        choiceH: document.querySelector('.commander-smart-choice').getBoundingClientRect().height,
+        submitH: document.querySelector('.commander-smart-submit').getBoundingClientRect().height,
+      }));
+      check(`${width} 作答表單不溢出、觸控目標≥44px`,
+        answerGeo.over <= 1 && answerGeo.choiceH >= 44 && answerGeo.submitH >= 44,
+        JSON.stringify(answerGeo));
+      await page.evaluate(() => {
+        const b = document.querySelector('.commander-smart-body');
+        const f = document.querySelector('.commander-smart-answer');
+        if (f) b.scrollTop += f.getBoundingClientRect().top - b.getBoundingClientRect().top - 8;
+      });
+      await page.waitForTimeout(150);
+      await shot(page, `1425-${width}-answer`);
       await page.locator('.commander-smart-close').click();
       check(`${width} X 關閉抽屜`, await page.locator('.commander-smart-float').isHidden());
       check(`${width} console/pageerror 0`, errors.length === 0, errors.join(' | '));

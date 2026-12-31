@@ -444,3 +444,24 @@ button.commander-smart-link { background:none; border:0; padding:2px 0; font:inh
 @media (prefers-reduced-motion: reduce) {
   .commander-smart-kw, .commander-smart-float { transition:none !important; animation:none !important; }
 }
+/* 看板卡 1425：智慧卡內作答，觸控目標至少 44px，手機不溢出。 */
+.commander-smart-answer { margin:4px 0 10px; }
+.commander-smart-choices { display:flex; flex-direction:column; gap:8px; margin-bottom:10px; }
+.commander-smart-choice { min-height:44px; padding:10px 12px; border:1px solid var(--cc-edge);
+  border-radius:10px; background:var(--cc-field); color:inherit; font:inherit; font-size:13px;
+  text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+.commander-smart-choice.is-selected { border-color:var(--cc-link); background:var(--cc-hank);
+  font-weight:700; }
+.commander-smart-choice:disabled { opacity:.55; cursor:default; }
+.commander-smart-answer-text { width:100%; box-sizing:border-box; min-height:44px; padding:10px 12px;
+  border:1px solid var(--cc-edge); border-radius:10px; background:var(--cc-field); color:inherit;
+  font:inherit; font-size:13px; resize:vertical; }
+.commander-smart-answer-actions { display:flex; gap:8px; margin-top:10px; }
+.commander-smart-cancel, .commander-smart-submit { min-height:44px; padding:10px 16px;
+  border-radius:10px; font:inherit; font-size:13px; cursor:pointer; }
+.commander-smart-cancel { border:1px solid var(--cc-edge); background:transparent; color:inherit; }
+.commander-smart-submit { border:0; background:var(--cc-link); color:#fff; font-weight:700; flex:1; }
+.commander-smart-submit:disabled { opacity:.55; cursor:default; }
+.commander-smart-answer-status { margin:10px 0 0; font-size:12px; color:var(--cc-soft);
+  white-space:pre-wrap; overflow-wrap:anywhere; }
+.commander-smart-answer-status.is-ok { color:var(--cc-link); font-weight:650; }

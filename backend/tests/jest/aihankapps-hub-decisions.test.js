@@ -58,6 +58,7 @@ return { rows: [row]};
 }
 if (/INSERT INTO aihankapps_hub_task_events/.test(sql)) { events.push(params); return { rows: []};}
 if (/UPDATE aihankapps_hub_tasks/.test(sql)) return { rows: []};
+if (/FROM aihankapps_hub_decisions WHERE id/.test(sql)) return { rows: rows.filter(r => r.id === params[0]) };
 if (/FROM aihankapps_hub_decisions/.test(sql)) return { rows};
 return { rows: []};
 },
@@ -274,5 +275,48 @@ const mac = listed.find(d => d.kind === 'mac-escalation');
 expect(mac.overdue).toBe(true); expect(mac.waitingFor).toBe('mac');
 expect(mac.escalation).toContain('逾時升級'); expect(mac.escalation).toContain('下一手');
 expect(mac.escalation).toContain('值班與 Mac');
+});
+});
+
+describe('hub decisions smart-card answer (看板卡 1425)', () => {
+test('version guard: stale version conflicts with latest, no overwrite; current version replies', async () => {
+const pool = fakePool();
+const d = await decisions.createDecision(pool, 'commander', { taskId: 15, title: 't', question: 'q?', options: 'A／B' });
+expect(d.version).toBe(pool.rows[0].updated_at.getTime());
+expect(d.state).toBe('pending');
+await expect(decisions.replyDecision(pool, d.id, { answer: 'A', expectedVersion: d.version - 1 }))
+  .rejects.toMatchObject({ code: 'DECISION_VERSION_CONFLICT', status: 409,
+    decision: { id: d.id, status: 'open', version: d.version } });
+expect(pool.rows[0].status).toBe('open');
+expect(pool.events).toHaveLength(0);
+const r = await decisions.replyDecision(pool, d.id, { answer: 'A\n補充：照 A 做', expectedVersion: d.version });
+expect(r.status).toBe('decided');
+expect(r.state).toBe('answered');
+expect(pool.events).toHaveLength(1);
+});
+test('duplicate resend of same answer is idempotent receipt, different answer never overwrites', async () => {
+const pool = fakePool();
+const d = await decisions.createDecision(pool, 'commander', { taskId: 15, title: 't', question: 'q?' });
+await decisions.replyDecision(pool, d.id, { answer: 'B', expectedVersion: d.version });
+const again = await decisions.replyDecision(pool, d.id, { answer: 'B', expectedVersion: d.version });
+expect(again.duplicate).toBe(true);
+expect(again.answer).toBe('B');
+expect(pool.events).toHaveLength(1);
+await expect(decisions.replyDecision(pool, d.id, { answer: 'A' }))
+  .rejects.toMatchObject({ code: 'DECISION_ALREADY_DECIDED',
+    decision: { id: d.id, status: 'decided', answer: 'B' } });
+expect(pool.rows[0].answer).toBe('B');
+expect(pool.events).toHaveLength(1);
+});
+test('getDecision returns latest; withdrawn (missing) is explicit 404; bad version shape rejected', async () => {
+const pool = fakePool();
+const d = await decisions.createDecision(pool, 'commander', { taskId: 15, title: 't', question: 'q?' });
+const latest = await decisions.getDecision(pool, d.id);
+expect(latest).toMatchObject({ id: d.id, status: 'open', state: 'pending', version: d.version });
+await expect(decisions.getDecision(pool, 9999)).rejects.toMatchObject({ code: 'DECISION_NOT_FOUND', status: 404 });
+await expect(decisions.replyDecision(pool, 9999, { answer: 'A' })).rejects.toMatchObject({ code: 'DECISION_NOT_FOUND' });
+await expect(decisions.replyDecision(pool, d.id, { answer: 'A', expectedVersion: 'x' }))
+  .rejects.toMatchObject({ code: 'DECISION_SHAPE' });
+expect(pool.rows[0].status).toBe('open');
 });
 });
