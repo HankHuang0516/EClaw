@@ -1652,24 +1652,29 @@ router.get('/wechat/token', async (req, res) => {
 // POST /api/publisher/wechat/upload-image — Upload cover image (permanent material)
 // deviceId via query param because route forwards raw multipart body to WeChat
 // (no JSON body parsing — would consume the multipart stream).
+// WeChat itself takes an image of up to 10 MB. The request is held in memory, so it has a limit.
+const WECHAT_IMAGE_MAX_MB = 12;
+const readWechatImage = express.raw({ type: 'multipart/form-data', limit: WECHAT_IMAGE_MAX_MB * 1024 * 1024 });
 router.post('/wechat/upload-image', async (req, res) => {
     const deviceId = req.query.deviceId;
     const creds = await resolveWechatCreds(deviceId);
     if (creds.source === 'missing') return res.status(501).json(WECHAT_CREDS_MISSING);
 
     try {
-        const t = await getWechatToken(creds);
         // Expect multipart/form-data with 'media' field
         // Forward the raw request body to WeChat
         const contentType = req.headers['content-type'];
         if (!contentType || !contentType.includes('multipart/form-data')) {
             return res.status(400).json({ error: 'Content-Type must be multipart/form-data with media field' });
         }
+        const refused = await new Promise(done => readWechatImage(req, res, done));
+        if (refused?.type === 'entity.too.large') {
+            return res.status(413).json({ error: `圖片超過上限 ${WECHAT_IMAGE_MAX_MB} MB，請改傳小一點的圖片 (Image too large, max ${WECHAT_IMAGE_MAX_MB} MB)`, code: 'LIMIT_FILE_SIZE' });
+        }
+        if (refused) return res.status(400).json({ error: refused.message });
+        const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
 
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
-        const rawBody = Buffer.concat(chunks);
-
+        const t = await getWechatToken(creds);
         const wxRes = await fetch(
             `${WECHAT_API_BASE}/material/add_material?access_token=${t.token}&type=image`,
             { method: 'POST', headers: { 'Content-Type': contentType }, body: rawBody }
