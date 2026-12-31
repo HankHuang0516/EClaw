@@ -1,3 +1,4 @@
+/* global self caches clients */
 // 中樞 service worker（看板卡 1420 不撞檔實物，接線等換版）
 // 快取只限公開靜態殼：manifest 與圖示。登入、API、附件、裁決、私人資料一律不快取。
 const CACHE = 'hub-shell-v1';
