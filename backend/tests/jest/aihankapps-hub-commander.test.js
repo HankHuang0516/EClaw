@@ -175,6 +175,11 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             return rows([{ n: recent.length,
                 oldest: recent.length ? new Date(Math.min(...recent.map(m => m.created_at.getTime()))) : null }]);
         }
+        if (sql.startsWith('SELECT id, seq, author, body') && sql.includes('NOT EXISTS')) {
+            const [author, from, text, quote] = args;
+            return rows(data.chat.filter(m => m.author === author && m.created_at >= from && m.body === text && !m.image_type && (m.quote_id || null) === quote
+                && !data.chat.some(h => h.author === 'hank' && h.id > m.id)).slice(0, 1));
+        }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
                 created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null, quote_id: args[6] || null, quote_author: args[7] || null, quote_excerpt: args[8] || null };
@@ -1106,6 +1111,23 @@ describe('commander chat (#43)', () => {
         return ctx;
     }
 
+    test('12/31：同一段話 10 分鐘內重送只留一則；Hank 說的、中間他又說話、改過字的、過 10 分鐘的都照留', async () => {
+        let at = EPOCH;
+        const { client, pool: { data } } = await seatedChat({ now: () => at });
+        const say = (who, body) => client.post(chat).set(auth(who)).send({ body }).expect(201).then(r => r.body.message);
+        await say('admin', '這樣寫太像廣告');
+        const first = await say('muse-5', '照辦，改掉結尾那句。');
+        for (let i = 0; i < 3; i += 1) { at += 4000; expect(await say('muse-5', '照辦，改掉結尾那句。')).toMatchObject({ id: first.id, duplicate: true }); }
+        expect(data.chat).toHaveLength(2);
+        expect(first.duplicate).toBeUndefined();
+        await say('muse-5', '照辦，改掉結尾那句，補一個例子。');
+        await say('admin', '好'); await say('admin', '好');
+        await say('muse-5', '照辦，改掉結尾那句。');
+        expect(data.chat).toHaveLength(6);
+        at += 11 * 60 * 1000;
+        await say('muse-5', '照辦，改掉結尾那句。');
+        expect(data.chat).toHaveLength(7);
+    });
     test('read/write permissions: admin, commander, console(read), holder only', async () => {
         const { client } = await seatedChat();
         // Empty-seat / non-holder muse and dot cannot read or write.
