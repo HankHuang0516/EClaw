@@ -227,9 +227,10 @@ took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
   be a person. A word that is also something else (Gemini, muse, Meta, Google) counts
   only as what the speaker is or who made it; quotes, questions and what the dream says
   are not claims. Such a refusal hands the dream to MiniMax but is no miss: Muse was there.
-- MiniMax answers pass the same check. Nobody is left to ask again, so a refused one is
-  replaced by a set sentence (`SET_ANSWERS`: zh, zh-CN, ja, ko, otherwise English) and
-  the operations record notes `answer_replaced`, without the text.
+- A MiniMax answer is never changed or held back. Which rule it would have met is counted
+  in the operations record (`dream_buddy_answer`, action `answer_rule_met`, result = the
+  kind of rule), without its text, to know the real share before anything is decided.
+- Advice to talk to a person, a therapist or a help line always passes the check.
 - Who answered: `chat_messages.source` is `dream-buddy-muse` or
   `dream-buddy-minimax`.
   `/api/chat/history` returns it with every message.
@@ -238,11 +239,13 @@ took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
 
 1. The privacy policy, the guide and section 7 (#6575) are live, and the app version
    with the consent window is out.
-2. Empty `DREAM_BUDDY_MUSE_TEST_DEVICES`. A listed device is sent to Muse without the
+2. The answer check holds on a fresh list: of 60 fine answers at most 3 refused, of 46
+   others at most 3 let through. Muse itself was asked the six questions about who it is.
+3. Empty `DREAM_BUDDY_MUSE_TEST_DEVICES`. A listed device is sent to Muse without the
    consent window, so the list must not stay once the app is used by guests.
-3. Set `DREAM_BUDDY_MUSE_AUDIENCE=all` and restart.
-4. Check with a new device: without agreeing MiniMax answers, after agreeing Muse does.
-5. Way back: `DREAM_BUDDY_MUSE_ENABLED=0`; dreams already handed over return to MiniMax.
+4. Set `DREAM_BUDDY_MUSE_AUDIENCE=all` and restart.
+5. Check with a new device: without agreeing MiniMax answers, after agreeing Muse does.
+6. Way back: `DREAM_BUDDY_MUSE_ENABLED=0`; dreams already handed over return to MiniMax.
 
 ### Wake feasibility and rollout gate
 

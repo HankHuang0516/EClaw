@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
-const { answerProblem, setAnswer } = require('./dream-buddy-answer-check');
+const { answerProblem, isWording } = require('./dream-buddy-answer-check');
 const { isProductionRuntime } = require('./lib/runtime-env');
 
 const APP_ID = 'dream-buddy';
@@ -436,13 +436,14 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                 if (status === 'failed') {
                     await failJob(client, job, 'inference_failed');
                 } else {
-                    // Nobody is left to ask again: a set sentence instead of a refused answer.
-                    const problem = answerProblem(reply);
-                    if (problem) notes.get(client).push(['info', 'dream_buddy_answer', `An answer of MiniMax was replaced by the set sentence (${problem})`,
-                        { action: 'answer_replaced', result: problem }]);
+                    // The answer goes out as it is. Which rule it would have met is only counted, without its text.
+                    let problem = null;
+                    try { problem = answerProblem(reply); } catch { /* counting never costs a guest an answer */ }
+                    if (problem) notes.get(client).push(['info', 'dream_buddy_answer', `An answer of MiniMax met the rule: ${problem}`,
+                        { action: 'answer_rule_met', result: problem }]);
                     const message = await client.query(`INSERT INTO chat_messages
                         (device_id,entity_id,text,source,is_from_user,is_from_bot)
-                        VALUES($1,0,$2,'dream-buddy-minimax',FALSE,TRUE) RETURNING id`, [job.device_id, problem ? setAnswer(problem, reply) : reply]);
+                        VALUES($1,0,$2,'dream-buddy-minimax',FALSE,TRUE) RETURNING id`, [job.device_id, reply]);
                     await client.query(`UPDATE dream_buddy_inference_jobs SET status='completed',completed_at=$2,
                         reply_message_id=$3,prompt=NULL,muse_prompt=NULL WHERE job_id=$1`,
                     [job.job_id, new Date(now()), message.rows[0].id]);
@@ -558,7 +559,7 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                         expires_at=GREATEST(expires_at,$2) WHERE job_id=$1`,
                     [job.job_id, new Date(now() + LEASE_MS)]);
                     // An answer in time with a word it may not use is no sign that Muse is away.
-                    if (problem !== 'wording') await countMisses(client, 1);
+                    if (!isWording(problem)) await countMisses(client, 1);
                     return { body: { success: true, jobId: job.job_id, status: 'requeued', submittedAt,
                         ...(status === 'completed' ? { reason: 'invalid_reply' } : {}) } };
                 }
