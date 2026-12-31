@@ -55,6 +55,7 @@ class MainActivity : Activity() {
                     identity.takeIf { it.isNotBlank() && it.length <= 160 },
                     generation.takeIf { it.isNotBlank() && it.length <= 160 })
             }
+            @JavascriptInterface
             fun apply(count: Int, generatedAt: Long, identity: String, generation: String) {
                 BadgeNotifier.applyCount(this@MainActivity, count, generatedAt,
                     identity.takeIf { it.isNotBlank() && it.length <= 160 },

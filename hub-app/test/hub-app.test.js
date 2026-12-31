@@ -95,4 +95,8 @@ ok('Dot剩兩項2 跨登入清除/更新隔離、退休世代不覆蓋新世代'
   s.establish({ ...b, verified: true });
   assert.strictEqual(s.apply({ count: 2, generatedAt: 500, ...b }).count, 2);
 });
+ok('Dot event47089-3 HubNativeBadge.apply 有 @JavascriptInterface（真 WebView 才呼叫得到）', () => {
+  for (const m of ['establish', 'apply', 'clear'])
+    assert(new RegExp('@JavascriptInterface\\s*\\n\\s*fun ' + m + '\\(').test(mainKt), m);
+});
 console.log(`PASS ${passed} tests`);

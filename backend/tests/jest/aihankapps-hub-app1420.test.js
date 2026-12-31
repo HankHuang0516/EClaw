@@ -42,6 +42,8 @@ function fakePool() {
         if (/FROM aihankapps_hub_push_registrations WHERE identity/.test(sql)) {
             return { rows: push.filter(r => r.identity === v[0] && !r.revoked_at) };
         }
+        if (/pg_advisory_xact_lock/.test(sql)) { if (pool.onIdentityLock) pool.onIdentityLock(v[0]); return { rows: [], rowCount: 0 }; }
+        if (/FROM aihankapps_hub_devices WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: (pool.rows||pool.devices).filter(r => r.id === v[0]) };
         if (/WHERE token_hash/.test(sql)) return { rows: rows.filter(r => r.token_hash === v[0]) };
         if (/SET last_seen_at/.test(sql)) { const r = rows.find(x => x.id === v[0]); if (r) { r.last_seen_at = v[1]; r.expires_at = v[2]; } return { rows: [], rowCount: r ? 1 : 0 }; }
         if (/WHERE identity = \$1 AND epoch/.test(sql)) return { rows: rows.filter(r => r.identity === v[0] && r.epoch === v[1] && !r.revoked_at && r.expires_at > v[2]) };
@@ -604,5 +606,41 @@ describe('hub app 1420 我的裝置 UI + 角標同步（併入既有 hub-app.js�
         expect(index).toContain('<meta name="hub-page-version" content="">');
         expect((index.match(/<script src=/g) || []).length).toBeGreaterThan(0);
         expect(index).not.toMatch(/<script src="[^"]*device/);
+    });
+
+    test('Dot event47089-1 同時註冊與撤銷：撤銷先完成註冊不寫入，註冊先完成撤銷刪掉', async () => {
+        const pool = fakePool(), state = { t: 1000000000000, epoch: '1' }, { a } = app(pool, state);
+        const ok = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '手機' });
+        const cookie = cookieOf(ok);
+        // 註冊交易拿到身分鎖前撤銷已完成（onIdentityLock 模擬同時撤銷先落 DB）：
+        // 交易內再核實裝置已撤銷，不寫入推播、回 401。
+        pool.onIdentityLock = () => { pool.rows[0].revoked_at = new Date(state.t); };
+        const raced = await supertest(a).post('/app/push-registrations').set('Cookie', cookie)
+            .send({ platform: 'android', endpoint: 'fcm-race' });
+        expect(raced.status).toBe(401);
+        expect(pool.push).toHaveLength(0);
+        pool.onIdentityLock = null;
+        // 反序：註冊先完成，隨後撤銷刪掉註冊（同一身分鎖序列化）。
+        const ok2 = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '手機2' });
+        const cookie2 = cookieOf(ok2);
+        const reg = await supertest(a).post('/app/push-registrations').set('Cookie', cookie2)
+            .send({ platform: 'android', endpoint: 'fcm-race2' });
+        expect(reg.status).toBe(200);
+        expect(pool.push).toHaveLength(1);
+        const out = await supertest(a).post('/app/logout').set('Cookie', cookie2).send({});
+        expect(out.status).toBe(200);
+        expect(pool.push).toHaveLength(0);
+    });
+    test('Dot event47089-2/3 Android bridge 三方法皆 @JavascriptInterface、非同步核實延遲結果以 revision 擋', () => {
+        const main = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hub-app', 'android',
+            'app', 'src', 'main', 'java', 'com', 'hank', 'hub', 'MainActivity.kt'), 'utf8');
+        for (const m of ['establish', 'apply', 'clear'])
+            expect(main).toMatch(new RegExp('@JavascriptInterface\\s*\\n\\s*fun ' + m + '\\('));
+        const bn = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hub-app', 'android',
+            'app', 'src', 'main', 'java', 'com', 'hank', 'hub', 'BadgeNotifier.kt'), 'utf8');
+        // establish 與 clearVerified 都捕捉 startRevision，延遲結果帶 expectedRevision 套用
+        expect((bn.match(/startRevision/g) || []).length).toBeGreaterThanOrEqual(5);
+        expect(bn).toContain('clearFor(app, identity, generation, startRevision)');
+        expect(bn).toContain('establishVerified(app, current.identity, current.generation, startRevision)');
     });
 });

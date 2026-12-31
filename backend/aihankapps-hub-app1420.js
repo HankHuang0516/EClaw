@@ -164,12 +164,19 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             if (client.release) client.release();
         }
     }
+    // 同時註冊與撤銷一致性（Dot event47089）：推播註冊與所有撤銷路徑共用
+    // 同一身分 advisory 交易鎖序列化——註冊交易內再核實裝置仍有效才寫入，
+    // 撤銷交易先完成時註冊看到已撤銷不寫入；註冊先完成時撤銷隨後刪掉它。
+    // 不存在「撤銷已刪推播、註冊隨後又寫回」的半套。
+    const lockIdentity = (client, id) =>
+        client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['hub1420:' + id]);
     const deletePushWhere = (client, where, values) =>
         client.query(`DELETE FROM aihankapps_hub_push_registrations WHERE ${where}`, values);
     // 冪等：裝置已撤銷（舊半套）仍刪其推播註冊，重試可完成剩餘步驟。
     async function revokeRow(rec) {
         if (!rec) return 0;
         return withTransaction(async client => {
+            await lockIdentity(client, rec.identity);
             const out = await client.query(
                 'UPDATE aihankapps_hub_devices SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL',
                 [rec.id, new Date(now())]);
@@ -335,6 +342,7 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
                 const current = await rawDeviceOf(req).catch(() => null);
                 // 同一交易撤銷+刪推播；已撤銷的自己裝置（舊半套）重試仍刪推播補完成。
                 const revoked = await withTransaction(async client => {
+                    await lockIdentity(client, id);
                     const out = await client.query(
                         'UPDATE aihankapps_hub_devices SET revoked_at = COALESCE(revoked_at, $3) WHERE id = $1 AND identity = $2',
                         [req.params.id, id, new Date(now())]);
@@ -356,6 +364,7 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             try {
                 await prepare(getPool());
                 const out = await withTransaction(async client => {
+                    await lockIdentity(client, id);
                     const updated = await client.query(
                         'UPDATE aihankapps_hub_devices SET revoked_at = $2 WHERE identity = $1 AND revoked_at IS NULL',
                         [id, new Date(now())]);
@@ -397,7 +406,18 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
                 const deviceId = ownDevice ? ownDevice.id : null;
                 const generation = await generationFor(req, id, ownDevice);
                 const t = new Date(now());
-                await getPool().query(
+                // 與撤銷同一身分鎖序列化，交易內再核實裝置（同時撤銷先完成
+                // 就不寫入、回 401 指示清角標，不留已撤銷裝置的推播註冊）。
+                const registered = await withTransaction(async client => {
+                    await lockIdentity(client, id);
+                    if (deviceId) {
+                        const rows = (await client.query(
+                            'SELECT * FROM aihankapps_hub_devices WHERE id = $1 FOR UPDATE', [deviceId])).rows;
+                        const rec = rows[0];
+                        if (!rec || rec.revoked_at || !sameIdentity(rec.identity, id)
+                            || String(rec.epoch) !== String(epochOf()) || ms(rec.expires_at) <= now()) return false;
+                    }
+                    await client.query(
                     `INSERT INTO aihankapps_hub_push_registrations
                         (id, identity, device_id, platform, endpoint, endpoint_hash, keys_json, epoch, created_at, last_seen_at, generation)
                      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10)
@@ -407,6 +427,9 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
                         last_seen_at = EXCLUDED.last_seen_at, revoked_at = NULL`,
                     [crypto.randomUUID(), id, deviceId, platform, endpoint, hashToken(endpoint), keysJson,
                         String(epochOf()), t, generation]);
+                    return true;
+                });
+                if (!registered) return res.status(401).json({ success: false, error: 'Device revoked', badgeClear: true });
                 if (audit) audit(req, id, 'hub_push_register', platform);
                 return res.json({ success: true, platform, identity: id, deviceBound: !!deviceId, generation });
             } catch (_) { return res.status(503).json({ success: false, error: 'Push store unavailable' }); }

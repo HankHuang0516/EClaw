@@ -52,6 +52,8 @@ function fakePool() {
         if (/FROM aihankapps_hub_push_registrations WHERE identity/.test(sql)) {
             return { rows: push.filter(r => r.identity === v[0] && !r.revoked_at) };
         }
+        if (/pg_advisory_xact_lock/.test(sql)) { if (pool.onIdentityLock) pool.onIdentityLock(v[0]); return { rows: [], rowCount: 0 }; }
+        if (/FROM aihankapps_hub_devices WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: (pool.rows||pool.devices).filter(r => r.id === v[0]) };
         if (/WHERE token_hash/.test(sql)) return { rows: devices.filter(r => r.token_hash === v[0]) };
         if (/SET last_seen_at/.test(sql)) {
             const r = devices.find(x => x.id === v[0]);

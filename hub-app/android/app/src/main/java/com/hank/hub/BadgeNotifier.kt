@@ -101,8 +101,12 @@ object BadgeNotifier {
     /** 條件清除：只清指定世代，當前已是新世代時舊清除不套用（清除與普通
      *  更新同樣核實世代）。 */
     @Synchronized
-    fun clearFor(ctx: Context, identity: String?, generation: String?) {
+    fun clearFor(ctx: Context, identity: String?, generation: String?,
+                 expectedRevision: Long? = null) {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // 非同步核實期間已有建立/清除轉換（revision 變更）：延遲結果不套用，
+        // 不清掉核實開始後才建立的新登入世代（與 establish 同一權威狀態）。
+        if (expectedRevision != null && prefs.getLong("revision", 0L) != expectedRevision) return
         val storedIdentity = prefs.getString("identity", null)
         val storedGeneration = prefs.getString("generation", null)
         if (!generation.isNullOrBlank() && storedGeneration != null &&
@@ -113,16 +117,21 @@ object BadgeNotifier {
      *  都不清新世代；伺服器無登入才清；核實不到保留。 */
     fun clearVerified(ctx: Context, identity: String?, generation: String?) {
         val app = ctx.applicationContext
+        val startRevision: Long
         synchronized(this) {
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val storedGeneration = prefs.getString("generation", null)
             if (!generation.isNullOrBlank() && storedGeneration != null &&
                 (identity != prefs.getString("identity", null) || generation != storedGeneration)) return
+            startRevision = prefs.getLong("revision", 0L)
         }
         thread {
+            // 核實結果延遲回來時若權威狀態已轉換（新登入建立/清除），
+            // 舊結果一律不套用：不清新世代、不以舊世代覆寫新狀態。
             when (val current = verifyCurrentGeneration()) {
-                is CurrentGeneration.Verified -> establishVerified(app, current.identity, current.generation)
-                CurrentGeneration.None -> clearFor(app, identity, generation)
+                is CurrentGeneration.Verified ->
+                    establishVerified(app, current.identity, current.generation, startRevision)
+                CurrentGeneration.None -> clearFor(app, identity, generation, startRevision)
                 CurrentGeneration.Unknown -> Unit
             }
         }
