@@ -984,6 +984,8 @@
   }
   D.RULES = RULES;
   D.computeAlerts = computeAlerts;
+  // 發警示後讀回用（aihankapps-hub-raise.js）：這則 note 現在算不算「要你回的」，跟頁面同一套規則
+  D.waitsForHank = (n, ack) => D.needsHank({ ask: n.ask, ack: ack || null, triage: triageOf(n) });
   // 側欄與列表上的狀態：有還沒確認的警示就顯示警示的等級，否則看有沒有公開上架
   D.appState = function (a) {
     let st = a.stage === 'dev' ? 'dev' : 'live';
