@@ -44,6 +44,11 @@ function fakePool() {
             if (i >= 0) push.splice(i, 1);
             return { rows: [], rowCount: i >= 0 ? 1 : 0 };
         }
+        if (/FROM aihankapps_hub_push_registrations p\s+LEFT JOIN/.test(sql) && /p\.id = \$3/.test(sql)) {
+            return { rows: push.filter(r => r.id === v[2] && !r.revoked_at && r.epoch === v[0]
+                && (!r.device_id || rows.some(d => d.id === r.device_id && !d.revoked_at
+                    && d.expires_at > v[1] && d.epoch === v[0] && d.identity === r.identity))) };
+        }
         if (/FROM aihankapps_hub_push_registrations p\s+LEFT JOIN/.test(sql)) {
             return { rows: push.filter(r => !r.revoked_at && r.epoch === v[0]
                 && (!r.device_id || rows.some(d => d.id === r.device_id && !d.revoked_at
@@ -775,6 +780,36 @@ describe('hub app 1420 Mac event47871 伺服器送待裁決數字', () => {
         state2.alerts = human(2);
         expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 1 });
         expect(state2.sent.map(x => x.payload.identity)).toEqual(['commander']);
+    });
+    test('Dot 複審：已排隊推播遵循當前權限（排隊中降權/撤銷裝置，後面的不再送）', async () => {
+        // 降權：同身分兩筆已排隊，第一筆送出當下被降權，第二筆不得收到私人數字。
+        const pool = fakePool(), state = { t: 9000, epoch: '1', alerts: human(2),
+            admins: new Set(['admin:u1']) };
+        const { a, mod } = app(pool, state);
+        for (const ep of ['https://push.example/sub/q1', 'https://push.example/sub/q2'])
+            await primary(supertest(a).post('/app/push-registrations'), 'admin:u1')
+                .send({ platform: 'web', endpoint: ep, keys: { p256dh: 'k', auth: 'a' } });
+        expect(pool.push).toHaveLength(2);
+        const sentIds = [];
+        state.sendPush = async reg => { sentIds.push(reg.id); state.admins.delete('admin:u1'); };
+        expect(await mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 1, skipped: 1 });
+        expect(sentIds).toHaveLength(1); // 舊版權限快取會送出第二筆（delivered 2）
+        // 撤銷裝置：註冊還在但裝置在排隊期間被撤銷，送出前即時再核擋下。
+        const pool2 = fakePool(), state2 = { t: 9500, epoch: '1', alerts: human(2) };
+        const r2 = app(pool2, state2);
+        pool2.rows.push({ id: 'dev-q1', identity: 'admin:u1', epoch: '1', revoked_at: null,
+            expires_at: new Date(state2.t + 86400000) },
+            { id: 'dev-q2', identity: 'admin:u1', epoch: '1', revoked_at: null,
+                expires_at: new Date(state2.t + 86400000) });
+        pool2.push.push({ id: 'q1', identity: 'admin:u1', device_id: 'dev-q1', platform: 'android',
+            endpoint: 'fcm-q1', endpoint_hash: 'hq1', epoch: '1', generation: 'gq1', revoked_at: null },
+            { id: 'q2', identity: 'admin:u1', device_id: 'dev-q2', platform: 'android',
+                endpoint: 'fcm-q2', endpoint_hash: 'hq2', epoch: '1', generation: 'gq2', revoked_at: null });
+        const sent2 = [];
+        state2.sendPush = async reg => { sent2.push(reg.id);
+            pool2.rows.find(d => d.id === 'dev-q2').revoked_at = new Date(state2.t); };
+        expect(await r2.mod.checkBadgePush()).toMatchObject({ sent: true, count: 2, delivered: 1, skipped: 1 });
+        expect(sent2).toEqual(['q1']); // 舊版快照清單會送出 q2（delivered 2）
     });
     test('讀不到件數不送0、失效註冊404/410清掉、送失敗記一筆下次變動再送', async () => {
         const pool = fakePool(), state = { t: 6000, epoch: '1', alerts: human(3) };

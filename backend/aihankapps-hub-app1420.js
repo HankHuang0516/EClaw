@@ -262,17 +262,28 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             recordBadgePushFailure(count, 1, 'push_store_unavailable');
             return { sent: false, reason: 'push_store_unavailable', count, failed: 1 };
         }
-        const permission = new Map();
         let delivered = 0, removed = 0, failed = 0, skipped = 0;
         for (const reg of rows) {
             if (!badgeEligible(reg.identity) || !reg.generation) { skipped++; continue; }
-            if (!permission.has(reg.identity)) {
-                let ok = false;
-                try { ok = (await verifyCurrentPermission(reg.identity)) === true && !disabled(reg.identity); }
-                catch (_) { ok = false; } // 無法確認權限不送
-                permission.set(reg.identity, ok);
-            }
-            if (!permission.get(reg.identity)) { skipped++; continue; }
+            // Dot 複審（2026-12-31）：已排隊推播遵循當前權限。註冊清單只是
+            // 快照、權限不得快取——每筆送出前即時再核註冊仍在、裝置未撤銷/
+            // 未過期/epoch/身分相符、當前伺服器權限仍在；排隊期間撤銷或降權
+            // 的裝置不再收到私人待裁決數字。核查讀不到＝無法確認，不送（記失敗）。
+            let still = null;
+            try {
+                still = (await getPool().query(
+                    `SELECT p.id FROM aihankapps_hub_push_registrations p
+                     LEFT JOIN aihankapps_hub_devices d ON d.id = p.device_id
+                     WHERE p.revoked_at IS NULL AND p.epoch = $1 AND p.id = $3
+                       AND (p.device_id IS NULL OR (d.revoked_at IS NULL AND d.expires_at > $2
+                            AND d.epoch = $1 AND d.identity = p.identity))`,
+                    [String(epochOf()), new Date(now()), reg.id])).rows;
+            } catch (_) { failed++; continue; }
+            if (!still || !still.length) { skipped++; continue; }
+            let ok = false;
+            try { ok = (await verifyCurrentPermission(reg.identity)) === true && !disabled(reg.identity); }
+            catch (_) { ok = false; } // 無法確認權限不送
+            if (!ok) { skipped++; continue; }
             const payload = { count, generatedAt, identity: reg.identity, generation: reg.generation };
             try { await sendPush(reg, payload); delivered++; }
             catch (e) {
