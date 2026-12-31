@@ -1889,7 +1889,7 @@
             border: 1px solid var(--card-border);
             border-radius: 12px;
             box-shadow: 0 4px 16px rgba(0,0,0,0.15);
-            min-width: 160px;
+            min-width: 230px;
             z-index: 100;
             overflow: hidden;
         }
@@ -1952,7 +1952,15 @@
             background: var(--input-bg);
         }
 
+        .attach-menu-item .menu-hint {
+            display: block;
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--text-secondary);
+        }
+
         .attach-menu-item .menu-icon {
+            flex-shrink: 0;
             font-size: 18px;
             width: 24px;
             text-align: center;
@@ -4238,7 +4246,10 @@
                         <div class="attach-menu" id="attachMenu">
                             <button class="attach-menu-item" onclick="openPhotoPicker()">
                                 <span class="menu-icon">&#x1F4F7;</span>
-                                <span data-i18n="chat_attach_photo">Photo</span>
+                                <span>
+                                    <span data-i18n="chat_attach_photo">Photo</span>
+                                    <span class="menu-hint" data-i18n="chat_attach_photo_hint">Photos or videos, up to 90 MB each</span>
+                                </span>
                             </button>
                             <button class="attach-menu-item" onclick="openR2FilesPanel()">
                                 <span class="menu-icon">&#x1F4C1;</span>
@@ -10773,7 +10784,7 @@
         });
 
         // ── Multi-File Upload ──
-        const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100MB
+        const MAX_FILE_SIZE = 90 * 1024 * 1024; // the same as mediaUpload in index.js; Cloudflare stops a request over 100 MB
         let pendingFiles = []; // { id, file, type ('photo'|'file'), status ('uploading'|'ready'|'error'), mediaUrl, localUrl, fileName }
 
         // ── R2 File Manager ──
@@ -10915,7 +10926,7 @@
 
             for (const file of files) {
                 if (file.size > MAX_FILE_SIZE) {
-                    showToast((i18n.t('chat_file_too_large') || 'File too large (max 100MB)') + ': ' + file.name, 'error');
+                    showToast((i18n.t('chat_file_too_large') || 'File too large (max 90MB)') + ': ' + file.name, 'error');
                     continue;
                 }
                 const id = Date.now() + '_' + Math.random().toString(36).substr(2, 6);
@@ -10943,14 +10954,16 @@
                     method: 'POST',
                     body: formData
                 });
-                const uploadData = await uploadRes.json();
-                if (!uploadData.success) throw new Error(uploadData.error || 'Upload failed');
+                // A refusal on the way here is a page, not JSON.
+                const uploadData = await uploadRes.json().catch(() => ({}));
+                if (!uploadData.success) throw Object.assign(new Error(uploadData.message || 'HTTP ' + uploadRes.status), { tooLarge: uploadRes.status === 413 });
 
                 entry.status = 'ready';
                 entry.mediaUrl = uploadData.mediaUrl;
             } catch (e) {
                 entry.status = 'error';
-                showToast((i18n.t('chat_upload_failed') || 'Upload failed') + ': ' + e.message, 'error');
+                console.error('[Upload]', e.message);
+                showToast((e.tooLarge ? i18n.t('chat_file_too_large') : i18n.t('chat_upload_failed')) + ': ' + entry.fileName, 'error', 7000);
             }
             renderFilePreviewBar();
         }

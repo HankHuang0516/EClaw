@@ -26065,9 +26065,11 @@ app.delete('/api/device/files/:fileId', async (req, res) => {
 // ============================================
 // CHAT MEDIA UPLOAD (Flickr for photos, DB for voice and files)
 // ============================================
+// Cloudflare refuses a request over 100 MB with a page of its own, so ours is lower. chat.html has the same number.
+const CHAT_MEDIA_MAX_MB = 90;
 const mediaUpload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 100 * 1024 * 1024 }, // 100MB max
+    limits: { fileSize: CHAT_MEDIA_MAX_MB * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
         const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
         // Bug #160 (GH#2861): browser/WebView MediaRecorder tags the blob with a
@@ -26333,7 +26335,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
  * POST /api/chat/upload-media
  * Upload photo (→ Flickr), voice or file (→ DB) for chat messages
  * Body (multipart): file, deviceId, deviceSecret, mediaType ("photo" | "voice" | "file")
- * Max file size: 100MB
+ * Max file size: 90MB (CHAT_MEDIA_MAX_MB)
  */
 // Bug #160 (GH#2861): wrap multer so a fileFilter rejection or size-limit error
 // returns a clean { success:false } JSON body (+ diagnostic server log) instead of
@@ -26347,11 +26349,13 @@ function mediaUploadSingle(req, res, next) {
         const mediaType = (req.body && req.body.mediaType) || 'unknown';
         const status = (isMulterErr && err.code === 'LIMIT_FILE_SIZE') ? 413 : (err.status || 400);
         console.error(`[Upload] Rejected ${mediaType} upload: ${err.code || ''} ${err.message}`);
+        // A chat page from before this limit shows `error` as it is.
+        const tooLarge = status === 413 && isMulterErr && `檔案超過上限 ${CHAT_MEDIA_MAX_MB} MB，請改傳小一點的檔案 (File too large, max ${CHAT_MEDIA_MAX_MB} MB)`;
         return res.status(status).json({
             success: false,
-            error: 'upload_rejected',
+            error: tooLarge || 'upload_rejected',
             code: isMulterErr ? err.code : 'UNSUPPORTED_MEDIA',
-            message: err.message,
+            message: tooLarge || err.message,
         });
     });
 }
