@@ -387,3 +387,70 @@
      先收起每小時回報/篩選/快捷列，標頭＋訊息區＋編輯卡完整留在畫面內。 */
   .commander-after .commander-hourly, .commander-chat-filters, .commander-chat-quick { display:none; }
   .commander-chat-composer { padding:6px 8px calc(6px + env(safe-area-inset-bottom)); } }
+
+/* 看板卡 1423 智慧卡浮窗：照 Hank 確認原型（深綠／淡綠底＋細底線、約390px/45vh） */
+.commander-smart-kw { display:inline; background:#e1e9dd; color:#28563d; border:0;
+  border-bottom:1px dashed #72917a; border-radius:3px; padding:1px 3px; margin:0;
+  font:inherit; font-weight:600; line-height:inherit; cursor:pointer; text-align:left; }
+.commander-smart-kw:hover, .commander-smart-kw:focus-visible, .commander-smart-kw.is-selected {
+  background:#c9dfca; outline:none; border-bottom:1px solid #3b7651; }
+.commander-smart-kw:focus-visible { outline:2px solid #3b7651; outline-offset:1px; }
+.commander-smart-float { position:fixed; z-index:120; width:390px; max-width:calc(100vw - 24px);
+  max-height:45vh; background:#fffefa; color:#344139; border:1px solid #cdd8cb; border-radius:12px;
+  box-shadow:0 10px 32px rgba(35,61,41,.17); display:flex; flex-direction:column; overflow:hidden;
+  font-size:13px; box-sizing:border-box; }
+.commander-smart-float[hidden] { display:none; }
+.commander-smart-head { padding:12px 14px 10px; border-bottom:1px solid #e7e9e1;
+  background:#fafbf7; flex:none; }
+.commander-smart-top { display:flex; align-items:center; justify-content:space-between; gap:8px;
+  font-size:11px; color:#6e8072; }
+.commander-smart-actions { display:flex; align-items:center; gap:5px; }
+.commander-smart-actions button { background:transparent; border:0; color:#5e7263;
+  padding:4px 6px; border-radius:5px; min-height:32px; min-width:32px; cursor:pointer; font:inherit; }
+.commander-smart-actions button:hover { background:#e3ebe1; }
+.commander-smart-title { font-size:15px; font-weight:700; margin:8px 0 3px; overflow-wrap:anywhere; }
+.commander-smart-source { font-size:11px; color:#82877e; overflow-wrap:anywhere; }
+.commander-smart-status { display:inline-block; background:#e5eee3; color:#386347;
+  font-size:11px; padding:3px 8px; border-radius:5px; margin-top:6px; }
+.commander-smart-body { padding:12px 14px; overflow-y:auto; overscroll-behavior:contain;
+  line-height:1.65; min-height:0; scrollbar-color:#a8b9a8 #f1f3ee; scrollbar-width:thin;
+  overflow-wrap:anywhere; }
+.commander-smart-field { display:flex; gap:12px; margin-bottom:7px; font-size:12px; }
+.commander-smart-field span:first-child { color:#7e887e; min-width:55px; flex:none; }
+.commander-smart-detail { border-top:1px solid #e8ebe4; padding-top:10px; margin-top:12px; }
+.commander-smart-detail b { display:block; font-size:12px; margin-bottom:5px; color:#3d5945; }
+.commander-smart-detail p { margin:0 0 9px; font-size:12px; white-space:pre-wrap; }
+.commander-smart-state { margin:0 0 9px; font-size:12px; font-weight:650; color:#386347; }
+.commander-smart-state.is-timeout, .commander-smart-note.is-timeout { color:#8a5a12; }
+.commander-smart-note { margin:8px 0 0; font-size:11px; color:#748275; }
+.commander-smart-media { width:100%; max-width:100%; border-radius:8px; margin:4px 0 8px; }
+.commander-smart-post { border:1px solid #e1e6dc; border-radius:10px; padding:10px; margin-bottom:8px; }
+.commander-smart-post-platform { font-size:11px; color:#6e8072; margin-bottom:6px; }
+.commander-smart-post p { margin:0; font-size:12px; white-space:pre-wrap; }
+.commander-smart-options, .commander-smart-evidence { margin:0 0 9px; padding-left:18px; font-size:12px; }
+.commander-smart-link { color:#366c48; font-weight:650; }
+.commander-smart-foot { padding:9px 14px; border-top:1px solid #e7e9e1; display:flex;
+  justify-content:space-between; align-items:center; gap:8px; flex:none; background:#fffefa; }
+.commander-smart-open { background:none; border:0; padding:4px 0; color:#366c48;
+  font-weight:650; font-size:12px; min-height:32px; cursor:pointer; font:inherit; }
+.commander-smart-foot small { font-size:10px; color:#8b958a; margin-left:auto; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .commander-smart-float { background:#18272c; color:#e6ece8;
+    border-color:#35494f; }
+  :root:not([data-theme="light"]) .commander-smart-head { background:#131f23; border-color:#2b3f45; }
+  :root:not([data-theme="light"]) .commander-smart-foot { background:#18272c; border-color:#2b3f45; }
+  :root:not([data-theme="light"]) .commander-smart-kw { background:#234337; color:#bfe3cd;
+    border-bottom-color:#4c7a5f; }
+}
+:root[data-theme="dark"] .commander-smart-float { background:#18272c; color:#e6ece8; border-color:#35494f; }
+:root[data-theme="dark"] .commander-smart-head { background:#131f23; border-color:#2b3f45; }
+:root[data-theme="dark"] .commander-smart-foot { background:#18272c; border-color:#2b3f45; }
+:root[data-theme="dark"] .commander-smart-kw { background:#234337; color:#bfe3cd; border-bottom-color:#4c7a5f; }
+@media (max-width:540px) {
+  .commander-smart-float { left:8px !important; right:8px !important; bottom:8px !important;
+    top:auto !important; width:auto; max-width:none; max-height:45vh;
+    border-radius:14px 14px 9px 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .commander-smart-kw, .commander-smart-float { transition:none !important; animation:none !important; }
+}
