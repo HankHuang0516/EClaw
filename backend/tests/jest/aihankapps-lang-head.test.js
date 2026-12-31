@@ -109,16 +109,14 @@ const width = text => [...text.replace(/\p{M}/gu, '')].reduce((sum, ch) => sum +
 const UNOFFICIAL = { en: 'unofficial', 'zh-Hant': '非官方', 'zh-CN': '非官方', ja: '非公式', ko: '비공식', th: 'ไม่เป็นทางการ', vi: 'không chính thức', id: 'nonresmi',
     ms: 'tidak rasmi', es: 'no oficial', fr: 'non officielle', de: 'inoffizielle', pt: 'não oficial', hi: 'गैर-आधिकारिक', ar: 'غير رسمي' };
 
-test.each(CODES)('分享卡 %s：標題不超過 60 個半形字寬，說明寫明非官方', async code => {
+test.each(CODES)('分享卡 %s：標題不超過 60 個半形字寬，說明不寫非官方標示', async code => {
     for (const page of PAGES) {
         const now = head((await get(`/AiHankApps${page}?lang=${code}`).expect(200)).text);
         const title = now.meta('og:title');
         expect([page, title, width(title) <= 60]).toEqual([page, title, true]);
-        if (!page.startsWith('/coop-leaderboard/')) continue; // 非官方聲明是共好圈的事
+        if (!page.startsWith('/coop-leaderboard/')) continue; // 非官方標示守門是共好圈的事
         const description = now.meta('og:description');
-        expect([page, description.toLowerCase().includes(UNOFFICIAL[code])]).toEqual([page, true]);
-        // 譯文版放在最前面，說明被截短也看得到。
-        if (code !== 'zh-Hant' && page === '/coop-leaderboard/') expect(description.toLowerCase().indexOf(UNOFFICIAL[code])).toBeLessThan(30);
+        expect([page, description.toLowerCase().includes(UNOFFICIAL[code])]).toEqual([page, false]);
         expect(title + description).not.toMatch(/(?:NT|US)?\$\s*\d|€|£|¥/);
     }
 });

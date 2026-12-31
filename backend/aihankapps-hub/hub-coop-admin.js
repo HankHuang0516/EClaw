@@ -125,7 +125,7 @@
     var normal = d.members.filter(function (m) { return !m.needsAttention && !m.left; });
     var left = d.members.filter(function (m) { return !m.needsAttention && m.left; });
     var ROLE = { hank: '身分：Hank（管理者）', supervisor: '身分：值班監督（唯讀）', mac_readonly: '身分：Mac（查核）', reviewer: '身分：執行', auditor: '身分：核對（只能看）' };
-    var html = '<h2>Muse 共好圈（非官方）</h2>'
+    var html = '<h2>Muse 共好圈</h2>'
       + (ROLE[d.role] ? '<p class="coop-role">' + ROLE[d.role] + '</p>' : '') + staffHtml(d.summary.staff) + summaryHtml(d.summary, mine.length) + mine.map(memberRow).join('') + haltHtml(d);
     if (!d.members.length) html += '<p class="coop-empty">還沒有會員。</p>';
     if (attn.length) html += '<h3>等 muse-1 處理（點卡看明細）</h3>' + attn.map(memberRow).join('');
