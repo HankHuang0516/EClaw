@@ -646,47 +646,58 @@ function structuralScopeOk(body, authorSeat, matters, items) {
     }
     return covered.size === matters.length;
 }
+/** 一組權限宣告取最嚴格者：任一 hank-only／未知 scope 照 hank-only，
+ *  任一 no-permission／未知 state 照 no-permission（結構失敗時不能
+ *  確認允許就拒絕）；permission 錯型寫成字串 'no-permission'／
+ *  'hank-only' 同樣是明確拒絕宣告，不因錯型丟失。 */
+function strictestPermission(declared) {
+    const list = (Array.isArray(declared) ? declared : [])
+        .filter(p => isObj(p) || typeof p === 'string');
+    if (!list.length) return undefined;
+    return {
+        scope: list.some(p => p === 'hank-only' || p === 'no-permission'
+            || (isObj(p) && (p.scope === 'hank-only' || !SCOPES.includes(p.scope))))
+            ? 'hank-only' : list.some(p => isObj(p) && p.scope === 'hub') ? 'hub' : 'public',
+        state: list.some(p => p === 'no-permission'
+            || (isObj(p) && (p.state === 'no-permission' || !STATES.includes(p.state || 'ok'))))
+            ? 'no-permission' : list.some(p => isObj(p) && p.state === 'no-data')
+                ? 'no-data' : 'ok',
+    };
+}
 function gapMatters(holder, body, source) {
     const owner = nonEmpty(holder) ? holder : 'muse-11';
+    // items 錯型成單一物件也讀它的權限宣告，不因錯型丟失拒絕標記。
+    const itemsList = isObj(source)
+        ? (Array.isArray(source.items) ? source.items
+            : isObj(source.items) ? [source.items] : []) : [];
+    let list;
     if (isObj(source) && Array.isArray(source.matters)) {
         const permByMatter = new Map();
-        for (const item of Array.isArray(source.items) ? source.items : [])
-            if (isObj(item) && nonEmpty(item.matterId) && isObj(item.permission))
+        for (const item of itemsList)
+            if (isObj(item) && nonEmpty(item.matterId) && item.permission !== undefined)
                 permByMatter.set(item.matterId, item.permission);
         const declaredMatters = source.matters.filter(isObj);
-        const list = declaredMatters.map((m, i) => {
+        list = declaredMatters.map((m, i) => {
             // 事項與卡的權限標記取較嚴格者存：任一標 hank-only／
             // no-permission／未知 scope，存下的事項就照受限標記，
             // 不讓事項自稱 hub 蓋掉卡的 hank-only（矛盾另由
             // structuralScopeOk 判範圍不明、非 Hank 整份遮）。
-            const declared = [m.permission, permByMatter.get(m.matterId)].filter(isObj);
-            const perm = declared.length ? {
-                scope: declared.some(p => p.scope === 'hank-only' || !SCOPES.includes(p.scope))
-                    ? 'hank-only' : declared[0].scope,
-                state: declared.some(p => p.state === 'no-permission')
-                    ? 'no-permission' : (declared[0].state || 'ok'),
-            } : undefined;
+            const perm = strictestPermission([m.permission, permByMatter.get(m.matterId)]);
             return { matterId: nonEmpty(m.matterId) ? m.matterId : 'gap-matter-' + (i + 1),
                 keyword: nonEmpty(m.keyword) ? m.keyword : '（未驗證）',
                 occurrence: posInt(m.occurrence) ? m.occurrence : 1,
                 ...(nonEmpty(m.bodyText) ? { bodyText: m.bodyText } : {}),
                 ...(posInt(m.bodyOccurrence) ? { bodyOccurrence: m.bodyOccurrence } : {}),
                 owner: nonEmpty(m.owner) ? m.owner : owner,
-                ...(isObj(perm) ? { permission: { scope: perm.scope || null,
-                    state: perm.state || null } } : {}) };
+                ...(perm ? { permission: perm } : {}) };
         });
         // matters 漏掉的卡也留一筆事項紀錄（範圍與權限標記），讓
         // no-permission 段落對 Hank 也遮得掉、缺口可追蹤；範圍是否
         // 可信另由 structuralScopeOk 判，漏項一律範圍不明。
         const declaredIds = new Set(declaredMatters.map(m => m.matterId));
-        for (const item of Array.isArray(source.items) ? source.items : []) {
+        for (const item of itemsList) {
             if (!isObj(item) || declaredIds.has(item.matterId)) continue;
-            const perm = isObj(item.permission) ? {
-                scope: item.permission.scope === 'hank-only' || !SCOPES.includes(item.permission.scope)
-                    ? 'hank-only' : item.permission.scope,
-                state: item.permission.state === 'no-permission' ? 'no-permission'
-                    : (item.permission.state || 'ok'),
-            } : undefined;
+            const perm = strictestPermission([item.permission]);
             list.push({ matterId: nonEmpty(item.matterId) ? item.matterId : 'gap-matter-orphan',
                 keyword: nonEmpty(item.keyword) ? item.keyword : '（未驗證）',
                 occurrence: isObj(item.reference) && posInt(item.reference.occurrence)
@@ -695,10 +706,35 @@ function gapMatters(holder, body, source) {
                 owner: nonEmpty(item.owner) ? item.owner : owner,
                 ...(perm ? { permission: perm } : {}) });
         }
-        return list;
+    } else {
+        // matters 整個缺欄或錯型（null／字串／物件／數字）走備援分支：
+        // 正文單位逐項留紀錄，權限標記在下方統一補回，不丟失。
+        list = bodyUnits(body, holder).map((u, i) => ({
+            matterId: 'gap-matter-' + (i + 1), keyword: '（未驗證）', occurrence: 1, owner }));
     }
-    return bodyUnits(body, holder).map((u, i) => ({
-        matterId: 'gap-matter-' + (i + 1), keyword: '（未驗證）', occurrence: 1, owner }));
+    // 所有結構失敗分支保留最嚴格拒絕權限（Dot 2026-12-31 最後一項）：
+    // 輸入任何一處（matters／items／報告層）宣告 no-permission 或
+    // hank-only、但存下的事項沒有對應標記時，補一筆無 bodyText 的
+    // 受限事項紀錄。讀取時該段定位不到範圍就整份遮（filterGapReport），
+    // 原文仍照存；Hank 本人也不能因 matters 缺欄讀到禁止所有角色的正文。
+    const strict = strictestPermission([
+        ...(isObj(source) && Array.isArray(source.matters)
+            ? source.matters.filter(isObj).map(m => m.permission) : []),
+        ...itemsList.filter(isObj).map(i => i.permission),
+        ...(isObj(source) ? [source.permission] : []),
+    ]);
+    if (strict) {
+        const sourceLevel = isObj(source) ? strictestPermission([source.permission]) : undefined;
+        const refusalMissing = strict.state === 'no-permission'
+            && ((sourceLevel && sourceLevel.state === 'no-permission')
+                || !list.some(m => isObj(m.permission) && m.permission.state === 'no-permission'));
+        const hankOnlyMissing = strict.scope === 'hank-only'
+            && !list.some(m => isObj(m.permission) && m.permission.scope === 'hank-only');
+        if (refusalMissing || hankOnlyMissing)
+            list.push({ matterId: 'gap-matter-refusal', keyword: '（未驗證）',
+                occurrence: 1, owner, permission: strict });
+    }
+    return list;
 }
 function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), source) {
     const owner = nonEmpty(holder) ? holder : 'muse-11';
@@ -737,18 +773,10 @@ function filterGapReport(report, actor, reader) {
     // 格式不對／拿不到帳號編號一律照非 Hank 遮蔽。
     const privileged = isPrivilegedReader(actor, reader);
     const matters = Array.isArray(next.matters) ? next.matters : [];
-    const legacyItems = Array.isArray(report.items) ? report.items.filter(isObj) : [];
-    const permOfMatter = m => {
-        const declared = [m.permission,
-            (legacyItems.find(i => i.matterId === m.matterId) || {}).permission].filter(isObj);
-        if (!declared.length) return undefined;
-        return {
-            scope: declared.some(p => p.scope === 'hank-only' || !SCOPES.includes(p.scope))
-                ? 'hank-only' : declared[0].scope,
-            state: declared.some(p => p.state === 'no-permission')
-                ? 'no-permission' : (declared[0].state || 'ok'),
-        };
-    };
+    const legacyItems = Array.isArray(report.items) ? report.items.filter(isObj)
+        : isObj(report.items) ? [report.items] : [];
+    const permOfMatter = m => strictestPermission([m.permission,
+        (legacyItems.find(i => i.matterId === m.matterId) || {}).permission]);
     const restricted = matters.filter(m => {
         const perm = permOfMatter(m);
         return !isObj(perm) ? !privileged
@@ -760,8 +788,28 @@ function filterGapReport(report, actor, reader) {
     const scopeKnown = report.scopeUnknown !== true
         && structuralScopeOk(report.body, report.authorSeat, matters,
             legacyItems.length ? legacyItems : undefined);
-    if (!restricted.length && (privileged || scopeKnown)) return next;
-    if (!privileged && !scopeKnown) {
+    // 已存報告任何一處宣告 no-permission（事項／卡／報告層，含錯型
+    // 字串），但沒有對應的受限事項可定位遮段時，拒絕標記視為未被
+    // 處理：所有角色整份遮，不因 Hank 本人回復禁止所有角色的正文。
+    const declaredStrict = strictestPermission([
+        ...matters.map(m => m.permission),
+        ...legacyItems.map(i => i.permission),
+        report.permission,
+    ]);
+    const isRefusal = p => {
+        const s = strictestPermission([p]);
+        return !!(s && s.state === 'no-permission');
+    };
+    const matterIds = new Set(matters.map(m => m.matterId));
+    const refusalUnaccounted = isRefusal(report.permission)
+        || legacyItems.some(i => isRefusal(i.permission) && !matterIds.has(i.matterId))
+        || (declaredStrict && declaredStrict.state === 'no-permission'
+            && !restricted.some(m => {
+                const perm = permOfMatter(m);
+                return perm && perm.state === 'no-permission';
+            }));
+    if (!restricted.length && !refusalUnaccounted && (privileged || scopeKnown)) return next;
+    if (refusalUnaccounted || (!privileged && !scopeKnown)) {
         next.body = GAP_PLACEHOLDER_BODY;
         next.matters = matters.map((m, i) => ({ matterId: m.matterId || 'gap-matter-' + (i + 1),
             keyword: '（無權限）', occurrence: m.occurrence || 1,
