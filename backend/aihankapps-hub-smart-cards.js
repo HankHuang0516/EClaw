@@ -1168,24 +1168,21 @@ async function saveHistory(pool, holder, report) {
     const existing = (await pool.query(
         `SELECT report_hash, report, smart_cards_sha FROM ${HISTORY_TABLE} WHERE report_id = $1`, [frozen.reportId])).rows[0];
     const prev = existing && existing.report;
-    // 冪等重送沿用原本那份和原本的章；舊列還沒有章才以原內容補蓋。
-    const reuseSha = async () => {
-        if (existing && existing.smart_cards_sha) return existing.smart_cards_sha;
-        const sha = stampOf(prev || frozen);
-        await pool.query(`UPDATE ${HISTORY_TABLE} SET smart_cards_sha = $2
-            WHERE report_id = $1 AND smart_cards_sha IS NULL`, [frozen.reportId, sha]);
-        return sha;
-    };
+    // 冪等重送沿用原本那份和原本的章。舊列沒有章就是沒通過寫入
+    // 完整驗證的證明：不替舊快照補章（Dot 2026-12-31 複審），維持
+    // 無章，讀取照「無章一律不信任」回固定占位；要變成已驗證只能
+    // 以新 reportId 重新走完整寫入驗證。
+    const reuseSha = () => (existing && existing.smart_cards_sha) || null;
     if (existing && existing.report_hash === hash)
-        return { saved: false, idempotent: true, hash, sha: await reuseSha(), report: prev || frozen };
+        return { saved: false, idempotent: true, hash, sha: reuseSha(), report: prev || frozen };
     // 同次重送冪等、沿用原歷史快照：鍵順序無關深度比較（JSONB 回讀重排鍵
     // 順序不算不同內容）；同小時缺口報告只有 generatedAt 不同同樣冪等，
     // 跨小時 ID 已不同，各寫一筆歷史。
     if (prev && deepEqual(prev, frozen))
-        return { saved: false, idempotent: true, hash, sha: await reuseSha(), report: prev };
+        return { saved: false, idempotent: true, hash, sha: reuseSha(), report: prev };
     if (prev && frozen.state && prev.state === frozen.state && prev.body === frozen.body
         && deepEqual(prev.gaps, frozen.gaps) && deepEqual(prev.matters, frozen.matters))
-        return { saved: false, idempotent: true, hash, sha: await reuseSha(), report: prev };
+        return { saved: false, idempotent: true, hash, sha: reuseSha(), report: prev };
     return { saved: false, conflict: true, hash };
 }
 async function getHistory(pool, reportId) {
@@ -1214,8 +1211,10 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
             if (history.idempotent && history.report) storedCards = history.report;
             sha = history.sha || null;
         }
-        // 蓋章對象是實際要存的那份 JSON；沒寫歷史的存法同樣伺服器算章。
-        if (!sha && isObj(storedCards)) sha = stampOf(storedCards);
+        // 蓋章對象是實際要存的那份 JSON；沒寫歷史的存法（本次新產生、
+        // 已通過寫入驗證）同樣伺服器算章。寫了歷史卻沒章＝沿用的是
+        // 無章舊快照，不得在這裡補蓋，維持無章讀占位。
+        if (!histReport && !sha && isObj(storedCards)) sha = stampOf(storedCards);
         // Mac 審查第 1、3 點：missing／unverified 目前欄位與歷史都保留原文，
         // 讀取時才依身分遮（filterGapReport），原文不因沒附卡或驗證失敗消失。
         const effectiveBody = body;

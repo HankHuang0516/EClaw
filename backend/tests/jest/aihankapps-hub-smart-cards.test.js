@@ -1608,4 +1608,42 @@ describe('Mac 定版 2026-12-31（寫入蓋章、讀取認章、占位常數）'
         expect(gapOut.saved.smart_cards_sha).toBe(gapOut.sha);
         expect((await cards.getHistory(db2, missing.reportId)).sha).toBe(gapOut.sha);
     });
+    test('舊無章歷史快照冪等重送不得自動補章變已驗證（Dot 2026-12-31 複審）', async () => {
+        // 隔離舊資料：功能上線前存的歷史列，smart_cards_sha 為 NULL，
+        // 內容未經本次寫入完整驗證。同 reportId 同內容重送走冪等分支。
+        for (const old of [legal, missing, unverified]) {
+            const db = pool();
+            const frozen = freezeReport(old);
+            db.history.set(old.reportId, { report_hash: cards.stampOf(frozen),
+                smart_cards_sha: null, report: structuredClone(frozen) });
+            const out = await cards.saveHourly(db, { holder: 'muse-11', body: old.body,
+                now: Date.parse('2026-12-31T09:05:00+08:00'),
+                report: old.state ? null : old, storedCards: old });
+            // 不補章：回傳、每小時表、歷史表三處章都維持 null
+            expect(out.sha).toBeNull();
+            expect(out.saved.smart_cards_sha).toBeNull();
+            const hist = await cards.getHistory(db, old.reportId);
+            expect(hist.sha).toBeNull();
+            expect(db.history.get(old.reportId).smart_cards_sha).toBeNull();
+            // 讀取四種讀者一律固定占位，整包查不到私密字串
+            for (const actor of readers) {
+                const read = await cards.filterForActorLive(pool(), hist.report,
+                    actor, undefined, hist.sha);
+                expect(read).toEqual(cards.UNVERIFIED_PLACEHOLDER);
+                expect(JSON.stringify(read)).not.toContain('私密事項');
+            }
+            // 每小時目前欄位同樣無章，讀取占位
+            expect(cards.filterForActor(out.saved.smart_cards, 'hank',
+                undefined, undefined, out.saved.smart_cards_sha))
+                .toEqual(cards.UNVERIFIED_PLACEHOLDER);
+        }
+        // 對照：有章舊列冪等重送沿用原章、照常讀（不退步）
+        const db = pool();
+        const first = await cards.saveHourly(db, { holder: 'muse-11', body: legal.body,
+            now: Date.parse('2026-12-31T09:00:00+08:00'), report: legal, storedCards: legal });
+        const again = await cards.saveHourly(db, { holder: 'muse-11', body: legal.body,
+            now: Date.parse('2026-12-31T09:05:00+08:00'), report: legal, storedCards: legal });
+        expect(again.sha).toBe(first.sha);
+        expect(again.saved.smart_cards_sha).toBe(first.sha);
+    });
 });

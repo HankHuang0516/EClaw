@@ -1295,13 +1295,19 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
                 owner: row.holder }] });
     }
     const saved = outcome.saved;
+    // 冪等回應遵循同一驗證邊界（Dot 2026-12-31 複審）：沿用無章舊
+    // 快照時回固定占位，不把未驗證舊內容當已驗證回給寫入者。
+    const filtered = saved.smart_cards
+        ? smartCards.filterForActor(saved.smart_cards, actor, undefined, undefined,
+            saved.smart_cards_sha)
+        : null;
     return {
         holder: row.holder, me: row.holder,
         report: { id: null, author: saved.holder,
-            body: saved.body,
+            body: filtered ? filtered.body : saved.body,
             createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
             source: 'field', reportId: saved.report_id || null,
-            smartCards: saved.smart_cards || null },
+            smartCards: filtered },
         ...(asks && asks.note ? { asksNote: asks.note } : {}),
         ...(smartNote ? { smartCardsNote: smartNote } : {}),
     };
