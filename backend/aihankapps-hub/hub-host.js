@@ -382,8 +382,10 @@
     while (step / (to - from) * w < 52) step *= 2;
     for (var t = Math.ceil(from / step) * step; t <= to; t += step) {
       var x = padL + (t - from) / (to - from) * w;
-      ticks += '<text x="' + x.toFixed(1) + '" y="' + (padT + h + 30) + '" font-size="12" text-anchor="middle">' +
-        hm(t) + '</text>';
+      // 靠右緣的刻度靠右對齊、靠左緣的靠左對齊，置中會把末字裁出圖外。
+      var anchor = x > W - 24 ? 'end' : x < 24 ? 'start' : 'middle';
+      ticks += '<text x="' + x.toFixed(1) + '" y="' + (padT + h + 30) + '" font-size="12" text-anchor="' +
+        anchor + '">' + hm(t) + '</text>';
     }
     var paths = lineSegs(points, from, to, w, h, padL, padT).map(function (s) {
       return '<path d="' + s.d + '" class="host-line-seg seg-' + s.lv + '"/>';

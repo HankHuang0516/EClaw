@@ -464,5 +464,9 @@ global.window={innerWidth:360};
 const lhM=H1440.lineHtml(pZ);
 eq(lhM.includes('viewBox="0 0 328 190"'),true,'1440手機viewBox自適應字級不縮');
 delete global.window;
+// 右端刻度靠右對齊，末字不被圖緣裁掉（主圖 00:00、放大圖 07:00）
+eq(lhZ.includes('text-anchor="end">00:00</text>'),true,'1440主圖右端刻度靠右對齊');
+eq(lhZ.includes('text-anchor="end">07:00</text>'),true,'1440放大圖右端刻度靠右對齊');
+eq((lhZ.match(/text-anchor="end">00:00<\/text>/g)||[]).length,1,'1440主圖右端00:00只靠右一處');
 console.log(fail ? 'FAILURES ' + fail : 'ALL PASS');
 process.exit(fail ? 1 : 0);
