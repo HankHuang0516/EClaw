@@ -314,7 +314,8 @@
     var loss = line.lossPct.cht;
     var at = line.updatedAt == null ? null : (line.updatedAt > 1e12 ? line.updatedAt : line.updatedAt * 1000);
     if (loss == null) return { lv: '', text: '讀不到', loss: null };
-    if (at && Date.now() - at > 5 * 60 * 1000) return { lv: 'warn', text: '資料停了・待確認', loss: loss };
+    // 線路每 5 分鐘才量一次再加搬檔，正常就可能隔 5 分鐘以上；超過 12 分鐘才算停（Mac 1440）。
+    if (at && Date.now() - at > 12 * 60 * 1000) return { lv: 'warn', text: '資料停了・待確認', loss: loss };
     if (loss >= 50) return { lv: 'crit', text: '線路中斷', loss: loss };
     if (loss >= 5) return { lv: 'warn', text: '掉包偏高', loss: loss };
     return { lv: 'ok', text: '現在正常', loss: loss };
@@ -367,6 +368,8 @@
     });
     return segs;
   }
+  // 編號超過 10 段也要有：①～⑩ 之後用 (11)、(12)…，圖與清單共用同一編號。
+  function lineMark(i) { return i < 10 ? '①②③④⑤⑥⑦⑧⑨⑩'.charAt(i) : '(' + (i + 1) + ')'; }
   function lineChart(points, from, to, label, tickH, markers) {
     // 自適應寬度：圖表容器比視窗窄（頁邊距＋卡片內距約 62px，360 時容器約 298），
     // viewBox 以容器寬再留 10px 餘裕計算，縮放比 >1，軸字級 12 實際至少 12px。
@@ -396,7 +399,7 @@
       var my = padT + (100 - Math.min(100, m.peak)) / 100 * h;
       return '<text x="' + mx.toFixed(1) + '" y="' + Math.max(14, my - 6).toFixed(1) +
         '" font-size="14" text-anchor="middle" class="host-line-mark">' +
-        '①②③④⑤⑥⑦⑧⑨⑩'.charAt(i) + '</text>';
+        lineMark(m.idx != null ? m.idx : i) + '</text>';
     }).join('');
     return '<svg class="host-line-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' +
       esc(label) + '">' + grid + paths + marks + ticks + '</svg>';
@@ -423,20 +426,40 @@
         (loss == null ? '讀不到' : fmtPct(loss)) + '</b><span>平均延遲 ' +
         (ms == null ? '讀不到' : Math.round(ms) + ' ms') + '</span><span>' + badTxt + '</span></div>';
     }).join('');
-    var list = outages.length ? outages.map(function (o, i) {
-      return '<div class="host-line-out"><span>' + '①②③④⑤⑥⑦⑧⑨⑩'.charAt(i) + ' ' + hm(o.from) + '–' +
+    // 清單新的在上面，編號照時間先後（與放大圖一致）；超過 5 段收起來、可展開。
+    var outRow = function (o, i) {
+      return '<div class="host-line-out"><span>' + lineMark(i) + ' ' + hm(o.from) + '–' +
         (o.to == null ? '持續中' : hm(o.to)) + '</span><span>最高掉包 ' + fmtPct(o.peak) +
         '・' + (o.hostOk ? '主機正常，線路斷' : '主機當時讀不到') + '</span></div>';
-    }).join('') : '<p class="muted">最近 24 小時沒有掉包 50% 以上的時段。</p>';
+    };
+    var rowsNewFirst = outages.map(outRow).reverse();
+    var list = outages.length ? rowsNewFirst.slice(0, 5).join('') +
+      (rowsNewFirst.length > 5
+        ? '<details class="host-line-more" data-host-key="host-line-more"' +
+          (detailsOpen['host-line-more'] ? ' open' : '') +
+          '><summary data-host-key="host-line-more-summary">展開其餘 ' +
+          (rowsNewFirst.length - 5) + ' 段（較早）</summary>' +
+          rowsNewFirst.slice(5).join('') + '</details>'
+        : '')
+      : '<p class="muted">最近 24 小時沒有掉包 50% 以上的時段。</p>';
     var zoom = '';
     if (outages.length) {
-      var zFrom = Math.floor(outages[0].from / 3600) * 3600;
-      var zEnd = outages[outages.length - 1].to || outages[outages.length - 1].lastAt + 300;
+      // 只放大最近一群：相隔不到 2 小時算同一群。全部段都放大會拉滿 24 小時、編號疊在一起。
+      var gStart = outages.length - 1;
+      while (gStart > 0) {
+        var prevEnd = outages[gStart - 1].to || outages[gStart - 1].lastAt + 300;
+        if (outages[gStart].from - prevEnd >= 7200) break;
+        gStart--;
+      }
+      var group = outages.slice(gStart);
+      var zFrom = Math.floor(group[0].from / 3600) * 3600;
+      var zEnd = group[group.length - 1].to || group[group.length - 1].lastAt + 300;
       var zTo = Math.ceil(zEnd / 3600) * 3600;
       if (zTo - zFrom < 7200) { zFrom -= 1800; zTo += 1800; }
-      zoom = '<h3 class="host-h3">局部放大（' + hm(zFrom) + '–' + hm(zTo) + '，涵蓋全部斷線段）</h3>' +
+      zoom = '<h3 class="host-h3">局部放大（' + hm(zFrom) + '–' + hm(zTo) +
+        '，最近一群斷線，共 ' + group.length + ' 段）</h3>' +
         lineChart(win, zFrom, zTo, '台灣線路掉包局部放大', 1,
-          outages.map(function (o) { return { at: o.peakAt, peak: o.peak }; }));
+          group.map(function (o, i) { return { at: o.peakAt, peak: o.peak, idx: gStart + i }; }));
     }
     return '<div class="host-line"><h3 class="host-h3">對外線路（主機到台灣）</h3>' +
       '<p class="muted">最近 24 小時掉包，固定 0～100%，每 5 分鐘一點；缺值留空不畫 0。' +
