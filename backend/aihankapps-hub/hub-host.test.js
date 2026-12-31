@@ -420,6 +420,34 @@ eq(/<circle class="host-pt"[^>]*data-host-key="pt-cpu-2000"/.test(cardHtml(fresh
   await D.refreshLive();
   eq(D.host.state, 'stale', '5 hub-data失敗標stale');
   eq(D.host.ageMs >= 719000 && D.host.ageMs <= 725000, true, '5 ageMs=現在-最後有效時間 got=' + D.host.ageMs);
-  console.log(fail ? fail + ' FAIL' : 'ALL PASS');
-  process.exit(fail ? 1 : 0);
 })();
+// ---- 看板卡 1440 對外線路 ----
+const H1440 = require('./hub-host.js');
+const t1440 = Math.floor(Date.now()/1000/300)*300 - 3600;
+const pts1440 = [];
+for (let i=0;i<24;i++) pts1440.push({at:t1440+i*300, cpu:1, lineLossCht: i===4?100:i===5?80:i===6?null:i===10?20:0});
+const p1440 = {state:'ok',ageMs:0,updatedAt:Date.now(),files:{history:{state:'ok'}},
+  history:{points5m:pts1440,points1h:[]},
+  now:{host:{cpuPct:1,load1:1,memTotalBytes:100,memUsedBytes:10,memAvailableBytes:90,diskTotalBytes:100,diskUsedBytes:10,
+    line:{updatedAt:Date.now()/1000,lossPct:{cht:0,cloudflare:null,google:60},avgMs:{cht:12,cloudflare:null,google:null},badSince:{cht:null,cloudflare:null,google:t1440}}},
+    services:{updatedAt:Date.now()/1000,items:[]},checks:{missingCount:0},events:[],errors:{}}};
+const lh = H1440.lineHtml(p1440);
+eq(lh.includes('對外線路（主機到台灣）'), true, '1440 線路區塊');
+eq(lh.includes('台灣線路') && lh.includes('國際線路 1') && lh.includes('國際線路 2'), true, '1440 三條命名');
+eq(lh.includes('讀不到'), true, '1440 空值讀不到不寫0');
+eq(lh.includes('主機正常，線路斷'), true, '1440 斷線清單白話');
+eq(lh.includes('最高掉包 100%'), true, '1440 最高掉包');
+eq(lh.includes('圖上時間比實際晚約 3～8 分鐘'), true, '1440 時間註明');
+eq(lh.includes('未滿 5%') && lh.includes('5% 至未滿 50%') && lh.includes('50% 以上'), true, '1440 圖例互斥');
+eq(H1440.lineOutages(pts1440).length, 1, '1440 缺值斷段一段');
+eq(H1440.lineOutages(pts1440)[0].peak, 100, '1440 段峰值');
+const segs1440 = H1440.lineSegs([{at:t1440,lineLossCht:0},{at:t1440+300,lineLossCht:100}], t1440, t1440+300, 600, 130, 38, 14);
+eq(segs1440.map(x=>x.lv).join(','), 'ok,warn,crit', '1440 門檻切段紅只從50開始');
+eq(H1440.lineNow(p1440).text, '現在正常', '1440 線路現在正常');
+p1440.now.host.line.lossPct.cht = 80;
+eq(H1440.lineNow(p1440).text, '線路中斷', '1440 線路中斷');
+eq(H1440.cardHtml(p1440,'24h').includes('主機照常運作，斷的是線路'), true, '1440 主機線路分開文案');
+eq(H1440.stripHtml(p1440).includes('線路'), true, '1440 頂部條線路狀態');
+eq(/cht|cloudflare|google/i.test(lh), false, '1440 畫面無原欄位名');
+console.log(fail ? 'FAILURES ' + fail : 'ALL PASS');
+process.exit(fail ? 1 : 0);

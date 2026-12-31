@@ -135,6 +135,7 @@
     return '<button type="button" class="card host-strip' + staleCls(p) + '" data-host-jump data-host-key="host-strip">' +
       '<b>主機</b><span class="pill ' +
       (health.lv === 'crit' ? 'crit' : health.lv === 'warn' ? 'warn' : 'ok') + '">' + pill + '</span>' +
+      '<span>線路</span><span class="pill ' + (lineNow(p).lv || 'info') + '">' + lineNow(p).text + '</span>' +
       '<span>磁碟 ' + fmtPct(diskPct) + '</span>' +
       '<span>' + (svcMissing ? '服務讀不到' : '服務 ' + running + '/' + total) + '</span>' +
       '<span>最接近上限：' + (near ? esc(near.name) + ' ' + fmtPct(near.pct) : '讀不到') + '</span>' +
@@ -304,6 +305,130 @@
       esc(stamp(to * 1000)) + '・涵蓋 ' + inWin.length + '/' + cfg.den + ' 點' +
       esc(startNote) + '</p>';
   }
+  // ---- 看板卡 1440 對外線路 ----
+  var LINE_NAMES = [['cht', '台灣線路'], ['cloudflare', '國際線路 1'], ['google', '國際線路 2']];
+  function lineLevel(v) { return v == null ? '' : v >= 50 ? 'crit' : v >= 5 ? 'warn' : 'ok'; }
+  function lineNow(p) {
+    var line = p && p.now && p.now.host && p.now.host.line;
+    if (!line || !line.lossPct) return { lv: '', text: '讀不到', loss: null };
+    var loss = line.lossPct.cht;
+    var at = line.updatedAt == null ? null : (line.updatedAt > 1e12 ? line.updatedAt : line.updatedAt * 1000);
+    if (loss == null) return { lv: '', text: '讀不到', loss: null };
+    if (at && Date.now() - at > 5 * 60 * 1000) return { lv: 'warn', text: '資料停了・待確認', loss: loss };
+    if (loss >= 50) return { lv: 'crit', text: '線路中斷', loss: loss };
+    if (loss >= 5) return { lv: 'warn', text: '掉包偏高', loss: loss };
+    return { lv: 'ok', text: '現在正常', loss: loss };
+  }
+  function hm(sec) {
+    var d = new Date(sec * 1000 + 8 * 3600000);
+    return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+  }
+  // 斷線段：連續 >=50% 的 5 分鐘桶；缺值或缺桶就斷段，不猜。
+  function lineOutages(points) {
+    var out = [], cur = null;
+    points.forEach(function (pt) {
+      var v = pt ? pt.lineLossCht : null, at = pt && typeof pt.at === 'number' ? pt.at : null;
+      if (v != null && v >= 50 && at != null) {
+        if (cur && at - cur.lastAt <= 450) { cur.lastAt = at; cur.peak = Math.max(cur.peak, v); cur.hostOk = cur.hostOk || pt.cpu != null; }
+        else { if (cur) out.push(cur); cur = { from: at, lastAt: at, peak: v, hostOk: pt.cpu != null }; }
+      } else if (cur) { cur.to = at != null && at - cur.lastAt <= 450 ? at : cur.lastAt + 300; out.push(cur); cur = null; }
+    });
+    if (cur) { cur.to = null; out.push(cur); }
+    return out;
+  }
+  // 一段線在 5%/50% 門檻處切開上色：紅色只出現在 >=50% 的部分。
+  function lineSegs(points, from, to, w, h, padL, padT) {
+    var segs = [], prev = null;
+    var xy = function (at, v) { return [padL + (at - from) / (to - from) * w, padT + (100 - Math.min(100, Math.max(0, v))) / 100 * h]; };
+    points.forEach(function (pt, idx) {
+      var v = pt ? pt.lineLossCht : null, at = pt && typeof pt.at === 'number' ? pt.at : null;
+      if (v == null || at == null || at < from || at > to) { prev = null; return; }
+      if (prev && at - prev.at <= 450) {
+        var cuts = [0, 1];
+        [5, 50].forEach(function (th) {
+          if ((prev.v - th) * (v - th) < 0) cuts.push((th - prev.v) / (v - prev.v));
+        });
+        cuts.sort(function (a, b) { return a - b; });
+        for (var i = 0; i + 1 < cuts.length; i++) {
+          var t0 = cuts[i], t1 = cuts[i + 1];
+          var a = xy(prev.at + (at - prev.at) * t0, prev.v + (v - prev.v) * t0);
+          var b = xy(prev.at + (at - prev.at) * t1, prev.v + (v - prev.v) * t1);
+          var mid = prev.v + (v - prev.v) * (t0 + t1) / 2;
+          segs.push({ lv: lineLevel(mid), d: 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) +
+            'L' + b[0].toFixed(1) + ' ' + b[1].toFixed(1) });
+        }
+      } else if (!(points[idx + 1] && points[idx + 1].lineLossCht != null &&
+                   points[idx + 1].at - at <= 450)) {
+        var c = xy(at, v);
+        segs.push({ lv: lineLevel(v), d: 'M' + c[0].toFixed(1) + ' ' + c[1].toFixed(1) +
+          'L' + (c[0] + 0.1).toFixed(1) + ' ' + c[1].toFixed(1) });
+      }
+      prev = { at: at, v: v };
+    });
+    return segs;
+  }
+  function lineChart(points, from, to, label, tickH) {
+    var W = 640, H = 190, padL = 38, padT = 14, w = W - padL - 8, h = 130;
+    var y = function (v) { return padT + (100 - v) / 100 * h; };
+    var grid = [100, 50, 5, 0].map(function (v) {
+      return '<line x1="' + padL + '" y1="' + y(v) + '" x2="' + (padL + w) + '" y2="' + y(v) +
+        '" class="host-line-grid"/><text x="' + (padL - 4) + '" y="' + (y(v) + (v === 0 ? 12 : v === 5 ? -3 : 4)) +
+        '" font-size="12" text-anchor="end">' + v + '%</text>';
+    }).join('');
+    var ticks = '';
+    var step = tickH * 3600;
+    for (var t = Math.ceil(from / step) * step; t <= to; t += step) {
+      var x = padL + (t - from) / (to - from) * w;
+      ticks += '<text x="' + x.toFixed(1) + '" y="' + (padT + h + 30) + '" font-size="12" text-anchor="middle">' +
+        hm(t) + '</text>';
+    }
+    var paths = lineSegs(points, from, to, w, h, padL, padT).map(function (s) {
+      return '<path d="' + s.d + '" class="host-line-seg seg-' + s.lv + '"/>';
+    }).join('');
+    return '<svg class="host-line-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' +
+      esc(label) + '">' + grid + paths + ticks + '</svg>';
+  }
+  function lineHtml(p) {
+    var hist = (p && p.history) || {};
+    var points = (hist.points5m || []).filter(function (pt) {
+      return pt && typeof pt.at === 'number' && isFinite(pt.at); })
+      .slice().sort(function (a, b) { return a.at - b.at; });
+    var lastAt = points.length ? points[points.length - 1].at : null;
+    var to = lastAt == null ? null : lastAt + 300, from = to == null ? null : to - 86400;
+    var win = from == null ? [] : points.filter(function (pt) { return pt.at >= from && pt.at < to; });
+    var known = win.filter(function (pt) { return pt.lineLossCht != null; });
+    var outages = lineOutages(win);
+    var peakPt = known.slice().sort(function (a, b) { return b.lineLossCht - a.lineLossCht; })[0];
+    var line = p && p.now && p.now.host && p.now.host.line;
+    var nowRows = LINE_NAMES.map(function (n) {
+      var loss = line && line.lossPct ? line.lossPct[n[0]] : null;
+      var ms = line && line.avgMs ? line.avgMs[n[0]] : null;
+      var bad = line && line.badSince ? line.badSince[n[0]] : null;
+      var badTxt = loss == null ? '讀不到' : loss >= 50
+        ? (bad ? '線路中斷（自 ' + hm(bad > 1e12 ? bad / 1000 : bad) + '）' : '線路中斷')
+        : '目前未中斷';
+      return '<div class="host-line-now"><span>' + n[1] + '</span><b>' +
+        (loss == null ? '讀不到' : fmtPct(loss)) + '</b><span>平均延遲 ' +
+        (ms == null ? '讀不到' : Math.round(ms) + ' ms') + '</span><span>' + badTxt + '</span></div>';
+    }).join('');
+    var list = outages.length ? outages.map(function (o) {
+      return '<div class="host-line-out"><span>' + hm(o.from) + '–' +
+        (o.to == null ? '持續中' : hm(o.to)) + '</span><span>最高掉包 ' + fmtPct(o.peak) +
+        '・' + (o.hostOk ? '主機正常，線路斷' : '主機當時讀不到') + '</span></div>';
+    }).join('') : '<p class="muted">最近 24 小時沒有掉包 50% 以上的時段。</p>';
+    var zoom = peakPt && peakPt.lineLossCht >= 50
+      ? '<h3 class="host-h3">局部放大（最高點 ' + hm(peakPt.at) + ' 前後）</h3>' +
+        lineChart(win, peakPt.at - 5400, peakPt.at + 5400, '台灣線路掉包局部放大', 1) : '';
+    return '<div class="host-line"><h3 class="host-h3">對外線路（主機到台灣）</h3>' +
+      '<p class="muted">最近 24 小時掉包，固定 0～100%，每 5 分鐘一點；缺值留空不畫 0。' +
+      '圖上時間比實際晚約 3～8 分鐘。</p>' +
+      '<p class="host-line-legend"><span class="lg-ok">未滿 5%</span>' +
+      '<span class="lg-warn">5% 至未滿 50%</span><span class="lg-crit">50% 以上（線路中斷）</span></p>' +
+      (known.length ? lineChart(win, from, to, '台灣線路最近 24 小時掉包折線', 4) + zoom
+        : '<p class="muted">走勢讀不到。</p>') +
+      '<h3 class="host-h3">斷線清單</h3>' + list +
+      '<h3 class="host-h3">現在值</h3>' + nowRows + '</div>';
+  }
   function cardHtml(p, win) {
     var health = healthOf(p), near = nearest(p), big = biggestService(p);
     var h = (p && p.now && p.now.host) || {};
@@ -318,13 +443,16 @@
       : Math.floor(h.uptimeSec / 86400) + ' 天 ' + Math.floor(h.uptimeSec % 86400 / 3600) + ' 小時';
     return '<section class="card host-card' + staleCls(p) + '" id="host-monitor">' +
       '<header class="card-h"><div class="card-t"><h2>主機監控</h2>' +
-      '<p class="sub">' + esc(health.text) +
+      '<p class="sub">主機：' + esc(health.text) + '・線路：' + esc(lineNow(p).text) +
+      (lineNow(p).loss != null ? '（台灣線路掉包 ' + fmtPct(lineNow(p).loss) + '）' : '') +
+      (lineNow(p).lv === 'crit' ? '・主機照常運作，斷的是線路' : '') +
       (health.reasons.length ? '・' + esc(health.reasons.join('；')) : '') +
       '・' + esc(updatedLine(p)) + '</p></div></header>' +
       '<p class="host-near">最接近上限：' + (near
         ? '<b>' + esc(near.name) + ' ' + fmtPct(near.pct) + '</b>，注意 ' + near.warn +
           '%、警戒 ' + near.crit + '%' : NA) +
       '；吃最多的服務：' + (big ? nameHtml(big.name) + ' ' + fmtMb(big.memBytes) : NA) + '</p>' +
+      lineHtml(p) +
       '<div class="host-caps">' +
       capCard('CPU', h.cpuPct, 80, 95, '近 10 分鐘最高 ' + fmtPct(h.cpuPeak10mPct) +
         '・' + (h.cpus || '—') + ' 核心') +
@@ -615,10 +743,10 @@
       if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } }
     }
   }
-  if (typeof module !== 'undefined') module.exports = { level: level, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml, repaint: repaint };
+  if (typeof module !== 'undefined') module.exports = { level: level, lineHtml: lineHtml, lineOutages: lineOutages, lineSegs: lineSegs, lineNow: lineNow, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml, repaint: repaint };
   window.HubHost = { stripHtml: stripHtml, cardHtml: cardHtml,
                      svcSort: function (k) { svcSort = k; document.dispatchEvent(new Event('hub-host-rerender')); },
                      svcToggle: function () { svcAll = !svcAll; document.dispatchEvent(new Event('hub-host-rerender')); },
-                     servicesHtml: servicesHtml, checksHtml: checksHtml, repaint: repaint,
+                     servicesHtml: servicesHtml, checksHtml: checksHtml, repaint: repaint, lineHtml: lineHtml,
                      healthOf: healthOf, nearest: nearest };
 })();
