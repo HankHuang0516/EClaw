@@ -75,6 +75,7 @@ const hubFeedbackInbox = require('./aihankapps-hub-feedback-inbox');
 const hubSupportMail = require('./aihankapps-hub-support-mail');
 const hubSecrets = require('./aihankapps-hub-secrets');
 const hubHost = require('./aihankapps-hub-host');
+const hubFinance = require('./aihankapps-hub-finance');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 const { TAPPAY_FORMAL_SQL, TOPUP_FORMAL_SQL } = require('./payment-formality');
@@ -929,6 +930,9 @@ function createRouters(options) {
     // ---- the API: /api/aihankapps/hub/ ----
     const api = express.Router();
     api.use(apiHeaders);
+    // #1464: isolated finance routes, private owner read / console collector write.
+    hubFinance.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        who, ownerUserIds: options.ownerUserIds, sessionIdentity: req => passcodeLogin.identityOf(req), now: clock });
     // 看板 #121: passcode login/logout/me/audit, before adminOnly. A passcode session may then use the
     // management API below, except the forbidden paths (enroll-codes, seat/switch, own permissions).
     passcodeLogin.mount(api);
