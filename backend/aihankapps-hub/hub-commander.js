@@ -1103,35 +1103,67 @@
       return endpoint + '/tasks/' + encodeURIComponent(taskId)
         + '/attachments/' + encodeURIComponent(attId);
     }
-    function smartAttUrlById(card, attId) {
+    // 次要素材（看板卡 1424）：只呈現經資料契約核實的宣告物件
+    // {attachmentId, taskId, version, sha256}；裸編號舊欄位未核實，
+    // 不顯示為正式成品，明示未核實狀態。
+    function smartAssetUrl(card, asset) {
       const payload = card.payload || {}, entity = card.entity || {};
       const taskId = payload.taskId || entity.taskId
         || (entity.kind === 'board-task' ? entity.sourceId : null);
-      const id = Number(attId);
-      if (!taskId || !Number.isSafeInteger(id) || id <= 0) return null;
+      if (!asset || typeof asset !== 'object' || !taskId) return null;
+      const id = Number(asset.attachmentId);
+      if (!Number.isSafeInteger(id) || id <= 0) return null;
+      if (Number(asset.taskId) !== Number(taskId)) return null;
+      if (!smartText(asset.version) || !smartText(asset.sha256)) return null;
+      if (card.snapshot && smartText(card.snapshot.version)
+        && asset.version !== card.snapshot.version) return null;
       return endpoint + '/tasks/' + encodeURIComponent(taskId)
         + '/attachments/' + encodeURIComponent(id);
     }
-    // UI 改版 Before/After（看板卡 1424）：payload 帶 before/after 附件，
-    // 明示示意或正式結果，不把示意當正式。
+    function smartAssetState(label) {
+      return node('p', 'commander-smart-state',
+        label + '未經資料契約核實，不顯示為正式成品。');
+    }
+    function smartLoadFail(el, label) {
+      const fail = () => {
+        const msg = node('p', 'commander-smart-state', label + '附件載入失敗。');
+        if (el.parentNode) el.parentNode.replaceChild(msg, el);
+      };
+      el.addEventListener('error', fail);
+      if ((el.tagName === 'IMG' && el.complete && el.naturalWidth === 0 && el.src)
+        || (el.error && el.error.code)) fail();
+      return el;
+    }
+    function smartImg(url, alt, label) {
+      const img = node('img', 'commander-smart-media');
+      img.alt = alt; img.setAttribute('loading', 'lazy');
+      smartLoadFail(img, label || alt);
+      img.src = url;
+      return img;
+    }
+    // UI 改版 Before/After（看板卡 1424）：payload 帶 before/after
+    // 核實宣告物件，明示示意或正式結果，不把示意當正式。
     function smartBeforeAfter(card) {
       const payload = card.payload || {};
-      const before = smartAttUrlById(card, payload.beforeAttachmentId);
-      const after = smartAttUrlById(card, payload.afterAttachmentId);
-      const target = smartAttUrlById(card, payload.targetAttachmentId);
-      if (!before && !after && !target) return null;
+      const entries = [['Before', payload.before], ['After', payload.after],
+        ['目標圖', payload.target]];
+      const legacy = ['beforeAttachmentId', 'afterAttachmentId', 'targetAttachmentId']
+        .some(f => payload[f] !== undefined);
+      if (!entries.some(([, a]) => a !== undefined) && !legacy) return null;
       const wrap = node('div', 'commander-smart-beforeafter');
       const label = payload.uiFormal === true ? '正式結果' : '示意（非正式結果）';
       wrap.append(node('div', 'commander-smart-ba-label', 'UI Before／After · ' + label));
       const grid = node('div', 'commander-smart-ba-grid');
-      for (const [name, url] of [['Before', before], ['After', after], ['目標圖', target]]) {
-        if (!url) continue;
+      for (const [name, asset] of entries) {
+        if (asset === undefined) continue;
         const cell = node('figure', 'commander-smart-ba-cell');
-        const img = node('img', 'commander-smart-media'); img.src = url;
-        img.alt = name + ' 截圖'; img.setAttribute('loading', 'lazy');
-        cell.append(img, node('figcaption', '', name));
+        const url = smartAssetUrl(card, asset);
+        if (url) cell.append(smartImg(url, name + ' 截圖', name + ' 圖'));
+        else cell.append(smartAssetState(name + ' 圖'));
+        cell.append(node('figcaption', '', name));
         grid.append(cell);
       }
+      if (legacy) grid.append(smartAssetState('UI 前後圖（舊欄位）'));
       wrap.append(grid);
       return wrap;
     }
@@ -1179,7 +1211,7 @@
         const url = smartAttachmentUrl(card);
         if (card.type === 'voice') {
           if (url) { const a = node('audio', 'commander-smart-media'); a.controls = true;
-            a.preload = 'metadata'; a.src = url; parts.push(a); }
+            a.preload = 'metadata'; a.src = url; smartLoadFail(a, '音檔'); parts.push(a); }
           else parts.push(node('p', 'commander-smart-state', '音檔尚未提供。'));
           if (payload.durationSec != null) parts.push(smartField('時長', payload.durationSec + ' 秒'));
           parts.push(smartField('實聽', payload.listened ? '已實聽' : '未實聽'));
@@ -1188,13 +1220,22 @@
         } else if (card.type === 'video') {
           if (url) { const v = node('video', 'commander-smart-media'); v.controls = true;
             v.preload = 'metadata'; v.playsInline = true; v.src = url;
-            const poster = smartAttUrlById(card, payload.coverAttachmentId);
+            const poster = smartAssetUrl(card, payload.cover);
             if (poster) v.poster = poster;
-            const capUrl = smartAttUrlById(card, payload.captionAttachmentId);
+            const capUrl = smartAssetUrl(card, payload.caption);
             if (capUrl) { const track = document.createElement('track');
               track.kind = 'subtitles'; track.label = '字幕'; track.srclang = 'zh-Hant';
-              track.src = capUrl; track.default = true; v.append(track); }
-            parts.push(v); }
+              track.src = capUrl; track.default = true;
+              track.addEventListener('error', () => {
+                v.after(node('p', 'commander-smart-state', '字幕附件載入失敗。'));
+              });
+              v.append(track); }
+            smartLoadFail(v, '影片');
+            parts.push(v);
+            if (payload.cover !== undefined && !poster) parts.push(smartAssetState('封面'));
+            if (payload.coverAttachmentId !== undefined) parts.push(smartAssetState('封面（舊欄位）'));
+            if (payload.caption !== undefined && !capUrl) parts.push(smartAssetState('字幕'));
+            if (payload.captionAttachmentId !== undefined) parts.push(smartAssetState('字幕（舊欄位）')); }
           else parts.push(node('p', 'commander-smart-state', '影片尚未提供。'));
           if (payload.durationSec != null) parts.push(smartField('時長', payload.durationSec + ' 秒'));
           parts.push(smartField('版本', payload.version));
@@ -1217,10 +1258,11 @@
           demo.append(head);
           const media = Array.isArray(payload.media) ? payload.media : [];
           const mediaUrls = media.map(m => m && typeof m === 'object'
-            ? { url: smartAttUrlById(card, m.attachmentId), kind: m.kind } : null)
-            .filter(m => m && m.url);
+            ? { url: smartAssetUrl(card, m), kind: m.kind } : null)
+            .filter(m => m && m.url && (m.kind === 'image' || m.kind === 'video'));
+          const unverifiedMedia = media.length - mediaUrls.length;
           if (!mediaUrls.length && url) mediaUrls.push({ url, kind: 'image' });
-          const cover = smartAttUrlById(card, payload.coverAttachmentId);
+          const cover = smartAssetUrl(card, payload.cover);
           if (cover && !mediaUrls.some(m => m.url === cover))
             mediaUrls.unshift({ url: cover, kind: 'image' });
           if (mediaUrls.length) {
@@ -1228,14 +1270,17 @@
             for (const m of mediaUrls) {
               if (m.kind === 'video') {
                 const v = node('video', 'commander-smart-media'); v.controls = true;
-                v.preload = 'metadata'; v.playsInline = true; v.src = m.url; grid.append(v);
+                v.preload = 'metadata'; v.playsInline = true; v.src = m.url;
+                grid.append(smartLoadFail(v, '貼文影片素材'));
               } else {
-                const img = node('img', 'commander-smart-media'); img.src = m.url;
-                img.alt = '貼文素材預覽'; img.setAttribute('loading', 'lazy'); grid.append(img);
+                grid.append(smartImg(m.url, '貼文素材預覽', '貼文圖片素材'));
               }
             }
             demo.append(grid);
           } else demo.append(node('p', 'commander-smart-state', '貼文素材尚未提供。'));
+          if (unverifiedMedia > 0) demo.append(smartAssetState('貼文素材 ' + unverifiedMedia + ' 件'));
+          if (payload.cover !== undefined && !cover) demo.append(smartAssetState('封面'));
+          if (payload.coverAttachmentId !== undefined) demo.append(smartAssetState('封面（舊欄位）'));
           demo.append(node('p', '', smartText(payload.copy) || ''));
           parts.push(demo);
           parts.push(smartField('版本', payload.version));
@@ -1277,14 +1322,15 @@
               node('pre', 'commander-smart-pre', smartText(payload.testOutput)));
             parts.push(wrap);
           }
-          const shot = smartAttUrlById(card, payload.screenshotAttachmentId);
-          if (shot) { const img = node('img', 'commander-smart-media'); img.src = shot;
-            img.alt = '實際畫面截圖'; img.setAttribute('loading', 'lazy'); parts.push(img); }
+          const shot = smartAssetUrl(card, payload.screenshot);
+          if (shot) parts.push(smartImg(shot, '實際畫面截圖', '截圖'));
+          else if (payload.screenshot !== undefined) parts.push(smartAssetState('截圖'));
+          if (payload.screenshotAttachmentId !== undefined)
+            parts.push(smartAssetState('截圖（舊欄位）'));
           parts.push(smartBeforeAfter(card));
         }
         if ((card.type === 'document' || card.type === 'chart') && url) {
-          if (card.type === 'chart') { const img = node('img', 'commander-smart-media');
-            img.src = url; img.alt = '圖表預覽'; img.setAttribute('loading', 'lazy'); parts.push(img); }
+          if (card.type === 'chart') parts.push(smartImg(url, '圖表預覽', '圖表'));
           if (smartText(payload.previewText)) {
             const wrap = node('div', 'commander-smart-detail');
             wrap.append(node('b', '', '內容預覽'),

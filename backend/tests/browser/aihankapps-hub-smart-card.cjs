@@ -25,6 +25,8 @@ const BODY = [
   '- 語音成品戊 可直接播放。',
   '- 影片成品己 可直接播放。',
   '- 貼文成品庚 預覽完整。',
+  '- 貼文成品壬 預覽完整。',
+  '- 貼文成品癸 預覽完整。',
   '- 程式成品辛 證據齊全。',
   '要問 Hank：',
   '- 招募文示範 可以發嗎？',
@@ -54,6 +56,7 @@ function card(keyword, type, extra) {
     ...extra,
   };
 }
+const A = (id, sha) => ({ attachmentId: id, taskId: 9001, version: 'fake-v1', sha256: sha });
 const REPORT = {
   id: null, author: 'muse-11', body: BODY,
   createdAt: Date.now(), updatedAt: Date.now(), source: 'field',
@@ -89,14 +92,26 @@ const REPORT = {
         entity: { kind: 'attachment', sourceId: 2002, taskId: 9001, verified: true },
         payload: { title: '影片成品己（假資料）', attachmentId: 2002, taskId: 9001,
           durationSec: 1, version: 'fake-v1', subtitles: '假字幕第一句',
-          coverAttachmentId: 2003, captionAttachmentId: 2004 },
+          cover: A(2003, 'fake-sha-cover'), caption: A(2004, 'fake-sha-caption') },
       }),
       card('貼文成品庚', 'post', {
         payload: { title: '貼文成品庚（假資料）', platform: 'Instagram',
           account: '@fake-account', status: '待審', version: 'fake-v1',
-          copy: '假貼文完整文案第二行', coverAttachmentId: 2003,
-          media: [{ attachmentId: 2003, kind: 'image' },
-            { attachmentId: 2002, kind: 'video' }] },
+          copy: '假貼文完整文案第一行\n完整文案第二行結尾', cover: A(2003, 'fake-sha-cover'),
+          media: [{ ...A(2003, 'fake-sha-cover'), kind: 'image' },
+            { ...A(2002, 'fake-sha-video'), kind: 'video' }] },
+      }),
+      card('貼文成品壬', 'post', {
+        payload: { title: '貼文成品壬（假資料）', platform: 'Threads',
+          account: '@fake-threads', status: '待審', version: 'fake-v1',
+          copy: '假 Threads 完整文案第一行\n完整文案第二行結尾',
+          media: [{ ...A(2003, 'fake-sha-cover'), kind: 'image' }] },
+      }),
+      card('貼文成品癸', 'post', {
+        payload: { title: '貼文成品癸（假資料）', platform: 'Facebook',
+          account: '假粉專', status: '已核准', version: 'fake-v1',
+          copy: '假 Facebook 完整文案第一行\n完整文案第二行結尾',
+          media: [{ ...A(2005, 'fake-sha-fb'), kind: 'image' }] },
       }),
       card('程式成品辛', 'task', {
         payload: { title: '程式成品辛（假資料）', status: '驗證中',
@@ -104,8 +119,9 @@ const REPORT = {
             diffSummary: '假差異摘要：2 檔' },
           ci: { status: '全綠', detail: '8/8' },
           testOutput: 'fake tests 3/3 PASS exit 0',
-          screenshotAttachmentId: 2003,
-          beforeAttachmentId: 2003, afterAttachmentId: 2005, uiFormal: false },
+          screenshot: A(2003, 'fake-sha-shot'),
+          before: A(2003, 'fake-sha-before'), after: A(2005, 'fake-sha-after'),
+          uiFormal: false },
       }),
     ],
   },
@@ -122,7 +138,7 @@ window.HubDrafts={bind(){},get(){return ''},set(){},clear(){},forbidden(){},onCl
 window.HubPhoto={create(){const el=document.createElement('div');return{el,bindPaste(){},
   ready(){return[]},failed(){return[]},processing(){return false}};}};
 const REPORT=${JSON.stringify(REPORT)};
-window.__nextReport=null;
+window.__nextReport=JSON.parse(sessionStorage.getItem('nextReport')||'null');
 window.fetch=async url=>{
   const u=String(url); let data={success:true};
   if(u.includes('/commander/hourly')) data={success:true,report:window.__nextReport||REPORT,me:'hank',holder:'muse-11'};
@@ -138,6 +154,7 @@ window.fetch=async url=>{
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (p === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(harness); return; }
     const att = p.match(/\/tasks\/9001\/attachments\/(\d+)$/);
+    if (att && att[1] === '2099') { res.writeHead(404); res.end(); return; }
     if (att) {
       const media = {
         2001: ['audio/mpeg', Buffer.from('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', 'base64')],
@@ -173,6 +190,7 @@ async function shot(page, name) {
 async function openPage(browser, base, viewport, opts) {
   const context = await browser.newContext({
     viewport, locale: 'zh-TW', timezoneId: 'Asia/Taipei',
+    colorScheme: (opts && opts.colorScheme) || 'light',
     isMobile: viewport.width <= 540, hasTouch: viewport.width <= 540,
   });
   const page = await context.newPage();
@@ -200,7 +218,7 @@ async function main() {
     {
       const { context, page, errors } = await openPage(browser, base, { width: 1280, height: 800 });
       const kws = page.locator('.commander-smart-kw');
-      check('1280 關鍵字數=9（一般數字 123/456 不誤連）', await kws.count() === 9,
+      check('1280 關鍵字數=11（一般數字 123/456 不誤連）', await kws.count() === 11,
         'count=' + await kws.count());
       const first = kws.first();
       await first.hover();
@@ -283,12 +301,12 @@ async function main() {
         (await page.locator('.commander-smart-float').innerText()).includes('不是最新狀態'));
       await shot(page, '1423-1280-timeout');
       // 待裁決只顯示不送出
-      await kws.nth(8).click();
+      await kws.nth(10).click();
       const decisionText = await page.locator('.commander-smart-float').innerText();
       check('1280 待裁決顯示問題與選項、不代送',
         decisionText.includes('A 可以發') && decisionText.includes('不會送出答案'));
       // 點同一詞取消固定後離開關閉
-      await kws.nth(8).click();
+      await kws.nth(10).click();
       await page.mouse.move(10, 780);
       await page.waitForTimeout(600);
       check('1280 點同一詞取消固定、離開後關閉',
@@ -316,9 +334,18 @@ async function main() {
       await page.waitForTimeout(300);
       const videoPlay = await playToEnd('.commander-smart-body video');
       const videoText = await page.locator('.commander-smart-float').innerText();
-      const hasTrack = await page.evaluate(() =>
-        !!document.querySelector('.commander-smart-body video track'));
-      check('1424 影片卡內播放拖曳、字幕/版本',
+      const hasTrack = await page.evaluate(async () => {
+        const v = document.querySelector('.commander-smart-body video');
+        if (!v || !v.querySelector('track')) return false;
+        for (let i = 0; i < 20; i++) {
+          const t = v.textTracks && v.textTracks[0];
+          if (t && t.cues && t.cues.length
+            && [...t.cues].some(c => c.text.includes('假字幕第一句'))) return true;
+          await new Promise(r => setTimeout(r, 150));
+        }
+        return false;
+      });
+      check('1424 影片卡內播放拖曳、字幕實際載入 cue/版本',
         videoPlay.ok && videoPlay.controls && hasTrack
           && videoText.includes('假字幕第一句') && videoText.includes('fake-v1'),
         JSON.stringify({ videoPlay, hasTrack }));
@@ -338,11 +365,11 @@ async function main() {
           buttons: d ? d.querySelectorAll('button').length : -1 };
       });
       check('1424 貼文 IG 樣式 Demo 完整文案多素材、無發文鈕',
-        postInfo.cls.includes('is-ig') && postInfo.text.includes('假貼文完整文案')
+        postInfo.cls.includes('is-ig') && postInfo.text.includes('假貼文完整文案第一行') && postInfo.text.includes('完整文案第二行結尾')
           && postInfo.text.includes('待審') && postInfo.text.includes('不會發文')
           && postInfo.media >= 2 && postInfo.buttons === 0, JSON.stringify(postInfo));
       await shot(page, '1424-1280-post');
-      await kws.nth(7).click();
+      await kws.nth(9).click();
       await page.waitForTimeout(300);
       const progText = await page.locator('.commander-smart-float').innerText();
       const progInfo = await page.evaluate(() => ({
@@ -445,6 +472,104 @@ async function main() {
         JSON.stringify(geo));
       await shot(page, '1423-390-largefont');
       check('大字型390 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    // ---- 看板卡 1424 各類型 360/390/1280 深淺實際渲染（Dot 必修 2）----
+    for (const width of [360, 390, 1280]) {
+      for (const theme of ['light', 'dark']) {
+        const { context, page, errors } = await openPage(browser, base,
+          { width, height: width === 1280 ? 800 : 844 }, { colorScheme: theme });
+        const kws = page.locator('.commander-smart-kw');
+        const types = [
+          [4, 'voice', '假逐字稿內容'], [5, 'video', '假字幕第一句'],
+          [6, 'post-ig', '完整文案第二行結尾'],
+          [7, 'post-threads', '假 Threads 完整文案第一行'],
+          [8, 'post-fb', '假 Facebook 完整文案第一行'],
+          [9, 'program', 'fake tests 3/3 PASS'],
+        ];
+        for (const [idx, name, needle] of types) {
+          await kws.nth(idx).click();
+          await page.waitForTimeout(350);
+          const info = await page.evaluate(() => {
+            const fl = document.querySelector('.commander-smart-float');
+            const r = fl.getBoundingClientRect();
+            return { text: fl.innerText, visible: !fl.hidden,
+              over: document.documentElement.scrollWidth - window.innerWidth,
+              inView: r.left >= -1 && r.right <= window.innerWidth + 1,
+              cls: (document.querySelector('.commander-smart-post') || {}).className || '' };
+          });
+          check(`1424 ${width} ${theme} ${name} 實際渲染無溢出`,
+            info.visible && info.text.includes(needle) && info.over <= 1 && info.inView,
+            JSON.stringify({ over: info.over, cls: info.cls }));
+          if (name.startsWith('post-')) {
+            const want = { 'post-ig': 'is-ig', 'post-threads': 'is-threads', 'post-fb': 'is-fb' }[name];
+            check(`1424 ${width} ${theme} ${name} 平台樣式`, info.cls.includes(want), info.cls);
+          }
+          await shot(page, `1424-${width}-${theme}-${name}`);
+          if (name === 'program') {
+            await page.evaluate(() => {
+              const b = document.querySelector('.commander-smart-body');
+              const ba = document.querySelector('.commander-smart-beforeafter');
+              b.scrollTop += ba.getBoundingClientRect().top
+                - b.getBoundingClientRect().top - 8;
+            });
+            await page.waitForTimeout(250);
+            const baInfo = await page.evaluate(() => {
+              const ba = document.querySelector('.commander-smart-beforeafter');
+              const caps = [...ba.querySelectorAll('figcaption')].map(c => c.textContent);
+              const imgs = [...ba.querySelectorAll('img')];
+              const r = ba.getBoundingClientRect();
+              const fr = document.querySelector('.commander-smart-float').getBoundingClientRect();
+              return { caps, loaded: imgs.map(i => i.complete && i.naturalWidth > 0),
+                inFloat: r.top >= fr.top - 1 && r.top < fr.bottom };
+            });
+            check(`1424 ${width} ${theme} Before/After 捲動後完整畫面`,
+              baInfo.caps.includes('Before') && baInfo.caps.includes('After')
+                && baInfo.loaded.length >= 2 && baInfo.loaded.every(Boolean) && baInfo.inFloat,
+              JSON.stringify(baInfo));
+            await shot(page, `1424-${width}-${theme}-program-ba-scrolled`);
+          }
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(120);
+        }
+        check(`1424 ${width} ${theme} console/pageerror 0`, errors.length === 0, errors.join(' | '));
+        await context.close();
+      }
+    }
+    // ---- 未核實素材不呈現 + 附件載入失敗明示（Dot 必修 1/2）----
+    {
+      const { context, page, errors } = await openPage(browser, base, { width: 1280, height: 800 });
+      await page.evaluate(async () => {
+        const res = await window.fetch('/commander/hourly');
+        const data = await res.json();
+        const clone = JSON.parse(JSON.stringify(data.report));
+        const post = clone.smartCards.items.find(i => i.type === 'post');
+        post.payload.media = [
+          { attachmentId: 2003, kind: 'image' },
+          { attachmentId: 2099, taskId: 9001, version: 'fake-v1',
+            sha256: 'fake-sha-missing', kind: 'image' },
+        ];
+        delete post.payload.cover;
+        post.payload.coverAttachmentId = 2003;
+        sessionStorage.setItem('nextReport', JSON.stringify(clone));
+      });
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForSelector('.commander-hourly-toggle');
+      await page.click('.commander-hourly-toggle');
+      await page.waitForSelector('.commander-smart-kw');
+      await page.locator('.commander-smart-kw').nth(6).click();
+      await page.waitForTimeout(800);
+      const text = await page.locator('.commander-smart-float').innerText();
+      const mediaCount = await page.evaluate(() =>
+        document.querySelectorAll('.commander-smart-post-media img').length);
+      check('1424 未核實素材明示不呈現為正式成品',
+        text.includes('未經資料契約核實') && mediaCount === 0,
+        JSON.stringify({ mediaCount }));
+      check('1424 附件載入失敗明示狀態', text.includes('附件載入失敗'));
+      await shot(page, '1424-1280-unverified-loadfail');
+      const realErrors = errors.filter(e => !e.includes('404'));
+      check('1424 未核實/載入失敗 console/pageerror 0（404 為預期觸發）',
+        realErrors.length === 0, realErrors.join(' | '));
       await context.close();
     }
     // ---- 同份回報即時狀態同步（Dot 必修）：狀態變更/失權/恢復 ----

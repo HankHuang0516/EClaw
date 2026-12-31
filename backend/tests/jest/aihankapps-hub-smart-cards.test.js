@@ -1647,3 +1647,78 @@ describe('Mac 定版 2026-12-31（寫入蓋章、讀取認章、占位常數）'
         expect(again.saved.smart_cards_sha).toBe(first.sha);
     });
 });
+
+describe('看板卡 1424 次要素材契約（封面/字幕/多素材/UI 前後圖）', () => {
+    const ASSETS = { ...ATTACH,
+        4: { id: 4, task_id: 1422, mime: 'image/png', sha256: 'dd' },
+        5: { id: 5, task_id: 1422, mime: 'text/vtt', sha256: 'ee' },
+        6: { id: 6, task_id: 9999, mime: 'image/png', sha256: 'ff' },
+        7: { id: 7, task_id: 1422, mime: 'image/png', sha256: 'gg', removed_at: '2026-12-31' } };
+    const actx = { ...ctx, attachmentInfo: id => ASSETS[id] || null };
+    const asset = (attachmentId, sha256, over = {}) =>
+        ({ attachmentId, taskId: 1422, version: 'v2', sha256, ...over });
+    const video = payload => report([base({ cardId: 'a-video', type: 'video', keyword: '影片成品',
+        entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true },
+        snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' },
+        evidence: [{ kind: 'attachment', id: 3, version: 'v2', sha256: 'cc' }],
+        payload: { attachmentId: 3, durationSec: 60, version: 'v2', sha256: 'cc', ...payload } })]);
+    test('正例：封面+字幕宣告物件經核實通過', () => {
+        const r = validateReport(video({ cover: asset(4, 'dd'), caption: asset(5, 'ee') }), actx);
+        expect(r).toEqual({ ok: true, legacy: false, gaps: [] });
+    });
+    test('負控缺件：封面附件查無被擋', () => {
+        const r = validateReport(video({ cover: asset(404, 'dd') }), actx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'payload.cover' && g.reason.includes('缺件'))).toBe(true);
+    });
+    test('負控錯版：字幕版本與快照不一致、雜湊不符被擋', () => {
+        const r = validateReport(video({ caption: asset(5, 'ee', { version: 'v9' }) }), actx);
+        expect(r.gaps.some(g => g.field === 'payload.caption.version')).toBe(true);
+        const r2 = validateReport(video({ caption: asset(5, 'zz') }), actx);
+        expect(r2.gaps.some(g => g.field === 'payload.caption.sha256')).toBe(true);
+    });
+    test('負控歸屬/類型/有效性：別卡附件、字幕是圖、已移除被擋', () => {
+        const r = validateReport(video({ cover: asset(6, 'ff') }), actx);
+        expect(r.gaps.some(g => g.field === 'payload.cover.taskId')).toBe(true);
+        const r2 = validateReport(video({ caption: asset(4, 'dd') }), actx);
+        expect(r2.gaps.some(g => g.field === 'payload.caption' && g.reason.includes('類型'))).toBe(true);
+        const r3 = validateReport(video({ cover: asset(7, 'gg') }), actx);
+        expect(r3.gaps.some(g => g.reason.includes('過期移除'))).toBe(true);
+    });
+    test('負控裸編號舊欄位未核實被擋', () => {
+        const r = validateReport(video({ coverAttachmentId: 4, captionAttachmentId: 5 }), actx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'payload.coverAttachmentId')).toBe(true);
+        expect(r.gaps.some(g => g.field === 'payload.captionAttachmentId')).toBe(true);
+    });
+    test('貼文多素材逐件核實；kind 與實際類型不符被擋', () => {
+        const post = media => report([base({ cardId: 'a-post', type: 'post', keyword: '貼文草稿',
+            evidence: [{ kind: 'attachment', id: 1, version: 'v2', sha256: 'aa' }],
+            snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' },
+            payload: { platform: 'instagram', copy: '文案', status: '待審', version: 'v2', media } })]);
+        const ok = validateReport(post([{ ...asset(4, 'dd'), kind: 'image' },
+            { ...asset(3, 'cc'), kind: 'video' }]), actx);
+        expect(ok.ok).toBe(true);
+        const bad = validateReport(post([{ ...asset(4, 'dd'), kind: 'video' }]), actx);
+        expect(bad.ok).toBe(false);
+        expect(bad.gaps.some(g => g.field === 'payload.media[0]')).toBe(true);
+    });
+    test('UI 前後圖核實；宣稱正式缺 After 被擋', () => {
+        const task = payload => report([base({ cardId: 'a-task', keyword: '智慧卡契約',
+            snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' },
+            evidence: [{ kind: 'attachment', id: 1, version: 'v2', sha256: 'aa' }],
+            payload: { status: 'reviewing', ...payload } })]);
+        expect(validateReport(task({ before: asset(4, 'dd'), after: asset(1, 'aa'),
+            uiFormal: true }), actx).ok).toBe(true);
+        const bad = validateReport(task({ before: asset(4, 'dd'), uiFormal: true }), actx);
+        expect(bad.gaps.some(g => g.field === 'payload.uiFormal')).toBe(true);
+    });
+    test('負控失權：no-permission 卡帶素材 payload 被擋', () => {
+        const r = validateReport(report([base({ cardId: 'a-video', type: 'video', keyword: '影片成品',
+            entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true },
+            permission: { scope: 'hank-only', state: 'no-permission' },
+            payload: { attachmentId: 3, durationSec: 60, version: 'v1', cover: asset(4, 'dd') } })]), actx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'payload')).toBe(true);
+    });
+});
