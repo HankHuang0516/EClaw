@@ -1908,6 +1908,9 @@
     if (!inPane && e.source === paneWindow() && e.data.hubPane === 'live-toggle') toggleLive();
     if (!inPane && e.source === paneWindow() && e.data.hubPane === 'hash') rememberPaneHash(e.data.hash);
   });
+  // 切完右格頁馬上重新整理也不能丟：離開前再直接讀一次右格當下的頁記下來。
+  const rememberPaneNow = () => { const w = paneWindow(); try { if (w) rememberPaneHash(w.location.hash); } catch (e) { /* 右格還沒載入好 */ } };
+  if (!inPane) { window.addEventListener('beforeunload', rememberPaneNow); window.addEventListener('pagehide', rememberPaneNow); }
   let splitWanted = false;
   try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
   const splitEligible = () => !splitEmbedded && window.innerWidth >= 1200;

@@ -93,6 +93,9 @@ describe('hub split view toggle (board #132)', () => {
         expect(app).toContain('(storedPaneHash() || location.hash)');
         // 右格載入完成也記一次，涵蓋右格內點連結換頁後直接重新整理的情況
         expect(app).toContain('rememberPaneHash(pane.contentWindow.location.hash)');
+        // 切完右格頁馬上重新整理：離開前直接讀右格當下的頁記下來
+        expect(app).toContain("window.addEventListener('beforeunload', rememberPaneNow)");
+        expect(app).toContain("window.addEventListener('pagehide', rememberPaneNow)");
     });
 
     test('an invalid saved pane page falls back instead of breaking the pane', () => {
