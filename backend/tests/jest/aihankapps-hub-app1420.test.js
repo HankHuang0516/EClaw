@@ -103,3 +103,26 @@ describe('hub app 1420 B段', () => {
         expect(sw).not.toMatch(/api\/aihankapps|attachments|login/);
     });
 });
+
+describe('hub app 1420 我的裝置 UI（併入既有 hub-app.js）', () => {
+    const page = path.join(__dirname, '..', '..', 'aihankapps-hub');
+    const appJs = fs.readFileSync(path.join(page, 'hub-app.js'), 'utf8');
+    const index = fs.readFileSync(path.join(page, 'index.html'), 'utf8');
+    test('清單/記住/單台撤銷/全部撤銷接 B 段裝置 API', () => {
+        expect(appJs).toContain("fetch('/api/aihankapps/hub/app/devices'");
+        expect(appJs).toContain("method: 'POST'");
+        expect(appJs).toContain("'/api/aihankapps/hub/app/devices/' + encodeURIComponent(v)");
+        expect(appJs).toContain("method: 'DELETE'");
+        expect(appJs).toContain("'/api/aihankapps/hub/app/devices/revoke-all'");
+        expect(appJs).toContain("data-act=\"device-revoke\"");
+        expect(appJs).toContain("data-act=\"device-revoke-all\"");
+        expect(appJs).toContain("devices: ['more', '我的裝置', 'lock']");
+        expect(appJs).toContain("'#devices'");
+    });
+    test('不新增 script 檔破壞 private page files 守門、頁面版本 meta 不動', () => {
+        expect(index).not.toContain('hub-devices');
+        expect(index).toContain('<meta name="hub-page-version" content="">');
+        expect((index.match(/<script src=/g) || []).length).toBeGreaterThan(0);
+        expect(index).not.toMatch(/<script src="[^"]*device/);
+    });
+});

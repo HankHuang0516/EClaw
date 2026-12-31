@@ -1,0 +1,56 @@
+'use strict';
+const assert = require('assert');
+const { DeviceSessionStore, MAX_AGE_MS } = require('../lib/device-session');
+const { BadgeState } = require('../lib/badge-state');
+let passed = 0; const ok = (name, fn) => { fn(); passed++; console.log('ok -', name); };
+
+let clock = 1_700_000_000_000;
+const store = new DeviceSessionStore({ now: () => clock });
+const a = store.issue('手機'); const b = store.issue('平板');
+ok('伺服器只存雜湊、無明文 token', () => {
+  const dump = JSON.stringify(store.dumpHashes()) + JSON.stringify(store.list());
+  assert(!dump.includes(a.token) && !dump.includes(b.token));
+  assert(store.dumpHashes().every((h) => /^[0-9a-f]{64}$/.test(h)));
+});
+ok('單次效期約 400 天上限', () => assert.strictEqual(a.device.expiresAt - a.device.createdAt, MAX_AGE_MS));
+ok('隔天打開不用重新登入且自動延長', () => {
+  clock += 24 * 3600 * 1000;
+  const rec = store.touch(a.token);
+  assert(rec && rec.expiresAt === clock + MAX_AGE_MS);
+});
+ok('我的裝置清單看到每台', () => assert.strictEqual(store.list().length, 2));
+ok('登出單台後那台要重新登入、另一台不受影響', () => {
+  assert(store.revokeOne(a.device.id));
+  assert.strictEqual(store.touch(a.token), null);
+  assert(store.touch(b.token));
+  assert.strictEqual(store.list().length, 1);
+});
+ok('登出全部', () => { store.revokeAll(); assert.strictEqual(store.touch(b.token), null); assert.strictEqual(store.list().length, 0); });
+ok('換通行碼全部失效', () => {
+  const c = store.issue('手機2'); assert(store.touch(c.token));
+  store.rotatePasscode(); assert.strictEqual(store.touch(c.token), null); assert.strictEqual(store.list().length, 0);
+});
+ok('過期拒絕', () => {
+  const d = store.issue('舊裝置'); clock += MAX_AGE_MS + 1; assert.strictEqual(store.touch(d.token), null);
+});
+ok('角標 0→3→2→0、未知保留、晚到不倒退', () => {
+  const s = new BadgeState();
+  assert.strictEqual(s.apply({ count: 0, generatedAt: 1 }).showBadge, false);
+  assert.strictEqual(s.apply({ count: 3, generatedAt: 2 }).count, 3);
+  assert.strictEqual(s.apply({ count: null, generatedAt: 3 }).count, 3);
+  assert.strictEqual(s.apply({ count: 2, generatedAt: 4 }).count, 2);
+  assert.strictEqual(s.apply({ count: 3, generatedAt: 3 }).count, 2);
+  const z = s.apply({ count: 0, generatedAt: 5 });
+  assert.strictEqual(z.count, 0); assert.strictEqual(z.showBadge, false);
+});
+const fs = require('fs'); const path = require('path');
+const mainKt = fs.readFileSync(path.join(__dirname, '../android/app/src/main/java/com/hank/hub/MainActivity.kt'), 'utf8');
+ok('MainActivity 不收 hub_url、只收警示頁旗標', () => {
+  assert(!mainKt.includes('getStringExtra("hub_url")'));
+  assert(mainKt.includes('EXTRA_OPEN_ALERTS'));
+});
+ok('shouldOverrideUrlLoading 只放行中樞路徑、非 https 不開', () => {
+  assert(mainKt.includes('startsWith("/AiHankApps/hub/")'));
+  assert(mainKt.includes('if (u.scheme == "https")'));
+});
+console.log(`PASS ${passed} tests`);

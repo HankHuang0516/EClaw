@@ -31,7 +31,8 @@
     sources: ['more', '資料來源', 'sources'], 'coop-admin': ['apps-zone', '社群總表', 'kpi'],
     kids: ['apps-zone', '兒童產品資料', 'report'], videos: ['apps-zone', '影片資料', 'report'],
     accounts: ['apps-zone', '帳號註冊人數', 'report'], gap: ['monitor', '每日回歸／缺口掃描', 'report'],
-    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac']
+    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac'],
+    devices: ['more', '我的裝置', 'lock']
   };
   // 總覽「卡住／待驗收」的任務清單快取（/api/aihankapps/hub/tasks，5 分鐘內不重讀）。
   // 讀不到時 tasksCache.error 為真，總覽寫「讀不到」不顯示 0。
@@ -1019,6 +1020,7 @@
       ['帳號與顯示', [
         ['身分', '點開看權限', 'lock', 'act:admin-info', 'identity'],
         ['登出', '登出目前帳號', 'logout', 'act:logout', 'logout'],
+        ['我的裝置', '記住裝置清單、登出單台或全部', 'lock', '#devices', null],
         ['深淺色', '淺色／深色切換（快速鍵 t）', 'moon', 'act:theme', null],
         ['快速鍵說明', '全部鍵盤快速鍵（?）', 'key', 'act:help', null],
         ['即時更新', '自動更新／暫停（快速鍵 p）', 'live', 'act:live-toggle', 'live']
@@ -1780,7 +1782,62 @@
     if (window.HubTasks) disposeTasks = window.HubTasks.mount(el, location.hash === '#tasks-' + S.task ? S.task : null); // 關掉後網址已回 #tasks：重畫不再打開
     else el.innerHTML = '<section class="card"><p class="muted">目前無法顯示任務看板。</p></section>';
   }
-  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {} };
+
+  // 看板卡 1420：我的裝置（記住裝置清單／登出單台／登出全部）。
+  // 接 B 段 API：GET/POST /api/aihankapps/hub/app/devices、
+  // DELETE /api/aihankapps/hub/app/devices/<id>、POST .../app/devices/revoke-all。
+  // 寫在既有 hub-app.js 裡，index.html 不新增 script（private page files 守門）；
+  // 清單只顯示標籤與時間，伺服器不回憑證或雜湊，這裡也不碰 cookie。
+  let devicesSeq = 0;
+  function deviceRowHtml(d) {
+    return '<div class="zrow" style="cursor:default"><span class="z-ic">' + ico('lock') + '</span>' +
+      '<span class="z-t"><b>' + esc(d.label || '裝置') + (d.current ? '（這台）' : '') + '</b>' +
+      '<small>最後使用 <span data-ago="' + esc(d.lastSeenAt) + '"></span>・記住於 ' + esc(V.fTime(d.createdAt)) +
+      '・到期 ' + esc(V.fTime(d.expiresAt)) + '</small></span>' +
+      '<button type="button" class="btn-ghost" data-act="device-revoke" data-v="' + esc(d.id) +
+      '" data-label="' + esc(d.label || '裝置') + '">登出這台</button></div>';
+  }
+  async function loadDevices(el, seq) {
+    const box = el.querySelector('#devices-box');
+    if (!box) return;
+    try {
+      const r = await fetch('/api/aihankapps/hub/app/devices', { credentials: 'same-origin' });
+      const body = await r.json().catch(() => null);
+      if (seq !== devicesSeq || S.view !== 'devices' || !document.contains(box)) return;
+      if (!r.ok || !body || !Array.isArray(body.devices)) {
+        box.innerHTML = '<p class="empty">裝置清單讀不到（' + r.status + '），請重新整理再試；讀不到不代表沒有裝置。</p>';
+        return;
+      }
+      const list = body.devices;
+      const hasCurrent = list.some(d => d.current);
+      box.innerHTML =
+        (list.length ? '<div class="panel">' + list.map(deviceRowHtml).join('') + '</div>'
+          : '<p class="empty">還沒有記住的裝置。按下面「記住這台裝置」後，下次打開不用重新登入。</p>') +
+        '<p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
+        (hasCurrent ? '' : '<button type="button" class="btn is-primary" data-act="device-remember">記住這台裝置</button>') +
+        (list.length ? '<button type="button" class="btn-ghost" data-act="device-revoke-all">登出全部裝置</button>' : '') +
+        '</p><p class="muted">登出後那台裝置下次打開要重新登入；換通行碼也會讓全部裝置失效。</p>';
+      tickAgo();
+    } catch (_) {
+      if (seq === devicesSeq && document.contains(box)) box.innerHTML = '<p class="empty">裝置清單讀不到，請確認網路後重新整理；讀不到不代表沒有裝置。</p>';
+    }
+  }
+  function viewDevices(el) {
+    const seq = ++devicesSeq;
+    el.innerHTML = head('我的裝置', '記住的裝置不用每次重新登入（每次打開自動延長，單次上限約 400 天）。可以在這裡登出單台或全部。') +
+      '<section class="card" id="devices-box" aria-busy="true"><p class="muted">正在讀取裝置清單…</p></section>';
+    loadDevices(el, seq);
+  }
+  async function deviceAction(el, run, okMsg) {
+    el.disabled = true;
+    try {
+      const r = await run();
+      if (!r.ok) throw new Error(String(r.status));
+      toast(okMsg);
+      if (S.view === 'devices') render();
+    } catch (_) { el.disabled = false; toast('沒有成功，請再試一次'); }
+  }
+  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
@@ -1821,7 +1878,7 @@
       syncChrome();
       el.classList.remove('is-stale');
       // 看板卡 1359 Mac 15 點：總覽與四分區頁內容置中、寬約 860（資料密集的子頁不縮，照舊撐滿）。
-      el.classList.toggle('view-narrow', ['overview', 'work', 'monitor', 'apps-zone', 'more'].includes(S.view));
+      el.classList.toggle('view-narrow', ['overview', 'work', 'monitor', 'apps-zone', 'more', 'devices'].includes(S.view));
       // 看板卡 1359：子頁頂部插返回箭頭＋路徑（分區頁與總覽不插，單一 APP 頁沿用自己的）
       keepFilms(el, () => { VIEW[S.view](el); const c = crumbHtml(); if (c) el.insertAdjacentHTML('afterbegin', c); });
       tickAgo();
@@ -2021,7 +2078,7 @@
       ['兒童產品資料', '應用', 'report', 'kids'], ['帳號註冊人數', '應用', 'report', 'accounts'],
       ['資料來源', '更多', 'sources', 'sources'], ['席位／交班', '更多', 'work', 'commander'],
       ['指令佇列管理', '更多', 'tasks', 'commander'],
-      ['身分', '更多', 'lock', 'more'], ['登出', '更多', 'logout', 'more'], ['設定／額度', '更多', 'gear', 'more']
+      ['身分', '更多', 'lock', 'more'], ['登出', '更多', 'logout', 'more'], ['我的裝置', '更多', 'lock', 'devices'], ['設定／額度', '更多', 'gear', 'more']
     ];
     subs.forEach(s => { if (s[0] === '登出') { const out = $('#passcode-logout'); if (!out || out.hidden) return; } items.push({ g: '前往', t: s[0], k: s[0] + ' ' + s[1], ic: s[2], hint: s[1], run: () => go(s[3]) }); });
     D.APPS.forEach(a => items.push({ g: 'APP', t: a.name, k: a.id + ' ' + a.short + ' ' + a.aliases + ' ' + a.cat, app: a, hint: a.cat, run: () => go('app-' + a.id) }));
@@ -2124,6 +2181,9 @@
     // 看板卡 1359：分組收合（更多｜帳號與顯示的登出沿用頂列登出鈕同一支 POST）
     'zone-fold': v => { if (zoneOpen.has(v)) zoneOpen.delete(v); else zoneOpen.add(v); render(); },
     'logout': async () => { try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ } location.href = '/AiHankApps/hub/login'; },
+    'device-remember': (v, el) => deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: (navigator.platform || '這台裝置').slice(0, 60) }) }), '已記住這台裝置，下次打開不用重新登入'),
+    'device-revoke': (v, el) => { if (!window.confirm('登出「' + (el.dataset.label || '這台裝置') + '」？那台下次打開要重新登入。')) return; deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices/' + encodeURIComponent(v), { method: 'DELETE', credentials: 'same-origin' }), '已登出那台裝置'); },
+    'device-revoke-all': (v, el) => { if (!window.confirm('登出全部裝置？每一台下次打開都要重新登入。')) return; deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices/revoke-all', { method: 'POST', credentials: 'same-origin' }), '已登出全部裝置'); },
     'admin-info': (v, el) => openPop(el, '<div class="menu"><h3>只有管理者看得到</h3><p>這一頁和它讀的數字，都要用 EClaw 的管理者帳號登入才打得開；公開的作品集上，沒登入的人看不到入口。</p><p class="muted">數字是每次開啟時從後台讀出來的，不會存成檔案。</p><div class="menu-foot"><a class="btn-ghost" href="/AiHankApps/">回到作品集</a><a class="btn-ghost" href="/portal/dashboard.html">EClaw 控制台</a></div></div>'),
     'pop-range': (v, el) => openPop(el, '<div class="menu" role="listbox" aria-label="時間範圍">' + RANGES.map((r, i) => '<button type="button" class="menu-row" role="option" aria-selected="' + (!S.custom && S.range === r[0]) + '" data-act="set-range" data-v="' + r[0] + '">' + ico('check', 'ck') + '<span>' + r[2] + '</span><em><kbd>' + (i + 1) + '</kbd></em></button>').join('') + '<div class="menu-foot">自訂範圍：在任何一張走勢圖上拖曳選取</div></div>'),
     'pop-apps': (v, el) => openPop(el, '<div class="menu"><label class="field"><span class="sr-only">搜尋 APP</span>' + ico('search') + '<input type="search" id="f-apps-q" data-bind="apps-q" placeholder="搜尋 APP" autocomplete="off"></label><div class="menu-cats">' + D.CATS.map(c => '<button type="button" data-act="cat-pick" data-v="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div><div class="menu-list">' +
