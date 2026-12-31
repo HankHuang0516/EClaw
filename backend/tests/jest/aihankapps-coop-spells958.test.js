@@ -168,9 +168,9 @@ describe('#958 coop spells', () => {
     for (const t of ['回答 3 個問題：同意規章而且已滿 18 歲、貼一個你的作品連結、填社員名稱和你是怎麼知道共好圈的。', '請先登入臉書再按', '社團開在臉書，要用臉書帳號申請。', '>申請加入<']) expect(steps[1]).toContain(t);
     const wait = '早上 8 點到晚上 10 點，通常 2 小時內放行；晚上 10 點以後申請的，隔天早上處理。';
     expect(steps[2]).toContain(wait);
-    // 先貼連結，報到可去可不去；兩者順序不能倒過來
+    // 先貼連結；沒有連結的自我介紹、心得去置頂第一篇底下留言，兩者順序不能倒過來
     expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeGreaterThan(0);
-    expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeLessThan(steps[2].indexOf('「新朋友報到」想去再去，不去也可以'));
+    expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeLessThan(steps[2].indexOf('沒有附連結的自我介紹、心得請到置頂第一篇底下留言'));
     expect(html).toContain('申請了多久會放行？');
     const qa = html.slice(html.indexOf('申請了多久會放行？'));
     expect(qa.slice(0, qa.indexOf('</details>'))).toContain(wait);
