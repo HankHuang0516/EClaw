@@ -101,7 +101,7 @@ describe('alert schedule tool: writing a judgement', () => {
         expect(calls.map(c => [c.target.service, c.script])).toEqual(new Array(3).fill(['eclaw', 'scripts/aihankapps-hub-note.js']));
         expect(calls.map(c => c.request)).toEqual([
             { action: 'set', ref: 'rating-alpha', state: 'human', note: '兩則一星評論', by: 'alert-schedule', ask: '請決定要不要回覆', title: 'Alpha 評分偏低' },
-            { action: 'set', ref: 'human-line-quota', state: 'human', note: '本月已用 70%', by: 'alert-schedule', ask: '請決定是否升級方案', title: 'LINE 推播額度快用完', app: 'timehut' },
+            { action: 'raise', ref: 'human-line-quota', state: 'human', note: '本月已用 70%', by: 'alert-schedule', ask: '請決定是否升級方案', title: 'LINE 推播額度快用完', app: 'timehut' },
             { action: 'set', ref: 'human-line-quota', state: 'done', note: '已升級', by: 'alert-schedule' }]);
     });
     test('refusals come back as codes; an unknown command, job or slug is refused before anything runs', async () => {
