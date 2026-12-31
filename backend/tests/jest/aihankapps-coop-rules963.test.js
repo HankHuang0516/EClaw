@@ -112,9 +112,14 @@ describe('coop rules 963', () => {
 
   // 看板卡 1467（12/31）：置頂第一篇＋移除非官方標示，各語言守門
   test('1467: 舊句與非官方標示在兩頁和每種語言都不再出現', () => {
-    const banned = /非官方|公告那篇底下|新朋友報到|官方無關|unofficial|inoffiziell|no oficial|non officielle|não oficial|nonresmi|tidak rasmi|ไม่เป็นทางการ|không chính thức|非公式|비공식|غير رسمي|गैर-आधिकारिक|لا علاقة لها بـ Meta|Meta के आधिकारिक पक्ष|ไม่เกี่ยวข้องกับ Meta/i;
+    const banned = /非官方|公告那篇底下|新朋友報到|官方無關|unofficial|inoffiziell|no oficial|non officielle|não oficial|nonresmi|tidak rasmi|ไม่เป็นทางการ|không chính thức|非公式|비공식|غير رسمي|गैर-आधिकारिक|لا علاقة لها بـ Meta|Meta के आधिकारिक पक्ष|ไม่เกี่ยวข้องกับ Meta|share-1\.jpg|share-2\.jpg/i;
     expect(html).not.toMatch(banned);
     expect(board).not.toMatch(banned);
+    // 分享預覽圖換 share-3.jpg（舊圖印著非官方社群），兩頁 og/twitter 都指新圖
+    expect(html).toContain('property="og:image" content="https://eclawbot.com/AiHankApps/coop-leaderboard/img/share-3.jpg"');
+    expect(html).toContain('name="twitter:image" content="https://eclawbot.com/AiHankApps/coop-leaderboard/img/share-3.jpg"');
+    expect(board).toContain('property="og:image" content="https://eclawbot.com/AiHankApps/coop-leaderboard/img/share-3.jpg"');
+    expect(board).toContain('name="twitter:image" content="https://eclawbot.com/AiHankApps/coop-leaderboard/img/share-3.jpg"');
     expect(board).toContain('沒有附連結的自我介紹、心得請到置頂第一篇底下留言。社團第二篇起只放投稿。');
     const dir = path.join(pub, 'coop-leaderboard', 'i18n');
     for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
