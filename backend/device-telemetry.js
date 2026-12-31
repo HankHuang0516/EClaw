@@ -178,6 +178,42 @@ function sanitize(obj, maxStrLen = 200) {
     return out;
 }
 
+// One rule for every route, present and future: of an API call only the fields that name or classify something
+// keep their value (ids, types, states); any other string is recorded by its length.
+const API_ACTION = /^(?:GET|POST|PUT|PATCH|DELETE)\s+\//;
+const VALUE_KEY = /^(?:id|type|status|state|action|page|platform|version|lang|language|locale|level|category|mode|order|sort|limit|offset|since|until|source|channel|role|priority|provider|publicCode|targetCode|gameCode)$|(?:Id|Ids|_id|_ids|Type|Status|State|Version|Category|Mode|Level)$/;
+const VALUE = /^[A-Za-z0-9_.:+-]{1,64}$/;
+const LENGTH = /^\[text \d+\]$/;
+
+function fieldsOnly(value, key = '') {
+    if (typeof value === 'string') {
+        return (VALUE_KEY.test(key) && VALUE.test(value)) || LENGTH.test(value) ? value : `[text ${value.length}]`;
+    }
+    if (Array.isArray(value)) return value.map(item => fieldsOnly(item, key));
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fieldsOnly(v, k)]));
+    }
+    return value;
+}
+
+/** An answer keeps its error, and its message when the call failed: both are the server's own words. */
+function answerFields(output) {
+    if (!output || typeof output !== 'object') return null;
+    const failed = output.success === false || output.status >= 400;
+    return Object.fromEntries(Object.entries(output).map(([k, v]) =>
+        [k, typeof v === 'string' && (k === 'error' || (k === 'message' && failed)) ? v : fieldsOnly(v, k)]));
+}
+
+/** The parts of an entry as they may be stored. */
+function storedParts(entry) {
+    const { type, action, input, output, meta } = entry;
+    if (type === 'user_input' || type === 'bot_response') {
+        return { input: fieldsOnly(input), output: fieldsOnly(output), meta: fieldsOnly(meta) };
+    }
+    if (type !== 'api_req' && type !== 'api_call' && !API_ACTION.test(action || '')) return { input, output, meta };
+    return { input: fieldsOnly(input), output: answerFields(output), meta: fieldsOnly(meta) };
+}
+
 /**
  * Append one or more telemetry entries for a device.
  * @param {import('pg').Pool} pool
@@ -199,10 +235,11 @@ async function appendEntries(pool, deviceId, entries) {
         const type     = (entry.type || 'unknown').substring(0, 32);
         const action   = entry.action ? entry.action.substring(0, 128) : null;
         const page     = entry.page ? entry.page.substring(0, 64) : null;
-        const input    = entry.input && !ASSISTANT.test(action) && !POSITION.test(action) ? sanitize(entry.input) : null;
-        const output   = entry.output ? sanitize(entry.output) : null;
+        const parts    = storedParts(entry);
+        const input    = parts.input && !ASSISTANT.test(action) && !POSITION.test(action) ? sanitize(parts.input) : null;
+        const output   = parts.output ? sanitize(parts.output) : null;
         const duration = typeof entry.duration === 'number' ? Math.round(entry.duration) : null;
-        const meta     = entry.meta ? sanitize(entry.meta) : null;
+        const meta     = parts.meta ? sanitize(parts.meta) : null;
 
         // Estimate row size (JSON overhead)
         const rowJson  = JSON.stringify({ ts, type, action, page, input, output, duration, meta });
@@ -398,20 +435,16 @@ function createMiddleware(pool, deviceLookup) {
             if (deviceId && deviceLookup(deviceId)) {
                 const inputSummary = {};
                 const body = req.body || {};
-                // Copy only non-sensitive scalar fields for input summary
+                // Copy only non-sensitive fields for input summary; strings by the rule above fieldsOnly
                 for (const [k, v] of Object.entries(body)) {
                     if (SENSITIVE_KEYS.some(s => k.toLowerCase().includes(s))) continue;
-                    if (typeof v === 'string' && v.length > 200) {
-                        inputSummary[k] = v.substring(0, 200) + '…';
-                    } else {
-                        inputSummary[k] = v;
-                    }
+                    inputSummary[k] = fieldsOnly(v, k);
                 }
                 // Copy query params too (for GET requests)
                 if (req.method === 'GET') {
                     for (const [k, v] of Object.entries(req.query)) {
                         if (SENSITIVE_KEYS.some(s => k.toLowerCase().includes(s))) continue;
-                        inputSummary[k] = v;
+                        inputSummary[k] = fieldsOnly(v, k);
                     }
                 }
 

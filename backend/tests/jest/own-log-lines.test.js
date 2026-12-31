@@ -167,7 +167,8 @@ describe('POST /api/transform', () => {
         expect((await sendChannel('reply to the renter')).status).toBe(200);
         entity.rental_status = null;
         expect(logged()).toEqual(['IDLE: own reply', `IDLE: ${RENTAL_REPLY}`]);
-        expect(everyLine()).toContain('preview=\\"own reply');
+        expect(everyLine()).toContain('[CHAT_SAVE');
+        expect(everyLine()).not.toContain('preview=');
         expect(everyLine()).not.toContain('reply to the renter');
     });
 
