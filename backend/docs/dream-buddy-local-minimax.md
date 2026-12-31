@@ -147,7 +147,7 @@ worker keeps running as fallback.
   original format/size for the existing runner.
 - `POST /api/app-bot/inference/muse/jobs/:jobId/result` — dedicated
   identity only, same lease and provider required. The reply must pass the
-  answer check (`validateMuseReply`): at most 2000 characters, no URL, no
+  answer check (`answerProblem`, `dream-buddy-answer-check.js`): at most 2000 characters, no URL, no
   contact details, no key-like string, no code; a reply that fails is never
   written and the job falls back to MiniMax (`status:"requeued"`,
   `reason:"invalid_reply"`). Same
@@ -214,7 +214,7 @@ took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
 - One dream at a time can be with Muse. While it has one, claimed or not, the
   next guest goes straight to MiniMax.
 - Three dreams in a row that Muse left unanswered (not picked up, picked up and not
-  answered in time, failed, or refused by the answer check) pause it for 10 minutes;
+  answered in time, failed, or refused for a link, a contact, code or length) pause it for 10 minutes;
   only a written answer starts the count again. While paused, everything goes
   straight to MiniMax. The first dream after that is the one trial; missing it
   starts the next pause. The count is in `dream_buddy_muse_state`, so it holds
@@ -224,7 +224,12 @@ took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
 - With the MiniMax worker away a paused Muse is still asked, instead of refusing
   the guest.
 - The answer check also refuses a reply that names a company or a model, or claims to
-  be a person; MiniMax then answers.
+  be a person. A word that is also something else (Gemini, muse, Meta, Google) counts
+  only as what the speaker is or who made it; quotes, questions and what the dream says
+  are not claims. Such a refusal hands the dream to MiniMax but is no miss: Muse was there.
+- MiniMax answers pass the same check. Nobody is left to ask again, so a refused one is
+  replaced by a set sentence (`SET_ANSWERS`: zh, zh-CN, ja, ko, otherwise English) and
+  the operations record notes `answer_replaced`, without the text.
 - Who answered: `chat_messages.source` is `dream-buddy-muse` or
   `dream-buddy-minimax`.
   `/api/chat/history` returns it with every message.

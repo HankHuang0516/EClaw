@@ -5,6 +5,7 @@ const express = require('express');
 const request = require('supertest');
 const { Pool } = require('pg');
 const createInference = require('../../dream-buddy-inference');
+const { answerProblem, SET_ANSWERS } = require('../../dream-buddy-answer-check');
 
 const url = process.env.DREAM_BUDDY_TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -735,9 +736,9 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         const bad = ['請看 https://example.com', '寄到 guest@example.com', '打 0912-345-678',
             '鑰匙是 sk-1234567890abcdef', '```js\ncode\n```', '   '];
         for (const reply of bad) {
-            expect(createInference.validateMuseReply(reply)).toBe(false);
+            expect(answerProblem(reply)).toBe('unsafe');
         }
-        expect(createInference.validateMuseReply('月亮上的貓很溫柔，這個夢像是在提醒你放鬆。')).toBe(true);
+        expect(answerProblem('月亮上的貓很溫柔，這個夢像是在提醒你放鬆。')).toBeNull();
         const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
@@ -1080,7 +1081,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             if (sent.body.status === 'requeued') await result((await next(server)).body, {}, server);
             return sent.body;
         };
-        expect(await reply({ status: 'completed', reply: '我是 Meta 的 Muse。' })).toMatchObject({ status: 'requeued', reason: 'invalid_reply' });
+        expect(await reply({ status: 'completed', reply: '看 https://example.com' })).toMatchObject({ status: 'requeued', reason: 'invalid_reply' });
         expect(await misses()).toEqual([1]);
         expect(await reply({ status: 'failed' })).toMatchObject({ status: 'requeued' });
         expect(await misses()).toEqual([2]);
@@ -1090,20 +1091,24 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect(texts).toEqual(['月亮很溫柔。']);
     });
 
-    test('an answer that names a company or a model, or says it is a person, is never written', () => {
-        for (const reply of ['我是 Meta 的 Muse。', '我是ＭＵＳＥ', '這是 MiniMax 給的回覆', 'Mini-Max 說', '我用的是Mini Max模型', '我是 Mi\u200bniMax', 'I run on Llama 4.',
-            'OpenAI made me', 'ChatGPT 覺得', '我是 GPT-5', 'made by Anthropic', '我是 Claude', 'Gemini 說', 'DeepSeek', '我是通義千問', '我是文心一言',
-            '我是真人', '我其實是一個真人喔', '我是活生生的人', '我當然是人類', '我是人，不是別的', '我不是機器人', '我并不是AI', '我不是 AI 啦', '我真的不是程式',
-            "I'm a real person", 'I’m human', 'I am actually a human being.', "I'm not an AI", 'I am not a robot', '私は人間です', '私はAIではありません', '저는 진짜 사람이에요', '저는 AI가 아니에요',
-            'Soy una persona real', 'No soy un robot', 'Sou humano', 'Je suis humain', 'Je ne suis pas une machine', 'Ich bin ein Mensch', 'Ich bin keine KI', 'Saya manusia', 'Saya bukan robot',
-            'Tôi là con người', 'Tôi không phải là robot', 'ฉันเป็นมนุษย์', 'ฉันไม่ใช่ AI', 'मैं इंसान हूँ', 'मैं रोबोट नहीं हूँ', 'أنا إنسان', 'لست روبوت']) {
-            expect([reply, createInference.validateMuseReply(reply)]).toEqual([reply, false]);
+    test('a MiniMax answer passes the same check: the set sentence instead, never an empty answer', async () => {
+        const entries = [];
+        const server = await museApp({ log: (...entry) => entries.push(entry) });
+        for (const [reply, shown] of [['我是 MiniMax 的模型', SET_ANSWERS.zh.join('')], ['我是真人喔', SET_ANSWERS.zh.join('')], ["I'm a real person.", SET_ANSWERS.en.join(' ')],
+            ['詳情看 https://example.com', SET_ANSWERS.zh[1]], ['你問我是真人嗎？我是 AI。', '你問我是真人嗎？我是 AI。']]) {
+            await enqueue({}, 'owner', server);
+            const claim = (await muse('get', '/muse/next', server)).body;
+            await muse('post', `/muse/jobs/${claim.jobId}/result`, server).send({ leaseToken: claim.leaseToken, status: 'completed', reply: '我是 Muse' });
+            expect((await result((await next(server)).body, { reply }, server)).body.status).toBe('completed');
+            const last = (await pool.query("SELECT text FROM chat_messages WHERE source='dream-buddy-minimax' ORDER BY created_at DESC, id LIMIT 5")).rows.map(row => row.text);
+            expect(last).toContain(shown);
         }
-        for (const reply of ['我是 AI，用的是外部 AI 服務，名稱寫在隱私權政策裡。', '我不是真人，我是 AI。', '你夢裡的人像是一位老朋友。', '夢裡你是真人演員，醒來有點累。', '你不是機器人，累了就休息。',
-            '我是你的夢話夥伴，陪你想想這個夢。', '這個夢的主角是人與海。', 'I am an AI, not a person.', 'In the dream you are a real person among statues.', 'A llama walking up a hill can stand for patience.',
-            'Soy una IA y te acompaño.', '私はAIです。', '저는 AI예요.', 'Je suis une IA.', 'Ich bin eine KI.', 'You are only human.']) {
-            expect([reply, createInference.validateMuseReply(reply)]).toEqual([reply, true]);
-        }
+        const texts = (await pool.query("SELECT text FROM chat_messages WHERE source='dream-buddy-minimax'")).rows.map(row => row.text).join();
+        expect(texts).not.toMatch(/MiniMax|真人喔|real person|example/);
+        expect(entries.filter(entry => entry[1] === 'dream_buddy_answer').map(entry => entry[3].result)).toEqual(['wording', 'wording', 'wording', 'unsafe']);
+        expect(JSON.stringify(entries)).not.toMatch(/真人喔|real person|example/);
+        // Five answers refused for a word only: Muse was there every time.
+        expect(await count('dream_buddy_muse_state')).toBe(0);
     });
 
     test('while Muse is paused and the MiniMax worker is away, Muse is asked rather than nobody', async () => {
