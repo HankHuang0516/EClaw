@@ -23,7 +23,8 @@ const EDITIONS = [
   ['v23', '2026-12-26', 'c2f6f4be33f73a57'],
   ['v24', '2026-12-30', 'b66a28ca389b1b18'],
   ['v25', '2026-12-30', '471d4fa26ae7e62e'],
-  ['v26', '2026-12-31', '6c8084b65ad3fdd0']
+  ['v26', '2026-12-31', '6c8084b65ad3fdd0'],
+  ['v27', '2027-01-01', '82b6ba1c7fed8b72']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -60,6 +61,30 @@ describe('coop rules 963', () => {
       const [dict] = Object.values(sandbox.COOP_I18N_DICT), text = dict[line];
       expect([file, typeof text]).toEqual([file, 'string']);
       expect([file, text.includes(`>${cfg.version}<`), text.includes(`>${cfg.updatedAt}<`)]).toEqual([file, true, true]);
+    }
+  });
+
+
+  // 看板卡 1502（Hank 12/31「第二篇只能是投稿」）：有連結沒寫【投稿】先不刊出，問過才算投稿
+  test('v27: 舊句不再出現，每種語言都有新句翻譯', () => {
+    const NEW_A = '有連結、但沒寫【投稿】：先不刊出。管理員會私訊或在審核時問你要不要當成投稿，你說要才刊出、扣點。等你回覆或退回，都不扣點，也不算違規。';
+    const NEW_B = '這版改了什麼：有附連結、但沒寫【投稿】的貼文，先不刊出，問過你要當成投稿才刊出、扣點。已經入社的人不用重新同意。';
+    expect(html).toContain(NEW_A);
+    expect(html).toContain(NEW_B);
+    expect(html).not.toContain('先當一般文章刊出');
+    const dir = path.join(pub, 'coop-leaderboard', 'i18n'), files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+    expect(files).toHaveLength(14);
+    for (const file of files) {
+      const src = fs.readFileSync(path.join(dir, file), 'utf8');
+      expect([file, src.includes('先當一般文章刊出')]).toEqual([file, false]);
+      const sandbox = {};
+      // eslint-disable-next-line no-new-func
+      new Function('window', src)(sandbox);
+      const [dict] = Object.values(sandbox.COOP_I18N_DICT);
+      for (const key of [NEW_A, NEW_B]) {
+        expect([file, typeof dict[key], (dict[key] || '').includes('【投稿】')]).toEqual([file, 'string', true]);
+        expect([file, dict[key].trim().length > 0]).toEqual([file, true]);
+      }
     }
   });
 
@@ -320,7 +345,7 @@ describe('coop rules 963', () => {
     const block = html.slice(at, html.indexOf('</section>', at));
     const text = block.replace(/<[^>]+>/g, '');
     for (const phrase of ['寫了【投稿】，也附上你自己那一篇貼文的公開連結，才是投稿。', '單獨一篇公開的貼文或影片，點進去能按讚、能留言，而且是你自己的作品。主頁、商店、社團邀請、限時動態、私人帳號、直播、要花錢才看得到的內容都不算',
-      '點數夠 10 點就刊出，扣 10 點，每個人一天最多 2 篇', '少寫一欄不會退件', '沒寫【投稿】：先當一般文章刊出，不扣點。管理員會問你要不要當成投稿，你說要才扣點。',
+      '點數夠 10 點就刊出，扣 10 點，每個人一天最多 2 篇', '少寫一欄不會退件', '沒寫【投稿】：先不刊出。管理員會私訊或在審核時問你要不要當成投稿，你說要才刊出、扣點。等你回覆或退回，都不扣點，也不算違規。',
       '沒有連結的文章：請到置頂第一篇底下留言', '社團第二篇起只放投稿。自我介紹、心得、提示詞、教學、問問題，都到置頂第一篇底下留言。',
       '直接發成貼文的不會刊出，管理員會請你改貼到第一篇底下；不扣點，也不算違規。之前已經刊出的不動。', '有沒有連結都一樣']) expect(text).toContain(phrase);
     expect(text).not.toContain('3 條都符合就會刊出');
