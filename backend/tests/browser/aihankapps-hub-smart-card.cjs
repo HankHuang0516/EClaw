@@ -285,6 +285,16 @@ async function main() {
           && posts[2].answer.includes('B 先不要') && posts[2].answer.includes('等核對完再發')
           && (await page.locator('.commander-smart-float').innerText()).includes('已確認收到'),
         JSON.stringify(posts));
+      const confirmedGeo = await page.evaluate(() => {
+        const f = document.querySelector('.commander-smart-float').getBoundingClientRect();
+        const s = document.querySelector('.commander-smart-answer-status').getBoundingClientRect();
+        return { top: document.querySelector('.commander-smart-status').textContent,
+          receiptVisible: s.top >= f.top && s.bottom <= f.bottom,
+          scrollTop: document.querySelector('.commander-smart-body').scrollTop };
+      });
+      check('1280 送出後頂部狀態同步已確認收到且回執免捲可見',
+        confirmedGeo.top === '已確認收到' && confirmedGeo.receiptVisible
+          && confirmedGeo.scrollTop === 0, JSON.stringify(confirmedGeo));
       await shot(page, '1425-1280-confirmed');
       // 點同一詞取消固定後離開關閉
       await kws.nth(4).click();

@@ -462,6 +462,6 @@ button.commander-smart-link { background:none; border:0; padding:2px 0; font:inh
 .commander-smart-cancel { border:1px solid var(--cc-edge); background:transparent; color:inherit; }
 .commander-smart-submit { border:0; background:var(--cc-link); color:#fff; font-weight:700; flex:1; }
 .commander-smart-submit:disabled { opacity:.55; cursor:default; }
-.commander-smart-answer-status { margin:10px 0 0; font-size:12px; color:var(--cc-soft);
+.commander-smart-answer-status { margin:0 0 10px; font-size:12px; color:var(--cc-soft);
   white-space:pre-wrap; overflow-wrap:anywhere; }
 .commander-smart-answer-status.is-ok { color:var(--cc-link); font-weight:650; }

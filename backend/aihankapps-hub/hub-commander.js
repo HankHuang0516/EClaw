@@ -1104,6 +1104,17 @@
         + '/attachments/' + encodeURIComponent(attId);
     }
     function smartStatusText(card) {
+      // 看板卡 1425：作答狀態同步頂部，不停在回報快照的「待回答」。
+      if (card.type === 'decision') {
+        const did = smartDecisionId(card);
+        const draft = did && smartDrafts.get(did);
+        if (draft) {
+          if (draft.state === 'confirmed') return '已確認收到';
+          if (draft.state === 'answered') return '已回答';
+          if (draft.state === 'withdrawn') return '已撤回';
+          if (draft.state === 'sending') return '送出中';
+        }
+      }
       const payload = card.payload || {};
       const perm = card.permission || {};
       const noPerm = perm.state === 'no-permission';
@@ -1204,13 +1215,24 @@
       } catch (_) {
         draft.state = 'pending'; draft.message = '送出失敗，草稿保留，可修改後再送。';
       }
-      if (smartCard && smartDecisionId(smartCard) === id && !smartFloat.hidden) smartRender();
+      if (smartCard && smartDecisionId(smartCard) === id && !smartFloat.hidden) {
+        smartRender();
+        // 已確認／已回答／已撤回：捲回頂部，頂部狀態與回執直接看得到。
+        if (['confirmed', 'answered', 'withdrawn'].includes(draft.state))
+          smartBody.scrollTop = 0;
+      }
     }
     function smartDecisionForm(card) {
       const id = smartDecisionId(card);
       const payload = card.payload || {};
       const draft = smartDraft(id);
       const wrap = node('div', 'commander-smart-answer');
+      // 狀態／回執放表單最上方，送出後不用捲過背景等段落就看得到。
+      const status = node('p', 'commander-smart-answer-status'
+        + (draft.state === 'confirmed' ? ' is-ok' : ''), draft.message
+        || '待回答：選好選項或寫補充指示，按「確認送出」才會送出。');
+      status.setAttribute('aria-live', 'polite');
+      wrap.append(status);
       const latest = draft.latest;
       if (latest && latest.question && latest.question !== payload.question)
         wrap.append(smartDetail('最新問題', latest.question));
@@ -1259,11 +1281,6 @@
         actions.append(cancel, submit);
         wrap.append(actions);
       }
-      const status = node('p', 'commander-smart-answer-status'
-        + (draft.state === 'confirmed' ? ' is-ok' : ''), draft.message
-        || '待回答：選好選項或寫補充指示，按「確認送出」才會送出。');
-      status.setAttribute('aria-live', 'polite');
-      wrap.append(status);
       return wrap;
     }
     function smartRender() {
