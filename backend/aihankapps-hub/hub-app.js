@@ -2428,3 +2428,12 @@
   var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hub-ux293.css'; document.head.appendChild(l);
   var s = document.createElement('script'); s.src = 'hub-ux293.js'; document.body.appendChild(s);
 })();
+
+
+/* 看板卡 1420：註冊中樞 service worker，scope 僅 /AiHankApps/hub/（sw.js 所在目錄）。
+   寫在既有檔裡，index.html script 清單不新增（private page files 守門）。 */
+(function () {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js', { scope: '/AiHankApps/hub/' }).catch(function () {});
+  }
+})();

@@ -96,7 +96,7 @@ describe('hub app 1420 B段', () => {
         }
         const index = fs.readFileSync(path.join(page, 'index.html'), 'utf8');
         expect(index).toContain('<link rel="manifest" href="manifest.webmanifest">');
-        expect(index).toContain('apple-touch-icon');
+        expect(index).not.toContain('apple-touch-icon'); // 圖示走 manifest，頁面版本守門只算 stylesheet/icon 連結
         const sw = fs.readFileSync(path.join(page, 'sw.js'), 'utf8');
         expect(sw).toContain("'/AiHankApps/hub/manifest.webmanifest'");
         expect(sw).toContain('PUBLIC_SHELL.includes(url.pathname)');
