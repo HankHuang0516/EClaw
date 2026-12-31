@@ -1833,10 +1833,98 @@
     try {
       const r = await run();
       if (!r.ok) throw new Error(String(r.status));
+      const body = await r.clone().json().catch(() => null);
+      if (body && body.badgeClear) clearBadgeLocal(); else syncBadge();
       toast(okMsg);
       if (S.view === 'devices') render();
     } catch (_) { el.disabled = false; toast('沒有成功，請再試一次'); }
   }
+
+  // 看板卡 1420 Dot 必修 3：角標同一登入後計數同步（PWA/原生共用）。
+  // 登入後讀 GET /app/badge-count（同一 needsHank、附 generatedAt+identity），
+  // 依 generatedAt 防晚到覆蓋；401/403（登出/撤銷/失權）清角標，讀不到保留最後確認值不跳 0。
+  // 套用三路：PWA Badging API、service worker（postMessage，worker 內同一 generatedAt 判斷）、
+  // Android 原生外殼 bridge（window.HubNativeBadge，只收件數，不收網址/憑證）。
+  const badgeSync = { count: null, generatedAt: null, identity: null, seq: 0 };
+  function applyBadgeLocal(count, generatedAt, identity) {
+    const switched = identity != null && badgeSync.identity != null && identity !== badgeSync.identity;
+    if (!Number.isFinite(count) || count < 0) return false;
+    if (!switched && badgeSync.generatedAt !== null && generatedAt != null && generatedAt < badgeSync.generatedAt) return false;
+    badgeSync.count = count;
+    if (generatedAt != null) badgeSync.generatedAt = generatedAt; else if (switched) badgeSync.generatedAt = null;
+    if (identity != null) badgeSync.identity = identity;
+    try {
+      if ('setAppBadge' in navigator) {
+        if (count > 0) navigator.setAppBadge(count).catch(() => {});
+        else if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {});
+      }
+    } catch (_) {}
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage(
+          { type: 'hub-badge-apply', count, generatedAt, identity });
+      }
+    } catch (_) {}
+    try {
+      if (window.HubNativeBadge && window.HubNativeBadge.apply) {
+        window.HubNativeBadge.apply(count, generatedAt == null ? 0 : generatedAt, identity || '');
+      }
+    } catch (_) {}
+    return true;
+  }
+  function clearBadgeLocal() {
+    badgeSync.count = 0; badgeSync.generatedAt = null; badgeSync.identity = null;
+    try { if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {}); } catch (_) {}
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'hub-badge-clear' });
+      }
+    } catch (_) {}
+    try { if (window.HubNativeBadge && window.HubNativeBadge.clear) window.HubNativeBadge.clear(); } catch (_) {}
+  }
+  async function syncBadge() {
+    const seq = ++badgeSync.seq;
+    try {
+      const r = await fetch('/api/aihankapps/hub/app/badge-count', { credentials: 'same-origin', cache: 'no-store' });
+      if (seq !== badgeSync.seq) return;
+      if (r.status === 401 || r.status === 403) { clearBadgeLocal(); return; } // 失權/登出清除
+      if (!r.ok) return; // 讀不到保留最後確認值
+      const body = await r.json().catch(() => null);
+      if (!body || !Number.isFinite(body.count)) return; // 未知保留
+      applyBadgeLocal(body.count, body.generatedAt, body.identity);
+    } catch (_) { /* 斷線保留最後確認值，不跳 0 */ }
+  }
+  // PWA 推播註冊：通知權限已給才訂閱（不主動跳權限框），沿用既有 VAPID 公開金鑰端點，
+  // 訂閱綁目前登入身分+裝置送 /app/push-registrations；登出/撤銷時伺服器同步刪註冊。
+  async function registerWebPush() {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+      if (window.Notification.permission !== 'granted') return;
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const kr = await fetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
+        const kb = await kr.json().catch(() => null);
+        const key = kb && (kb.publicKey || kb.key || kb.vapidPublicKey);
+        if (!kr.ok || !key) return;
+        const raw = window.atob(String(key).replace(/-/g, '+').replace(/_/g, '/'));
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+      }
+      const json = sub.toJSON();
+      await fetch('/api/aihankapps/hub/app/push-registrations', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: 'web', endpoint: json.endpoint, keys: json.keys }) });
+    } catch (_) { /* 推播註冊失敗不擋中樞使用，角標同步照走 */ }
+  }
+  async function hubLogout() {
+    clearBadgeLocal();
+    try { await fetch('/api/aihankapps/hub/app/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) {}
+    try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ }
+    location.href = '/AiHankApps/hub/login';
+  }
+
   const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices };
   function focusKey() {
     const a = document.activeElement;
@@ -2180,7 +2268,7 @@
     'palette': openPalette, 'help': openHelp, 'theme': toggleTheme, 'split-toggle': toggleSplit, 'live-toggle': toggleLive, 'overlay-close': closeOverlay, 'pop-close': closePop, 'retry': () => boot(),
     // 看板卡 1359：分組收合（更多｜帳號與顯示的登出沿用頂列登出鈕同一支 POST）
     'zone-fold': v => { if (zoneOpen.has(v)) zoneOpen.delete(v); else zoneOpen.add(v); render(); },
-    'logout': async () => { try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ } location.href = '/AiHankApps/hub/login'; },
+    'logout': () => hubLogout(), // 同步撤銷記住裝置+清角標（Dot 必修 2）
     'device-remember': (v, el) => deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: (navigator.platform || '這台裝置').slice(0, 60) }) }), '已記住這台裝置，下次打開不用重新登入'),
     'device-revoke': (v, el) => { if (!window.confirm('登出「' + (el.dataset.label || '這台裝置') + '」？那台下次打開要重新登入。')) return; deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices/' + encodeURIComponent(v), { method: 'DELETE', credentials: 'same-origin' }), '已登出那台裝置'); },
     'device-revoke-all': (v, el) => { if (!window.confirm('登出全部裝置？每一台下次打開都要重新登入。')) return; deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices/revoke-all', { method: 'POST', credentials: 'same-origin' }), '已登出全部裝置'); },
@@ -2435,6 +2523,7 @@
   // 有些情況不會有 visibilitychange，所以每 30 秒的計時也檢查一次。
   const COPY_MAX = { ops: 90000, hub: 6 * 60000 };
   function catchUp() {
+    if (!document.hidden) syncBadge();
     if (document.hidden || !started || !S.live) return;
     const t = Date.now();
     if (t - D.hubAt > COPY_MAX.hub) refreshData(false, true);
@@ -2459,19 +2548,17 @@
     render();
   }
   // 看板 #121: show who is signed in when it is a passcode session (identity only, never the passcode).
-  fetch('/api/aihankapps/hub/passcode/me', { credentials: 'same-origin' })
+  fetch('/api/aihankapps/hub/app/me', { credentials: 'same-origin' })
     .then(r => (r.ok ? r.json() : null))
     .then(me => {
-      if (!me || !me.identity) return;
+      if (!me || !me.identity) { syncBadge(); return; } // 未登入/失權時 syncBadge 會清角標
       const chip = $('#admin-chip span'); if (chip) chip.textContent = me.identity;
       const out = $('#passcode-logout');
       if (out) {
         out.hidden = false;
-        out.addEventListener('click', async () => {
-          try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ }
-          location.href = '/AiHankApps/hub/login';
-        });
+        out.addEventListener('click', () => hubLogout());
       }
+      syncBadge(); registerWebPush(); // 登入後同一計數同步流程（PWA/原生）
       // 看板卡 1359：身分／登出列在「更多」區，通行碼讀完要重畫才看得到
       if (S.view === 'more') render();
     })

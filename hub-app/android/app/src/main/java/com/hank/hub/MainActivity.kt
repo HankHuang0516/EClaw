@@ -7,11 +7,15 @@ import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.JavascriptInterface
 import android.webkit.WebViewClient
 
 /** 中樞 Android 原生外殼（看板卡 1420）：載同一正式 HTTPS 中樞，不上架/不上傳/不送審。
  *  對外開放的 Activity 不收別的 App 傳來的網址（不讀 hub_url），只收固定警示頁旗標；
- *  其餘一律載中樞首頁。登入走正式頁；記住裝置憑證由伺服器 HttpOnly cookie 保存。 */
+ *  其餘一律載中樞首頁。登入走正式頁；記住裝置憑證由伺服器 HttpOnly cookie 保存。
+ *  角標與 PWA 同一登入後計數同步：頁面讀 badge-count 後經 HubNativeBadge bridge 套用
+ *  （只收件數/generatedAt/identity，不收網址/憑證；外部頁不進 WebView，bridge 不外露）。
+ *  登入頁出現＝登出/撤銷/失權，清角標；登入後頁面載入完成時註冊 FCM token。 */
 class MainActivity : Activity() {
     private lateinit var web: WebView
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,7 +37,26 @@ class MainActivity : Activity() {
                 }
                 return true
             }
+            override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
+                val path = Uri.parse(url).path ?: ""
+                if (path == "/AiHankApps/hub/login") {
+                    BadgeNotifier.clearAll(this@MainActivity) // 登出/撤銷/失權同步清角標
+                } else if (path.startsWith("/AiHankApps/hub/")) {
+                    PushRegistrar.registerIfPossible(this@MainActivity) // 登入後註冊/補註冊 FCM
+                }
+            }
         }
+        // 角標 bridge：只給中樞頁面（WebView 只載中樞路徑）套用計數/清除，不提供其他能力。
+        web.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun apply(count: Int, generatedAt: Long, identity: String) {
+                BadgeNotifier.applyCount(this@MainActivity, count, generatedAt,
+                    identity.takeIf { it.isNotBlank() && it.length <= 160 })
+            }
+            @JavascriptInterface
+            fun clear() { BadgeNotifier.clearAll(this@MainActivity) }
+        }, "HubNativeBadge")
         web.loadUrl(targetFor(intent))
         BadgeNotifier.requestPermissionIfNeeded(this)
     }

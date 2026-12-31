@@ -53,4 +53,21 @@ ok('shouldOverrideUrlLoading 只放行中樞路徑、非 https 不開', () => {
   assert(mainKt.includes('startsWith("/AiHankApps/hub/")'));
   assert(mainKt.includes('if (u.scheme == "https")'));
 });
+ok('角標登出清除、換帳號重置 generatedAt 基準', () => {
+  const s = new BadgeState();
+  s.apply({ count: 5, generatedAt: 50, identity: 'admin:u1' });
+  assert.strictEqual(s.clear().showBadge, false);
+  s.apply({ count: 4, generatedAt: 60, identity: 'admin:u1' });
+  assert.strictEqual(s.apply({ count: 1, generatedAt: 55, identity: 'admin:u2' }).count, 1);
+});
+ok('裝置逐身分隔離、登出撤銷這台', () => {
+  const store = new DeviceSessionStore({ now: () => clock });
+  const a = store.issue('手機', 'admin:u1'); const b = store.issue('平板', 'admin:u2');
+  assert.strictEqual(store.list('admin:u1').length, 1);
+  assert.strictEqual(store.revokeAll('admin:u1'), 1);
+  assert.strictEqual(store.touch(a.token), null);
+  assert(store.touch(b.token));
+  assert(store.revokeToken(b.token));
+  assert.strictEqual(store.touch(b.token), null);
+});
 console.log(`PASS ${passed} tests`);

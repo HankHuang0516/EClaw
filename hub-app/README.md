@@ -9,12 +9,13 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
   FCM 背景更新只帶 count+generatedAt，晚到不倒退。本機無 Java/Android SDK，
   APK 建置與實機/模擬器截圖交 CI/Mac 與 Hank 手機實測（launcher 是否顯示數字如實判）。
 - `pwa/manifest.webmanifest`＋`pwa/icons/`（192/512/maskable/180，已核准 A 款原圖：深綠 #1f6350 滿版底、暖白粗體「中」＋右下金色小圓點，無框、無 H，重要內容在中央 80% 安全圓內）＋`pwa/sw.js`
-  （快取只限 manifest/圖示公開殼；登入/API/附件/裁決不快取；push 只帶件數）。
+  （快取只限 manifest/圖示公開殼；登入/API/附件/裁決不快取；啟用只清中樞自己前綴
+  `aihankapps-hub-` 的舊快取，不碰同來源其他 App；角標依 generatedAt 防晚到覆蓋）。
 - `lib/device-session.js` 記住裝置純邏輯：每次打開自動延長、單次上限約 400 天、
   我的裝置清單、登出單台/全部、換通行碼全部失效、伺服器只存 SHA-256 雜湊。
 - `lib/badge-state.js` 角標狀態機（未知保留、晚到不倒退、真 0 清除）；
   待裁決計數只用中樞那一份 needsHank（B 段接線），`lib/badge-count.js` 複製已整檔刪除（整合時不帶入），計數只留 B 段 `backend/aihankapps-hub-app1420.js` 那一份。
-- `test/hub-app.test.js`：`node hub-app/test/hub-app.test.js`（11 項）；
+- `test/hub-app.test.js`：`node hub-app/test/hub-app.test.js`（13 項）；
   另接進現有 Jest：`backend/tests/jest/aihankapps-hub-app1420a.test.js`。
 
 ## 推播憑證需求清單（查既有設定結論：可沿用，不另建一套）
@@ -35,10 +36,19 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
 - 不需要：APNs 憑證（iOS 走 Web Push/VAPID，非原生 iOS App）、新 Firebase 專案、新 VAPID 金鑰對
   （除非 Mac 決定輪換，輪換會使既有訂閱失效）。
 
-## 記住裝置設計（接線規格）
+## 記住裝置設計（已接線，Dot 四項必修後）
 - 首次本人走正式登入（通行碼或管理者），成功後伺服器發裝置憑證：
-  瀏覽器/PWA 用 HttpOnly+Secure+SameSite=Strict cookie（Max-Age 約 400 天上限），
+  瀏覽器/PWA 用 HttpOnly+Secure+SameSite=Strict cookie（Max-Age 約 400 天上限，
+  Path=/ 讓頁面 /AiHankApps/hub/ 與 API /api/aihankapps/hub/ 都送得到），
   Android 外殼用 WebView cookie jar 同一 cookie；憑證只存在裝置端。
+  裝置身分統一接入既有 API 授權（同通行碼 session 邊界／管理者裝置同管理者）；
+  記住新裝置必須正式登入，裝置身分不能自我續發。
+- 登出同步撤銷這台裝置與其推播註冊並清角標；換帳號（同瀏覽器不同正式登入）或
+  非管理者帳號出現時舊裝置同步撤銷，逐帳戶隔離（管理者綁 admin:<帳號id>）。
+- 角標同一登入後計數同步：頁面讀 badge-count（generatedAt+identity）套用到
+  PWA Badging、service worker、Android bridge；晚到不覆蓋、未知保留、失權/登出清除。
+  推播註冊 POST /app/push-registrations（Web Push 沿用既有 VAPID、Android FCM），
+  綁身分+裝置，登出/撤銷/失權同步刪；實際送出待 Mac 憑證。
 - 伺服器只存 SHA-256 雜湊＋裝置標籤/建立/最後使用/到期/passcodeEpoch，不存明文、不寫紀錄檔。
 - 每次打開驗證並滑動延長到期（上限 400 天）；有在用就不被登出。
 - 「我的裝置」清單：列每台標籤/最後使用，一鍵登出單台或全部（撤銷雜湊紀錄，立即失效，
@@ -55,6 +65,8 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
    （hub-app/pwa/icons/、hub-app/android/.../mipmap-xxxhdpi/ 在 assets.decode 白名單
    hub-app/ 底下；backend/aihankapps-hub/icons/ 不在白名單，伺服器供圖時解 .b64 fallback）。
    真檔待 pr.merge 流程自動解（assets.decode），本整合不送 pr.merge、不 escalate，順序先看板卡 1422。
-4. 尚未做：FCM/Web Push 實際送出（Mac 憑證）、實機/模擬器截圖（Android 主畫面數字角標、
-   處理完消失、隔天免登入、登出單台後重登；iPhone 主畫面圖示與角標）。
+4. Dot 四項必修（自動登入接通/登出撤銷生命週期/角標同步防舊覆蓋/worker 快取隔離）
+   已實作，隔離測試含真 server+cookie jar 重開流程、worker 實跑 0→3→2→0 與其他 App
+   快取不受影響回歸。尚未做：FCM/Web Push 實際送出（Mac 憑證）、實機/模擬器截圖
+   （Android 主畫面數字角標、處理完消失、隔天免登入、登出單台後重登；iPhone 主畫面圖示與角標）。
    launcher 只顯示點如實判數字項未過。

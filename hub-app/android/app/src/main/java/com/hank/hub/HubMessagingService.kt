@@ -3,19 +3,19 @@ package com.hank.hub
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
-/** FCM 背景更新角標：payload 只帶 count 與 generatedAt，不帶私人內容。
- *  晚到舊 push 不倒退：generatedAt 比已存舊就忽略。 */
+/** FCM 背景更新角標：payload 只帶 count、generatedAt、identity，不帶私人內容。
+ *  晚到舊 push 不倒退（BadgeNotifier.applyCount 依 generatedAt 判斷）；
+ *  badgeClear（登出/撤銷/失權）清角標與基準。 */
 class HubMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(msg: RemoteMessage) {
-        val count = msg.data["count"]?.toIntOrNull() ?: return
+        if (msg.data["badgeClear"] == "true") { BadgeNotifier.clearAll(this); return }
+        val count = msg.data["count"]?.toIntOrNull() ?: return // 未知保留，不跳 0
         val gen = msg.data["generatedAt"]?.toLongOrNull() ?: 0L
-        val prefs = getSharedPreferences("hub-badge", MODE_PRIVATE)
-        if (gen < prefs.getLong("generatedAt", 0L)) return
-        prefs.edit().putLong("generatedAt", gen).putInt("count", count).apply()
-        BadgeNotifier.apply(this, count)
+        BadgeNotifier.applyCount(this, count, gen, msg.data["identity"])
     }
     override fun onNewToken(token: String) {
-        // 接線後：登入狀態下把 FCM token 註冊到中樞（伺服器只存雜湊對照裝置），不寫 log。
+        // 新 token 立刻嘗試註冊（登入狀態下綁身分+裝置）；未登入則標 dirty，開 App 登入後重試。
         getSharedPreferences("hub-badge", MODE_PRIVATE).edit().putBoolean("tokenDirty", true).apply()
+        PushRegistrar.registerIfPossible(this)
     }
 }

@@ -27,12 +27,34 @@ describe('hub-app device session (1420 A)', () => {
 describe('hub-app badge state (1420 A)', () => {
   test('unknown keeps last, late push does not regress, true 0 clears', () => {
     const s = new BadgeState();
-    expect(s.apply({ count: 0, generatedAt: 1 }).showBadge).toBe(false);
-    expect(s.apply({ count: 3, generatedAt: 2 }).count).toBe(3);
-    expect(s.apply({ count: null, generatedAt: 3 }).count).toBe(3);
-    expect(s.apply({ count: 2, generatedAt: 4 }).count).toBe(2);
-    expect(s.apply({ count: 3, generatedAt: 3 }).count).toBe(2);
-    expect(s.apply({ count: 0, generatedAt: 5 }).showBadge).toBe(false);
+    expect(s.apply({ count: 0, generatedAt: 1, identity: 'admin:u1' }).showBadge).toBe(false);
+    expect(s.apply({ count: 3, generatedAt: 2, identity: 'admin:u1' }).count).toBe(3);
+    expect(s.apply({ count: null, generatedAt: 3, identity: 'admin:u1' }).count).toBe(3);
+    expect(s.apply({ count: 2, generatedAt: 4, identity: 'admin:u1' }).count).toBe(2);
+    expect(s.apply({ count: 3, generatedAt: 3, identity: 'admin:u1' }).count).toBe(2);
+    expect(s.apply({ count: 0, generatedAt: 5, identity: 'admin:u1' }).showBadge).toBe(false);
+  });
+  test('0→3→2→0 isolation, logout clear, account switch resets generatedAt baseline', () => {
+    const s = new BadgeState();
+    expect(s.apply({ count: 0, generatedAt: 10, identity: 'admin:u1' }).count).toBe(0);
+    expect(s.apply({ count: 3, generatedAt: 20, identity: 'admin:u1' }).count).toBe(3);
+    expect(s.apply({ count: 2, generatedAt: 30, identity: 'admin:u1' }).count).toBe(2);
+    expect(s.apply({ count: 0, generatedAt: 40, identity: 'admin:u1' }).showBadge).toBe(false);
+    s.apply({ count: 5, generatedAt: 50, identity: 'admin:u1' });
+    expect(s.clear()).toMatchObject({ count: 0, generatedAt: null, identity: null, showBadge: false });
+    s.apply({ count: 4, generatedAt: 60, identity: 'admin:u1' });
+    expect(s.apply({ count: 1, generatedAt: 55, identity: 'admin:u2' }).count).toBe(1);
+  });
+  test('device sessions are per-identity; logout revokes current token only', () => {
+    const store = new DeviceSessionStore({ now: () => 1700000000000 });
+    const a = store.issue('phone', 'admin:u1');
+    const b = store.issue('tablet', 'admin:u2');
+    expect(store.list('admin:u1').map(d => d.id)).toEqual([a.device.id]);
+    expect(store.revokeAll('admin:u1')).toBe(1);
+    expect(store.touch(a.token)).toBeNull();
+    expect(store.touch(b.token)).toBeTruthy();
+    expect(store.revokeToken(b.token)).toBe(true);
+    expect(store.touch(b.token)).toBeNull();
   });
   test('badge-count.js copy is deleted, count stays in B segment only', () => {
     expect(fs.existsSync(path.join(__dirname, '../../../hub-app/lib/badge-count.js'))).toBe(false);
@@ -72,5 +94,22 @@ describe('hub-app MainActivity hardening (1420 A)', () => {
     const kt2 = fs.readFileSync(path.join(__dirname, '../../../hub-app/android/app/src/main/java/com/hank/hub/BadgeNotifier.kt'), 'utf8');
     expect(kt2).toContain('putExtra(MainActivity.EXTRA_OPEN_ALERTS, true)');
     expect(kt2).not.toContain('hub_url');
+  });
+  test('native badge sync: generatedAt guard, clear on logout page, FCM registration wired', () => {
+    const dir = path.join(__dirname, '../../../hub-app/android/app/src/main/java/com/hank/hub');
+    const badge = fs.readFileSync(path.join(dir, 'BadgeNotifier.kt'), 'utf8');
+    const main = fs.readFileSync(path.join(dir, 'MainActivity.kt'), 'utf8');
+    const msg = fs.readFileSync(path.join(dir, 'HubMessagingService.kt'), 'utf8');
+    const reg = fs.readFileSync(path.join(dir, 'PushRegistrar.kt'), 'utf8');
+    expect(badge).toContain('fun applyCount');
+    expect(badge).toContain('generatedAt < prefs.getLong("generatedAt"');
+    expect(badge).toContain('fun clearAll');
+    expect(main).toContain('HubNativeBadge');
+    expect(main).toContain('"/AiHankApps/hub/login"');
+    expect(main).toContain('PushRegistrar.registerIfPossible');
+    expect(msg).toContain('badgeClear');
+    expect(msg).toContain('PushRegistrar.registerIfPossible');
+    expect(reg).toContain('/api/aihankapps/hub/app/push-registrations');
+    expect(reg).not.toContain('Log.');
   });
 });

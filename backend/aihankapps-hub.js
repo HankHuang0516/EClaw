@@ -823,12 +823,53 @@ function createRouters(options) {
         const admin = await decide(adminMiddleware, req);
         return admin.pass ? 'admin' : admin.status === 403 ? 'member' : 'error';
     }
-    // 看板卡 1420 B段：記住裝置 + 待裁決計數。身分沿用既有登入（通行碼 session／管理者），
-    // 或有效的裝置憑證（伺服器只存雜湊，換通行碼版本即全失效）。
-    const hubApp = hubApp1420.create({ getPool, now: clock,
-        identityOf: async req => passcodeLogin.identityOf(req)
-            || (await who(req) === 'admin' ? 'admin' : null)
-            || ((await hubApp.deviceOf(req).catch(() => null)) || {}).identity || null,
+    // 看板卡 1420：記住裝置 + 待裁決計數 + 推播註冊。Dot 四項必修接通：
+    // 裝置身分統一接入既有 API 授權（sessionIdentity/isAdmin/adminOnly 閘門都認裝置身分，
+    // 與通行碼 session 同權限邊界、管理者裝置同管理者），不再只有頁面與計數認裝置。
+    // 逐帳戶隔離：裝置綁單一身分（管理者有帳號 id 時綁 admin:<id>）；同瀏覽器出現不同
+    // 正式登入（換帳號）或非管理者帳號（權限變化）時，舊裝置與其推播註冊同步撤銷。
+    const adminKeyOf = req => {
+        const u = req.user || {};
+        const id = u.userId || u.id || u.email;
+        return id ? 'admin:' + String(id).slice(0, 120) : 'admin';
+    };
+    async function primaryIdentityOf(req) {
+        const passcode = passcodeLogin.identityOf(req);
+        if (passcode) return passcode;
+        return await who(req) === 'admin' ? adminKeyOf(req) : null;
+    }
+    let hubApp;
+    // 解析裝置身分（每請求一次，結果放 req 供同步 sessionIdentity 讀）：
+    // 無裝置 cookie 直接跳過（不增加既有請求成本）；失效/換帳號/失權時撤銷並清 cookie。
+    async function resolveDevice(req, res) {
+        if (req._hubDeviceResolved) return req._hubDevice || null;
+        req._hubDeviceResolved = true;
+        req._hubDevice = null;
+        if (!String(req.get('cookie') || '').includes(hubApp1420.DEVICE_COOKIE + '=')) return null;
+        const device = await hubApp.deviceOf(req).catch(() => null);
+        if (!device) { // 撤銷/過期/換通行碼/停用：清 cookie，頁面/API 之後照未登入走、角標由客戶端清除
+            if (res) await hubApp.revokeCurrent(req, res).catch(() => {});
+            return null;
+        }
+        const visitor = await who(req);
+        const primary = passcodeLogin.identityOf(req) || (visitor === 'admin' ? adminKeyOf(req) : null);
+        if (visitor === 'member' || (primary && !hubApp1420.sameIdentity(device.identity, primary))) {
+            await hubApp.revokeIfMismatch(req, res, primary || 'member').catch(() => {});
+            return null;
+        }
+        req._hubDevice = device;
+        return device;
+    }
+    const deviceIdentityOf = req => (req._hubDevice ? req._hubDevice.identity : null);
+    // 既有模組的 sessionIdentity 是同步讀的：通行碼 session 或非管理者裝置身分（同權限邊界）；
+    // 管理者裝置走 isAdmin（同管理者 session，sessionIdentity 本來就是 null）。
+    const sessionIdentitySync = req => passcodeLogin.identityOf(req)
+        || (deviceIdentityOf(req) && !hubApp1420.isAdminIdentity(deviceIdentityOf(req)) ? deviceIdentityOf(req) : null);
+    const isAdminDevice = async req => hubApp1420.isAdminIdentity((await resolveDevice(req).catch(() => null) || {}).identity);
+    hubApp = hubApp1420.create({ getPool, now: clock,
+        primaryIdentityOf,
+        identityOf: async req => await primaryIdentityOf(req)
+            || ((await resolveDevice(req).catch(() => null)) || {}).identity || null,
         loadAlerts: () => alerts.load({}),
         audit: (req, id, action, result) => passcodeLogin.audit(req, id, action, result) });
     function readOnlySameOrigin(req, res, next) {
@@ -903,8 +944,9 @@ function createRouters(options) {
             } catch (_) { return unavailable(res); }
         }
         const visitor = await who(req);
-        const device = (visitor === 'admin' || passcodeLogin.identityOf(req)) ? null
-            : await hubApp.touch(req, res).catch(() => null);
+        // 裝置身分進頁面：驗證+滑動延長（400 天）；換帳號/非管理者帳號時 resolveDevice 已撤銷舊裝置。
+        const resolved = await resolveDevice(req, res).catch(() => null);
+        const device = resolved ? await hubApp.touch(req, res).catch(() => resolved) : null;
         if (visitor === 'admin' || passcodeLogin.identityOf(req) || device) {
             if (req.method === 'GET' && req.path === '/login') return res.redirect(302, req.baseUrl + '/');
             return next();
@@ -927,7 +969,7 @@ function createRouters(options) {
     // 12/26 急件 5795: a signed-in muse that is not on duty may not read the seat, commands or duty chat; the page used to ask
     // anyway and got a 403 every 10 seconds. Tell it up front. Everyone else gets index.html exactly as before.
     async function outsideChat(req) {
-        const id = passcodeLogin.identityOf(req);
+        const id = sessionIdentitySync(req);
         return !!id && !['commander', 'console'].includes(id) && id !== await hubCommander.currentHolder(getPool());
     }
     page.get('/:name', async (req, res) => {
@@ -963,11 +1005,34 @@ function createRouters(options) {
     // ---- the API: /api/aihankapps/hub/ ----
     const api = express.Router();
     api.use(apiHeaders);
+    // 看板卡 1420：先解析裝置身分（有 cookie 才查），之後所有既有 API 授權統一認裝置身分。
+    api.use(async (req, res, next) => {
+        // Set-Cookie 一律合併不覆蓋（裝置 cookie 清除/延長與登入 session cookie 同回應送出）。
+        const origSet = res.set.bind(res);
+        res.set = (field, value) => {
+            if (String(field).toLowerCase() === 'set-cookie') {
+                const prev = res.get('Set-Cookie');
+                const list = prev ? (Array.isArray(prev) ? prev : [prev]) : [];
+                return origSet(field, [...list, ...(Array.isArray(value) ? value : [value])]);
+            }
+            return origSet(field, value);
+        };
+        await resolveDevice(req, res).catch(() => null);
+        next();
+    });
+    // 登出同步撤銷記住裝置（Dot 必修 2）：既有通行碼登出前先撤銷這台裝置+推播註冊+清 cookie，
+    // 並讓後面 handler 的 Set-Cookie 與裝置清除 cookie 合併送出，不互相覆蓋。
+    api.post('/passcode/logout', async (req, res, next) => {
+        await hubApp.revokeCurrent(req, res).catch(() => null);
+        req._hubDevice = null;
+        next();
+    });
     // 看板 #121: passcode login/logout/me/audit, before adminOnly. A passcode session may then use the
     // management API below, except the forbidden paths (enroll-codes, seat/switch, own permissions).
     passcodeLogin.mount(api);
     api.use(async (req, res, next) => {
-        const id = passcodeLogin.identityOf(req);
+        // 裝置 cookie 授權的寫入與通行碼 session 同規則：同源（CSRF）+稽核；禁止路徑只擋非管理者身分。
+        const id = sessionIdentitySync(req) || deviceIdentityOf(req);
         if (id && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.path.startsWith('/passcode/')) {
             // Cookie-authenticated writes: same-origin only (CSRF), and audited like other management writes.
             const origin = req.get('origin');
@@ -977,7 +1042,7 @@ function createRouters(options) {
             }
             passcodeLogin.audit(req, id, 'management_api', req.method + ' ' + req.path);
         }
-        if (id && hubPasscodeLogin.isForbiddenForPasscode(req.path, req.method)) {
+        if (id && !hubApp1420.isAdminIdentity(id) && hubPasscodeLogin.isForbiddenForPasscode(req.path, req.method)) {
             await passcodeLogin.audit(req, id, 'passcode_forbidden', req.method + ' ' + req.path);
             return res.status(403).json({ success: false, error: 'Passcode session cannot use this route', identity: id });
         }
@@ -992,7 +1057,7 @@ function createRouters(options) {
     // another site cannot post an authorization in Hank's name with his cookie.
     hubMailbox.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: async req => (['GET', 'HEAD'].includes(req.method) || ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(req.get('origin') || ''))
-            && await who(req) === 'admin' });
+            && (await who(req) === 'admin' || await isAdminDevice(req)) });
     // 中樞代寫 Wishlist (派工 #28 P1): a muse's hub passcode forwards whitelisted Wishlist admin calls, the admin
     // key added from this server's environment only; see aihankapps-hub-gateway.js. Mounted with the mailbox,
     // before sameOriginApi and adminOnly — the passcode is the only credential.
@@ -1007,30 +1072,31 @@ function createRouters(options) {
     const hubAdmin = async req => {
         const origin = req.get('origin');
         const hubOrigin = ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin);
-        return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
+        return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method)))
+            && (await who(req) === 'admin' || await isAdminDevice(req));
     };
     hubCommander.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now });
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync, now: options.now });
     // 營運摘要 (看板 #50, G2): usage for every muse plus console-ingested pace/verifier/Dot/schedules;
     // administrator, commander, console and the current seat holder read, console alone writes.
     hubOps.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now,
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync, now: options.now,
         onVideoLine: () => { data.invalidate(); alerts.invalidate(); } });
     // 任務看板 (派工 #29): agent passcode or the same-origin administrator session. The seat holder
     // additionally holds the commander's board powers (create/assign/accept/reopen/cancel/note).
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync, getHolder: () => hubCommander.currentHolder(getPool()),
         getDesk: holder => hubDeputy.current(getPool(), holder, options.now, hubCommander.usageOf), now: options.now });
     // 副指揮試行 (2026-12-28): deputies for the seat, one lock per card, the work list and the per-card timeline.
     hubDeputy.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync, getHolder: () => hubCommander.currentHolder(getPool()),
         handbook: hubCommander.unreadHandbook, usageOf: hubCommander.usageOf, now: options.now });
     // 警示直接掛圖 (12/21 Hank #350): agents attach before/after images to the alert itself; same login as the board.
     hubAlertImages.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync });
     // 警示直接播影片（看板 #1333）：一則一支，登入規則跟警示圖一樣。
     hubAlertVideos.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), onChange: () => { data.invalidate(); alerts.invalidate(); } });
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync, onChange: () => { data.invalidate(); alerts.invalidate(); } });
     // 交件暫存 (2026-12-28): pictures an agent hands to the Mac side; listed agents send, the Mac identities read and
     // remove, 24 hours at most. The passcode is the only credential; see aihankapps-hub-drops.js.
     hubDrops.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret });
@@ -1039,32 +1105,33 @@ function createRouters(options) {
         isAdmin: hubAdmin });
     // 看板 #293 item 6 backend batch: recent/pins cross-device sync, per identity.
     hubPrefs.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync });
     // Muse 共好圈 Hank 管理總表＋公開總榜 (看板 #949)：同一本 #953 帳本 withCoop，
     // hank 全權、席位上的值班監督、commander/console Mac 查核、muse-1 執行；代班和核對人由值班指定。
     coopAdmin949.mount(api, { getPool, isReady, getHolder: () => hubCommander.currentHolder(getPool()), eagerScheduler: process.env.NODE_ENV !== 'test', secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync });
     // 兒童爆款影片逐日觀看數 (看板 #712): muse-1 用通行碼每日送一筆逐日
     // 統計進總覽；寫入後讓 hub/data 快取失效，下一次讀就是新數字。
     hubVideoViews.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req),
+        isAdmin: hubAdmin, sessionIdentity: sessionIdentitySync,
         todayOf: () => taipeiDay(clock()), onWrite: () => { data.invalidate(); alerts.invalidate(); } });
     // 聊聊代問 (2026-12-15, Hank: 「中樞密鑰應該要也可以讀到聊聊代問的資訊才對」): GET/HEAD /relay answers the pending count
     // and the relay rooms, reduced for an agent, to a hub passcode or the same-origin administrator session, like the
     // task board. Read-only: one read-only transaction, nothing written; see aihankapps-hub-relay.js.
     hubRelay.mount(api, { getPool, readOnly, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        sessionIdentity: req => passcodeLogin.identityOf(req),
+        sessionIdentity: sessionIdentitySync,
         isAdmin: async req => {
             const origin = req.get('origin');
             const hubOrigin = ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin);
-            return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
+            return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method)))
+                && (await who(req) === 'admin' || await isAdminDevice(req));
         },
         now: options.now });
     // 意見回饋收件匣 (看板 #1038): GET/HEAD /feedback-inbox answers the feedback forms and Wishlist's partner form, masked, to
     // muse-15, muse-24, the commander, the current seat holder and the administrator session. Read-only; the Wishlist key
     // stays on this server; see aihankapps-hub-feedback-inbox.js.
     hubFeedbackInbox.mount(api, { getPool, readOnly, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        sessionIdentity: req => passcodeLogin.identityOf(req), isAdmin: hubAdmin, getHolder: () => hubCommander.currentHolder(getPool()),
+        sessionIdentity: sessionIdentitySync, isAdmin: hubAdmin, getHolder: () => hubCommander.currentHolder(getPool()),
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
     // 客服信箱: POST /support-mail takes the mail program's signed copy of a message, keeps the masked text only, and the
     // inbox above lists it as `supportMail`. The signature is the only credential; see aihankapps-hub-support-mail.js.
@@ -1100,8 +1167,8 @@ function createRouters(options) {
     // The public portfolio asks this to decide whether to show the entry. It answers everyone, and says nothing else.
     api.get('/access', async (req, res) => {
         if (limited(req)) return res.status(429).set('Retry-After', '60').json({ success: false, admin: false });
-        const admin = isReady() && await who(req) === 'admin';
-        const identity = admin ? null : passcodeLogin.identityOf(req);
+        const admin = isReady() && (await who(req) === 'admin' || await isAdminDevice(req));
+        const identity = admin ? null : sessionIdentitySync(req);
         res.json(identity ? { success: true, admin, identity } : { success: true, admin });
     });
     // Everything below needs the administrator session, except that the hub reader key may read the alerts (see READER_PATH).
@@ -1118,6 +1185,16 @@ function createRouters(options) {
             req.hubIdentity = passcodeId;
             if (!['GET', 'HEAD'].includes(req.method)) {
                 passcodeLogin.audit(req, passcodeId, 'management_api', req.method + ' ' + req.path);
+            }
+            return ready(req, res, next);
+        }
+        // 裝置身分（自動登入）同既有登入進管理 API：非管理者裝置同通行碼 session 邊界
+        // （禁止路徑已在前面擋），管理者裝置同管理者 session。
+        const deviceId = deviceIdentityOf(req);
+        if (deviceId) {
+            req.hubIdentity = hubApp1420.isAdminIdentity(deviceId) ? 'admin' : deviceId;
+            if (!['GET', 'HEAD'].includes(req.method)) {
+                passcodeLogin.audit(req, deviceId, 'management_api', req.method + ' ' + req.path);
             }
             return ready(req, res, next);
         }
