@@ -880,6 +880,10 @@ const dreamBuddyInference = require('./dream-buddy-inference')({
     getPool: () => db._getPool(),
     isReady: () => persistenceReady,
     getPersona,
+    log: (level, category, text, details) => {
+        console.warn(`[${category}] ${text}`); // the host's log, readable without an admin login
+        serverLog(level, category, text, details);
+    },
 });
 app.use('/api/app-bot/inference', dreamBuddyInference.router);
 

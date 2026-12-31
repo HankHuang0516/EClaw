@@ -21,6 +21,9 @@ test('all eight EClaw privacy languages name the service in use now and link the
         expect(body).not.toContain('Muse');
         expect(body).toContain('https://hankhuang0516.github.io/dreambuddy-legal/privacy.html');
     }
-    // Muse answers listed test devices only. Opening it to everybody means changing this line, and section 7 with it.
-    expect(fs.readFileSync(path.join(__dirname, '../../dream-buddy-inference.js'), 'utf8')).toMatch(/museConfigured = \(\) => local\(\) && museEnabled\(\) && testDevices\(\)\.length > 0/);
+    // Muse answers listed test devices only, until DREAM_BUDDY_MUSE_AUDIENCE is set to "all".
+    // Setting it means publishing the new section 7 (#6575) first.
+    const code = fs.readFileSync(path.join(__dirname, '../../dream-buddy-inference.js'), 'utf8');
+    expect(code).toContain("const forGuests = () => String(museAudience() || '').trim().toLowerCase() === 'all';");
+    expect(code).toContain('(museForAll() && version === CONSENT_VERSION)');
 });
