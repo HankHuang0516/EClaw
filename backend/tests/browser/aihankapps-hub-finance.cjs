@@ -42,7 +42,7 @@ function serve(data) {
     const server = http.createServer((req, res) => {
         const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
         const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body); };
-        if(p==='/api/aihankapps/hub/finance'){const u=new URL(req.url,'http://x');const month=u.searchParams.get('month');const f=fixture();
+        if(p==='/api/aihankapps/hub/finance'){const u=new URL(req.url,'http://x');const month=u.searchParams.get('month');const f=fixture({manyMissing:true});
             if(month==='2026-09')f.entries=f.entries.filter(e=>!(e.month===month&&e.kind==='expense'&&e.scope==='app'));
             if(month==='2026-10'){for(const c of f.coverage)if(c.month===month&&c.source==='sample-store')c.state='partial';}
             return json(200,JSON.stringify(month==='2025-11'?{success:true,fake:true,sources:[],entries:[],coverage:[],allocations:[]}:{success:true,...f}));}
@@ -70,8 +70,8 @@ function serve(data) {
   await page.goto(base+'/AiHankApps/hub/#finance/2026-12');
   await page.waitForSelector('.fin-apps',{timeout:20000});await page.waitForSelector('.fin-trend-svg');
   await page.screenshot({path:path.join(out,w+'-'+theme+'.png'),fullPage:true});
-  const info=await page.evaluate(()=>({over:document.documentElement.scrollWidth-innerWidth,body:document.querySelector('.fin-root').innerText.slice(0,350),minChart:parseFloat(getComputedStyle(document.querySelector('.fin-trend-svg text')).fontSize)*document.querySelector('.fin-trend-svg').getScreenCTM().a,months:document.querySelectorAll('.fin-axis-month').length,dashed:document.querySelectorAll('.fin-dashed').length,solid:document.querySelectorAll('.fin-trend-svg path:not(.fin-dashed)').length}));
-  console.log(w,theme,JSON.stringify(info));if(info.over>0||info.minChart<12||info.minChart>13.5||info.months!==12||!info.dashed||!info.solid)throw Error('layout/axis/estimate');
+  const info=await page.evaluate(()=>({over:document.documentElement.scrollWidth-innerWidth,body:document.querySelector('.fin-root').innerText.slice(0,350),minChart:parseFloat(getComputedStyle(document.querySelector('.fin-trend-svg text')).fontSize)*document.querySelector('.fin-trend-svg').getScreenCTM().a,months:document.querySelectorAll('.fin-axis-month').length,dashed:document.querySelectorAll('.fin-dashed').length,solid:document.querySelectorAll('.fin-trend-svg path:not(.fin-dashed)').length,hollow:document.querySelectorAll('.fin-hollow').length,filled:document.querySelectorAll('.fin-trend-svg circle:not(.fin-hollow)').length}));
+  console.log(w,theme,JSON.stringify(info));if(info.over>0||info.minChart<12||info.minChart>13.5||info.months!==12||!info.dashed||!info.solid||!info.hollow||!info.filled)throw Error('layout/axis/estimate');
   if(!(await page.locator('[aria-label="下個月"]').isDisabled()))throw Error('future month enabled');
   if(!(await page.locator('.fin-hero').innerText()).includes('上月 NT$ −1,290'))throw Error('missing prior');
   if(!(await page.locator('.fin-coverage').innerText()).includes('15 個 App'))throw Error('dynamic App count');
@@ -79,9 +79,10 @@ function serve(data) {
   if(w===1280){if(await page.locator('.fin-chart-months').isVisible())throw Error('desktop month buttons');await page.locator('.fin-axis-month[href="#finance/2026-11"]').click();await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-11'))throw Error('desktop axis month');await page.locator('[aria-label="下個月"]').click();await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-12'))throw Error('next month');}
   else if(!(await page.locator('.fin-chart-months').isVisible()))throw Error('mobile months hidden');
   if(w===390&&theme==='dark'){
-    await page.locator('.fin-zero summary').click();if(await page.locator('.fin-zero .fin-app-row:visible').count()!==11)throw Error('expand');
+    await page.locator('.fin-unknown summary').click();if(await page.locator('.fin-unknown .fin-app-row:visible').count()!==6)throw Error('unknown group');await page.locator('.fin-unknown summary').click();
+    await page.locator('.fin-zero summary').click();if(await page.locator('.fin-zero .fin-app-row:visible').count()!==6)throw Error('expand');
     const appLink=page.locator('a[href="#finance/2026-12/dreambuddy"]').first();await appLink.scrollIntoViewIfNeeded();
-    const beforeY=await page.evaluate(()=>window.scrollY);await appLink.click();
+    await appLink.evaluate(el=>el.addEventListener('click',()=>{window.__financeClickY=window.scrollY;},{once:true,capture:true}));await appLink.click();const beforeY=await page.evaluate(()=>window.__financeClickY);
     await page.waitForSelector('.fin-back');await page.screenshot({path:path.join(out,'390-detail.png'),fullPage:true});
     await page.locator('.fin-hero .fin-amount').first().click();await page.waitForSelector('.fin-dialog[open]');await page.locator('[data-fin-close]').click();
     await page.locator('[data-fin-return]').click();await page.waitForSelector('.fin-apps');await page.waitForTimeout(1100);
@@ -96,7 +97,7 @@ function serve(data) {
     await page.goto(base+'/AiHankApps/hub/#finance/2027-02');await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-12'))throw Error('future hash not clamped');
     await page.goto(base+'/AiHankApps/hub/#finance/2025-11');await page.waitForSelector('.fin-empty');await page.screenshot({path:path.join(out,'390-empty.png'),fullPage:true});
     await page.goto(base+'/AiHankApps/hub/#finance/2026-04');await page.waitForSelector('.fin-empty');await page.screenshot({path:path.join(out,'390-missing-month.png'),fullPage:true});
-    await page.goto(base+'/AiHankApps/hub/#finance/2026-09');await page.waitForSelector('.fin-apps');if(!(await page.locator('.fin-share-label').innerText()).includes('個別 App —'))throw Error('no direct expense must be unknown');
+    await page.goto(base+'/AiHankApps/hub/#finance/2026-09');await page.waitForSelector('.fin-apps');if(!(await page.locator('.fin-share-label').innerText()).includes('個別 App —'))throw Error('no direct expense must be unknown');if((await page.locator('.fin-share-unknown').innerText())!=='—')throw Error('unknown share ratio');
     await page.goto(base+'/AiHankApps/hub/#finance/2026-10');await page.waitForSelector('.fin-apps');if(!(await page.locator('.fin-apps').innerText()).includes('預估')||(await page.locator('.fin-apps').innerText()).includes('還沒過完'))throw Error('historical estimate');
   }
   if(w===1280&&theme==='light'){

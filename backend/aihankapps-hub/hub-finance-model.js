@@ -96,6 +96,10 @@
     return {month,sources,rows,available,coverage,status,absent,noReport,unconverted,incomplete,partial,estimated,totalIncome,totalExpense,shared,balance,apps,appCount:apps.length,appIncome,appExpense,appNet,categories,sharedCategories,
       hasData:rows.length>0||coverage.size>0};
   }
+  const hasMissing = s => s.incomplete>0||s.noReport.length>0||s.apps.some(a=>a.state==='unread'||a.state==='no-report');
+  const allUnknown = a => a.inc===null&&a.exp===null&&a.net===null;
+  const groupApps = apps => ({zero:apps.filter(a=>a.zero),unknown:apps.filter(allUnknown),individual:apps.filter(a=>!a.zero&&!allUnknown(a))});
+  const sharedRatio = s => s.shared!==null&&s.shared>=0n&&s.appExpense!==null&&s.appExpense>=0n&&s.totalExpense!==null&&s.totalExpense>0n?Number(s.shared*100n/s.totalExpense):null;
   function comparable(a,b) {
     // Compare only like-for-like available sources. If the same sources are
     // unavailable in both months, label the comparison as a known subtotal.
@@ -104,5 +108,5 @@
       &&a.sources.length===b.sources.length&&a.sources.every(s=>b.status.has(s.id)&&unavailable(a,s.id)===unavailable(b,s.id));
   }
   function diff(a,b) {return a===null||b===null?null:a-b;}
-  return { APPS,CATEGORIES,STATES,cents,decimal,format,monthOk,monthOf,shiftMonth,clampMonth,stateLabel,canNextMonth,chartAxis,sum,summary,comparable,diff };
+  return { APPS,CATEGORIES,STATES,cents,decimal,format,monthOk,monthOf,shiftMonth,clampMonth,stateLabel,canNextMonth,chartAxis,sum,summary,hasMissing,allUnknown,groupApps,sharedRatio,comparable,diff };
 });

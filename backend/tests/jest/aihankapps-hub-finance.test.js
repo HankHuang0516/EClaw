@@ -164,3 +164,22 @@ test('past partial amount is estimated, current partial is not finished',()=>{
  expect(M.stateLabel('partial','2026-12','2026-12')).toBe('還沒過完');
  expect(M.stateLabel('no-report','2026-11','2026-12')).toBe('沒有報表');
 });
+
+test('missing months have hollow existing values, complete months are not missing',()=>{
+ const f=fixture({manyMissing:true});
+ expect(M.hasMissing(M.summary(f,'2026-12'))).toBe(true);
+ expect(M.hasMissing(M.summary(f,'2026-10'))).toBe(false);
+ expect(M.summary(f,'2026-04').totalIncome).toBeNull();
+});
+test('all-three-unknown apps group while a single known number stays visible',()=>{
+ const f=fixture({manyMissing:true}), s=M.summary(f,'2026-12');
+ expect(M.groupApps(s.apps).unknown).toHaveLength(6);expect(M.groupApps(s.apps).zero).toHaveLength(6);
+ const e=fixture().entries.find(e=>e.month==='2026-12'&&e.app==='sleep-park'&&e.kind==='income');f.entries.push(e);
+ const g=M.groupApps(M.summary(f,'2026-12').apps);expect(g.unknown).toHaveLength(5);
+ expect(g.individual.find(a=>a.id==='sleep-park').inc).toBe(0n);
+});
+test('a missing share ratio is null rather than an invented percentage',()=>{
+ const f=fixture();f.entries=f.entries.filter(e=>!(e.month==='2026-12'&&e.kind==='expense'&&e.scope==='app'));
+ const s=M.summary(f,'2026-12');expect(s.appExpense).toBeNull();expect(M.sharedRatio(s)).toBeNull();
+ expect(M.sharedRatio(M.summary(fixture(),'2026-12'))).toBe(90);
+});

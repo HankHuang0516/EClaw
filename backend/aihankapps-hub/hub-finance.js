@@ -66,19 +66,19 @@
                     const value=s[series], cls=series==='totalIncome'?'fin-income':'fin-expense';
                     if(value===null){prev=null;return;}
                     if(prev)svg+='<path class="'+cls+(s.estimated||prev.estimated?' fin-dashed':'')+'" d="M'+x(prev.i)+' '+y(prev.v)+' L'+x(i)+' '+y(value)+'"/>';
-                    svg+='<circle class="'+cls+'" cx="'+x(i)+'" cy="'+y(value)+'" r="2.5"/>';prev={i,v:value,estimated:s.estimated};
+                    svg+='<circle class="'+cls+(M.hasMissing(s)?' fin-hollow':'')+'" cx="'+x(i)+'" cy="'+y(value)+'" r="'+(M.hasMissing(s)?3.5:2.5)+'"/>';prev={i,v:value,estimated:s.estimated};
                 });
             }
             hist.forEach((s,i)=>{
                 const mid=x(i), cell=(W-left-right)/11;
-                svg+='<a class="fin-axis-month" href="'+route(s.month)+'" aria-label="'+esc(label(s.month))+'"><rect x="'+(mid-cell/2)+'" y="'+(bottom+3)+'" width="'+cell+'" height="27" fill="transparent"/><text x="'+mid+'" y="'+(H-8)+'" text-anchor="middle">'+Number(s.month.slice(5))+'</text></a>';
+                svg+='<a class="fin-axis-month" href="'+route(s.month)+'" aria-label="'+esc(label(s.month)+(M.hasMissing(s)?'，還有資料沒取得':''))+'"><rect x="'+(mid-cell/2)+'" y="'+(bottom+3)+'" width="'+cell+'" height="27" fill="transparent"/><text x="'+mid+'" y="'+(H-8)+'" text-anchor="middle">'+Number(s.month.slice(5))+'</text></a>';
             });
             return svg+'</svg>';
         }
         function chart(hist) {
             chartHistory=hist;
             return '<section class="card fin-chart"><h2>近 12 個月收支走勢</h2><p class="muted">單位 NT$ · 虛線表示含預估或還沒過完；缺資料見各月明細</p><div class="fin-legend"><span class="fin-income-label">● 收入</span><span class="fin-expense-label">■ 支出</span></div><div class="fin-chart-plot"></div>'+
-              '<div class="fin-chart-months" aria-label="選月份看明細">'+hist.map(s=>'<a class="btn'+(s.month===month?' fin-selected':'')+'" href="'+route(s.month)+'" aria-label="'+label(s.month)+'">'+Number(s.month.slice(5))+'月</a>').join('')+'</div><p class="muted">沒有資料的月份不連線。點月份看明細</p></section>';
+              '<div class="fin-chart-months" aria-label="選月份看明細">'+hist.map(s=>'<a class="btn'+(s.month===month?' fin-selected':'')+'" href="'+route(s.month)+'" aria-label="'+label(s.month)+'">'+Number(s.month.slice(5))+'月</a>').join('')+'</div><p class="muted">沒有資料的月份不連線。點月份看明細<br><span class="fin-hollow-legend">○</span> 空心點：這個月還有資料沒取得</p></section>';
         }
         function connectChart() {
             chartObserver?.disconnect();chartObserver=null;
@@ -113,9 +113,8 @@
                 connectChart();restore?.();return;
             }
             const nUnknown=s.apps.filter(a=>a.state==='unread'||a.state==='no-report').length;
-            const zero=s.apps.filter(a=>a.zero), sorted=s.apps.filter(a=>!a.zero).sort((a,b)=>a.net===null?(b.net===null?0:1):b.net===null?-1:a.net<b.net?-1:a.net>b.net?1:0);
-            const missingCount=s.incomplete||nUnknown;
-            const summaryNote=missingCount?'還缺 '+missingCount+' 項':s.partial?'（含預估或未出報表）':'';
+            const groups=M.groupApps(s.apps), zero=groups.zero, unknown=groups.unknown, sorted=groups.individual.sort((a,b)=>a.net===null?(b.net===null?0:1):b.net===null?-1:a.net<b.net?-1:a.net>b.net?1:0);
+            const summaryNote=s.incomplete?'還缺 '+s.incomplete+' 項來源／匯率資料':nUnknown?'還有 '+nUnknown+' 個 App 資料未齊':s.partial?'（含預估或未出報表）':'';
             // Amounts and compare labels repeat on phone rows; unknown is never zero.
             function row(a) {
                 const prev=p.apps.find(x=>x.id===a.id), delta=['ok','partial'].includes(a.state)&&['ok','partial'].includes(prev?.state)?M.diff(a.net,prev?.net??null):null;
@@ -126,11 +125,11 @@
                  '<div class="fin-desktop-net">'+amountButton(a.net,a.entries,'',true,a.name+' 結餘')+'</div><div class="fin-app-number"><span>比上月 </span>'+esc(M.format(delta,true))+'</div>'+
                  '<span class="fin-app-state">'+esc(st)+'</span><a class="fin-app-time" href="'+route(month,a.id)+'">'+(a.entries.length?esc(stamp(a.entries.map(e=>e.readAt).sort().at(-1)))+' ›':'來源未取得 ›')+'</a></div>';
             }
-            const rows=sorted.filter(a=>a.net!==null).map(row).join('')+
-                (zero.length?'<details class="fin-zero"'+(opened.has(month)?' open':'')+'><summary>另外 '+zero.length+' 個這個月沒有收支 <span>展開／收合</span></summary>'+zero.map(row).join('')+'</details>':'')+sorted.filter(a=>a.net===null).map(row).join('');
+            const fold=(kind,items,title)=>items.length?'<details class="fin-'+kind+' fin-fold" data-fin-fold="'+kind+'"'+(opened.has(month+'|'+kind)?' open':'')+'><summary>'+title+' <span>展開／收合</span></summary>'+items.map(row).join('')+'</details>':'';
+            const rows=sorted.map(row).join('')+fold('zero',zero,'另外 '+zero.length+' 個這個月沒有收支')+fold('unknown',unknown,'另外 '+unknown.length+' 個還沒有資料');
             const {appIncome,appExpense,appNet}=s;
-            const ratio=s.shared!==null&&s.shared>=0n&&appExpense!==null&&appExpense>=0n&&s.totalExpense!==null&&s.totalExpense>0n?Number(s.shared*100n/s.totalExpense):null;
-            const expenseFocus=costTop.length?'<section class="card fin-focus"><h2>這個月錢主要花在哪</h2><p class="muted">總支出 NT$ '+M.format(s.totalExpense)+'（含共用費用）</p><div class="fin-share"><span>共用費用</span><strong>'+esc(ratio===null?'—':ratio+'%')+'</strong></div>'+
+            const ratio=M.sharedRatio(s);
+            const expenseFocus=costTop.length?'<section class="card fin-focus"><h2>這個月錢主要花在哪</h2><p class="muted">總支出 NT$ '+M.format(s.totalExpense)+'（含共用費用）</p><div class="fin-share"><span>共用費用</span><strong'+(ratio===null?' class="fin-share-unknown"':'')+'>'+esc(ratio===null?'—':ratio+'%')+'</strong></div>'+
               (ratio!==null?'<div class="fin-meter" aria-label="共用費用 '+ratio+'%"><span style="width:'+ratio+'%"></span></div>':'')+
               '<div class="fin-share-label"><span>共用 '+amountButton(s.shared,exp.filter(e=>e.scope==='shared'),'',false,'共用費用')+'</span><span>個別 App '+amountButton(appExpense,exp.filter(e=>e.scope==='app'),'',false,'個別 App 支出')+'</span></div>'+
               costTop.map((r,i)=>'<div class="fin-toprow"><span>'+Number(i+1)+'　'+esc(r.name)+'</span>'+amountButton(r.total,r.entries,'',false,r.name)+'</div>').join('')+'</section>':'';
@@ -139,7 +138,7 @@
                '<div class="fin-middle">'+expenseFocus+chart(Array.from({length:12},(_,i)=>M.summary(data,M.shiftMonth(month,i-11))))+'</div>'+
                '<section class="card fin-apps"><h2>各 App 收支</h2><div class="fin-tablehead"><span>App</span><span>收入</span><span>支出</span><span>結餘</span><span>比上月</span><span>狀態</span><span>更新／來源</span></div>'+rows+'<div class="fin-app-total"><b>App 暫計（未含共用費用）</b><span>收入 NT$ '+amountButton(appIncome,inc.filter(e=>e.scope==='app'),'',false,'App 暫計收入')+'</span><span>支出 NT$ '+amountButton(appExpense,exp.filter(e=>e.scope==='app'),'',false,'App 暫計支出')+'</span><span>結餘 NT$ '+amountButton(appNet,s.available.filter(e=>e.scope==='app'),'',true,'App 暫計結餘')+'</span></div></section>'+
                '<section class="card"><h2>收入與支出來源</h2><div class="fin-source-grid"><div><h3>收入</h3>'+categoryRows(s.categories.income)+'<b>合計 '+amountButton(s.totalIncome,inc,'',false,'收入')+'</b></div><div><h3>支出（含共用）</h3>'+categoryRows(s.categories.expense)+'<b>合計 '+amountButton(s.totalExpense,exp,'',false,'支出')+'</b></div><div><h3>共用費用（不分攤）</h3>'+categoryRows(s.sharedCategories,'共用費用・')+'<b>合計 '+amountButton(s.shared,exp.filter(e=>e.scope==='shared'),'',false,'共用費用')+'</b></div></div></section>'+statusList());
-            const zz=root.querySelector('.fin-zero');if(zz)zz.addEventListener('toggle',()=>{if(zz.open)opened.add(month);else opened.delete(month);});
+            for(const zz of root.querySelectorAll('[data-fin-fold]'))zz.addEventListener('toggle',()=>{const key=month+'|'+zz.dataset.finFold;if(zz.open)opened.add(key);else opened.delete(key);});
             connectChart();restore?.();
         }
         root.innerHTML=frame(app&&M.APPS[app]||'收支總覽','<section class="card"><p role="status">讀取中…</p></section>');
