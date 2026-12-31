@@ -32,14 +32,14 @@ describe('作品集右下角四個入口：任何寬度都一直浮著，滑到�
   });
 });
 
-describe('夢話夥伴：回覆是 Muse 或 MiniMax 給的，Mac 只負責轉送', () => {
+describe('夢話夥伴：回覆是 MiniMax 的模型給的，Mac 只負責轉送', () => {
   test('營運數據、介紹頁和隱私說明都不說成本機模型', () => {
     for (const page of ['ops/index.html', 'ops/ops-view.js', 'guides/dreambuddy/index.html', 'privacy/index.html']) {
       expect(read(page)).not.toMatch(/本機模型|本地模型|地端模型|跑在 Mac 上的 MiniMax/);
     }
-    expect(visible(read('ops/index.html'))).toContain('夢話夥伴 由 Meta 的 Muse 或 MiniMax 回覆');
-    expect(visible(guide('dreambuddy'))).toContain('由 Meta 的 Muse 或 MiniMax 回覆');
-    expect(visible(guide('dreambuddy'))).toContain('你說的內容會送到 AI 服務產生回覆，不是在手機離線產生');
+    expect(visible(read('ops/index.html'))).toContain('夢話夥伴 用 MiniMax 的 AI 模型回覆');
+    expect(visible(guide('dreambuddy'))).toContain('用 MiniMax 的 AI 模型回覆');
+    expect(visible(guide('dreambuddy'))).toContain('你說的內容會送到 MiniMax');
   });
 });
 
