@@ -4,8 +4,9 @@
 //
 // One JSON request as a base64 argument (or on stdin):
 //   { "action": "set", "ref": "<notification ID>", "state": "auto" | "human" | "done", "note": "...", "ask": "...", "title": "...", "app": "<app id>", "by": "..." }
-//   { "action": "list" }            open notes and those changed in the last 7 days
-//   { "action": "list", "all": true }
+//   { "action": "list" }            open notes and those closed in the last 7 days, without their history
+//   { "action": "list", "all": true, "full": true }     every note / with the whole history
+//   { "action": "list", "refs": true }                  every note ever, only its ID and state
 // "human" needs `ask` (what Hank should do). A standalone note uses ref "human-<slug>" and needs a title.
 // There is no HTTP write API; only the hub's own aihankapps_hub_notes table is written. See aihankapps-hub-inbox.js.
 const { setNote, listNotes } = require('../aihankapps-hub-inbox');
@@ -15,7 +16,7 @@ function fault(code) { const error = new Error(code); error.code = code; return 
 
 async function run(pool, request, { appIds = catalogAppIds() } = {}) {
     if (!request || typeof request !== 'object' || Array.isArray(request)) throw fault('NOTE_SHAPE');
-    if (request.action === 'list') return { notes: await listNotes(pool, { all: request.all === true }) };
+    if (request.action === 'list') return listNotes(pool, { all: request.all === true, full: request.full === true, refs: request.refs === true });
     if (request.action === 'set') {
         const input = Object.assign({}, request);
         delete input.action;

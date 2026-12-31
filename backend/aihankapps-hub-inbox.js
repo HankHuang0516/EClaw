@@ -289,12 +289,25 @@ async function setNote(pool, input, { appIds } = {}) {
     return { ref: row.ref, state: row.state, updatedAt: ms(row.updated_at) };
 }
 
-async function listNotes(pool, { all = false } = {}) {
+// Three sizes of the same list (2026-12-31: every row with its whole history had grown to 1.1 MB, 78% of it history):
+//   default   open notes and those closed in the last 7 days; `history` holds only the first entry (what was asked), cut short
+//   full      the same rows with their whole history
+//   refs      every note ever written, but only { ref, state, updatedAt }: for "was this ID used before?"
+// `truncated` is true when a limit was reached, so that a reader never takes a missing row for "there is none".
+const NOTES_LIMIT = 2000;
+const REFS_LIMIT = 50000;
+const FIRST_NOTE_CHARS = 200;
+const firstEntry = history => (Array.isArray(history) ? history : []).slice(0, 1).map(h => ({ ...h, note: typeof h.note === 'string' && h.note.length > FIRST_NOTE_CHARS ? h.note.slice(0, FIRST_NOTE_CHARS) + '…' : h.note }));
+async function listNotes(pool, { all = false, full = false, refs = false } = {}) {
     await prepare(pool);
+    if (refs) {
+        const found = (await pool.query(`SELECT ref, state, updated_at FROM aihankapps_hub_notes ORDER BY updated_at DESC LIMIT ${REFS_LIMIT}`)).rows;
+        return { notes: found.map(r => ({ ref: r.ref, state: r.state, updatedAt: ms(r.updated_at) })), truncated: found.length >= REFS_LIMIT };
+    }
     const rows = (await pool.query(`SELECT ref, app_id, state, title, note, ask, standalone, by_who, created_at, updated_at, history FROM aihankapps_hub_notes
-        ${all ? '' : "WHERE state <> 'done' OR updated_at >= NOW() - INTERVAL '7 days'"} ORDER BY updated_at DESC LIMIT 500`)).rows;
-    return rows.map(r => ({ ref: r.ref, app: r.app_id, state: r.state, title: r.title, note: r.note, ask: r.ask, standalone: r.standalone, by: r.by_who,
-        createdAt: ms(r.created_at), updatedAt: ms(r.updated_at), history: r.history }));
+        ${all ? '' : "WHERE state <> 'done' OR updated_at >= NOW() - INTERVAL '7 days'"} ORDER BY updated_at DESC LIMIT ${NOTES_LIMIT}`)).rows;
+    return { truncated: rows.length >= NOTES_LIMIT, notes: rows.map(r => ({ ref: r.ref, app: r.app_id, state: r.state, title: r.title, note: r.note, ask: r.ask, standalone: r.standalone, by: r.by_who,
+        createdAt: ms(r.created_at), updatedAt: ms(r.updated_at), history: full ? r.history : firstEntry(r.history) })) };
 }
 
 // { schemaVersion: 1, source: 'timehut-app' | 'timehut-line', collectedAt, feedback: [{ id, category?, message, version?,
