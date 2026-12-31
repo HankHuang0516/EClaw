@@ -472,7 +472,7 @@
     railway: ['後台資源', '新主機和 Railway 上的所有後台服務', '每個服務的上傳／下載流量、CPU、記憶體、空間、部署狀態'],
     timehut: ['時光相簿伺服器', '時光相簿', '帳號總數、近 7／30 天新註冊、已刪除帳號；每位用戶的 LINE 辨識各階段、相簿與照片／影片數、上傳與下載流量（伺服器 1.0.118 起）；上傳額度與被伺服器拒收的次數和原因（1.0.126 起）；每小時更新'],
     attention: ['上架警示板', 'Wishlist.ai', '上架排程回報的問題：需要人為介入的、自動處理中的'],
-    'claude-usage': ['Claude 用量', '所有 Claude 排程與工作階段', 'Claude 訂閱方案的每週用量百分比與重置時間（右上角的電池）', '由這台 Mac 的 Claude CLI 本機指令讀出，不呼叫模型、不耗 token'],
+    'claude-usage': ['Claude 用量', '所有 Claude 排程與工作階段', 'Claude 訂閱方案的每週用量百分比與重置時間（右上角的電池）', '由 Mac 送來，約每小時更新一次'],
     agents: ['Agent 動態', '總指揮、Dot、Muse 與它們用的工具', '每個 Agent 的狀態、剩餘用量與復活進度、24 小時工作量、溝通頻率，各平台上架數與核對結果（「Agent 動態」頁）', '只有狀態、數字與短標籤；不含對話內容、金鑰或商品內容；跟著每小時收集一起送，沒變就不送'],
     'feedback-timehut-app': ['拾光 APP 內問題回饋', '拾光AI雲端相簿', 'APP 內送出的問題回報（文字、版本、有沒有附圖），由警示處理排程每 15 分鐘讀一次'],
     'feedback-timehut-line': ['拾光 LINE 問題回饋', '拾光AI雲端相簿', 'LINE 官方帳號選單「問題回饋」收到的回報，由警示處理排程每 15 分鐘讀一次'],
@@ -990,7 +990,7 @@
     D.ALERTS.forEach(x => { if (!x.ack && (x.app === a.key || (x.apps && x.apps.indexOf(a.key) >= 0)) && (x.sev === 'crit' || (x.sev === 'warn' && st !== 'crit'))) st = x.sev; });
     return st;
   };
-  // Claude 訂閱方案的用量（右上角的電池）：收集工具在 Mac 上用 CLI 的本機指令讀，不呼叫模型
+  // Claude 訂閱方案的用量（右上角的電池）：讀數由 Mac 送來，約每小時更新一次
   // Agent 動態快照（agents 來源，每小時由 Mac 送一次；共用渲染器 public/AiHankApps/shared/agents-constellation.js 畫）
   D.agents = function () {
     const c = ((D.sources.imports && D.sources.imports.collectors) || {}).agents;

@@ -265,8 +265,11 @@
   }
   // ---- Claude 週用量（右上角的電池）---------------------------------------------
   // Hank 2026-11-13「右上角用類似電池量來顯示claude剩餘周用量 用不消耗token的更新方式」：
-  // 收集工具每小時在 Mac 上用 Claude CLI 的本機指令讀一次（不呼叫模型），匯入後這裡畫成電池：滿＝還沒用
-  const QUOTA_STALE = 3 * 3600000;
+  // 讀數由 Mac 送來，約每小時更新一次，匯入後這裡畫成電池：滿＝還沒用
+  // 看板卡 1484：超過 2 小時電池旁直接顯示「N 小時前」；超過 24 小時（或沒有更新時間）
+  // 不顯示百分比，改顯示「讀數太舊」，不要只變淡讓人以為是現在的數字
+  const QUOTA_STALE = 2 * 3600000;
+  const QUOTA_TOO_OLD = 24 * 3600000;
   // 看板卡 1431：resetsAt 已過（剛好等於也算）就不能再顯示重設前的舊 %，新讀數進來才恢復
   const quotaReset = (w, now) => !!(w && w.resetsAt && w.resetsAt <= now);
   const quotaResetAt = ts => {
@@ -281,7 +284,9 @@
     const w = q.windows.find(x => x.id === 'week') || q.windows[0];
     const left = Math.max(0, Math.min(100, Math.round(100 - w.usedPct)));
     const reset = quotaReset(w, now);
-    return { q: q, w: w, now: now, reset: reset, left: left, lvl: reset ? 'reset' : left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: !q.at || (D.hubAt || Date.now()) - q.at > QUOTA_STALE };
+    const ageMs = q.at ? now - q.at : null;
+    const tooOld = ageMs === null || ageMs > QUOTA_TOO_OLD;
+    return { q: q, w: w, now: now, reset: reset, left: left, ageMs: ageMs, ageHours: ageMs === null ? null : Math.floor(ageMs / 3600000), tooOld: tooOld, lvl: reset || tooOld ? 'reset' : left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: ageMs === null || ageMs > QUOTA_STALE };
   }
   function syncQuota() {
     const b = $('#quota'), v = quotaView();
@@ -296,10 +301,19 @@
       $('#quota-text').textContent = '已重設';
       return;
     }
-    b.setAttribute('aria-label', 'Claude 本週用量還剩 ' + v.left + '%，已用 ' + Math.round(v.w.usedPct) + '%');
-    b.title = 'Claude 本週用量：還剩 ' + v.left + '%';
+    if (v.tooOld) {
+      const age = v.ageHours === null ? '讀不到更新時間' : '讀數是 ' + v.ageHours + ' 小時前的';
+      b.setAttribute('aria-label', 'Claude 本週用量讀數太舊，' + age + '，等下一次讀數');
+      b.title = 'Claude 本週用量：讀數太舊（' + age + '）';
+      $('#quota-fill').setAttribute('width', '0');
+      $('#quota-text').textContent = '讀數太舊';
+      return;
+    }
+    const ageNote = v.stale ? '，讀數是 ' + v.ageHours + ' 小時前的' : '';
+    b.setAttribute('aria-label', 'Claude 本週用量還剩 ' + v.left + '%，已用 ' + Math.round(v.w.usedPct) + '%' + ageNote);
+    b.title = 'Claude 本週用量：還剩 ' + v.left + '%' + (v.stale ? '（' + v.ageHours + ' 小時前）' : '');
     $('#quota-fill').setAttribute('width', (v.left / 100 * 19).toFixed(1));
-    $('#quota-text').textContent = v.left + '%';
+    $('#quota-text').textContent = v.left + '%' + (v.stale ? '・' + v.ageHours + ' 小時前' : '');
   }
   function quotaPopHtml() {
     const v = quotaView();
@@ -313,10 +327,12 @@
     };
     const head = v.reset
       ? '<p>額度 ' + quotaResetAt(v.w.resetsAt) + ' 已重設，等下一次讀數。</p>'
-      : '<p>本週還剩 <b>' + v.left + '%</b>，已用 ' + Math.round(v.w.usedPct) + '%。用完之後所有 Claude 排程會停到重置為止。</p>';
+      : v.tooOld
+        ? '<p>讀數太舊' + (v.ageHours === null ? '（讀不到更新時間）' : '（' + v.ageHours + ' 小時前）') + '，不顯示百分比，等下一次讀數。</p>'
+        : '<p>本週還剩 <b>' + v.left + '%</b>，已用 ' + Math.round(v.w.usedPct) + '%。' + (v.stale ? '這是 ' + v.ageHours + ' 小時前的讀數。' : '') + '用完之後所有 Claude 排程會停到重置為止。</p>';
     return '<div class="menu q-menu"><h3>Claude 用量' + (v.q.plan ? '・' + esc(v.q.plan) + ' 方案' : '') + '</h3>' + head + '<ul class="q-list">' +
-      v.q.windows.map(w => '<li><span>' + esc(w.label) + '</span><b>' + (quotaReset(w, v.now) ? '已重設' : '已用 ' + Math.round(w.usedPct) + '%') + '</b><em>' + when(w) + '</em></li>').join('') + '</ul><p class="muted">' +
-      (v.q.at ? '讀數更新於 <span data-ago="' + v.q.at + '"></span>' + (v.stale ? '，已經超過 3 小時沒更新' : '') + '。' : '') + '每小時由這台 Mac 的 Claude CLI 本機指令讀一次，不呼叫模型、不耗 token。</p></div>';
+      v.q.windows.map(w => '<li><span>' + esc(w.label) + '</span><b>' + (quotaReset(w, v.now) ? '已重設' : v.tooOld ? '讀數太舊' : '已用 ' + Math.round(w.usedPct) + '%') + '</b><em>' + when(w) + '</em></li>').join('') + '</ul><p class="muted">' +
+      (v.q.at ? '讀數更新於 <span data-ago="' + v.q.at + '"></span>' + (v.stale ? '，已經 ' + v.ageHours + ' 小時沒更新' : '') + '。' : '') + '由 Mac 送來，約每小時更新一次。</p></div>';
   }
   function syncLiveUi() {
     const p = $('#live-pill');
