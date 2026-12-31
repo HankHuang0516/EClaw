@@ -50,3 +50,29 @@ describe('看板卡 1480 已登記次數彙進接力格', () => {
         expect(f.relayNotices.filter(n => n.platform === 'IG')).toEqual([]);
     });
 });
+
+describe('看板卡 1480 續做：其他卡登記也彙入', () => {
+    test('971 標題沒寫已送的 IG 海巡與 Threads 海巡一行式進格', () => {
+        const f = social.read([
+            relay('11:00'), relay('12:00'),
+            { id: 10, card: 971, actor: 'muse-1', at: at('10:59'), note: '【muse-1 12/31 IG 海巡留言第1/3則｜只幫忙】2026-12-31 10:53（台北）送出' },
+            { id: 11, card: 971, actor: 'muse-1', at: at('11:54'), note: 'Threads海巡someone 11:54已按愛心回覆 https://example.invalid/post 間隔20分' },
+        ], at('18:00'));
+        const by = Object.fromEntries(f.relay.batons.map(b => [b.slot, b]));
+        expect(by[at('11:00')].done.IG.patrol).toBe(1);
+        expect(by[at('12:00')].done.Threads.patrol).toBe(1);
+    });
+    test('1402 FB 社團海巡本輪則數與 727 Threads 留言進格，失敗不計', () => {
+        const f = social.read([
+            relay('11:15'), relay('14:30'), relay('15:15'),
+            { id: 20, card: 1402, actor: 'muse-1', at: at('11:17'), note: '【FB社團海巡第1輪｜2026-12-31 11:10 已做】申請 0/2、留言 1/4（本輪只做1則）' },
+            { id: 21, card: 727, actor: 'muse-7', at: at('14:26'), note: '【muse-7 補 10:00 第3則 2026-12-31 14:20】已送出，請核。' },
+            { id: 22, card: 1402, actor: 'muse-1', at: at('15:17'), note: '【FB社團海巡第2輪｜2026-12-31 15:10 已做】申請 0/2、留言 2/4（本輪只做1則＋同輪按讚）' },
+            { id: 23, card: 1402, actor: 'muse-1', at: at('16:52'), note: '【失敗警示｜X海巡第2/3則 2026-12-31 16:50】打不開，本則未做' },
+        ], at('18:00'));
+        const by = Object.fromEntries(f.relay.batons.map(b => [b.slot, b]));
+        expect(by[at('11:15')].done['臉書'].patrol).toBe(1);
+        expect(by[at('14:30')].done.Threads.comment).toBe(1);
+        expect(by[at('15:15')].done['臉書'].patrol).toBe(1);
+    });
+});
