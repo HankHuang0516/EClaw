@@ -207,7 +207,7 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             try { keys = JSON.parse(reg.keys_json || 'null'); } catch (_) { keys = null; }
             if (!keys || !keys.p256dh || !keys.auth) throw Object.assign(new Error('Invalid push keys'), { statusCode: 410 });
             return webpush.sendNotification({ endpoint: reg.endpoint, keys }, JSON.stringify(payload),
-                { TTL: 86400, urgency: 'high', topic: 'hub-badge' });
+                { TTL: 86400, urgency: 'high', topic: payload.test ? 'hub-test' : 'hub-badge' });
         }
         if (reg.platform === 'android') {
             const b64 = env.FIREBASE_SERVICE_ACCOUNT__B64;
@@ -222,7 +222,7 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
                 catch (_) { firebaseApp = admin.initializeApp({ credential: admin.credential.cert(cred) }, 'hub1420-badge'); }
             }
             return firebaseApp.messaging().send({ token: reg.endpoint,
-                data: { count: String(payload.count), generatedAt: String(payload.generatedAt),
+                data: { count: String(payload.count == null ? '' : payload.count), test: payload.test ? '1' : '', generatedAt: String(payload.generatedAt),
                     identity: payload.identity, generation: payload.generation },
                 android: { priority: 'high', ttl: 86400000, collapseKey: 'hub-badge' } });
         }
@@ -679,6 +679,77 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
                     'DELETE FROM aihankapps_hub_push_registrations WHERE endpoint_hash = $1 AND identity = $2',
                     [hashToken(endpoint), id]);
                 return res.json({ success: true, removed: out.rowCount || 0 });
+            } catch (_) { return res.status(503).json({ success: false, error: 'Push store unavailable' }); }
+        });
+        // 看板卡 1497 試送一則：只送請求帶的這一台 endpoint，且必須綁目前
+        // 身分/裝置/世代/epoch；別台、舊世代、已撤銷一律不送。內容只帶 test
+        // 標記+generatedAt+identity+generation，不帶待裁決件數或私人內容。
+        const lastPushTestAt = new Map();
+        router.post('/app/push-test', jsonPush, async (req, res) => {
+            if (!sameOrigin(req)) return res.status(403).json({ success: false, error: 'Same-origin access required' });
+            let id;
+            try { id = await identityOf(req); }
+            catch (_) { return res.status(503).json({ success: false, error: 'Identity unavailable' }); }
+            if (!id) return res.status(401).json({ success: false, error: 'Not authenticated', badgeClear: true });
+            if (!badgeEligible(id)) return res.status(403).json({ success: false, error: 'Decision access required', badgeClear: true });
+            const endpoint = req.body && typeof req.body.endpoint === 'string' ? req.body.endpoint.trim() : '';
+            if (!endpoint || endpoint.length > 2048 || /[\u0000-\u001f\u007f\s]/.test(endpoint)) {
+                return res.status(400).json({ success: false, error: 'Invalid push registration' });
+            }
+            try {
+                await prepare(getPool());
+                const hasDeviceCookie = !!parseCookies(req)[DEVICE_COOKIE];
+                let device = null, primary = null;
+                try { device = await deviceOf(req); }
+                catch (_) { return res.status(503).json({ success: false, error: 'Device store unavailable' }); }
+                try { primary = await primaryOf(req); }
+                catch (_) { return res.status(503).json({ success: false, error: 'Identity unavailable' }); }
+                if (hasDeviceCookie) {
+                    if (!device || !sameIdentity(device.identity, id)
+                        || (primary && !sameIdentity(primary, id))) {
+                        return res.status(401).json({ success: false, error: 'Device revoked', badgeClear: true });
+                    }
+                } else if (!primary || !sameIdentity(primary, id)) {
+                    return res.status(401).json({ success: false, error: 'Not authenticated', badgeClear: true });
+                }
+                const ownDevice = hasDeviceCookie ? device : null;
+                const generation = await generationFor(req, id, ownDevice);
+                const rows = (await getPool().query(
+                    `SELECT p.* FROM aihankapps_hub_push_registrations p
+                     LEFT JOIN aihankapps_hub_devices d ON d.id = p.device_id
+                     WHERE p.endpoint_hash = $1 AND p.identity = $2 AND p.revoked_at IS NULL
+                       AND p.epoch = $3 AND p.generation = $4
+                       AND (p.device_id IS NULL OR (d.revoked_at IS NULL AND d.expires_at > $5
+                            AND d.epoch = $3 AND d.identity = p.identity))`,
+                    [hashToken(endpoint), id, String(epochOf()), generation, new Date(now())])).rows;
+                const reg = rows && rows[0];
+                if (!reg || reg.endpoint !== endpoint
+                    || (reg.device_id || null) !== (ownDevice ? ownDevice.id : null)) {
+                    return res.status(404).json({ success: false, error: 'This device is not subscribed' });
+                }
+                let ok = false;
+                try { ok = (await verifyCurrentPermission(id)) === true && !disabled(id); }
+                catch (_) { ok = false; }
+                if (!ok) return res.status(403).json({ success: false, error: 'Decision access required', badgeClear: true });
+                const rateKey = reg.id;
+                if (now() - (lastPushTestAt.get(rateKey) || 0) < 10000) {
+                    return res.status(429).json({ success: false, error: 'Please wait before testing again' });
+                }
+                lastPushTestAt.set(rateKey, now());
+                try {
+                    await sendPush(reg, { test: true, generatedAt: now(), identity: id, generation });
+                } catch (e) {
+                    if (isGonePushError(e)) {
+                        try { await getPool().query('DELETE FROM aihankapps_hub_push_registrations WHERE id = $1', [reg.id]); } catch (_) {}
+                        return res.status(410).json({ success: false, error: 'Subscription expired; open notifications again' });
+                    }
+                    if (e && e.code === 'PUSH_NOT_CONFIGURED') {
+                        return res.status(503).json({ success: false, error: 'Push is not configured on the server' });
+                    }
+                    return res.status(502).json({ success: false, error: 'Push delivery failed' });
+                }
+                if (audit) audit(req, id, 'hub_push_test', reg.platform);
+                return res.json({ success: true, platform: reg.platform });
             } catch (_) { return res.status(503).json({ success: false, error: 'Push store unavailable' }); }
         });
         // 待裁決件數：登入且有裁決權限才給；同一 needsHank 算法，附 generatedAt 與 identity

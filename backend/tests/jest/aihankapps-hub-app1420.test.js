@@ -46,6 +46,12 @@ function fakePool() {
             if (i >= 0) push.splice(i, 1);
             return { rows: [], rowCount: i >= 0 ? 1 : 0 };
         }
+        if (/p\.endpoint_hash = \$1/.test(sql)) {
+            return { rows: push.filter(r => r.endpoint_hash === v[0] && r.identity === v[1] && !r.revoked_at
+                && r.epoch === v[2] && r.generation === v[3]
+                && (!r.device_id || rows.some(d => d.id === r.device_id && !d.revoked_at
+                    && d.expires_at > v[4] && d.epoch === v[2] && d.identity === r.identity))) };
+        }
         if (/FROM aihankapps_hub_push_registrations p\s+LEFT JOIN/.test(sql) && /p\.id = \$3/.test(sql)) {
             return { rows: push.filter(r => r.id === v[2] && !r.revoked_at && r.epoch === v[0]
                 && (!/p\.identity = \$4/.test(sql) || r.identity === v[3])
@@ -473,7 +479,7 @@ describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
         await w.fire('install', {});
         await w.fire('activate', {});
         const keys = await w.caches.keys();
-        expect(keys).toContain('aihankapps-hub-shell-v3');
+        expect(keys).toContain('aihankapps-hub-shell-v4');
         expect(keys).not.toContain('aihankapps-hub-shell-v1');
         expect(keys).not.toContain('aihankapps-hub-shell-v2');
         expect(keys).not.toContain('hub-shell-v1');
@@ -532,7 +538,7 @@ describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
         expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['clear']);
         // 私人狀態只在 IndexedDB 專用 store，Cache Storage 只有公開殼
         const cacheNames = await w.caches.keys();
-        expect(cacheNames).toEqual(['aihankapps-hub-shell-v3']);
+        expect(cacheNames).toEqual(['aihankapps-hub-shell-v4']);
         for (const m of w.stores.values()) for (const url of m.keys())
             expect(url).not.toContain('badge-state');
     });
@@ -634,7 +640,7 @@ describe('hub app 1420 我的裝置 UI + 角標同步（併入既有 hub-app.js�
         expect(appJs).toContain("fetch('/api/aihankapps/hub/app/logout'");
         expect(appJs).toContain("fetch('/api/aihankapps/hub/app/me'");
         expect(appJs).toContain("'/api/aihankapps/hub/app/push-registrations'");
-        expect(appJs).toContain('syncBadge(); registerWebPush();');
+        expect(appJs).toContain('syncBadge(); registerWebPush().catch');
     });
     test('不新增 script 檔破壞 private page files 守門、頁面版本 meta 不動', () => {
         expect(index).not.toContain('hub-devices');
@@ -1069,5 +1075,102 @@ describe('hub app 1420 Dot event47352-2 網頁角標單一權威（頁面不直�
         expect(tab.badgeWorkerQueue).toHaveLength(0);
         expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['set', 7]);
         expect(tab.directCalls).toEqual([]);
+    });
+});
+
+
+describe('看板卡 1497 我的裝置開啟通知', () => {
+    const page = path.join(__dirname, '..', '..', 'aihankapps-hub');
+    const appJs = fs.readFileSync(path.join(page, 'hub-app.js'), 'utf8');
+    test('舊版必敗：權限 default 有開啟按鈕，開頁不自動問，按下才 requestPermission', async () => {
+        // 抽真通知段執行：渲染五狀態不得呼叫 requestPermission。
+        const start = appJs.indexOf('function notificationStateFor');
+        const end = appJs.indexOf('function notificationEnv');
+        expect(start).toBeGreaterThan(-1); expect(end).toBeGreaterThan(start);
+        let asked = 0;
+        const ctx = { esc: x => String(x), Notification: { permission: 'default',
+            requestPermission: async () => { asked++; return 'granted'; } } };
+        vm.createContext(ctx);
+        vm.runInContext(appJs.slice(start, end), ctx);
+        const state = ctx.notificationStateFor({ isIos: false, standalone: false, supported: true, permission: 'default', subscribed: false });
+        expect(state).toBe('default');
+        const html = ctx.notificationCardHtml(state);
+        expect(html).toContain('這台裝置的通知');
+        expect(html).toContain('data-act="notify-enable"');
+        expect(html).toContain('開啟通知');
+        expect(html).toContain('怎麼裝到手機');
+        expect(asked).toBe(0); // 開頁/渲染不自動跳詢問
+        // 按下路徑：enableNotifications 才呼叫 requestPermission（全檔僅一處）。
+        expect((appJs.match(/requestPermission\(\)/g) || [])).toHaveLength(1);
+        expect(appJs).toContain("'notify-enable':");
+        expect(appJs.indexOf('requestPermission()')).toBeGreaterThan(appJs.indexOf('async function enableNotifications'));
+        await ctx.Notification.requestPermission();
+        expect(asked).toBe(1);
+    });
+    test('五種狀態文案與按鈕', () => {
+        const start = appJs.indexOf('function notificationStateFor');
+        const end = appJs.indexOf('function notificationEnv');
+        const ctx = { esc: x => String(x) }; vm.createContext(ctx);
+        vm.runInContext(appJs.slice(start, end), ctx);
+        const cases = [
+            [{ isIos: false, standalone: false, supported: true, permission: 'granted', subscribed: true }, 'granted', '已開啟', '試送一則'],
+            [{ isIos: false, standalone: false, supported: true, permission: 'denied', subscribed: false }, 'denied', '設定 → 通知', 'Android'],
+            [{ isIos: true, standalone: false, supported: false, permission: 'unsupported', subscribed: false }, 'ios-not-installed', '先加到主畫面', null],
+            [{ isIos: false, standalone: false, supported: false, permission: 'unsupported', subscribed: false }, 'unsupported', '不支援推播通知', null],
+        ];
+        for (const [env, want, text, extra] of cases) {
+            expect(ctx.notificationStateFor(env)).toBe(want);
+            const html = ctx.notificationCardHtml(want);
+            expect(html).toContain(text);
+            if (extra) expect(html).toContain(extra);
+            expect(html).toContain('分享 → 加入主畫面');
+            expect(html).toContain('Chrome 選單 → 安裝應用程式');
+        }
+        expect(ctx.notificationCardHtml('ios-not-installed')).not.toContain('notify-enable');
+        expect(ctx.notificationCardHtml('denied')).not.toContain('notify-enable');
+        // 訂閱失敗寫原因、不靜靜沒反應
+        expect(appJs).toContain('開啟通知沒有成功：');
+        expect(appJs).toContain('訂閱登記失敗：');
+        expect(appJs).toContain('試送沒有成功：');
+    });
+    test('試送只送這台：別台 endpoint 不送、登出後不送', async () => {
+        const pool = fakePool(), state = { t: 1000000000000, epoch: '1', sent: [] }, { a } = app(pool, state);
+        const d1 = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '手機1' });
+        const c1 = cookieOf(d1);
+        const d2 = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '手機2' });
+        const c2 = cookieOf(d2);
+        const keys = { p256dh: 'k', auth: 'a' };
+        expect((await supertest(a).post('/app/push-registrations').set('Cookie', c1)
+            .send({ platform: 'web', endpoint: 'https://push.example/this', keys })).status).toBe(200);
+        expect((await supertest(a).post('/app/push-registrations').set('Cookie', c2)
+            .send({ platform: 'web', endpoint: 'https://push.example/other', keys })).status).toBe(200);
+        // 用這台 cookie 試送別台 endpoint：404 且不送
+        const other = await supertest(a).post('/app/push-test').set('Cookie', c1)
+            .send({ endpoint: 'https://push.example/other' });
+        expect(other.status).toBe(404);
+        expect(state.sent).toHaveLength(0);
+        // 試送這台：只送一則 test payload，不帶件數
+        const ok = await supertest(a).post('/app/push-test').set('Cookie', c1)
+            .send({ endpoint: 'https://push.example/this' });
+        expect(ok.status).toBe(200);
+        expect(state.sent).toHaveLength(1);
+        expect(state.sent[0].endpoint).toBe('https://push.example/this');
+        expect(state.sent[0].payload.test).toBe(true);
+        expect(state.sent[0].payload.count).toBeUndefined();
+        // 登出這台後推播一起停：註冊被刪，試送不送
+        expect((await supertest(a).post('/app/logout').set('Cookie', c1).send({})).status).toBe(200);
+        state.t += 20000;
+        const after = await supertest(a).post('/app/push-test').set('Cookie', c1)
+            .send({ endpoint: 'https://push.example/this' });
+        expect([401, 404]).toContain(after.status);
+        expect(state.sent).toHaveLength(1);
+    });
+    test('worker 試送顯示測試通知且不改角標件數', () => {
+        const sw = fs.readFileSync(path.join(page, 'sw.js'), 'utf8');
+        const pwa = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hub-app', 'pwa', 'sw.js'), 'utf8');
+        expect(sw).toBe(pwa);
+        expect(sw).toContain("data.test");
+        expect(sw).toContain('中樞通知測試');
+        expect(sw.indexOf('data.test')).toBeLessThan(sw.indexOf('await establishBadge(current, true);', sw.indexOf("addEventListener('push'")));
     });
 });

@@ -1839,11 +1839,101 @@
       if (seq === devicesSeq && document.contains(box)) box.innerHTML = '<p class="empty">裝置清單讀不到，請確認網路後重新整理；讀不到不代表沒有裝置。</p>';
     }
   }
+  // 看板卡 1497：這台裝置的通知。開頁只讀狀態，絕不自動詢問權限；
+  // 只有人按下「開啟通知」才呼叫 requestPermission（iPhone 規定）。
+  function notificationStateFor(env) {
+    if (env.isIos && !env.standalone) return 'ios-not-installed';
+    if (!env.supported) return 'unsupported';
+    if (env.permission === 'granted') return env.subscribed ? 'granted' : 'granted-unsubscribed';
+    if (env.permission === 'denied') return 'denied';
+    return 'default';
+  }
+  function notificationCardHtml(state, message) {
+    const install = '<p class="muted" style="margin-top:12px">怎麼裝到手機：iPhone 用 Safari 分享 → 加入主畫面；Android 用 Chrome 選單 → 安裝應用程式。</p>';
+    let body = '';
+    if (state === 'default') {
+      body = '<p>還沒開啟。開啟後，有待裁決事項時這台裝置會收到通知，圖示也會顯示件數。</p>' +
+        '<p><button type="button" class="btn is-primary" style="min-height:44px" data-act="notify-enable">開啟通知</button></p>';
+    } else if (state === 'granted') {
+      body = '<p><span class="st st-ok">已開啟</span> 這台裝置會收到待裁決通知。</p>' +
+        '<p><button type="button" class="btn" style="min-height:44px" data-act="notify-test">試送一則</button></p>';
+    } else if (state === 'granted-unsubscribed') {
+      body = '<p>通知權限已允許，但這台裝置還沒完成訂閱，所以還收不到通知。</p>' +
+        '<p><button type="button" class="btn is-primary" style="min-height:44px" data-act="notify-enable">開啟通知</button></p>';
+    } else if (state === 'denied') {
+      body = '<p>通知已被拒絕，瀏覽器不會再跳出詢問，要到手機設定打開：</p>' +
+        '<p>iPhone：設定 → 通知 → 中樞 → 允許通知。</p>' +
+        '<p>Android：設定 → 應用程式 → 中樞（或 Chrome）→ 通知 → 允許。</p>' +
+        '<p class="muted">打開後回到這一頁，狀態會更新。</p>';
+    } else if (state === 'ios-not-installed') {
+      body = '<p>先加到主畫面，再從主畫面的圖示打開，才能開啟通知。</p>' +
+        '<p class="muted">在 Safari 按分享 → 加入主畫面，然後點主畫面上的「中樞」圖示。</p>';
+    } else {
+      body = '<p>這個瀏覽器不支援推播通知。請改用手機的 Safari（iPhone，先加到主畫面）或 Chrome（Android）打開中樞。</p>';
+    }
+    return '<div class="card-h"><div class="card-t"><h2>這台裝置的通知</h2></div></div>' + body +
+      (message ? '<p role="status" id="notify-msg">' + esc(message) + '</p>' : '<p role="status" id="notify-msg"></p>') + install;
+  }
+  function notificationEnv(subscribed) {
+    const ua = navigator.userAgent || '';
+    const isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    return { isIos, standalone, supported, permission: supported ? window.Notification.permission : 'unsupported', subscribed: !!subscribed };
+  }
+  async function refreshNotificationCard(el, message) {
+    const box = el.querySelector('#notify-box');
+    if (!box) return;
+    let subscribed = false;
+    try {
+      if ('serviceWorker' in navigator && 'PushManager' in window) {
+        const reg = await navigator.serviceWorker.ready;
+        subscribed = !!(await reg.pushManager.getSubscription());
+      }
+    } catch (_) { subscribed = false; }
+    if (!document.contains(box) || S.view !== 'devices') return;
+    box.innerHTML = notificationCardHtml(notificationStateFor(notificationEnv(subscribed)), message || '');
+  }
+  async function enableNotifications(el) {
+    const msg = text => { const n = el.querySelector('#notify-msg'); if (n) n.textContent = text; };
+    try {
+      if (!('Notification' in window)) { msg('這個瀏覽器不支援通知，無法開啟。'); return; }
+      const permission = await window.Notification.requestPermission();
+      if (permission === 'denied') { await refreshNotificationCard(el, '通知已被拒絕，請照上面的步驟到手機設定打開。'); return; }
+      if (permission !== 'granted') { msg('還沒允許通知；準備好時再按「開啟通知」。'); return; }
+      await registerWebPush();
+      await refreshNotificationCard(el, '通知已開啟，可以按「試送一則」確認這台裝置收得到。');
+      syncBadge();
+    } catch (e) {
+      await refreshNotificationCard(el, '開啟通知沒有成功：' + ((e && e.message) || '訂閱失敗') + '。請確認網路與通知權限後，再按「開啟通知」。');
+    }
+  }
+  async function testNotification(el) {
+    const msg = text => { const n = el.querySelector('#notify-msg'); if (n) n.textContent = text; };
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (!sub) { await refreshNotificationCard(el, '這台裝置還沒完成訂閱，請先按「開啟通知」。'); return; }
+      const r = await fetch('/api/aihankapps/hub/app/push-test', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: sub.endpoint }) });
+      const body = await r.json().catch(() => null);
+      if (!r.ok || !body || !body.success) {
+        throw new Error((body && body.error) || ('伺服器回應 ' + r.status));
+      }
+      msg('已試送一則到這台裝置，請看手機通知。');
+    } catch (e) {
+      msg('試送沒有成功：' + ((e && e.message) || '推播送出失敗') + '。');
+    }
+  }
   function viewDevices(el) {
     const seq = ++devicesSeq;
     el.innerHTML = head('我的裝置', '記住的裝置不用每次重新登入（每次打開自動延長，單次上限約 400 天）。可以在這裡登出單台或全部。') +
-      '<section class="card" id="devices-box" aria-busy="true"><p class="muted">正在讀取裝置清單…</p></section>';
+      '<section class="card" id="devices-box" aria-busy="true"><p class="muted">正在讀取裝置清單…</p></section>' +
+      '<section class="card" id="notify-box" style="margin-top:12px">' +
+      notificationCardHtml(notificationStateFor(notificationEnv(false))) + '</section>';
     loadDevices(el, seq);
+    refreshNotificationCard(el);
   }
   async function deviceAction(el, run, okMsg) {
     el.disabled = true;
@@ -1985,26 +2075,29 @@
   // PWA 推播註冊：通知權限已給才訂閱（不主動跳權限框），沿用既有 VAPID 公開金鑰端點，
   // 訂閱綁目前登入身分+裝置送 /app/push-registrations；登出/撤銷時伺服器同步刪註冊。
   async function registerWebPush() {
-    try {
-      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
-      if (window.Notification.permission !== 'granted') return;
-      const reg = await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        const kr = await fetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
-        const kb = await kr.json().catch(() => null);
-        const key = kb && (kb.publicKey || kb.key || kb.vapidPublicKey);
-        if (!kr.ok || !key) return;
-        const raw = window.atob(String(key).replace(/-/g, '+').replace(/_/g, '/'));
-        const bytes = new Uint8Array(raw.length);
-        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
-      }
-      const json = sub.toJSON();
-      await fetch('/api/aihankapps/hub/app/push-registrations', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ platform: 'web', endpoint: json.endpoint, keys: json.keys }) });
-    } catch (_) { /* 推播註冊失敗不擋中樞使用，角標同步照走 */ }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      throw new Error('這個瀏覽器不支援推播通知');
+    }
+    if (window.Notification.permission !== 'granted') throw new Error('通知權限還沒允許');
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const kr = await fetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
+      const kb = await kr.json().catch(() => null);
+      const key = kb && (kb.publicKey || kb.key || kb.vapidPublicKey);
+      if (!kr.ok || !key) throw new Error('讀不到推播設定（' + kr.status + '）');
+      const raw = window.atob(String(key).replace(/-/g, '+').replace(/_/g, '/'));
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+    }
+    const json = sub.toJSON();
+    const r = await fetch('/api/aihankapps/hub/app/push-registrations', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'web', endpoint: json.endpoint, keys: json.keys }) });
+    const body = await r.json().catch(() => null);
+    if (!r.ok || !body || !body.success) throw new Error('訂閱登記失敗：' + ((body && body.error) || r.status));
+    return sub;
   }
   async function hubLogout() {
     clearBadgeLocal(); // 先清世代：登出後在途角標更新一律不套用
@@ -2387,6 +2480,8 @@
     'logout': () => hubLogout(), // 同步撤銷記住裝置+清角標（Dot 必修 2）
     'device-remember': (v, el) => deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: (navigator.platform || '這台裝置').slice(0, 60) }) }), '已記住這台裝置，下次打開不用重新登入'),
     'device-revoke': (v, el) => { if (!window.confirm('登出「' + (el.dataset.label || '這台裝置') + '」？那台下次打開要重新登入。')) return; deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices/' + encodeURIComponent(v), { method: 'DELETE', credentials: 'same-origin' }), '已登出那台裝置'); },
+    'notify-enable': (v, el) => { el.disabled = true; enableNotifications(el.closest('#view') || document).finally(() => { el.disabled = false; }); },
+    'notify-test': (v, el) => { el.disabled = true; testNotification(el.closest('#view') || document).finally(() => { el.disabled = false; }); },
     'device-revoke-all': (v, el) => { if (!window.confirm('登出全部裝置？每一台下次打開都要重新登入。')) return; deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices/revoke-all', { method: 'POST', credentials: 'same-origin' }), '已登出全部裝置'); },
     'admin-info': (v, el) => openPop(el, '<div class="menu"><h3>只有管理者看得到</h3><p>這一頁和它讀的數字，都要用 EClaw 的管理者帳號登入才打得開；公開的作品集上，沒登入的人看不到入口。</p><p class="muted">數字是每次開啟時從後台讀出來的，不會存成檔案。</p><div class="menu-foot"><a class="btn-ghost" href="/AiHankApps/">回到作品集</a><a class="btn-ghost" href="/portal/dashboard.html">EClaw 控制台</a></div></div>'),
     'pop-range': (v, el) => openPop(el, '<div class="menu" role="listbox" aria-label="時間範圍">' + RANGES.map((r, i) => '<button type="button" class="menu-row" role="option" aria-selected="' + (!S.custom && S.range === r[0]) + '" data-act="set-range" data-v="' + r[0] + '">' + ico('check', 'ck') + '<span>' + r[2] + '</span><em><kbd>' + (i + 1) + '</kbd></em></button>').join('') + '<div class="menu-foot">自訂範圍：在任何一張走勢圖上拖曳選取</div></div>'),
@@ -2677,7 +2772,7 @@
         out.hidden = false;
         out.addEventListener('click', () => hubLogout());
       }
-      syncBadge(); registerWebPush(); // 登入後同一計數同步流程（PWA/原生）
+      syncBadge(); registerWebPush().catch(() => {}); // 已允許才訂閱；失敗原因在我的裝置頁顯示
       // 看板卡 1359：身分／登出列在「更多」區，通行碼讀完要重畫才看得到
       if (S.view === 'more') render();
     })
