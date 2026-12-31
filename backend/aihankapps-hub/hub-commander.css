@@ -429,6 +429,8 @@
 .commander-smart-post p { margin:0; font-size:12px; white-space:pre-wrap; }
 .commander-smart-options, .commander-smart-evidence { margin:0 0 9px; padding-left:18px; font-size:12px; }
 .commander-smart-link { color:var(--cc-link); font-weight:650; }
+button.commander-smart-link { background:none; border:0; padding:2px 0; font:inherit;
+  cursor:pointer; text-decoration:underline; }
 .commander-smart-foot { padding:9px 14px; border-top:1px solid var(--cc-line); display:flex;
   justify-content:space-between; align-items:center; gap:8px; flex:none; background:var(--cc-bar); }
 .commander-smart-open { background:none; border:0; padding:4px 0; color:var(--cc-link);

@@ -1006,17 +1006,93 @@
       smartFloat.style.left = Math.max(8, x) + 'px';
       smartFloat.style.top = Math.max(8, y) + 'px';
     }
+    // 正式格式守門（看板卡 1423 補修）：judgement 是物件、evidence 是
+    // kind/id 物件；任何欄位都不得 String(物件) 印出 [object Object]。
+    // 只取認得的文字欄位，不認得的不顯示、絕不印物件原文。
+    const smartText = value => {
+      if (typeof value === 'string') return value.trim() ? value : null;
+      if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+      if (typeof value === 'boolean') return value ? '是' : '否';
+      if (Array.isArray(value)) {
+        const items = value.map(smartText).filter(Boolean);
+        return items.length ? items.join('、') : null;
+      }
+      if (value && typeof value === 'object') {
+        for (const key of ['reason', 'text', 'label', 'name', 'value']) {
+          const text = smartText(value[key]);
+          if (text) return text;
+        }
+      }
+      return null;
+    };
     const smartField = (label, value) => {
-      if (value == null || value === '') return null;
+      const text = smartText(value);
+      if (!text) return null;
       const row = node('div', 'commander-smart-field');
-      row.append(node('span', '', label), node('span', '', String(value)));
+      row.append(node('span', '', label), node('span', '', text));
       return row;
     };
     const smartDetail = (label, value) => {
-      if (value == null || value === '') return null;
+      const text = smartText(value);
+      if (!text) return null;
       const wrap = node('div', 'commander-smart-detail');
-      wrap.append(node('b', '', label), node('p', '', String(value)));
+      wrap.append(node('b', '', label), node('p', '', text));
       return wrap;
+    };
+    // judgement 物件：reason 為主文，其餘認得欄位中文標籤列出。
+    const SMART_JUDGEMENT_LABELS = [
+      ['verdict', '判定'], ['conclusion', '結論'],
+      ['unexplained', '未解釋'], ['unexplainedCount', '未解釋'],
+      ['negativeCases', '反例'], ['counterexamples', '反例'],
+      ['basis', '依據'], ['evidence', '實證'], ['checkedBy', '核對'],
+    ];
+    const smartJudgement = value => {
+      if (!value || typeof value !== 'object' || Array.isArray(value))
+        return smartDetail('判定原因／實證', value);
+      const lines = [];
+      const reason = smartText(value.reason);
+      if (reason) lines.push(reason);
+      for (const [key, label] of SMART_JUDGEMENT_LABELS) {
+        const text = smartText(value[key]);
+        if (text) lines.push(label + '：' + text);
+      }
+      return lines.length ? smartDetail('判定原因／實證', lines.join('\n')) : null;
+    };
+    // 證據：顯示「看板卡 N」／「附件 N」並可點開，不只印數字。
+    const smartEvidenceItem = (ev, card) => {
+      const li = node('li');
+      const entity = (card && card.entity) || {};
+      const payload = (card && card.payload) || {};
+      if (!ev || typeof ev !== 'object') {
+        const text = smartText(ev);
+        li.textContent = text && /^\d+$/.test(text) ? '證據 ' + text : (text || '證據');
+        return li;
+      }
+      const id = Number(ev.id);
+      const hasId = Number.isSafeInteger(id) && id > 0;
+      if ((ev.kind === 'board-task' || ev.kind === 'task') && hasId) {
+        const btn = node('button', 'commander-smart-link', '看板卡 ' + id);
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          if (window.HubTasks && window.HubTasks.openTask) window.HubTasks.openTask(id, btn);
+        });
+        li.append(btn);
+      } else if (ev.kind === 'attachment' && hasId) {
+        const taskId = Number(ev.taskId || payload.taskId
+          || (entity.kind === 'board-task' ? entity.sourceId : entity.taskId));
+        if (Number.isSafeInteger(taskId) && taskId > 0) {
+          const link = node('a', 'commander-smart-link', '附件 ' + id);
+          link.href = endpoint + '/tasks/' + encodeURIComponent(taskId)
+            + '/attachments/' + encodeURIComponent(id);
+          link.target = '_blank'; link.rel = 'noopener';
+          li.append(link);
+        } else li.textContent = '附件 ' + id;
+      } else {
+        const text = smartText(ev.label || ev.name || ev.text);
+        const kindLabel = { decision: '裁決', alert: '警示', note: '紀錄' }[ev.kind];
+        li.textContent = text || (kindLabel && hasId ? kindLabel + ' ' + id : '證據');
+      }
+      return li;
     };
     function smartAttachmentUrl(card) {
       const payload = card.payload || {}, entity = card.entity || {};
@@ -1053,11 +1129,11 @@
         && (cur.status === 'unknown' || cur.fetchedAt == null);
       smartMode.textContent = smartPinned ? '📌 已固定' : '◉ 即時預覽';
       smartPinBtn.textContent = smartPinned ? '取消固定' : '📌 固定';
-      smartTitle.textContent = noPerm ? '無權限查看' : (payload.title || card.keyword || '智慧卡');
+      smartTitle.textContent = noPerm ? '無權限查看' : (smartText(payload.title) || smartText(card.keyword) || '智慧卡');
       smartSource.textContent = (SMART_TYPE[card.type] || '智慧卡')
         + (card.snapshot && card.snapshot.at ? ' · 快照 ' + stamp(
           typeof card.snapshot.at === 'number' ? card.snapshot.at : Date.parse(card.snapshot.at)) : '')
-        + (card.snapshot && card.snapshot.version ? ' · 版本 ' + card.snapshot.version : '');
+        + (card.snapshot && smartText(card.snapshot.version) ? ' · 版本 ' + smartText(card.snapshot.version) : '');
       smartStatus.textContent = smartStatusText(card);
       const parts = [];
       if (noPerm) {
@@ -1085,10 +1161,10 @@
         } else if (card.type === 'post') {
           const demo = node('div', 'commander-smart-post');
           demo.append(node('div', 'commander-smart-post-platform',
-            (payload.platform || '貼文') + ' · ' + (payload.status || '') + '（預覽，不會發文）'));
+            (smartText(payload.platform) || '貼文') + ' · ' + (smartText(payload.status) || '') + '（預覽，不會發文）'));
           if (url) { const img = node('img', 'commander-smart-media'); img.src = url;
             img.alt = '貼文素材預覽'; img.setAttribute('loading', 'lazy'); demo.append(img); }
-          demo.append(node('p', '', payload.copy || ''));
+          demo.append(node('p', '', smartText(payload.copy) || ''));
           parts.push(demo);
           parts.push(smartField('版本', payload.version));
         } else if (card.type === 'decision' || card.type === 'alert') {
@@ -1096,8 +1172,7 @@
           const options = Array.isArray(payload.options) ? payload.options : [];
           if (options.length) {
             const list = node('ul', 'commander-smart-options');
-            list.append(...options.map(o => node('li', '', String(
-              o && typeof o === 'object' ? (o.label || o.text || o.value || '') : o))));
+            list.append(...options.map(o => node('li', '', smartText(o) || '')));
             parts.push(list);
           }
           parts.push(node('p', 'commander-smart-note',
@@ -1121,15 +1196,16 @@
         parts.push(smartField('負責', card.owner ? person(card.owner) : null));
         parts.push(smartField('核對', card.reviewer ? person(card.reviewer) : null));
         parts.push(smartDetail('這一小時完成了什麼', card.doneThisHour));
-        parts.push(smartDetail('判定原因／實證', card.judgement));
+        parts.push(smartJudgement(card.judgement));
+        if (card.negativeCases != null)
+          parts.push(smartDetail('反例', card.negativeCases));
         parts.push(smartDetail('剩餘問題', card.remaining));
         parts.push(smartDetail('下一步', card.nextStep));
         if (card.needsHankDecision) parts.push(node('p', 'commander-smart-state', '需要 Hank 裁決。'));
         const evidence = Array.isArray(card.evidence) ? card.evidence : [];
         if (evidence.length) {
           const list = node('ul', 'commander-smart-evidence');
-          list.append(...evidence.map(ev => node('li', '', String(
-            ev && typeof ev === 'object' ? (ev.label || ev.name || ev.id || '證據') : ev))));
+          list.append(...evidence.map(ev => smartEvidenceItem(ev, card)));
           const wrap = node('div', 'commander-smart-detail');
           wrap.append(node('b', '', '證據與紀錄'), list);
           parts.push(wrap);
