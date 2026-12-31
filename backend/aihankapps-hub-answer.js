@@ -46,6 +46,17 @@ function questions(text) {
     at.forEach((q, i) => { out[i + 1] = options(half(text).slice(q.to, i + 1 < at.length ? at[i + 1].from : undefined), 'ABCDEFGH'); });
     return Object.values(out).some(o => Object.keys(o).length) ? out : null;
 }
+// Options each on a line of their own (「A 照這版填」⏎「B 要改」). 2026-12-31: a notice listed what would change as 1. 2. 3. and asked
+// A or B underneath; the list was read as three questions, so his「A」matched nothing. The numbers of such a list are never
+// options. → null unless there is exactly one block, in order from A, and no other option anywhere else.
+function lineOptions(text) {
+    const lines = half(text).split('\n'), rows = [];
+    lines.forEach((line, at) => { const m = /^\s*([A-H])(?=[\s)）.、:：（(])(.*)$/.exec(line); if (m) rows.push({ label: m[1], at, words: tidy(m[2]) }); });
+    if (rows.length < 2 || rows.some((row, i) => row.label !== 'ABCDEFGH'[i] || !/[\p{L}\p{N}]/u.test(row.words))) return null;
+    const around = [lines.slice(0, rows[0].at), lines.slice(rows[rows.length - 1].at + 1)].map(part => part.join('\n'));
+    if (around.some(part => Object.keys(options(part, 'ABCDEFGH')).length)) return null;
+    return Object.fromEntries(rows.map(row => [row.label, row.words]));
+}
 
 // → null (he wrote words of his own) | 「Hank 選 B＝全部留著」 | NO_MATCH
 function choiceOf(ask, plan) {
@@ -61,7 +72,7 @@ function choiceOf(ask, plan) {
     const lead = whole ? null : /^([A-H]|[1-9])(?=[\s，,。；;：:、（(])/.exec(said);
     if (!whole && !lead) return null;
     const picks = whole ? said.match(/[A-H]|[1-9]/g) : [lead[1]];
-    const list = questions(ask) ? {} : options(ask, /[A-H]/.test(picks[0]) ? 'ABCDEFGH' : '123456789');
+    const list = questions(ask) ? (/[A-H]/.test(picks[0]) && lineOptions(ask)) || {} : options(ask, /[A-H]/.test(picks[0]) ? 'ABCDEFGH' : '123456789');
     if (picks.some(p => !list[p])) return lead && /\d/.test(lead[1]) ? null : NO_MATCH;   // 「3 天後再說」is his own words
     return 'Hank 選 ' + picks.map(p => p + '＝' + list[p]).join('；') + (lead ? '（後面還有他寫的話，一起看）' : '');
 }
