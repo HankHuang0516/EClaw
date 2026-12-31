@@ -22,7 +22,8 @@ const EDITIONS = [
   ['v22', '2026-12-26', '4e501367c14d67fc'],
   ['v23', '2026-12-26', 'c2f6f4be33f73a57'],
   ['v24', '2026-12-30', 'b66a28ca389b1b18'],
-  ['v25', '2026-12-30', '471d4fa26ae7e62e']
+  ['v25', '2026-12-30', '471d4fa26ae7e62e'],
+  ['v26', '2026-12-31', '6c8084b65ad3fdd0']
 ];
 // 規章頁看得到的字加上設定值；版本那一行、排版和樣式不算。
 function fingerprint(page, cfg) {
@@ -92,7 +93,7 @@ describe('coop rules 963', () => {
 
   // 看板卡 1395（12/30）：規章補「三題去哪裡補」一句，各語言同步
   test('三題去哪裡補：規章頁與每種語言都有，意思一致', () => {
-    const key = '補 3 個問題去哪裡補：在社團公告那篇底下留言就可以，寫你的作品連結、想用的社員名稱，並寫同意規章而且已滿 18 歲。';
+    const key = '補 3 個問題去哪裡補：在社團置頂第一篇底下留言就可以，寫你的作品連結、想用的社員名稱，並寫同意規章而且已滿 18 歲。';
     expect(html).toContain('<li>' + key + '</li>');
     const dir = path.join(pub, 'coop-leaderboard', 'i18n');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
@@ -105,6 +106,27 @@ describe('coop rules 963', () => {
       expect([file, typeof dict[key]]).toEqual([file, 'string']);
       expect([file, /18|١٨/.test(dict[key])]).toEqual([file, true]);
       expect([file, dict[key].length > 20]).toEqual([file, true]);
+    }
+  });
+
+
+  // 看板卡 1467（12/31）：置頂第一篇＋移除非官方標示，各語言守門
+  test('1467: 舊句與非官方標示在兩頁和每種語言都不再出現', () => {
+    const banned = /非官方|公告那篇底下|新朋友報到|官方無關|unofficial|inoffiziell|no oficial|non officielle|não oficial|nonresmi|tidak rasmi|ไม่เป็นทางการ|không chính thức|非公式|비공식|غير رسمي|गैर-आधिकारिक/i;
+    expect(html).not.toMatch(banned);
+    expect(board).not.toMatch(banned);
+    expect(board).toContain('沒有附連結的自我介紹、心得請到置頂第一篇底下留言。社團第二篇起只放投稿。');
+    const dir = path.join(pub, 'coop-leaderboard', 'i18n');
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
+      const src = fs.readFileSync(path.join(dir, file), 'utf8');
+      expect([file, banned.test(src)]).toEqual([file, false]);
+      const sandbox = {};
+      // eslint-disable-next-line no-new-func
+      new Function('window', src)(sandbox);
+      const [dict] = Object.values(sandbox.COOP_I18N_DICT);
+      for (const key of ['沒有連結的文章：請到置頂第一篇底下留言', '社團第二篇起只放投稿。自我介紹、心得、提示詞、教學、問問題，都到置頂第一篇底下留言。', '直接發成貼文的不會刊出，管理員會請你改貼到第一篇底下；不扣點，也不算違規。之前已經刊出的不動。']) {
+        expect([file, typeof dict[key]]).toEqual([file, 'string']);
+      }
     }
   });
 
@@ -138,7 +160,7 @@ describe('coop rules 963', () => {
       '同一套格式', '代發、代寫要照實標示', '不用每一則先問本人',
       '點數沒用完可以累積', '不設追蹤數門檻', '入會當月不疊加',
       '前 50 位加入的都是創始成員，永久免費，不用留信用卡', '想退出，在臉書社團按「退出社團」就可以',
-      '退出後點數作廢', '退出後想回來，會恢復原本的社員編號，點數從 0 開始，不會再送一次加入的 <span data-rule="joinPoints">30</span> 點。', '退出後我們會把你在總榜上的名字拿掉', '非官方', '先看這 6 點', '代操作須符合平台允許方式', '符合平台規定', '給剛起步的創作者和粉專經營者']) {
+      '退出後點數作廢', '退出後想回來，會恢復原本的社員編號，點數從 0 開始，不會再送一次加入的 <span data-rule="joinPoints">30</span> 點。', '退出後我們會把你在總榜上的名字拿掉', '先看這 6 點', '代操作須符合平台允許方式', '符合平台規定', '給剛起步的創作者和粉專經營者']) {
       expect(html).toContain(phrase);
     }
     // 看板 #954：內部說法改白話，意思留著
@@ -283,7 +305,7 @@ describe('coop rules 963', () => {
   });
 
   // v18（12/25）需求方：「我們的目的是互相幫自己的文章留言衝人氣」「清楚明確定義 muse遇到這種文章分享文的核准條件是甚麼」
-  test('v18: 開頭先講目的；什麼叫投稿、沒有連結的文章 3 條、投稿範例', () => {
+  test('v18: 開頭先講目的；什麼叫投稿、沒有連結的文章到置頂第一篇、投稿範例', () => {
     const hero = html.slice(html.indexOf('<h1>'), html.indexOf('<h2>'));
     expect(hero).toContain('把你自己那篇貼文的連結丟進來，社員會去你那篇留言；你也去別人那篇看完、留言，互相把人氣衝起來。');
     expect(html).not.toContain('先給別人回饋，再分享自己的作品');
@@ -294,10 +316,9 @@ describe('coop rules 963', () => {
     const text = block.replace(/<[^>]+>/g, '');
     for (const phrase of ['寫了【投稿】，也附上你自己那一篇貼文的公開連結，才是投稿。', '單獨一篇公開的貼文或影片，點進去能按讚、能留言，而且是你自己的作品。主頁、商店、社團邀請、限時動態、私人帳號、直播、要花錢才看得到的內容都不算',
       '點數夠 10 點就刊出，扣 10 點，每個人一天最多 2 篇', '少寫一欄不會退件', '沒寫【投稿】：先當一般文章刊出，不扣點。管理員會問你要不要當成投稿，你說要才扣點。',
-      '自我介紹、心得、提示詞、教學、問問題都算這一種', '3 條都符合就會刊出，不扣點', '內容跟 Muse 或創作有關', '至少兩句自己寫的話，或附上自己做的圖、影片',
-      '自我介紹每個人 1 篇；其他沒有連結的文章，每 7 天最多 1 篇', '有沒有連結都一樣']) expect(text).toContain(phrase);
-    const three = block.slice(block.indexOf('<ol>'), block.indexOf('</ol>'));
-    expect(three.match(/<li>/g)).toHaveLength(3);
+      '沒有連結的文章：請到置頂第一篇底下留言', '社團第二篇起只放投稿。自我介紹、心得、提示詞、教學、問問題，都到置頂第一篇底下留言。',
+      '直接發成貼文的不會刊出，管理員會請你改貼到第一篇底下；不扣點，也不算違規。之前已經刊出的不動。', '有沒有連結都一樣']) expect(text).toContain(phrase);
+    expect(text).not.toContain('3 條都符合就會刊出');
     // 有連結、格式沒寫齊也收：別的段落不可以再寫「缺一欄退回」
     expect(html).not.toMatch(/缺一欄退回|含格式不符/);
     // 範例要有【投稿】、網址、想請大家看、發文者四行

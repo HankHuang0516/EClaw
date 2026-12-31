@@ -13,7 +13,7 @@ describe('Muse 共好圈網站外觀', () => {
       expect(html).toContain('coop-site.css');
       expect(html).toContain('class="topbar"');
       expect(html).toContain('class="foot"');
-      expect(html).toContain('非官方社群，與 Meta 和 Muse 官方無關。');
+      expect(html).not.toContain('非官方');
       expect(html).toMatch(/property="og:image" content="https:\/\/eclawbot\.com\/AiHankApps\/coop-leaderboard\/img\/share-\d+\.jpg"/);
     }
   });
