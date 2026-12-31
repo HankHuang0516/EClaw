@@ -27,23 +27,31 @@ describe('hub-app device session (1420 A)', () => {
 describe('hub-app badge state (1420 A)', () => {
   test('unknown keeps last, late push does not regress, true 0 clears', () => {
     const s = new BadgeState();
-    expect(s.apply({ count: 0, generatedAt: 1, identity: 'admin:u1' }).showBadge).toBe(false);
-    expect(s.apply({ count: 3, generatedAt: 2, identity: 'admin:u1' }).count).toBe(3);
-    expect(s.apply({ count: null, generatedAt: 3, identity: 'admin:u1' }).count).toBe(3);
-    expect(s.apply({ count: 2, generatedAt: 4, identity: 'admin:u1' }).count).toBe(2);
-    expect(s.apply({ count: 3, generatedAt: 3, identity: 'admin:u1' }).count).toBe(2);
-    expect(s.apply({ count: 0, generatedAt: 5, identity: 'admin:u1' }).showBadge).toBe(false);
+    const g = { identity: 'admin:u1', generation: 'gen-a' };
+    expect(s.apply({ count: 9, generatedAt: 1, ...g }).count).toBeNull(); // 未建立世代不套用
+    s.establish(g);
+    expect(s.apply({ count: 0, generatedAt: 1, ...g }).showBadge).toBe(false);
+    expect(s.apply({ count: 3, generatedAt: 2, ...g }).count).toBe(3);
+    expect(s.apply({ count: null, generatedAt: 3, ...g }).count).toBe(3);
+    expect(s.apply({ count: 2, generatedAt: 4, ...g }).count).toBe(2);
+    expect(s.apply({ count: 3, generatedAt: 3, ...g }).count).toBe(2);
+    expect(s.apply({ count: 0, generatedAt: 5, ...g }).showBadge).toBe(false);
   });
   test('0→3→2→0 isolation, logout clear, account switch resets generatedAt baseline', () => {
     const s = new BadgeState();
-    expect(s.apply({ count: 0, generatedAt: 10, identity: 'admin:u1' }).count).toBe(0);
-    expect(s.apply({ count: 3, generatedAt: 20, identity: 'admin:u1' }).count).toBe(3);
-    expect(s.apply({ count: 2, generatedAt: 30, identity: 'admin:u1' }).count).toBe(2);
-    expect(s.apply({ count: 0, generatedAt: 40, identity: 'admin:u1' }).showBadge).toBe(false);
-    s.apply({ count: 5, generatedAt: 50, identity: 'admin:u1' });
-    expect(s.clear()).toMatchObject({ count: 0, generatedAt: null, identity: null, showBadge: false });
-    s.apply({ count: 4, generatedAt: 60, identity: 'admin:u1' });
-    expect(s.apply({ count: 1, generatedAt: 55, identity: 'admin:u2' }).count).toBe(1);
+    const g1 = { identity: 'admin:u1', generation: 'gen-u1' };
+    s.establish(g1);
+    expect(s.apply({ count: 0, generatedAt: 10, ...g1 }).count).toBe(0);
+    expect(s.apply({ count: 3, generatedAt: 20, ...g1 }).count).toBe(3);
+    expect(s.apply({ count: 2, generatedAt: 30, ...g1 }).count).toBe(2);
+    expect(s.apply({ count: 0, generatedAt: 40, ...g1 }).showBadge).toBe(false);
+    s.apply({ count: 5, generatedAt: 50, ...g1 });
+    expect(s.clear()).toMatchObject({ count: 0, generatedAt: null, identity: null, generation: null, showBadge: false });
+    // 登出後舊世代延遲更新不套用；換帳號新世代重置基準
+    expect(s.apply({ count: 7, generatedAt: 999, ...g1 }).count).toBe(0);
+    s.establish({ identity: 'admin:u2', generation: 'gen-u2' });
+    expect(s.apply({ count: 7, generatedAt: 999, ...g1 }).count).toBeNull();
+    expect(s.apply({ count: 1, generatedAt: 55, identity: 'admin:u2', generation: 'gen-u2' }).count).toBe(1);
   });
   test('device sessions are per-identity; logout revokes current token only', () => {
     const store = new DeviceSessionStore({ now: () => 1700000000000 });
@@ -104,6 +112,9 @@ describe('hub-app MainActivity hardening (1420 A)', () => {
     expect(badge).toContain('fun applyCount');
     expect(badge).toContain('generatedAt < prefs.getLong("generatedAt"');
     expect(badge).toContain('fun clearAll');
+    expect(badge).toContain('fun establish');
+    expect(badge).toContain('generation != storedGeneration'); // 舊世代延遲更新不套用
+    expect(msg).toContain('msg.data["generation"]');
     expect(main).toContain('HubNativeBadge');
     expect(main).toContain('"/AiHankApps/hub/login"');
     expect(main).toContain('PushRegistrar.registerIfPossible');

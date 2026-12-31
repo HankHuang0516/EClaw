@@ -35,12 +35,15 @@ ok('過期拒絕', () => {
 });
 ok('角標 0→3→2→0、未知保留、晚到不倒退', () => {
   const s = new BadgeState();
-  assert.strictEqual(s.apply({ count: 0, generatedAt: 1 }).showBadge, false);
-  assert.strictEqual(s.apply({ count: 3, generatedAt: 2 }).count, 3);
-  assert.strictEqual(s.apply({ count: null, generatedAt: 3 }).count, 3);
-  assert.strictEqual(s.apply({ count: 2, generatedAt: 4 }).count, 2);
-  assert.strictEqual(s.apply({ count: 3, generatedAt: 3 }).count, 2);
-  const z = s.apply({ count: 0, generatedAt: 5 });
+  const g = { identity: 'admin:u1', generation: 'gen-a' };
+  assert.strictEqual(s.apply({ count: 9, generatedAt: 1, ...g }).count, null); // 未建立世代不套用
+  s.establish(g);
+  assert.strictEqual(s.apply({ count: 0, generatedAt: 1, ...g }).showBadge, false);
+  assert.strictEqual(s.apply({ count: 3, generatedAt: 2, ...g }).count, 3);
+  assert.strictEqual(s.apply({ count: null, generatedAt: 3, ...g }).count, 3);
+  assert.strictEqual(s.apply({ count: 2, generatedAt: 4, ...g }).count, 2);
+  assert.strictEqual(s.apply({ count: 3, generatedAt: 3, ...g }).count, 2);
+  const z = s.apply({ count: 0, generatedAt: 5, ...g });
   assert.strictEqual(z.count, 0); assert.strictEqual(z.showBadge, false);
 });
 const fs = require('fs'); const path = require('path');
@@ -53,12 +56,20 @@ ok('shouldOverrideUrlLoading 只放行中樞路徑、非 https 不開', () => {
   assert(mainKt.includes('startsWith("/AiHankApps/hub/")'));
   assert(mainKt.includes('if (u.scheme == "https")'));
 });
-ok('角標登出清除、換帳號重置 generatedAt 基準', () => {
+ok('角標登出清除、換帳號重置 generatedAt 基準、舊世代延遲更新不套用', () => {
   const s = new BadgeState();
-  s.apply({ count: 5, generatedAt: 50, identity: 'admin:u1' });
+  s.establish({ identity: 'admin:u1', generation: 'gen-u1' });
+  s.apply({ count: 5, generatedAt: 50, identity: 'admin:u1', generation: 'gen-u1' });
   assert.strictEqual(s.clear().showBadge, false);
-  s.apply({ count: 4, generatedAt: 60, identity: 'admin:u1' });
-  assert.strictEqual(s.apply({ count: 1, generatedAt: 55, identity: 'admin:u2' }).count, 1);
+  // 登出後在途/延遲的舊世代更新一律不套用
+  assert.strictEqual(s.apply({ count: 7, generatedAt: 999, identity: 'admin:u1', generation: 'gen-u1' }).count, 0);
+  // 換帳號建立新世代：舊世代不套用，新世代 generatedAt 較小也套用
+  s.establish({ identity: 'admin:u2', generation: 'gen-u2' });
+  assert.strictEqual(s.apply({ count: 7, generatedAt: 999, identity: 'admin:u1', generation: 'gen-u1' }).count, null);
+  assert.strictEqual(s.apply({ count: 1, generatedAt: 55, identity: 'admin:u2', generation: 'gen-u2' }).count, 1);
+  // 撤銷清除後延遲更新不套用
+  s.clear();
+  assert.strictEqual(s.apply({ count: 4, generatedAt: 1000, identity: 'admin:u2', generation: 'gen-u2' }).count, 0);
 });
 ok('裝置逐身分隔離、登出撤銷這台', () => {
   const store = new DeviceSessionStore({ now: () => clock });

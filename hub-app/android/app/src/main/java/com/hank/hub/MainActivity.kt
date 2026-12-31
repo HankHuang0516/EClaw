@@ -50,9 +50,15 @@ class MainActivity : Activity() {
         // 角標 bridge：只給中樞頁面（WebView 只載中樞路徑）套用計數/清除，不提供其他能力。
         web.addJavascriptInterface(object {
             @JavascriptInterface
-            fun apply(count: Int, generatedAt: Long, identity: String) {
+            fun establish(identity: String, generation: String) {
+                BadgeNotifier.establish(this@MainActivity,
+                    identity.takeIf { it.isNotBlank() && it.length <= 160 },
+                    generation.takeIf { it.isNotBlank() && it.length <= 160 })
+            }
+            fun apply(count: Int, generatedAt: Long, identity: String, generation: String) {
                 BadgeNotifier.applyCount(this@MainActivity, count, generatedAt,
-                    identity.takeIf { it.isNotBlank() && it.length <= 160 })
+                    identity.takeIf { it.isNotBlank() && it.length <= 160 },
+                    generation.takeIf { it.isNotBlank() && it.length <= 160 })
             }
             @JavascriptInterface
             fun clear() { BadgeNotifier.clearAll(this@MainActivity) }

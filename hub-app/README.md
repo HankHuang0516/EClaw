@@ -6,14 +6,14 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
 ## 本目錄（新檔，不撞中樞同一檔）
 - `android/` 原生外殼原始碼：WebView 載 https://eclawbot.com/AiHankApps/hub/，
   非核准 origin 開系統瀏覽器；單一專用通知 `setNumber(待裁決件數)`，0 取消清角標；
-  FCM 背景更新只帶 count+generatedAt，晚到不倒退。本機無 Java/Android SDK，
+  FCM 背景更新只帶 count+generatedAt+identity+generation，以當前已驗證登入世代為準，舊世代延遲更新不套用、同世代晚到不倒退。本機無 Java/Android SDK，
   APK 建置與實機/模擬器截圖交 CI/Mac 與 Hank 手機實測（launcher 是否顯示數字如實判）。
 - `pwa/manifest.webmanifest`＋`pwa/icons/`（192/512/maskable/180，已核准 A 款原圖：深綠 #1f6350 滿版底、暖白粗體「中」＋右下金色小圓點，無框、無 H，重要內容在中央 80% 安全圓內）＋`pwa/sw.js`
   （快取只限 manifest/圖示公開殼；登入/API/附件/裁決不快取；啟用只清中樞自己前綴
-  `aihankapps-hub-` 的舊快取，不碰同來源其他 App；角標依 generatedAt 防晚到覆蓋）。
+  `aihankapps-hub-` 的舊快取，不碰同來源其他 App；角標以已驗證登入世代為準、私人狀態存 IndexedDB 專用 store，Cache Storage 只留公開殼）。
 - `lib/device-session.js` 記住裝置純邏輯：每次打開自動延長、單次上限約 400 天、
   我的裝置清單、登出單台/全部、換通行碼全部失效、伺服器只存 SHA-256 雜湊。
-- `lib/badge-state.js` 角標狀態機（未知保留、晚到不倒退、真 0 清除）；
+- `lib/badge-state.js` 角標狀態機（建立登入世代、舊世代不套用、未知保留、晚到不倒退、真 0 清除）；
   待裁決計數只用中樞那一份 needsHank（B 段接線），`lib/badge-count.js` 複製已整檔刪除（整合時不帶入），計數只留 B 段 `backend/aihankapps-hub-app1420.js` 那一份。
 - `test/hub-app.test.js`：`node hub-app/test/hub-app.test.js`（13 項）；
   另接進現有 Jest：`backend/tests/jest/aihankapps-hub-app1420a.test.js`。
@@ -45,7 +45,7 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
   記住新裝置必須正式登入，裝置身分不能自我續發。
 - 登出同步撤銷這台裝置與其推播註冊並清角標；換帳號（同瀏覽器不同正式登入）或
   非管理者帳號出現時舊裝置同步撤銷，逐帳戶隔離（管理者綁 admin:<帳號id>）。
-- 角標同一登入後計數同步：頁面讀 badge-count（generatedAt+identity）套用到
+- 角標同一登入後計數同步：頁面讀 badge-count（generatedAt+identity+generation）套用到
   PWA Badging、service worker、Android bridge；晚到不覆蓋、未知保留、失權/登出清除。
   推播註冊 POST /app/push-registrations（Web Push 沿用既有 VAPID、Android FCM），
   綁身分+裝置，登出/撤銷/失權同步刪；實際送出待 Mac 憑證。
@@ -58,7 +58,7 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
 
 ## A/B 整合狀態（EClaw#6864）
 1. B 段已接線：backend/aihankapps-hub.js 公開 manifest/圖示/sw.js（只放圖示與安裝資訊）、
-   CSP manifest-src/worker-src self、裝置 API 與 badge-count（同 needsHank、附 generatedAt）。
+   CSP manifest-src/worker-src self、裝置 API 與 badge-count（同 needsHank、附 generatedAt+identity+generation）。
 2. 中樞頁面：index.html manifest 連結＋theme-color、hub-app.js 註冊 sw（不新增 script 檔）、
    「更多 → 我的裝置」清單／記住這台／登出單台／登出全部接 B 段裝置 API。
 3. 圖示真檔：push-files 只收 UTF-8，二進位 PNG 不能直接推；圖示以 .b64 進 repo

@@ -17,7 +17,14 @@ const TEST_SECRET = 'board1420-lifecycle-test-secret-0123456789';
 
 function fakePool() {
     const devices = [], push = [];
+    const pool = { devices, push, admins: new Set(['u1', 'u2']), authDown: false, failRevoke: false };
     const query = async (sql, v = []) => {
+        // 當前伺服器帳戶權限（user_accounts.is_admin）：降權/刪除即時反映，authDown 模擬查不到
+        if (/FROM user_accounts/.test(sql)) {
+            if (pool.authDown) throw new Error('account store unavailable');
+            return { rows: pool.admins.has(v[0]) ? [{ is_admin: true }] : [{ is_admin: false }] };
+        }
+        if (pool.failRevoke && /SET revoked_at/.test(sql)) throw new Error('db write failed');
         if (/INSERT INTO aihankapps_hub_devices/.test(sql)) {
             devices.push({ id: v[0], identity: v[1], token_hash: v[2], label: v[3], epoch: v[4],
                 created_at: v[5], last_seen_at: v[6], expires_at: v[7], revoked_at: null });
@@ -25,7 +32,7 @@ function fakePool() {
         }
         if (/INSERT INTO aihankapps_hub_push_registrations/.test(sql)) {
             push.push({ id: v[0], identity: v[1], device_id: v[2], platform: v[3], endpoint: v[4],
-                endpoint_hash: v[5], keys_json: v[6], epoch: v[7], created_at: v[8], last_seen_at: v[8], revoked_at: null });
+                endpoint_hash: v[5], keys_json: v[6], epoch: v[7], created_at: v[8], last_seen_at: v[8], generation: v[9], revoked_at: null });
             return { rows: [], rowCount: 1 };
         }
         if (/DELETE FROM aihankapps_hub_push_registrations WHERE device_id/.test(sql)) {
@@ -69,8 +76,9 @@ function fakePool() {
         }
         return { rows: [], rowCount: 0 };
     };
-    return { devices, push, query,
-        connect: async () => ({ query: async () => ({ rows: [] }), release: () => {} }) };
+    pool.query = query;
+    pool.connect = async () => ({ query: async () => ({ rows: [] }), release: () => {} });
+    return pool;
 }
 
 // 瀏覽器 cookie jar：依 Path 前綴決定送出（舊 Path=/AiHankApps/hub/ 的 cookie
@@ -145,7 +153,7 @@ describe('hub app 1420 正式瀏覽器重開完整流程（真 server + cookie j
             next();
         };
         const adminMiddleware = (req, res, next) => setImmediate(() =>
-            (['u1', 'u2'].includes(req.user.userId) ? next()
+            (pool.admins.has(req.user.userId) ? next()
                 : res.status(403).json({ success: false, error: 'Admin access required' })));
         const routers = hub.createRouters({ authMiddleware, adminMiddleware,
             getPool: () => pool, getAuthPool: () => pool, isReady: () => true,
@@ -190,6 +198,8 @@ describe('hub app 1420 正式瀏覽器重開完整流程（真 server + cookie j
         expect(badge.status).toBe(200);
         expect(Number.isFinite(badge.json.count)).toBe(true);
         expect(badge.json.identity).toBe('admin:u1');
+        expect(badge.json.generation).toMatch(/^[0-9a-f]{32}$/);
+        expect(me.json.generation).toBe(badge.json.generation);
         const devices = await reopened.request(base, '/api/aihankapps/hub/app/devices');
         expect(devices.json.devices).toHaveLength(1);
         expect(devices.json.devices[0].current).toBe(true);
@@ -264,5 +274,58 @@ describe('hub app 1420 正式瀏覽器重開完整流程（真 server + cookie j
         expect(memberPage.status).toBe(403);
         expect((await jar2.reopened().request(base, '/api/aihankapps/hub/app/me')).status).toBe(401);
         expect((await jar2.reopened().request(base, '/api/aihankapps/hub/app/badge-count')).status).toBe(401);
+    });
+
+    test('Dot三項1：管理者降權後裝置不放行；帳戶查不到不放行不誤殺；登出寫入失敗不報成功', async () => {
+        const jar = new CookieJar();
+        await jar.request(base, '/api/aihankapps/hub/app/devices',
+            { method: 'POST', headers: { 'x-test-user': 'u1' }, body: { label: '降權測試' } });
+        const reopened = jar.reopened();
+        expect((await reopened.request(base, '/api/aihankapps/hub/app/me')).status).toBe(200);
+        // 帳戶資料庫失敗（無法確認）：不放行，但裝置不撤銷、cookie 不清，恢復後可用
+        pool.authDown = true;
+        expect((await reopened.request(base, '/api/aihankapps/hub/app/me')).status).toBe(401);
+        expect((await reopened.request(base, '/api/aihankapps/hub/app/badge-count')).status).toBe(401);
+        expect(reopened.headerFor('/api/aihankapps/hub/app/me')).toContain('aihankapps_hub_device=');
+        pool.authDown = false;
+        expect((await reopened.request(base, '/api/aihankapps/hub/app/me')).status).toBe(200);
+        // 登出撤銷寫入失敗：503 不報成功，裝置仍有效（保留一份 cookie 副本證明）
+        const copy = reopened.reopened();
+        pool.failRevoke = true;
+        const failed = await reopened.request(base, '/api/aihankapps/hub/passcode/logout', { method: 'POST', body: {} });
+        expect(failed.status).toBe(503);
+        expect(failed.json.success).toBe(false);
+        const copy2 = copy.reopened();
+        const failed2 = await copy.request(base, '/api/aihankapps/hub/app/logout', { method: 'POST', body: {} });
+        expect(failed2.status).toBe(503);
+        expect(failed2.json.success).toBe(false);
+        pool.failRevoke = false;
+        expect((await copy2.reopened().request(base, '/api/aihankapps/hub/app/me')).status).toBe(200);
+        // 伺服器帳戶降權（is_admin 變 false）：裝置同步撤銷，前後台都擋
+        pool.admins.delete('u1');
+        try {
+            expect((await copy2.reopened().request(base, '/api/aihankapps/hub/app/me')).status).toBe(401);
+            expect((await copy2.reopened().request(base, '/api/aihankapps/hub/app/badge-count')).status).toBe(401);
+            expect((await copy2.reopened().request(base, '/AiHankApps/hub/', { headers: { Accept: 'text/html' } })).status).toBe(302);
+        } finally { pool.admins.add('u1'); }
+        // 已撤銷裝置降權恢復後也不復活，須重新登入記住
+        expect((await copy2.reopened().request(base, '/api/aihankapps/hub/app/me')).status).toBe(401);
+    });
+
+    test('Dot三項2：登入世代登出後重登不同，舊世代不沿用', async () => {
+        const jar = new CookieJar();
+        await jar.request(base, '/api/aihankapps/hub/passcode/login',
+            { method: 'POST', body: { passcode: mailbox.passcode(TEST_SECRET, 'commander') } });
+        const me1 = await jar.request(base, '/api/aihankapps/hub/app/me');
+        expect(me1.json.generation).toMatch(/^[0-9a-f]{32}$/);
+        await jar.request(base, '/api/aihankapps/hub/passcode/logout', { method: 'POST', body: {} });
+        expect((await jar.request(base, '/api/aihankapps/hub/app/me')).status).toBe(401);
+        await jar.request(base, '/api/aihankapps/hub/passcode/login',
+            { method: 'POST', body: { passcode: mailbox.passcode(TEST_SECRET, 'commander') } });
+        const me2 = await jar.request(base, '/api/aihankapps/hub/app/me');
+        expect(me2.json.generation).toMatch(/^[0-9a-f]{32}$/);
+        expect(me2.json.generation).not.toBe(me1.json.generation);
+        const badge = await jar.request(base, '/api/aihankapps/hub/app/badge-count');
+        expect(badge.json.generation).toBe(me2.json.generation);
     });
 });

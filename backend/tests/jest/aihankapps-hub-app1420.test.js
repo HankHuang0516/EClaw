@@ -11,7 +11,9 @@ const vm = require('vm');
 
 function fakePool() {
     const rows = [], push = [];
-    return { rows, push, query: async (sql, v) => {
+    const pool = { rows, push, fail: {}, query: async (sql, v) => {
+        if (pool.fail.revoke && /SET revoked_at/.test(sql)) throw new Error('db write failed');
+        if (pool.fail.pushDelete && /DELETE FROM aihankapps_hub_push_registrations/.test(sql)) throw new Error('db write failed');
         if (/INSERT INTO aihankapps_hub_devices/.test(sql)) {
             rows.push({ id: v[0], identity: v[1], token_hash: v[2], label: v[3], epoch: v[4],
                 created_at: v[5], last_seen_at: v[6], expires_at: v[7], revoked_at: null });
@@ -20,7 +22,7 @@ function fakePool() {
         if (/INSERT INTO aihankapps_hub_push_registrations/.test(sql)) {
             const hit = push.find(r => r.endpoint_hash === v[5]);
             const rec = { id: v[0], identity: v[1], device_id: v[2], platform: v[3], endpoint: v[4],
-                endpoint_hash: v[5], keys_json: v[6], epoch: v[7], created_at: v[8], last_seen_at: v[8], revoked_at: null };
+                endpoint_hash: v[5], keys_json: v[6], epoch: v[7], created_at: v[8], last_seen_at: v[8], generation: v[9], revoked_at: null };
             if (hit) Object.assign(hit, rec, { id: hit.id, created_at: hit.created_at }); else push.push(rec);
             return { rows: [], rowCount: 1 };
         }
@@ -48,6 +50,7 @@ function fakePool() {
         if (/SET revoked_at = \$2 WHERE id/.test(sql)) { const r = rows.find(x => x.id === v[0] && !x.revoked_at); if (r) r.revoked_at = v[1]; return { rows: [], rowCount: r ? 1 : 0 }; }
         return { rows: [], rowCount: 0 };
     } };
+    return pool;
 }
 // identityOf＝任一登入（x-test-id），primaryIdentityOf＝正式登入（x-test-primary，預設同 x-test-id）。
 function app(pool, state) {
@@ -56,6 +59,14 @@ function app(pool, state) {
         identityOf: async req => req.get('x-test-id') || ((await mod.deviceOf(req).catch(() => null)) || {}).identity || null,
         primaryIdentityOf: async req => req.get('x-test-primary') || null,
         disabledOf: () => new Set(state.disabled || []),
+        // 當前伺服器帳戶權限（模擬 user_accounts.is_admin 即時查詢）：管理者身分須仍在 admins，
+        // verifyDown＝查不到/資料庫失敗（無法確認），裝置不得放行。
+        verifyIdentity: async id => {
+            if (state.verifyDown) throw new Error('account store unavailable');
+            if (id === 'admin' || (typeof id === 'string' && id.startsWith('admin:')))
+                return (state.admins || new Set(['admin:u1', 'admin:u2'])).has(id);
+            return ['commander', 'console', 'dot'].includes(id) || /^muse-\d+$/.test(id || '');
+        },
         loadAlerts: async () => {
             if (state.alertsDown) throw new Error('down');
             return { computedAt: state.t, alerts: state.alerts || [
@@ -81,7 +92,7 @@ describe('hub app 1420 記住裝置與計數', () => {
     test('記住裝置：cookie Path=/（頁面+API都送得到）、只存雜湊、清單、滑動延長、單台/全部撤銷、換碼失效', async () => {
         const pool = fakePool(), state = { t: 1000000000000, epoch: '1' }, { a } = app(pool, state);
         expect((await supertest(a).post('/app/devices').send({ label: '手機' })).status).toBe(401);
-        const ok = await primary(supertest(a).post('/app/devices'), 'admin').send({ label: '手機' });
+        const ok = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '手機' });
         expect(ok.status).toBe(200);
         const setCookies = ok.headers['set-cookie'] || [];
         const main = setCookies.find(c => c.includes('Max-Age=' + Math.floor(hubApp.MAX_AGE_MS / 1000)));
@@ -92,28 +103,28 @@ describe('hub app 1420 記住裝置與計數', () => {
         const cookie = cookieOf(ok), token = cookie.split('=')[1];
         expect(JSON.stringify(pool.rows)).not.toContain(token);
         expect(pool.rows[0].token_hash).toBe(hubApp.hashToken(token));
-        const list = await primary(supertest(a).get('/app/devices'), 'admin').set('Cookie', cookie);
+        const list = await primary(supertest(a).get('/app/devices'), 'admin:u1').set('Cookie', cookie);
         expect(list.body.devices).toHaveLength(1);
         expect(list.body.devices[0]).toMatchObject({ label: '手機', current: true });
         expect(JSON.stringify(list.body)).not.toContain('token_hash');
         state.t += 100 * 86400000;
         const touch = await supertest(a).get('/touch').set('Cookie', cookie);
-        expect(touch.body).toMatchObject({ ok: true, identity: 'admin' });
+        expect(touch.body).toMatchObject({ ok: true, identity: 'admin:u1' });
         expect(pool.rows[0].expires_at.getTime()).toBe(state.t + hubApp.MAX_AGE_MS);
         state.epoch = '2'; // 換通行碼全部失效
         expect((await supertest(a).get('/touch').set('Cookie', cookie)).status).toBe(401);
         expect(pool.rows[0].revoked_at).toBeTruthy();
         state.epoch = '1';
-        const ok2 = await primary(supertest(a).post('/app/devices'), 'admin').send({ label: '平板' });
-        const del = await primary(supertest(a).delete('/app/devices/' + ok2.body.device.id), 'admin');
+        const ok2 = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '平板' });
+        const del = await primary(supertest(a).delete('/app/devices/' + ok2.body.device.id), 'admin:u1');
         expect(del.body.revoked).toBe(1);
         expect((await supertest(a).get('/touch').set('Cookie', cookieOf(ok2))).status).toBe(401);
-        await primary(supertest(a).post('/app/devices'), 'admin').send({ label: '桌機' });
-        const all = await primary(supertest(a).post('/app/devices/revoke-all'), 'admin');
+        await primary(supertest(a).post('/app/devices'), 'admin:u1').send({ label: '桌機' });
+        const all = await primary(supertest(a).post('/app/devices/revoke-all'), 'admin:u1');
         expect(all.body.revoked).toBe(1);
         expect(all.body.badgeClear).toBe(true);
-        expect((await primary(supertest(a).delete('/app/devices/not-a-uuid'), 'admin')).status).toBe(400);
-        expect((await primary(supertest(a).post('/app/devices'), 'admin').set('Origin', 'https://evil.example').send({})).status).toBe(403);
+        expect((await primary(supertest(a).delete('/app/devices/not-a-uuid'), 'admin:u1')).status).toBe(400);
+        expect((await primary(supertest(a).post('/app/devices'), 'admin:u1').set('Origin', 'https://evil.example').send({})).status).toBe(403);
     });
     test('裝置身分不能再記住新裝置（須正式登入），但可看清單/計數/me', async () => {
         const pool = fakePool(), state = { t: 1000, epoch: '1' }, { a } = app(pool, state);
@@ -126,6 +137,8 @@ describe('hub app 1420 記住裝置與計數', () => {
         expect(me.body).toMatchObject({ identity: 'commander', viaDevice: true, badgeEligible: true });
         const count = await supertest(a).get('/app/badge-count').set('Cookie', cookie);
         expect(count.body).toMatchObject({ count: 2, identity: 'commander', generatedAt: 1000 });
+        expect(count.body.generation).toMatch(/^[0-9a-f]{32}$/);
+        expect(me.body.generation).toBe(count.body.generation);
     });
     test('待裁決計數：未登入401+清角標、無裁決權403+清角標、管理者同算法2件、讀不到503不清角標', async () => {
         const state = { t: 123, epoch: '1' }, { a } = app(fakePool(), state);
@@ -136,7 +149,7 @@ describe('hub app 1420 記住裝置與計數', () => {
         const ok = await supertest(a).get('/app/badge-count').set('x-test-id', 'admin:u1');
         expect(ok.body).toMatchObject({ success: true, count: 2, generatedAt: 123, identity: 'admin:u1' });
         state.alertsDown = true;
-        const down = await supertest(a).get('/app/badge-count').set('x-test-id', 'admin');
+        const down = await supertest(a).get('/app/badge-count').set('x-test-id', 'admin:u1');
         expect(down.status).toBe(503); expect(down.body.badgeClear).toBeUndefined(); // 未知保留
     });
 });
@@ -188,6 +201,45 @@ describe('hub app 1420 生命週期：登出/撤銷/失權/換帳號逐帳戶隔
         expect(pool.rows[0].revoked_at).toBeTruthy();
         expect(pool.push).toHaveLength(0);
     });
+    test('Dot三項1：管理者被降權/帳戶查不到，裝置立即不放行（不靠舊身分續命）', async () => {
+        const pool = fakePool(), state = { t: 5000, epoch: '1', admins: new Set(['admin:u1']) }, { a } = app(pool, state);
+        const ok = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({});
+        const cookie = cookieOf(ok);
+        expect((await supertest(a).get('/touch').set('Cookie', cookie)).status).toBe(200);
+        state.admins = new Set(); // 伺服器帳戶權限已撤銷（is_admin 變 false/帳戶刪除）
+        expect((await supertest(a).get('/touch').set('Cookie', cookie)).status).toBe(401);
+        expect((await supertest(a).get('/app/badge-count').set('Cookie', cookie)).status).toBe(401);
+        expect(pool.rows[0].revoked_at).toBeTruthy(); // 降權同步撤銷裝置
+        // 無法確認（帳戶資料庫失敗）不放行，但不誤殺裝置：恢復後同一裝置可用
+        const pool2 = fakePool(), state2 = { t: 5000, epoch: '1', admins: new Set(['admin:u1']) }, app2 = app(pool2, state2);
+        const ok2 = await primary(supertest(app2.a).post('/app/devices'), 'admin:u1').send({});
+        const cookie2 = cookieOf(ok2);
+        state2.verifyDown = true;
+        expect((await supertest(app2.a).get('/touch').set('Cookie', cookie2)).status).toBe(401);
+        expect((await supertest(app2.a).get('/app/me').set('Cookie', cookie2)).status).toBe(401);
+        expect(pool2.rows[0].revoked_at).toBeFalsy();
+        state2.verifyDown = false;
+        expect((await supertest(app2.a).get('/touch').set('Cookie', cookie2)).status).toBe(200);
+    });
+    test('Dot三項1：登出/撤銷寫入失敗不得回報成功', async () => {
+        const pool = fakePool(), state = { t: 5000, epoch: '1' }, { a } = app(pool, state);
+        const ok = await primary(supertest(a).post('/app/devices'), 'admin:u1').send({});
+        const cookie = cookieOf(ok);
+        pool.fail.revoke = true;
+        const out = await supertest(a).post('/app/logout').set('Cookie', cookie);
+        expect(out.status).toBe(503);
+        expect(out.body.success).toBe(false);
+        const del = await supertest(a).delete('/app/devices/' + ok.body.device.id).set('Cookie', cookie);
+        expect(del.status).toBe(503); expect(del.body.success).toBe(false);
+        const all = await supertest(a).post('/app/devices/revoke-all').set('Cookie', cookie);
+        expect(all.status).toBe(503); expect(all.body.success).toBe(false);
+        pool.fail.revoke = false;
+        // 寫入失敗期間裝置其實還有效（不得假裝已撤銷），恢復後登出才成功
+        expect((await supertest(a).get('/touch').set('Cookie', cookie)).status).toBe(200);
+        const out2 = await supertest(a).post('/app/logout').set('Cookie', cookie);
+        expect(out2.body).toMatchObject({ success: true, revokedDevice: true });
+        expect((await supertest(a).get('/touch').set('Cookie', cookie)).status).toBe(401);
+    });
     test('推播註冊：無裁決權403、換帳號同endpoint改綁新身分、清單不回endpoint', async () => {
         const pool = fakePool(), state = { t: 5000, epoch: '1' }, { a } = app(pool, state);
         expect((await supertest(a).post('/app/push-registrations').set('x-test-id', 'muse-6')
@@ -205,7 +257,7 @@ describe('hub app 1420 生命週期：登出/撤銷/失權/換帳號逐帳戶隔
         const list2 = await supertest(a).get('/app/push-registrations').set('x-test-id', 'admin:u2');
         expect(list2.body.registrations).toHaveLength(1);
         expect(JSON.stringify(list2.body)).not.toContain('push.example');
-        expect((await supertest(a).post('/app/push-registrations').set('x-test-id', 'admin')
+        expect((await supertest(a).post('/app/push-registrations').set('x-test-id', 'admin:u1')
             .send({ platform: 'web', endpoint: 'http://insecure.example/x', keys: { p256dh: 'k', auth: 'a' } })).status).toBe(400);
     });
 });
@@ -249,8 +301,33 @@ function loadWorker() {
             getNotifications: async () => notifications.map(n => ({ ...n, close: () => { n.closed = true; } })),
         },
     };
-    const sandbox = { self, caches, clients: { openWindow: async () => {} }, URL, Response, console,
-        fetch: async () => ({ status: 200, url: 'https://eclawbot.com/AiHankApps/hub/' }) };
+    // 私人角標狀態專用 IndexedDB（假實作）：db -> store -> key -> value
+    const idbData = new Map();
+    const idbRequest = run => { const r = {}; queueMicrotask(() => {
+        try { r.result = run(); if (r.onsuccess) r.onsuccess(); }
+        catch (e) { r.error = e; if (r.onerror) r.onerror(); } }); return r; };
+    const indexedDB = { open: name => { const r = {};
+        queueMicrotask(() => {
+            if (!idbData.has(name)) { idbData.set(name, new Map());
+                r.result = { createObjectStore: store => { idbData.get(name).set(store, new Map()); },
+                    objectStoreNames: { contains: () => false } };
+                if (r.onupgradeneeded) r.onupgradeneeded(); }
+            const stores = idbData.get(name);
+            r.result = { objectStoreNames: { contains: n => stores.has(n) },
+                createObjectStore: n => stores.set(n, new Map()),
+                transaction: store => ({ objectStore: () => { const m = stores.get(store);
+                    return { get: k => idbRequest(() => m.get(k)),
+                        put: (v, k) => idbRequest(() => { m.set(k, v); }),
+                        delete: k => idbRequest(() => { m.delete(k); }) }; } }),
+                close: () => {} };
+            if (r.onsuccess) r.onsuccess(); });
+        return r; } };
+    const server = { me: null }; // 模擬伺服器當前登入世代（/app/me 核實）
+    const sandbox = { self, caches, indexedDB, clients: { openWindow: async () => {} }, URL, Response, console,
+        fetch: async url => (String(url).includes('/app/me')
+            ? (server.me ? { status: 200, json: async () => server.me }
+                : { status: 401, json: async () => ({ success: false }) })
+            : { status: 200, url: 'https://eclawbot.com/AiHankApps/hub/' }) };
     sandbox.globalThis = sandbox;
     vm.createContext(sandbox);
     vm.runInContext(code, sandbox);
@@ -261,13 +338,13 @@ function loadWorker() {
         await waited;
         return event._response ? event._response : null;
     };
-    return { handlers, stores, badgeCalls, notifications, fire, caches };
+    return { handlers, stores, badgeCalls, notifications, fire, caches, idbData, server };
 }
 
 describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
     test('activate 只清中樞自己前綴快取，其他 App 快取不受影響', async () => {
         const w = loadWorker();
-        for (const name of ['aihankapps-hub-shell-v1', 'hub-shell-v1', 'other-app-cache-v3', 'kids-app-v9', 'workbox-precache']) {
+        for (const name of ['aihankapps-hub-shell-v1', 'aihankapps-hub-badge-v1', 'hub-shell-v1', 'other-app-cache-v3', 'kids-app-v9', 'workbox-precache']) {
             await w.caches.open(name);
         }
         await w.fire('install', {});
@@ -276,6 +353,7 @@ describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
         expect(keys).toContain('aihankapps-hub-shell-v2');
         expect(keys).not.toContain('aihankapps-hub-shell-v1');
         expect(keys).not.toContain('hub-shell-v1');
+        expect(keys).not.toContain('aihankapps-hub-badge-v1'); // 私人角標紀錄不得留在 Cache Storage
         expect(keys).toContain('other-app-cache-v3'); // 其他 App 不受影響（回歸）
         expect(keys).toContain('kids-app-v9');
         expect(keys).toContain('workbox-precache');
@@ -283,28 +361,56 @@ describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
     test('角標隔離 0→3→2→0、晚到不覆蓋、未知保留、失權清除、換帳號重置', async () => {
         const w = loadWorker();
         await w.fire('install', {}); await w.fire('activate', {});
-        const apply = (count, generatedAt, identity) =>
-            w.fire('message', { data: { type: 'hub-badge-apply', count, generatedAt, identity } });
-        await apply(0, 100, 'admin:u1');
-        await apply(3, 200, 'admin:u1');
-        await apply(2, 300, 'admin:u1');
-        await apply(3, 250, 'admin:u1'); // 晚到，不覆蓋 2
-        await apply(null, 400, 'admin:u1'); // 未知保留
-        expect(w.badgeCalls).toEqual([['clear'], ['set', 3], ['set', 2]]);
-        await apply(0, 500, 'admin:u1'); // 真 0 清除
+        const establish = (identity, generation) =>
+            w.fire('message', { data: { type: 'hub-badge-establish', identity, generation } });
+        const apply = (count, generatedAt, identity, generation) =>
+            w.fire('message', { data: { type: 'hub-badge-apply', count, generatedAt, identity, generation } });
+        // 未建立已驗證登入世代前，任何更新（含 push）一律不套用
+        await apply(9, 100, 'admin:u1', 'gen-u1-a');
+        expect(w.badgeCalls).toEqual([]);
+        w.server.me = { identity: 'admin:u1', generation: 'gen-u1-a' };
+        await establish('admin:u1', 'gen-u1-a');
+        await apply(0, 100, 'admin:u1', 'gen-u1-a');
+        await apply(3, 200, 'admin:u1', 'gen-u1-a');
+        await apply(2, 300, 'admin:u1', 'gen-u1-a');
+        await apply(3, 250, 'admin:u1', 'gen-u1-a'); // 同世代晚到，不覆蓋 2
+        await apply(null, 400, 'admin:u1', 'gen-u1-a'); // 未知保留
+        await apply(8, 999, 'admin:u1', 'gen-old'); // 舊世代即使時間戳更新也不套用
+        await apply(8, 999, 'admin:u2', 'gen-u1-a'); // 身分不符不套用
+        expect(w.badgeCalls).toEqual([['clear'], ['clear'], ['set', 3], ['set', 2]]);
+        await apply(0, 500, 'admin:u1', 'gen-u1-a'); // 真 0 清除
         expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['clear']);
-        await apply(5, 600, 'admin:u1');
+        await apply(5, 600, 'admin:u1', 'gen-u1-a');
+        w.server.me = null; // 登出後伺服器無當前世代
         await w.fire('message', { data: { type: 'hub-badge-clear' } }); // 登出/失權清除
         expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['clear']);
-        // 換帳號：generatedAt 比舊小也套用（基準已重置）
-        await apply(4, 700, 'admin:u1');
-        await apply(1, 650, 'admin:u2');
+        // 登出後在途/延遲更新（舊世代）一律不套用，push 也一樣
+        await apply(7, 700, 'admin:u1', 'gen-u1-a');
+        await w.fire('push', { data: { json: () => ({ count: 7, generatedAt: 800, identity: 'admin:u1', generation: 'gen-u1-a' }) } });
+        expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['clear']);
+        // 換帳號建立新世代：舊世代延遲更新不套用，新世代 generatedAt 較小也套用（基準重置）
+        w.server.me = { identity: 'admin:u2', generation: 'gen-u2-a' };
+        await establish('admin:u2', 'gen-u2-a');
+        await apply(6, 900, 'admin:u1', 'gen-u1-a');
+        await apply(1, 650, 'admin:u2', 'gen-u2-a');
         expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['set', 1]);
-        // push payload 同一判斷：晚到不覆蓋
-        await w.fire('push', { data: { json: () => ({ count: 9, generatedAt: 600, identity: 'admin:u2' }) } });
+        // push 同一判斷：同世代晚到不覆蓋、舊世代不套用
+        await w.fire('push', { data: { json: () => ({ count: 9, generatedAt: 600, identity: 'admin:u2', generation: 'gen-u2-a' }) } });
+        await w.fire('push', { data: { json: () => ({ count: 9, generatedAt: 9999, identity: 'admin:u1', generation: 'gen-u1-a' }) } });
         expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['set', 1]);
+        // 撤銷（badgeClear）後延遲更新不套用；伺服器世代已消失時延遲 push 也不套用
+        w.server.me = null;
+        await w.fire('push', { data: { json: () => ({ count: 4, generatedAt: 10000, identity: 'admin:u2', generation: 'gen-u2-a' }) } });
+        expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['clear']);
         await w.fire('push', { data: { json: () => ({ badgeClear: true }) } });
         expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['clear']);
+        await w.fire('push', { data: { json: () => ({ count: 4, generatedAt: 10000, identity: 'admin:u2', generation: 'gen-u2-a' }) } });
+        expect(w.badgeCalls[w.badgeCalls.length - 1]).toEqual(['clear']);
+        // 私人狀態只在 IndexedDB 專用 store，Cache Storage 只有公開殼
+        const cacheNames = await w.caches.keys();
+        expect(cacheNames).toEqual(['aihankapps-hub-shell-v2']);
+        for (const m of w.stores.values()) for (const url of m.keys())
+            expect(url).not.toContain('badge-state');
     });
     test('manifest 專屬圖示、index 連結、sw 只快取公開殼', () => {
         expect(hubApp.MANIFEST.icons).toEqual([
@@ -324,7 +430,11 @@ describe('hub app 1420 PWA worker（Dot 必修 3+4）', () => {
         const sw = fs.readFileSync(path.join(page, 'sw.js'), 'utf8');
         expect(sw).toContain("CACHE_PREFIX = 'aihankapps-hub-'");
         expect(sw).toContain('PUBLIC_SHELL.includes(url.pathname)');
-        expect(sw).not.toContain('/api/aihankapps'); // API 不快取、不攔截
+        expect(sw).toContain("'/api/aihankapps/hub/app/me'"); // push 套用前核實當前世代（不快取 API 回應）
+        expect(sw).not.toContain('BADGE_CACHE'); // 私人角標狀態不進 Cache Storage
+        expect(sw).not.toContain('BADGE_STATE_URL'); // 不再用 Cache Storage 存私人紀錄
+        expect(sw).toContain('indexedDB'); // 改 IndexedDB 專用 store
+        expect(sw).toContain('hub-badge-establish'); // 以已驗證登入世代為準
         const pwaSw = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hub-app', 'pwa', 'sw.js'), 'utf8');
         expect(pwaSw).toBe(sw); // 兩份 worker 同步
     });

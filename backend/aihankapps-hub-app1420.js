@@ -7,9 +7,16 @@
 //    （舊 Path=/AiHankApps/hub/ 只送頁面、API 永遠收不到，自動登入接不通）；
 //    既有 API 授權由主程式統一接入裝置身分（見 aihankapps-hub.js resolveDevice）。
 // 2) 登出/撤銷/權限變化/換帳號同步撤銷記住裝置與推播註冊，逐身分隔離（見 revoke* 與主程式 mismatch 檢查）。
-// 3) 角標同一登入後計數同步：GET /app/badge-count（附 generatedAt+identity），
-//    PWA worker 與 Android 原生都依 generatedAt 防晚到覆蓋；推播註冊綁身分+裝置。
-// 4) PWA worker 只清中樞自己前綴的快取（sw.js CACHE_PREFIX），不碰其他 App。
+// 3) 角標同一登入後計數同步：GET /app/badge-count（附 generatedAt+identity+generation），
+//    以當前已驗證登入世代（generation）為準，舊世代更新一律不套用（見 sw.js/badge-state）。
+// 4) PWA worker 只清中樞自己前綴的快取（sw.js CACHE_PREFIX），不碰其他 App；
+//    私人角標狀態存 IndexedDB 專用 store，Cache Storage 只留公開靜態殼。
+// Dot 三項（2026-12-31 複審）：
+// 1) 裝置身分每次使用都以當前伺服器帳戶權限核實（verifyIdentity，主程式查
+//    user_accounts.is_admin／通行碼身分清單）；權限已撤銷同步撤銷裝置，
+//    無法確認（查詢失敗）不放行也不誤殺；登出/撤銷寫入失敗回 503 不報成功。
+// 2) 角標 generation 綁登入世代（裝置/正式 session），登出/換帳號/撤銷後舊世代不套用。
+// 3) 私人狀態不進 Cache Storage（sw.js IndexedDB）。
 const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
@@ -38,12 +45,9 @@ const countNeedsHank = list => (Array.isArray(list) ? list : []).filter(needsHan
 // 管理者身分：'admin' 或逐帳戶 'admin:<userId>'（主程式有帳號 id 時綁帳戶，換帳號即不符）。
 const isAdminIdentity = id => id === 'admin' || (typeof id === 'string' && id.startsWith('admin:'));
 const badgeEligible = id => isAdminIdentity(id) || id === 'commander' || id === 'console';
-// 兩個身分是否同一帳戶：完全相同，或管理者裸 'admin' 與 'admin:<id>'（其中一邊拿不到帳號 id 時不誤殺）。
-function sameIdentity(a, b) {
-    if (!a || !b) return false;
-    if (a === b) return true;
-    return isAdminIdentity(a) && isAdminIdentity(b) && (a === 'admin' || b === 'admin');
-}
+// 兩個身分是否同一帳戶：必須完全相同。裸 'admin' 無法核實是哪個伺服器帳戶，
+// 不與任何 'admin:<id>' 視為同一帳戶（無法確認不放行）。
+function sameIdentity(a, b) { return !!a && !!b && a === b; }
 
 const SCHEMA = [`CREATE TABLE IF NOT EXISTS aihankapps_hub_devices (
     id TEXT PRIMARY KEY, identity TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
@@ -56,10 +60,12 @@ const SCHEMA = [`CREATE TABLE IF NOT EXISTS aihankapps_hub_devices (
 `CREATE TABLE IF NOT EXISTS aihankapps_hub_push_registrations (
     id TEXT PRIMARY KEY, identity TEXT NOT NULL, device_id TEXT,
     platform TEXT NOT NULL, endpoint TEXT NOT NULL, endpoint_hash TEXT NOT NULL UNIQUE,
-    keys_json TEXT, epoch TEXT NOT NULL,
+    keys_json TEXT, epoch TEXT NOT NULL, generation TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     revoked_at TIMESTAMPTZ)`,
-'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_push_identity ON aihankapps_hub_push_registrations (identity, last_seen_at DESC)'];
+'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_push_identity ON aihankapps_hub_push_registrations (identity, last_seen_at DESC)',
+// 既有表補 generation 欄（推播 payload 帶登入世代，舊世代延遲推播不套用）
+'ALTER TABLE aihankapps_hub_push_registrations ADD COLUMN IF NOT EXISTS generation TEXT'];
 const preparations = new WeakMap();
 function prepare(pool) {
     if (!pool) return Promise.reject(new Error('POOL_UNAVAILABLE'));
@@ -84,9 +90,12 @@ const publicDevice = r => ({ id: r.id, label: r.label, createdAt: ms(r.created_a
 
 // deps: getPool, now, epochOf（換通行碼版本）, identityOf（任一有效登入：既有登入或裝置身分，由主程式注入），
 // primaryIdentityOf（既有正式登入：通行碼 session 或管理者，不含裝置；記住新裝置必須用它），
-// loadAlerts（同一 alerts 計算）, audit（可選）, disabledOf（通行碼身分停用清單，權限變化即失效）
+// loadAlerts（同一 alerts 計算）, audit（可選）, disabledOf（通行碼身分停用清單，權限變化即失效），
+// verifyIdentity（以當前伺服器帳戶權限核實裝置身分：回 true 才放行、false 權限已撤銷、
+//   throw 無法確認不放行；未注入時管理者裝置一律無法確認不放行，通行碼身分查身分清單），
+// generationOf（登入世代，由主程式依裝置/正式 session 產生；未注入時以身分+裝置+epoch 雜湊）
 function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), identityOf, primaryIdentityOf, loadAlerts, audit,
-    disabledOf = () => mailbox.disabledOf() } = {}) {
+    disabledOf = () => mailbox.disabledOf(), verifyIdentity, generationOf } = {}) {
     if (typeof identityOf !== 'function' || typeof loadAlerts !== 'function') throw new Error('hub app requires identityOf and loadAlerts');
     const primaryOf = typeof primaryIdentityOf === 'function' ? primaryIdentityOf : identityOf;
     const cookieHeader = (value, maxAgeSec, path = DEVICE_COOKIE_PATH) =>
@@ -112,6 +121,24 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
     };
     const disabled = id => !isAdminIdentity(id) && disabledOf && disabledOf().has(id);
+    // 當前伺服器帳戶權限核實：管理者必須由主程式查帳戶（is_admin）；沒有查核函式
+    // 就無法確認，不放行。通行碼身分以身分清單+停用清單為當前權限。
+    async function verifyCurrentPermission(id) {
+        if (typeof verifyIdentity === 'function') return await verifyIdentity(id);
+        if (isAdminIdentity(id)) return false;
+        return mailbox.IDENTITIES.includes(id) && !disabled(id);
+    }
+    // 登入世代：綁身分+裝置（或正式 session，由主程式 generationOf 提供）+epoch。
+    // 登出撤銷裝置、換帳號、重新登入後世代不同，舊世代角標更新一律不套用。
+    async function generationFor(req, id, device) {
+        if (typeof generationOf === 'function') {
+            const g = await generationOf(req, id, device || null);
+            if (typeof g === 'string' && g) return g;
+        }
+        return crypto.createHash('sha256')
+            .update([id, device ? device.id : 'primary', String(epochOf())].join('|'))
+            .digest('hex').slice(0, 32);
+    }
     async function deletePushWhere(where, values) {
         await getPool().query(`DELETE FROM aihankapps_hub_push_registrations WHERE ${where}`, values);
     }
@@ -132,39 +159,62 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
         const rec = rows[0];
         if (!rec || rec.revoked_at || ms(rec.expires_at) <= now()) return null;
         // 換通行碼或身分被停用（權限變化）：裝置與其推播註冊一併撤銷，不等下次登入才清。
+        // 撤銷寫入失敗往外拋（不放行、下次再試），不假裝已撤銷。
         if (String(rec.epoch) !== String(epochOf()) || disabled(rec.identity)) {
-            await revokeRow(rec).catch(() => {});
+            await revokeRow(rec);
+            return null;
+        }
+        // 以當前伺服器帳戶權限持續核實：權限已撤銷（false）同步撤銷裝置；
+        // 無法確認（throw）不放行且不誤殺裝置，呼叫端一律當未登入處理。
+        const permitted = await verifyCurrentPermission(rec.identity);
+        if (permitted !== true) {
+            await revokeRow(rec);
             return null;
         }
         return rec;
     }
     // 每次打開：驗裝置並滑動延長（上限 400 天），回新 cookie（Path=/，舊路徑一併清）；失效回 null。
     async function touch(req, res) {
-        const rec = await deviceOf(req);
+        // 無法確認權限/寫入失敗一律不放行（回 null），不回新 cookie、不誤殺裝置。
+        let rec;
+        try { rec = await deviceOf(req); } catch (_) { return null; }
         if (!rec) return null;
         const t = now(), expires = t + MAX_AGE_MS;
-        await getPool().query('UPDATE aihankapps_hub_devices SET last_seen_at = $2, expires_at = $3 WHERE id = $1',
-            [rec.id, new Date(t), new Date(expires)]);
+        let out;
+        try {
+            out = await getPool().query(
+                'UPDATE aihankapps_hub_devices SET last_seen_at = $2, expires_at = $3 WHERE id = $1 AND revoked_at IS NULL',
+                [rec.id, new Date(t), new Date(expires)]);
+        } catch (_) { return null; } // 延長寫入失敗不放行
+        if (!out.rowCount) return null; // 同時已被撤銷：不放行、不回新 cookie
         setDeviceCookie(res, parseCookies(req)[DEVICE_COOKIE]);
         return { ...rec, last_seen_at: new Date(t), expires_at: new Date(expires) };
     }
     // 登出同步撤銷：撤銷這台瀏覽器帶的裝置（不論目前登入身分）+ 刪其推播註冊 + 清 cookie。
     // 回被撤銷的裝置紀錄或 null；呼叫端據此清角標。
+    // 寫入失敗往外拋，呼叫端回 503 不報成功；本機 cookie 照清（裝置端不再帶憑證），
+    // 但伺服器裝置紀錄未撤銷成功前不宣稱已登出撤銷。
     async function revokeCurrent(req, res) {
         let rec = null;
-        try { rec = await deviceOf(req); } catch (_) { rec = null; }
-        if (rec) await revokeRow(rec).catch(() => {});
-        if (res) clearDeviceCookie(res);
+        try {
+            rec = await deviceOf(req);
+            if (rec) await revokeRow(rec);
+        } finally {
+            if (res) clearDeviceCookie(res);
+        }
         return rec;
     }
     // 換帳號/權限變化時主程式呼叫：裝置身分與目前正式登入不符即撤銷（逐帳戶隔離）。
     async function revokeIfMismatch(req, res, primaryIdentity) {
-        const rec = await deviceOf(req).catch(() => null);
+        const rec = await deviceOf(req); // 無法確認往外拋：呼叫端不放行、不誤殺
         if (!rec) return null;
         if (primaryIdentity && sameIdentity(rec.identity, primaryIdentity)) return rec;
         if (!primaryIdentity) return rec; // 沒有正式登入時裝置就是登入本身
-        await revokeRow(rec).catch(() => {});
-        if (res) clearDeviceCookie(res);
+        try {
+            await revokeRow(rec); // 寫入失敗往外拋，不報撤銷成功
+        } finally {
+            if (res) clearDeviceCookie(res);
+        }
         if (audit) audit(req, primaryIdentity, 'hub_device_revoke_mismatch', 'success');
         return null;
     }
@@ -214,18 +264,28 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
         // 目前身分（頁面顯示登出鈕/角標資格用）：裝置身分登入也算，viaDevice 明示來源。
         router.get('/app/me', async (req, res) => {
             const primary = await primaryOf(req).catch(() => null);
-            const device = await deviceOf(req).catch(() => null);
-            const id = primary || (device && device.identity) || await identityOf(req).catch(() => null);
+            // 身分一律走 identityOf 統一解析（主程式含帳戶狀態無法確認時不放行），
+            // 不直接以裝置紀錄放行；deviceOf 只供世代/deviceId 且須同身分。
+            const id = await identityOf(req).catch(() => null);
+            const device = id ? await deviceOf(req).catch(() => null) : null;
             if (!id) return res.status(401).json({ success: false, error: 'Not authenticated', badgeClear: true });
-            return res.json({ success: true, identity: id, viaDevice: !primary && !!device,
-                badgeEligible: badgeEligible(id), deviceId: device ? device.id : null });
+            const ownDevice = device && sameIdentity(device.identity, id) ? device : null;
+            return res.json({ success: true, identity: id, viaDevice: !primary && !!ownDevice,
+                badgeEligible: badgeEligible(id), deviceId: ownDevice ? ownDevice.id : null,
+                generation: await generationFor(req, id, ownDevice) });
         });
         // 登出（裝置/管理者/通行碼共用）：同步撤銷記住裝置與推播註冊、清 cookie、指示清角標。
         // 通行碼 session 的撤銷由既有 /passcode/logout 做，主程式在該路由前先呼叫 revokeCurrent。
         router.post('/app/logout', async (req, res) => {
             if (!sameOrigin(req)) return res.status(403).json({ success: false, error: 'Same-origin access required' });
             const id = await identityOf(req).catch(() => null);
-            const rec = await revokeCurrent(req, res);
+            let rec;
+            try {
+                rec = await revokeCurrent(req, res);
+            } catch (_) { // 撤銷寫入失敗不得回報成功（cookie 已清，伺服器紀錄待重試）
+                if (audit) audit(req, id, 'hub_app_logout', 'revoke_failed');
+                return res.status(503).json({ success: false, error: 'Logout revocation failed', badgeClear: true });
+            }
             if (audit) audit(req, id || (rec && rec.identity), 'hub_app_logout', rec ? 'device_revoked' : 'no_device');
             return res.json({ success: true, revokedDevice: !!rec, badgeClear: true });
         });
@@ -290,20 +350,22 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             try {
                 await prepare(getPool());
                 const device = await deviceOf(req).catch(() => null);
-                const deviceId = device && sameIdentity(device.identity, id) ? device.id : null;
+                const ownDevice = device && sameIdentity(device.identity, id) ? device : null;
+                const deviceId = ownDevice ? ownDevice.id : null;
+                const generation = await generationFor(req, id, ownDevice);
                 const t = new Date(now());
                 await getPool().query(
                     `INSERT INTO aihankapps_hub_push_registrations
-                        (id, identity, device_id, platform, endpoint, endpoint_hash, keys_json, epoch, created_at, last_seen_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)
+                        (id, identity, device_id, platform, endpoint, endpoint_hash, keys_json, epoch, created_at, last_seen_at, generation)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10)
                      ON CONFLICT (endpoint_hash) DO UPDATE SET identity = EXCLUDED.identity,
                         device_id = EXCLUDED.device_id, platform = EXCLUDED.platform, endpoint = EXCLUDED.endpoint,
-                        keys_json = EXCLUDED.keys_json, epoch = EXCLUDED.epoch,
+                        keys_json = EXCLUDED.keys_json, epoch = EXCLUDED.epoch, generation = EXCLUDED.generation,
                         last_seen_at = EXCLUDED.last_seen_at, revoked_at = NULL`,
                     [crypto.randomUUID(), id, deviceId, platform, endpoint, hashToken(endpoint), keysJson,
-                        String(epochOf()), t]);
+                        String(epochOf()), t, generation]);
                 if (audit) audit(req, id, 'hub_push_register', platform);
-                return res.json({ success: true, platform, identity: id, deviceBound: !!deviceId });
+                return res.json({ success: true, platform, identity: id, deviceBound: !!deviceId, generation });
             } catch (_) { return res.status(503).json({ success: false, error: 'Push store unavailable' }); }
         });
         router.get('/app/push-registrations', async (req, res) => {
@@ -344,12 +406,15 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
             }
             try {
                 const answer = await loadAlerts();
+                const device = await deviceOf(req).catch(() => null);
+                const ownDevice = device && sameIdentity(device.identity, id) ? device : null;
                 return res.json({ success: true, count: countNeedsHank(answer.alerts),
-                    generatedAt: answer.computedAt, identity: id, version: 1 });
+                    generatedAt: answer.computedAt, identity: id, version: 1,
+                    generation: await generationFor(req, id, ownDevice) });
             } catch (_) { return res.status(503).json({ success: false, error: 'Count unavailable' }); }
         });
     }
-    return { mountApi, deviceOf, touch, revokeCurrent, revokeIfMismatch, MANIFEST };
+    return { mountApi, deviceOf, touch, revokeCurrent, revokeIfMismatch, clearDeviceCookie, generationFor, MANIFEST };
 }
 module.exports = { create, MANIFEST, needsHank, countNeedsHank, hashToken, cleanLabel, DEVICE_COOKIE,
     DEVICE_COOKIE_PATH, LEGACY_COOKIE_PATH, MAX_AGE_MS, SCHEMA, prepare, isAdminIdentity, badgeEligible, sameIdentity };

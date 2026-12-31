@@ -830,9 +830,41 @@ function createRouters(options) {
     // 正式登入（換帳號）或非管理者帳號（權限變化）時，舊裝置與其推播註冊同步撤銷。
     const adminKeyOf = req => {
         const u = req.user || {};
-        const id = u.userId || u.id || u.email;
-        return id ? 'admin:' + String(id).slice(0, 120) : 'admin';
+        const id = u.userId || u.id;
+        // 沒有帳戶 id 就無法以當前伺服器帳戶權限核實裝置身分：不發裸 'admin' 裝置。
+        return id ? 'admin:' + String(id).slice(0, 120) : null;
     };
+    // Dot 三項1：裝置身分每次使用都以當前伺服器帳戶權限核實。管理者查
+    // user_accounts.is_admin（同 adminMiddleware 的權限來源）；帳戶被降權/刪除
+    // 回 false 同步撤銷裝置，查詢失敗 throw（無法確認不放行、不誤殺）。
+    // 通行碼身分以身分清單+停用清單為當前權限；裸 'admin' 無法核實回 false。
+    async function verifyDeviceIdentity(id) {
+        if (hubApp1420.isAdminIdentity(id)) {
+            if (id === 'admin') return false;
+            const rows = (await getAuthPool().query(
+                'SELECT is_admin FROM user_accounts WHERE id = $1', [id.slice('admin:'.length)])).rows;
+            return !!(rows[0] && rows[0].is_admin === true);
+        }
+        return hubMailbox.IDENTITIES.includes(id) && !hubMailbox.disabledOf().has(id);
+    }
+    // Dot 三項2：登入世代綁裝置（記住裝置）或正式 session（通行碼 jti／管理者
+    // session cookie 雜湊）+身分+通行碼版本；登出/撤銷/換帳號/重新登入後世代
+    // 不同，舊世代角標更新一律不套用。只回雜湊，不外露 session 值。
+    function generationOf(req, id, device) {
+        let material = 'primary';
+        if (device) material = 'device:' + device.id;
+        else {
+            const session = passcodeLogin.sessionOf ? passcodeLogin.sessionOf(req) : null;
+            if (session && session.jti && !session.expired) material = 'passcode:' + session.jti;
+            else {
+                const cookies = String(req.get('cookie') || '').split(';')
+                    .map(c => c.trim()).filter(c => c && !c.startsWith(hubApp1420.DEVICE_COOKIE + '=')).join(';');
+                if (cookies) material = 'session:' + crypto.createHash('sha256').update(cookies).digest('hex');
+            }
+        }
+        return crypto.createHash('sha256')
+            .update([id, material, hubMailbox.versionOf()].join('|')).digest('hex').slice(0, 32);
+    }
     async function primaryIdentityOf(req) {
         const passcode = passcodeLogin.identityOf(req);
         if (passcode) return passcode;
@@ -846,12 +878,16 @@ function createRouters(options) {
         req._hubDeviceResolved = true;
         req._hubDevice = null;
         if (!String(req.get('cookie') || '').includes(hubApp1420.DEVICE_COOKIE + '=')) return null;
-        const device = await hubApp.deviceOf(req).catch(() => null);
-        if (!device) { // 撤銷/過期/換通行碼/停用：清 cookie，頁面/API 之後照未登入走、角標由客戶端清除
-            if (res) await hubApp.revokeCurrent(req, res).catch(() => {});
+        let device;
+        try {
+            device = await hubApp.deviceOf(req);
+        } catch (_) { return null; } // 無法確認當前權限：不放行、不清 cookie、不誤殺裝置
+        if (!device) { // 撤銷/過期/換通行碼/停用/降權：清 cookie，之後照未登入走、角標由客戶端清除
+            if (res) hubApp.clearDeviceCookie(res);
             return null;
         }
         const visitor = await who(req);
+        if (visitor === 'error') return null; // 伺服器帳戶狀態無法確認：裝置不放行（不撤銷）
         const primary = passcodeLogin.identityOf(req) || (visitor === 'admin' ? adminKeyOf(req) : null);
         if (visitor === 'member' || (primary && !hubApp1420.sameIdentity(device.identity, primary))) {
             await hubApp.revokeIfMismatch(req, res, primary || 'member').catch(() => {});
@@ -867,7 +903,7 @@ function createRouters(options) {
         || (deviceIdentityOf(req) && !hubApp1420.isAdminIdentity(deviceIdentityOf(req)) ? deviceIdentityOf(req) : null);
     const isAdminDevice = async req => hubApp1420.isAdminIdentity((await resolveDevice(req).catch(() => null) || {}).identity);
     hubApp = hubApp1420.create({ getPool, now: clock,
-        primaryIdentityOf,
+        primaryIdentityOf, verifyIdentity: verifyDeviceIdentity, generationOf,
         identityOf: async req => await primaryIdentityOf(req)
             || ((await resolveDevice(req).catch(() => null)) || {}).identity || null,
         loadAlerts: () => alerts.load({}),
@@ -946,7 +982,8 @@ function createRouters(options) {
         const visitor = await who(req);
         // 裝置身分進頁面：驗證+滑動延長（400 天）；換帳號/非管理者帳號時 resolveDevice 已撤銷舊裝置。
         const resolved = await resolveDevice(req, res).catch(() => null);
-        const device = resolved ? await hubApp.touch(req, res).catch(() => resolved) : null;
+        // touch 失敗（無法確認權限/延長寫入失敗）不放行裝置，不退回未延長的舊紀錄。
+        const device = resolved ? await hubApp.touch(req, res).catch(() => null) : null;
         if (visitor === 'admin' || passcodeLogin.identityOf(req) || device) {
             if (req.method === 'GET' && req.path === '/login') return res.redirect(302, req.baseUrl + '/');
             return next();
@@ -1023,7 +1060,11 @@ function createRouters(options) {
     // 登出同步撤銷記住裝置（Dot 必修 2）：既有通行碼登出前先撤銷這台裝置+推播註冊+清 cookie，
     // 並讓後面 handler 的 Set-Cookie 與裝置清除 cookie 合併送出，不互相覆蓋。
     api.post('/passcode/logout', async (req, res, next) => {
-        await hubApp.revokeCurrent(req, res).catch(() => null);
+        try {
+            await hubApp.revokeCurrent(req, res);
+        } catch (_) { // 撤銷寫入失敗不得回報登出成功
+            return res.status(503).json({ success: false, error: 'Logout revocation failed', badgeClear: true });
+        }
         req._hubDevice = null;
         next();
     });

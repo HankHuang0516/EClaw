@@ -1840,58 +1840,84 @@
     } catch (_) { el.disabled = false; toast('沒有成功，請再試一次'); }
   }
 
-  // 看板卡 1420 Dot 必修 3：角標同一登入後計數同步（PWA/原生共用）。
-  // 登入後讀 GET /app/badge-count（同一 needsHank、附 generatedAt+identity），
-  // 依 generatedAt 防晚到覆蓋；401/403（登出/撤銷/失權）清角標，讀不到保留最後確認值不跳 0。
-  // 套用三路：PWA Badging API、service worker（postMessage，worker 內同一 generatedAt 判斷）、
-  // Android 原生外殼 bridge（window.HubNativeBadge，只收件數，不收網址/憑證）。
-  const badgeSync = { count: null, generatedAt: null, identity: null, seq: 0 };
-  function applyBadgeLocal(count, generatedAt, identity) {
-    const switched = identity != null && badgeSync.identity != null && identity !== badgeSync.identity;
+  // 看板卡 1420 Dot 必修 3 + 三項2：角標同一登入後計數同步（PWA/原生共用），
+  // 以當前已驗證登入世代（generation，/app/me 核實後建立）為準：舊世代更新
+  // （登出後在途、換帳號前、撤銷後延遲）一律不套用；同世代依 generatedAt
+  // 防晚到覆蓋；401/403（登出/撤銷/失權）清角標與世代，讀不到保留最後確認值。
+  // 套用三路：PWA Badging API、service worker（postMessage，worker 內同一世代
+  // 判斷，私人狀態存 IndexedDB）、Android 原生 bridge（只收件數/世代，不收憑證）。
+  const badgeSync = { count: null, generatedAt: null, identity: null, generation: null, seq: 0 };
+  function postBadgeWorker(msg) {
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage(msg);
+      }
+    } catch (_) {}
+  }
+  // 建立已驗證登入世代：世代/身分變更重置基準並清舊顯示，等新世代計數同步。
+  function establishBadgeLocal(identity, generation) {
+    if (!identity || !generation) return false;
+    if (badgeSync.identity === identity && badgeSync.generation === generation) return true;
+    badgeSync.count = null; badgeSync.generatedAt = null;
+    badgeSync.identity = identity; badgeSync.generation = generation;
+    badgeSync.seq++; // 作廢舊世代在途 syncBadge 回應
+    try { if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {}); } catch (_) {}
+    postBadgeWorker({ type: 'hub-badge-establish', identity, generation });
+    try {
+      if (window.HubNativeBadge && window.HubNativeBadge.establish) {
+        window.HubNativeBadge.establish(identity, generation);
+      }
+    } catch (_) {}
+    return true;
+  }
+  function applyBadgeLocal(count, generatedAt, identity, generation) {
+    if (!badgeSync.generation || generation !== badgeSync.generation || identity !== badgeSync.identity) return false;
     if (!Number.isFinite(count) || count < 0) return false;
-    if (!switched && badgeSync.generatedAt !== null && generatedAt != null && generatedAt < badgeSync.generatedAt) return false;
+    if (badgeSync.generatedAt !== null && generatedAt != null && generatedAt < badgeSync.generatedAt) return false;
     badgeSync.count = count;
-    if (generatedAt != null) badgeSync.generatedAt = generatedAt; else if (switched) badgeSync.generatedAt = null;
-    if (identity != null) badgeSync.identity = identity;
+    if (generatedAt != null) badgeSync.generatedAt = generatedAt;
     try {
       if ('setAppBadge' in navigator) {
         if (count > 0) navigator.setAppBadge(count).catch(() => {});
         else if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {});
       }
     } catch (_) {}
+    postBadgeWorker({ type: 'hub-badge-establish', identity, generation });
+    postBadgeWorker({ type: 'hub-badge-apply', count, generatedAt, identity, generation });
     try {
-      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-        navigator.serviceWorker.controller.postMessage(
-          { type: 'hub-badge-apply', count, generatedAt, identity });
+      if (window.HubNativeBadge && window.HubNativeBadge.establish) {
+        window.HubNativeBadge.establish(identity, generation);
       }
-    } catch (_) {}
-    try {
       if (window.HubNativeBadge && window.HubNativeBadge.apply) {
-        window.HubNativeBadge.apply(count, generatedAt == null ? 0 : generatedAt, identity || '');
+        window.HubNativeBadge.apply(count, generatedAt == null ? 0 : generatedAt, identity || '', generation || '');
       }
     } catch (_) {}
     return true;
   }
   function clearBadgeLocal() {
-    badgeSync.count = 0; badgeSync.generatedAt = null; badgeSync.identity = null;
+    badgeSync.seq++; // 作廢登出前在途的 syncBadge，晚到回應不得重新套用
+    badgeSync.count = 0; badgeSync.generatedAt = null; badgeSync.identity = null; badgeSync.generation = null;
     try { if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {}); } catch (_) {}
-    try {
-      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-        navigator.serviceWorker.controller.postMessage({ type: 'hub-badge-clear' });
-      }
-    } catch (_) {}
+    postBadgeWorker({ type: 'hub-badge-clear' });
     try { if (window.HubNativeBadge && window.HubNativeBadge.clear) window.HubNativeBadge.clear(); } catch (_) {}
   }
   async function syncBadge() {
     const seq = ++badgeSync.seq;
     try {
       const r = await fetch('/api/aihankapps/hub/app/badge-count', { credentials: 'same-origin', cache: 'no-store' });
-      if (seq !== badgeSync.seq) return;
+      if (seq !== badgeSync.seq) return; // 已登出/換世代：在途舊回應不套用
       if (r.status === 401 || r.status === 403) { clearBadgeLocal(); return; } // 失權/登出清除
       if (!r.ok) return; // 讀不到保留最後確認值
       const body = await r.json().catch(() => null);
+      if (seq !== badgeSync.seq) return;
       if (!body || !Number.isFinite(body.count)) return; // 未知保留
-      applyBadgeLocal(body.count, body.generatedAt, body.identity);
+      if (body.generation !== badgeSync.generation || body.identity !== badgeSync.identity) {
+        // 世代變更（重新登入/記住裝置/換帳號）：這份回應是伺服器當下核實的
+        // 登入世代，且 seq 未被登出/新世代建立作廢，才建立新世代後套用。
+        if (!establishBadgeLocal(body.identity, body.generation)) { clearBadgeLocal(); return; }
+        badgeSync.seq = seq;
+      }
+      applyBadgeLocal(body.count, body.generatedAt, body.identity, body.generation);
     } catch (_) { /* 斷線保留最後確認值，不跳 0 */ }
   }
   // PWA 推播註冊：通知權限已給才訂閱（不主動跳權限框），沿用既有 VAPID 公開金鑰端點，
@@ -1919,9 +1945,16 @@
     } catch (_) { /* 推播註冊失敗不擋中樞使用，角標同步照走 */ }
   }
   async function hubLogout() {
-    clearBadgeLocal();
-    try { await fetch('/api/aihankapps/hub/app/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) {}
-    try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ }
+    clearBadgeLocal(); // 先清世代：登出後在途角標更新一律不套用
+    // 撤銷寫入失敗伺服器回 503：不假裝登出成功，留在頁面提示重試。
+    try {
+      const r = await fetch('/api/aihankapps/hub/app/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!r.ok) { toast('登出撤銷沒有成功，請再試一次'); return; }
+    } catch (_) { toast('登出撤銷沒有成功，請再試一次'); return; }
+    try {
+      const r = await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!r.ok) { toast('登出沒有成功，請再試一次'); return; }
+    } catch (_) { toast('登出沒有成功，請再試一次'); return; }
     location.href = '/AiHankApps/hub/login';
   }
 
@@ -2552,6 +2585,7 @@
     .then(r => (r.ok ? r.json() : null))
     .then(me => {
       if (!me || !me.identity) { syncBadge(); return; } // 未登入/失權時 syncBadge 會清角標
+      establishBadgeLocal(me.identity, me.generation); // 以已驗證登入世代為準
       const chip = $('#admin-chip span'); if (chip) chip.textContent = me.identity;
       const out = $('#passcode-logout');
       if (out) {
