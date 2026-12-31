@@ -883,15 +883,19 @@ describe('Dot 2026-12-31 複審兩項 regression（unverified 結構檢查＋adm
             expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
         }
         expect(cards.filterForActor(gap, 'hank').body).toBe(secretBody);
-        // 明確 no-permission：結構不一致時 Hank 也遮該段，其餘照看
+        // 明確 no-permission 且結構不一致（漏項）：共同規則改為所有
+        // 讀者整份安全占位（Dot 2026-12-31 複審；舊版只遮該段、
+        // 公開段照看，會被同 id 覆蓋等變體繞過），原文仍照存。
         const noPerm = secret();
         noPerm.items[1].permission = { scope: 'hank-only', state: 'no-permission' };
         noPerm.matters = noPerm.matters.filter(m => m.matterId !== 'b');
         const gap2 = cards.gapReport('muse-11', secretBody, checked.gaps, 'unverified',
             Date.parse('2026-12-31T07:00:00+08:00'), noPerm);
+        expect(gap2.body).toBe(secretBody);
         const hankOut = cards.filterForActor(gap2, 'hank');
-        expect(hankOut.body).toContain('公開事項完成');
+        expect(hankOut.body).toBe('（智慧卡未驗證，內容不顯示）');
         expect(JSON.stringify(hankOut)).not.toContain('PRIVATE-SECRET-1422');
+        expect(JSON.stringify(hankOut)).not.toContain('私密事項');
         expect(cards.filterForActor(gap2, 'muse-17').body)
             .toBe('（智慧卡未驗證，內容不顯示）');
         // missing 與歷史原文保留不改回整份占位
@@ -1046,6 +1050,126 @@ describe('Dot 2026-12-31 最後一項 regression（matters 缺欄／錯型保留
         const missing = cards.gapReport('muse-11', secretBody, [], 'missing',
             Date.parse('2026-12-31T08:10:00+08:00'));
         for (const actor of ['hank', 'admin', 'muse-17'])
+            expect(cards.filterForActor(missing, actor).body).toBe(secretBody);
+    });
+});
+
+describe('Dot 2026-12-31 複審共同規則（結構不可信＋任一層 no-permission 全占位）', () => {
+    const secretBody = '公開事項完成；私密事項 PRIVATE-SECRET-1422 細節';
+    const secret = () => buildReport({ reportId: 'r-dot8-unverified',
+        generatedAt: '2026-12-31T08:40:00+08:00', authorSeat: 'muse-11', body: secretBody,
+        matters: [{ matterId: 'a', keyword: '公開事項', bodyText: '公開事項完成',
+                card: base({ keyword: '公開事項' }) },
+            { matterId: 'b', keyword: '私密事項', bodyText: '私密事項 PRIVATE-SECRET-1422 細節',
+                card: base({ cardId: 'r-dot8-secret', keyword: '私密事項',
+                    permission: { scope: 'hank-only', state: 'ok' } }) }] });
+    const noPerm = { scope: 'hank-only', state: 'no-permission' };
+    const hub = { scope: 'hub', state: 'ok' };
+    const actors = ['hank', 'admin', 'console', 'muse-17', 'commander'];
+    const expectWhole = gap => {
+        expect(gap.body).toBe(secretBody); // 原文保存於受控歷史
+        for (const actor of actors) {
+            const out = cards.filterForActor(gap, actor);
+            expect(out.body).toBe('（智慧卡未驗證，內容不顯示）');
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+            expect(JSON.stringify(out)).not.toContain('私密事項');
+            expect(JSON.stringify(out)).not.toContain('公開事項完成');
+        }
+        const ownerOut = cards.filterForActor(gap, 'admin', undefined,
+            { isHubOwner: true });
+        expect(JSON.stringify(ownerOut)).not.toContain('PRIVATE-SECRET-1422');
+    };
+    const gapOf = src => cards.gapReport('muse-11', secretBody, [], 'unverified',
+        Date.parse('2026-12-31T08:40:00+08:00'), src);
+    // 修前（head a8061c281）三反例 Hank 皆讀到原文／整包查得到私密文字。
+    test('三反例：matters 單一物件標拒絕／同 id hub 覆蓋／報告層標拒絕', () => {
+        // 1) matters 錯型成單一物件且物件標 no-permission、items 標 hub
+        const s1 = secret();
+        s1.matters = { ...s1.matters[1], permission: noPerm };
+        s1.items.forEach(i => { i.permission = hub; });
+        expectWhole(gapOf(s1));
+        // 2) 兩項各標 no-permission，再附同 matterId 的 hub 卡覆蓋第一項
+        const body2 = '第一項 PRIVATE-ONE-1422；第二項 PRIVATE-TWO-1422';
+        const s2 = buildReport({ reportId: 'r-dot8-dup',
+            generatedAt: '2026-12-31T08:40:00+08:00', authorSeat: 'muse-11', body: body2,
+            matters: [{ matterId: 'a', keyword: '第一項', bodyText: '第一項 PRIVATE-ONE-1422',
+                    card: base({ keyword: '第一項', permission: noPerm }) },
+                { matterId: 'b', keyword: '第二項', bodyText: '第二項 PRIVATE-TWO-1422',
+                    card: base({ cardId: 'r-dot8-two', keyword: '第二項', permission: noPerm }) }] });
+        s2.matters.forEach(m => { delete m.permission; });
+        s2.items.push({ ...s2.items[0], cardId: 'r-dot8-dup-hub', permission: hub });
+        const gap2 = cards.gapReport('muse-11', body2, [], 'unverified',
+            Date.parse('2026-12-31T08:40:00+08:00'), s2);
+        expect(gap2.body).toBe(body2);
+        // 存下第一項取最嚴格，不被後來 hub 覆蓋
+        expect(gap2.matters.find(m => m.matterId === 'a').permission.state)
+            .toBe('no-permission');
+        for (const actor of actors) {
+            const out = cards.filterForActor(gap2, actor);
+            expect(out.body).toBe('（智慧卡未驗證，內容不顯示）');
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-ONE-1422');
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-TWO-1422');
+        }
+        // 3) 報告層標 no-permission：body 與 matters.bodyText 整包都清
+        const s3 = secret();
+        s3.permission = noPerm;
+        expectWhole(gapOf(s3));
+    });
+    test('宣告位置與覆蓋順序變體：任一層拒絕＋結構不可信全占位', () => {
+        const variants = {
+            reportString: s => { s.permission = 'no-permission'; },
+            reportState: s => { s.state = 'no-permission'; },
+            mattersObjectString: s => {
+                s.matters = { permission: 'no-permission' };
+                s.items.forEach(i => { i.permission = hub; }); },
+            matterDirectState: s => { s.matters[1].state = 'no-permission'; },
+            itemNested: s => { s.items[0].extra = { permission: noPerm }; },
+            itemPermissionArray: s => { s.items[1].permission = [hub, noPerm]; },
+            dupHubFirst: s => {
+                s.items[1].permission = noPerm;
+                s.items.push({ ...s.items[1], cardId: 'dup-hub-first', permission: hub }); },
+            dupNoPermLast: s => {
+                s.items.push({ ...s.items[1], cardId: 'dup-no-last', permission: noPerm }); },
+            dupMatterHubLast: s => {
+                s.items[1].permission = noPerm;
+                s.matters.push({ ...s.matters[1], permission: hub }); },
+            extraFieldSecret: s => {
+                s.permission = noPerm; s.title = 'PRIVATE-SECRET-1422'; },
+        };
+        for (const mutate of Object.values(variants)) {
+            const src = secret(); mutate(src);
+            expectWhole(gapOf(src));
+        }
+        // 已存報告形狀：報告層拒絕宣告直接讀取也整包清
+        const stored = gapOf(secret());
+        stored.permission = noPerm;
+        stored.title = 'PRIVATE-SECRET-1422';
+        for (const actor of actors) {
+            const out = cards.filterForActor(stored, actor);
+            expect(JSON.stringify(out)).not.toContain('PRIVATE-SECRET-1422');
+            expect(JSON.stringify(out)).not.toContain('私密事項');
+        }
+    });
+    test('結構完整可定位才遮段；missing／hank-only／身分不退步', () => {
+        // no-permission 可定位：Hank 只遮該段、公開段照看
+        const located = secret();
+        located.items[1].permission = noPerm;
+        located.matters[1].permission = noPerm;
+        const gap = gapOf(located);
+        expect(gap.scopeUnknown).toBeUndefined();
+        const hankOut = cards.filterForActor(gap, 'hank');
+        expect(hankOut.body).toContain('公開事項完成');
+        expect(JSON.stringify(hankOut)).not.toContain('PRIVATE-SECRET-1422');
+        // hank-only state ok：Hank 看原文、其他人只遮私密段
+        const gap2 = gapOf(secret());
+        expect(cards.filterForActor(gap2, 'hank').body).toBe(secretBody);
+        const other = cards.filterForActor(gap2, 'muse-17');
+        expect(other.body).toContain('公開事項完成');
+        expect(JSON.stringify(other)).not.toContain('PRIVATE-SECRET-1422');
+        // missing 正文照看，不改回占位
+        const missing = cards.gapReport('muse-11', secretBody, [], 'missing',
+            Date.parse('2026-12-31T08:40:00+08:00'));
+        for (const actor of actors)
             expect(cards.filterForActor(missing, actor).body).toBe(secretBody);
     });
 });

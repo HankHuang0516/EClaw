@@ -664,6 +664,50 @@ function strictestPermission(declared) {
                 ? 'no-data' : 'ok',
     };
 }
+/** 收集所有宣告位置的權限（共同規則，Dot 2026-12-31 複審）：報告層、
+ *  matters 物件或陣列、items、巢狀欄位、permission 物件／字串／陣列、
+ *  直接寫在物件上的 state／scope，任一處宣告 no-permission 都算拒絕
+ *  宣告，不因錯型、位置或後來 hub 宣告被忽略或覆蓋。accountedPaths
+ *  是可定位的正式宣告位置（matters[i].permission／items[i].permission）；
+ *  拒絕宣告出現在其他位置＝結構不可信、範圍不可定位。 */
+function collectPermissionDeclarations(value) {
+    const found = [], seen = new WeakSet();
+    const walk = (v, path) => {
+        if (typeof v === 'string') {
+            if (v === 'no-permission' || v === 'hank-only')
+                found.push({ permission: v, path });
+            return;
+        }
+        if (!v || typeof v !== 'object' || seen.has(v)) return;
+        seen.add(v);
+        if (Array.isArray(v)) { v.forEach((x, i) => walk(x, path + '[' + i + ']')); return; }
+        if (v.state === 'no-permission' || v.scope === 'no-permission')
+            found.push({ permission: { scope: 'hank-only', state: 'no-permission' }, path });
+        for (const [k, x] of Object.entries(v)) {
+            if (k === 'permission' && (isObj(x) || typeof x === 'string')) {
+                found.push({ permission: x, path: path + '.permission' });
+                continue; // 物件內的 state／scope 字串不重複計為額外宣告
+            }
+            if (k === 'state' || k === 'scope') continue; // 上方物件層已計
+            walk(x, path + '.' + k);
+        }
+    };
+    walk(value, '$');
+    return found;
+}
+const isRefusalDecl = p => {
+    const s = strictestPermission([p]);
+    return !!(s && s.state === 'no-permission');
+};
+function refusalInfo(value) {
+    const decls = collectPermissionDeclarations(value);
+    const accounted = /^\$\.(matters|items)\[\d+\]\.permission$/;
+    return {
+        any: decls.some(d => isRefusalDecl(d.permission)),
+        extra: decls.some(d => isRefusalDecl(d.permission) && !accounted.test(d.path)),
+        strict: strictestPermission(decls.map(d => d.permission)),
+    };
+}
 function gapMatters(holder, body, source) {
     const owner = nonEmpty(holder) ? holder : 'muse-11';
     // items 錯型成單一物件也讀它的權限宣告，不因錯型丟失拒絕標記。
@@ -675,7 +719,9 @@ function gapMatters(holder, body, source) {
         const permByMatter = new Map();
         for (const item of itemsList)
             if (isObj(item) && nonEmpty(item.matterId) && item.permission !== undefined)
-                permByMatter.set(item.matterId, item.permission);
+                // 同 matterId 多個宣告取最嚴格，不可被後來 hub 覆蓋
+                permByMatter.set(item.matterId,
+                    strictestPermission([permByMatter.get(item.matterId), item.permission]));
         const declaredMatters = source.matters.filter(isObj);
         list = declaredMatters.map((m, i) => {
             // 事項與卡的權限標記取較嚴格者存：任一標 hank-only／
@@ -695,16 +741,27 @@ function gapMatters(holder, body, source) {
         // no-permission 段落對 Hank 也遮得掉、缺口可追蹤；範圍是否
         // 可信另由 structuralScopeOk 判，漏項一律範圍不明。
         const declaredIds = new Set(declaredMatters.map(m => m.matterId));
+        const orphans = new Map();
         for (const item of itemsList) {
             if (!isObj(item) || declaredIds.has(item.matterId)) continue;
-            const perm = strictestPermission([item.permission]);
-            list.push({ matterId: nonEmpty(item.matterId) ? item.matterId : 'gap-matter-orphan',
-                keyword: nonEmpty(item.keyword) ? item.keyword : '（未驗證）',
-                occurrence: isObj(item.reference) && posInt(item.reference.occurrence)
-                    ? item.reference.occurrence : 1,
-                ...(nonEmpty(item.bodyText) ? { bodyText: item.bodyText } : {}),
+            const id = nonEmpty(item.matterId) ? item.matterId : 'gap-matter-orphan';
+            const prev = orphans.get(id);
+            // 同 matterId 孤兒卡多個宣告同樣取最嚴格，順序不影響結果
+            orphans.set(id, { matterId: id,
+                keyword: prev && prev.keyword !== '（未驗證）' ? prev.keyword
+                    : nonEmpty(item.keyword) ? item.keyword : '（未驗證）',
+                occurrence: prev ? prev.occurrence
+                    : isObj(item.reference) && posInt(item.reference.occurrence)
+                        ? item.reference.occurrence : 1,
+                ...((prev && prev.bodyText) || nonEmpty(item.bodyText)
+                    ? { bodyText: (prev && prev.bodyText) || item.bodyText } : {}),
                 owner: nonEmpty(item.owner) ? item.owner : owner,
-                ...(perm ? { permission: perm } : {}) });
+                permission: strictestPermission(
+                    [prev && prev.permission, item.permission]) });
+        }
+        for (const orphan of orphans.values()) {
+            if (!orphan.permission) delete orphan.permission;
+            list.push(orphan);
         }
     } else {
         // matters 整個缺欄或錯型（null／字串／物件／數字）走備援分支：
@@ -717,16 +774,11 @@ function gapMatters(holder, body, source) {
     // hank-only、但存下的事項沒有對應標記時，補一筆無 bodyText 的
     // 受限事項紀錄。讀取時該段定位不到範圍就整份遮（filterGapReport），
     // 原文仍照存；Hank 本人也不能因 matters 缺欄讀到禁止所有角色的正文。
-    const strict = strictestPermission([
-        ...(isObj(source) && Array.isArray(source.matters)
-            ? source.matters.filter(isObj).map(m => m.permission) : []),
-        ...itemsList.filter(isObj).map(i => i.permission),
-        ...(isObj(source) ? [source.permission] : []),
-    ]);
+    const refusal = isObj(source) ? refusalInfo(source) : { any: false, extra: false };
+    const strict = refusal.strict;
     if (strict) {
-        const sourceLevel = isObj(source) ? strictestPermission([source.permission]) : undefined;
         const refusalMissing = strict.state === 'no-permission'
-            && ((sourceLevel && sourceLevel.state === 'no-permission')
+            && (refusal.extra
                 || !list.some(m => isObj(m.permission) && m.permission.state === 'no-permission'));
         const hankOnlyMissing = strict.scope === 'hank-only'
             && !list.some(m => isObj(m.permission) && m.permission.scope === 'hank-only');
@@ -751,7 +803,11 @@ function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), sour
         authorSeat: holder, body, matters, items: [], state, gaps: list,
         ...(state === 'missing' ? { smartCardsMissing: true } : {}),
         ...(state === 'unverified' ? { permissionUnverified: true,
-            ...(isObj(source) && structuralScopeOk(body, holder, source.matters, source.items)
+            // 結構完整且拒絕宣告都在可定位位置才准部分遮蔽；任一層
+            // 額外 no-permission（報告層、matters 錯型物件、巢狀欄位）
+            // 視為結構不可信，讀取全角色安全占位（原文照存歷史）。
+            ...(isObj(source) && !refusalInfo(source).extra
+                && structuralScopeOk(body, holder, source.matters, source.items)
                 ? {} : { scopeUnknown: true }) } : {}) };
 }
 /** 缺件／未驗證報告讀取過濾（Mac 審查第 1、2、3 點）：missing 正文照原樣
@@ -760,97 +816,101 @@ function gapReport(holder, body, gaps, state = 'missing', now = Date.now(), sour
  *  標記、受限段落定位不到）才整份遮。no-permission 事項對所有角色遮。
  *  舊版已存占位正文的報告原文已不在，只能照存的樣子回。 */
 function filterGapReport(report, actor, reader) {
-    const next = structuredClone(report);
-    next.items = [];
     if (report.state === 'missing') {
+        const next = structuredClone(report);
+        next.items = [];
         next.smartCardsMissing = true;
         return next;
     }
-    next.permissionUnverified = true;
     // Hank 本人：actor hank，或管理員登入且帳號編號在伺服器設定
     // HUB_OWNER_USER_IDS 名單內（Mac 身分判定；reader 由 commander
-    // 伺服器端算好）。admin 角色本身不足以證明是 Hank，名單空白／
-    // 格式不對／拿不到帳號編號一律照非 Hank 遮蔽。
+    // 伺服器端算好）。admin 角色本身不足以證明是 Hank。
     const privileged = isPrivilegedReader(actor, reader);
-    const matters = Array.isArray(next.matters) ? next.matters : [];
+    const matters = Array.isArray(report.matters) ? report.matters.filter(isObj) : [];
     const legacyItems = Array.isArray(report.items) ? report.items.filter(isObj)
         : isObj(report.items) ? [report.items] : [];
-    const permOfMatter = m => strictestPermission([m.permission,
-        (legacyItems.find(i => i.matterId === m.matterId) || {}).permission]);
+    // 同 matterId 多個宣告取最嚴格，不可被後來 hub 覆蓋，也不能用
+    // 一張已遮抵銷另一張未遮。
+    const permByMatter = new Map();
+    for (const item of legacyItems)
+        if (nonEmpty(item.matterId) && item.permission !== undefined)
+            permByMatter.set(item.matterId, strictestPermission(
+                [permByMatter.get(item.matterId), item.permission]));
+    const permOfMatter = m => strictestPermission(
+        [m.permission, permByMatter.get(m.matterId)]);
+    const ownerOf = m => nonEmpty(m.owner) ? m.owner
+        : report.authorSeat || 'muse-11';
+    const cleanGaps = () => (Array.isArray(report.gaps) ? report.gaps : []).map(g => ({
+        cardId: null, field: isObj(g) && typeof g.field === 'string' ? g.field : null,
+        reason: '智慧卡未驗證，內容不顯示',
+        owner: isObj(g) && nonEmpty(g.owner) ? g.owner : report.authorSeat || 'muse-11' }));
+    // 整包安全占位：白名單輸出，body／matters.bodyText／keyword／gaps
+    // 及其他原文字欄位全清，整包 JSON 搜不到正文或事項原文字。
+    const wholePlaceholder = () => ({
+        schema: SCHEMA,
+        reportId: report.reportId || null,
+        generatedAt: report.generatedAt || null,
+        authorSeat: report.authorSeat || null,
+        body: GAP_PLACEHOLDER_BODY,
+        matters: matters.map((m, i) => ({
+            matterId: nonEmpty(m.matterId) ? m.matterId : 'gap-matter-' + (i + 1),
+            keyword: '（無權限）', occurrence: posInt(m.occurrence) ? m.occurrence : 1,
+            owner: ownerOf(m),
+            permission: { scope: 'hank-only', state: 'no-permission' } })),
+        items: [], state: 'unverified', gaps: cleanGaps(),
+        permissionUnverified: true, scopeUnknown: true });
     const restricted = matters.filter(m => {
         const perm = permOfMatter(m);
         return !isObj(perm) ? !privileged
             : perm.state === 'no-permission'
                 || (!privileged && perm.scope === 'hank-only');
     });
-    // 讀取時再驗一次結構一致性（已存報告也一樣）：範圍不明只准
-    // Hank 本人看原文（no-permission 段仍遮），其他人整份遮。
+    // 讀取時再驗結構一致性（已存報告也一樣）。
     const scopeKnown = report.scopeUnknown !== true
         && structuralScopeOk(report.body, report.authorSeat, matters,
             legacyItems.length ? legacyItems : undefined);
-    // 已存報告任何一處宣告 no-permission（事項／卡／報告層，含錯型
-    // 字串），但沒有對應的受限事項可定位遮段時，拒絕標記視為未被
-    // 處理：所有角色整份遮，不因 Hank 本人回復禁止所有角色的正文。
-    const declaredStrict = strictestPermission([
-        ...matters.map(m => m.permission),
-        ...legacyItems.map(i => i.permission),
-        report.permission,
-    ]);
-    const isRefusal = p => {
-        const s = strictestPermission([p]);
-        return !!(s && s.state === 'no-permission');
-    };
-    const matterIds = new Set(matters.map(m => m.matterId));
-    const refusalUnaccounted = isRefusal(report.permission)
-        || legacyItems.some(i => isRefusal(i.permission) && !matterIds.has(i.matterId))
-        || (declaredStrict && declaredStrict.state === 'no-permission'
-            && !restricted.some(m => {
-                const perm = permOfMatter(m);
-                return perm && perm.state === 'no-permission';
-            }));
-    if (!restricted.length && !refusalUnaccounted && (privileged || scopeKnown)) return next;
-    if (refusalUnaccounted || (!privileged && !scopeKnown)) {
-        next.body = GAP_PLACEHOLDER_BODY;
-        next.matters = matters.map((m, i) => ({ matterId: m.matterId || 'gap-matter-' + (i + 1),
-            keyword: '（無權限）', occurrence: m.occurrence || 1,
-            owner: m.owner || report.authorSeat || 'muse-11' }));
-        next.gaps = (Array.isArray(next.gaps) ? next.gaps : []).map(g => ({
-            cardId: null, field: isObj(g) ? g.field || null : null,
-            reason: '智慧卡未驗證，內容不顯示',
-            owner: isObj(g) && nonEmpty(g.owner) ? g.owner : report.authorSeat || 'muse-11' }));
-        return next;
-    }
+    // 共同規則（Dot 2026-12-31 複審）：結構不可信且任一層（報告層、
+    // matters 物件或陣列、items、permission 物件或字串等所有宣告位置）
+    // 存在 no-permission，所有讀者一律安全占位；拒絕宣告在可定位位置
+    // 之外（extra）同樣不可信。結構完整且可定位才按事項遮段。
+    const refusal = refusalInfo(report);
+    if (refusal.any && (!scopeKnown || refusal.extra)) return wholePlaceholder();
+    if (!privileged && !scopeKnown) return wholePlaceholder();
+    // 白名單輸出：未驗證卡不顯示，額外欄位不外流。
+    const baseOut = body => ({
+        schema: SCHEMA,
+        reportId: report.reportId || null,
+        generatedAt: report.generatedAt || null,
+        authorSeat: report.authorSeat || null,
+        body,
+        matters: matters.map(m => restricted.includes(m)
+            ? { matterId: m.matterId, keyword: '（無權限）',
+                occurrence: posInt(m.occurrence) ? m.occurrence : 1, owner: ownerOf(m),
+                permission: { scope: permOfMatter(m).scope, state: 'no-permission' } }
+            : { matterId: m.matterId, keyword: m.keyword,
+                occurrence: posInt(m.occurrence) ? m.occurrence : 1,
+                ...(nonEmpty(m.bodyText) ? { bodyText: m.bodyText } : {}),
+                ...(posInt(m.bodyOccurrence) ? { bodyOccurrence: m.bodyOccurrence } : {}),
+                owner: ownerOf(m),
+                ...(permOfMatter(m) ? { permission: permOfMatter(m) } : {}) }),
+        items: [], state: 'unverified', gaps: cleanGaps(),
+        permissionUnverified: true,
+        ...(report.scopeUnknown === true ? { scopeUnknown: true } : {}) });
+    if (!restricted.length) return baseOut(report.body);
     const spans = [], tokens = new Set();
     for (const m of restricted) {
-        const span = matterSpan(next.body, m);
-        if (!span) { // 受限段落分不出範圍：整份遮，不猜
-            next.body = GAP_PLACEHOLDER_BODY;
-            next.matters = matters.map(x => restricted.includes(x)
-                ? { matterId: x.matterId, keyword: '（無權限）', occurrence: x.occurrence || 1,
-                    owner: x.owner || report.authorSeat || 'muse-11' } : x);
-            next.gaps = (Array.isArray(next.gaps) ? next.gaps : []).map(g => ({
-                cardId: null, field: isObj(g) ? g.field || null : null,
-                reason: '智慧卡未驗證，內容不顯示',
-                owner: isObj(g) && nonEmpty(g.owner) ? g.owner : report.authorSeat || 'muse-11' }));
-            return next;
-        }
+        const span = matterSpan(report.body, m);
+        if (!span) return wholePlaceholder(); // 受限段分不出範圍：整份遮，不猜
         spans.push(span);
         if (nonEmpty(m.keyword)) tokens.add(m.keyword.trim());
         if (nonEmpty(m.bodyText)) tokens.add(m.bodyText.trim());
     }
+    let body = report.body;
     for (const span of spans.sort((a, b) => b.start - a.start))
-        next.body = next.body.slice(0, span.start) + '（無權限）' + next.body.slice(span.end);
-    next.matters = matters.map(m => restricted.includes(m)
-        ? { matterId: m.matterId, keyword: '（無權限）', occurrence: m.occurrence || 1,
-            owner: m.owner || report.authorSeat || 'muse-11',
-            permission: { scope: permOfMatter(m).scope, state: 'no-permission' } } : m);
-    next.gaps = (Array.isArray(next.gaps) ? next.gaps : []).map(g => ({
-        cardId: null, field: isObj(g) ? g.field || null : null,
-        reason: '智慧卡未驗證，內容不顯示',
-        owner: isObj(g) && nonEmpty(g.owner) ? g.owner : report.authorSeat || 'muse-11' }));
+        body = body.slice(0, span.start) + '（無權限）' + body.slice(span.end);
     for (const t of [...tokens].sort((a, b) => b.length - a.length))
-        if (t) next.body = next.body.split(t).join('（無權限）');
-    return next;
+        if (t) body = body.split(t).join('（無權限）');
+    return baseOut(body);
 }
 const gapPlaceholder = filterGapReport;
 
