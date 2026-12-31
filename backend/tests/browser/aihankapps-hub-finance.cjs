@@ -71,13 +71,21 @@ function serve(data) {
   console.log(w,theme,JSON.stringify(info));if(info.over>0||info.minChart<12)throw Error('layout');
   if(w===390&&theme==='dark'){
     await page.locator('.fin-zero summary').click();if(await page.locator('.fin-zero .fin-app-row:visible').count()!==8)throw Error('expand');
-    await page.locator('a[href="#finance/2026-12/dreambuddy"]').first().click();
+    const appLink=page.locator('a[href="#finance/2026-12/dreambuddy"]').first();await appLink.scrollIntoViewIfNeeded();
+    const beforeY=await page.evaluate(()=>window.scrollY);await appLink.click();
     await page.waitForSelector('.fin-back');await page.screenshot({path:path.join(out,'390-detail.png'),fullPage:true});
     await page.locator('.fin-hero .fin-amount').first().click();await page.waitForSelector('.fin-dialog[open]');await page.locator('[data-fin-close]').click();
+    await page.locator('[data-fin-return]').click();await page.waitForSelector('.fin-apps');await page.waitForTimeout(1100);
+    const returnY=await page.evaluate(()=>window.scrollY);console.log('return scroll',beforeY,returnY);if(Math.abs(returnY-beforeY)>8)throw Error('scroll return');
+    await page.locator('a[href="#finance/2026-12/dreambuddy"]').first().click();await page.waitForSelector('.fin-back');
+    await page.reload();await page.waitForSelector('.fin-back');if(!page.url().endsWith('#finance/2026-12/dreambuddy'))throw Error('refresh detail route');
     await page.locator('[data-fin-return]').click();await page.waitForSelector('.fin-apps');
     await page.reload();await page.waitForSelector('.fin-apps');
+    await page.locator('.fin-toprow').filter({hasText:'AI 服務'}).locator('button').click();await page.waitForSelector('.fin-dialog[open]');if(!(await page.locator('.fin-dialog').innerText()).includes('USD 15.00'))throw Error('FX click');await page.screenshot({path:path.join(out,'390-fx.png')});await page.locator('[data-fin-close]').click();
+    await page.locator('.fin-completeness summary').click();await page.evaluate(()=>window.scrollTo(0,0));await page.waitForTimeout(200);await page.screenshot({path:path.join(out,'390-unread.png'),fullPage:true});
+    await page.locator('.fin-chart-months a[href="#finance/2026-11"]').click();await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-11'))throw Error('month click');
     await page.goto(base+'/AiHankApps/hub/#finance/2027-02');await page.waitForSelector('.fin-empty');await page.screenshot({path:path.join(out,'390-empty.png'),fullPage:true});
-    await page.goto(base+'/AiHankApps/hub/#finance/2026-04');await page.waitForSelector('.fin-empty');await page.screenshot({path:path.join(out,'390-unread.png'),fullPage:true});
+    await page.goto(base+'/AiHankApps/hub/#finance/2026-04');await page.waitForSelector('.fin-empty');await page.screenshot({path:path.join(out,'390-missing-month.png'),fullPage:true});
   }
   if(w===1280&&theme==='light'){
     await page.goto(base+'/AiHankApps/hub/#apps-zone');await page.waitForTimeout(500);await page.screenshot({path:path.join(out,'1280-apps-after.png'),fullPage:true});

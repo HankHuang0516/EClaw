@@ -36,6 +36,8 @@ test('exact cents, shared deducted once, eight explicit zeros, unknown excluded'
  expect(s.apps.filter(x=>x.zero)).toHaveLength(8);
  expect(s.apps.find(x=>x.id==='fraud-empire').net).toBeNull();
  expect(s.incomplete).toBe(1);
+ expect(M.comparable(s,M.summary(f,'2026-11'))).toBe(true);
+ expect(M.diff(s.balance,M.summary(f,'2026-11').balance)).toBe(-1000n);
  expect(M.summary(f,'2026-04').totalIncome).toBeNull();
  expect(F.converted('0.10','30.12345678')).toBe(301n);
 });

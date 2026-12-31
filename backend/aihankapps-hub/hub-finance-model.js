@@ -71,7 +71,13 @@
     return {month,sources,rows,available,coverage,status,absent,noReport,unconverted,incomplete,partial,totalIncome,totalExpense,shared,balance,apps,categories,sharedCategories,
       hasData:rows.length>0||coverage.size>0};
   }
-  function comparable(a,b) {return a.incomplete===0&&b.incomplete===0&&a.noReport.length===0&&b.noReport.length===0&&a.sources.length===b.sources.length&&a.sources.every(s=>b.status.has(s.id));}
+  function comparable(a,b) {
+    // Compare only like-for-like available sources. If the same sources are
+    // unavailable in both months, label the comparison as a known subtotal.
+    const unavailable=(s,id)=>['unread','no-report'].includes(s.status.get(id));
+    return a.hasData&&b.hasData&&!a.unconverted.length&&!b.unconverted.length
+      &&a.sources.length===b.sources.length&&a.sources.every(s=>b.status.has(s.id)&&unavailable(a,s.id)===unavailable(b,s.id));
+  }
   function diff(a,b) {return a===null||b===null?null:a-b;}
   return { APPS,CATEGORIES,STATES,cents,decimal,format,monthOk,monthOf,shiftMonth,sum,summary,comparable,diff };
 });
