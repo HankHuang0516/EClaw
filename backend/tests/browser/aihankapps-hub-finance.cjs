@@ -76,8 +76,35 @@ function serve(data) {
   if(!(await page.locator('.fin-hero').innerText()).includes('上月 NT$ −1,290'))throw Error('missing prior');
   if(!(await page.locator('.fin-coverage').innerText()).includes('15 個 App'))throw Error('dynamic App count');
   if(!(await page.locator('.fin-app-total').innerText()).includes('未含共用費用'))throw Error('missing App subtotal');
-  if(w===1280){if(await page.locator('.fin-chart-months').isVisible())throw Error('desktop month buttons');await page.locator('.fin-axis-month[href="#finance/2026-11"]').click();await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-11'))throw Error('desktop axis month');await page.locator('[aria-label="下個月"]').click();await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-12'))throw Error('next month');}
-  else if(!(await page.locator('.fin-chart-months').isVisible()))throw Error('mobile months hidden');
+  if(w===1280){
+    if(await page.locator('.fin-chart-months').isVisible())throw Error('desktop month buttons');
+    const amount=()=>page.locator('.fin-hero strong').allTextContents();
+    const december=await amount();
+    const waitMonth=async(m,expected)=>{await page.waitForFunction(([m,expected])=>document.querySelector('.fin-month strong')?.textContent===m&&document.querySelector('.fin-hero strong button')?.textContent===expected,[m,expected],{timeout:8000});};
+    // Click the actual plotted October income dot with the mouse, not href/hash or a synthetic event.
+    const pt=page.locator('.fin-trend-svg circle.fin-income').nth(8); // April contains no dot; October index 8.
+    await pt.scrollIntoViewIfNeeded();
+    const box=await pt.boundingBox();await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+    await waitMonth('2026年10月','NT$ −1,290');
+    const october=await amount();if(JSON.stringify(october)!==JSON.stringify(['NT$ −1,290','NT$ 160','NT$ 1,450'])||JSON.stringify(october)===JSON.stringify(december))throw Error('October amounts did not update correctly');
+    if(!(await page.locator('.fin-chart-hit[aria-current="date"]').getAttribute('data-fin-month')==='2026-10'))throw Error('selected month missing');
+    console.log('PASS 1280 actual October point: heading 2026年10月 and amounts changed',JSON.stringify(december),JSON.stringify(october));
+    // Return to December via normal controls, then click the October axis number.
+    await page.locator('[aria-label="下個月"]').click();await waitMonth('2026年11月','NT$ −1,290');
+    await page.locator('[aria-label="下個月"]').click();await waitMonth('2026年12月','NT$ −1,300');
+    const tick=page.locator('.fin-axis-month').filter({hasText:/^10$/});
+    await tick.scrollIntoViewIfNeeded();const t=await tick.boundingBox();await page.mouse.move(t.x+t.width/2,t.y+t.height/2);
+    const hover=page.locator('.fin-chart-hit[data-fin-month="2026-10"]');
+    const hitBox=await hover.boundingBox();if(hitBox.width<32||hitBox.height<44)throw Error('desktop hit area too small');
+    if(!await hover.evaluate(e=>getComputedStyle(e).cursor==='pointer'&&e.matches(':hover')))throw Error('desktop hover feedback');
+    await page.mouse.click(t.x+t.width/2,t.y+t.height/2);await waitMonth('2026年10月','NT$ −1,290');
+    console.log('PASS 1280 actual October axis click');
+    await page.mouse.move(10,10);await page.screenshot({path:path.join(out,'1280-'+theme+'-october.png'),fullPage:true});
+    const sep=page.locator('.fin-chart-hit[data-fin-month="2026-09"]');await page.locator('.fin-chart-hit[data-fin-month="2026-08"]').focus();await page.keyboard.press('Tab');if(!(await sep.evaluate(e=>document.activeElement===e&&e.matches(':focus-visible'))))throw Error('keyboard tab focus');await page.keyboard.press('Enter');await waitMonth('2026年9月','NT$ −1,140');
+    console.log('PASS 1280 keyboard month selection');
+    await page.screenshot({path:path.join(out,'1280-'+theme+'-selected.png'),fullPage:true});
+  }
+  else {if(!(await page.locator('.fin-chart-months').isVisible())||await page.locator('.fin-chart-hits').isVisible())throw Error('mobile months or redundant overlay');if(await page.locator('.fin-chart-months a:visible').count()!==12)throw Error('mobile 12 month buttons');}
   if(w===390&&theme==='dark'){
     await page.locator('.fin-unknown summary').click();if(await page.locator('.fin-unknown .fin-app-row:visible').count()!==6)throw Error('unknown group');await page.locator('.fin-unknown summary').click();
     await page.locator('.fin-zero summary').click();if(await page.locator('.fin-zero .fin-app-row:visible').count()!==6)throw Error('expand');

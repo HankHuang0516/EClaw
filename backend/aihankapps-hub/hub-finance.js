@@ -69,11 +69,20 @@
                     svg+='<circle class="'+cls+(M.hasMissing(s)?' fin-hollow':'')+'" cx="'+x(i)+'" cy="'+y(value)+'" r="'+(M.hasMissing(s)?3.5:2.5)+'"/>';prev={i,v:value,estimated:s.estimated};
                 });
             }
+            const cell=(W-left-right)/11;
             hist.forEach((s,i)=>{
-                const mid=x(i), cell=(W-left-right)/11;
-                svg+='<a class="fin-axis-month" href="'+route(s.month)+'" aria-label="'+esc(label(s.month)+(M.hasMissing(s)?'，還有資料沒取得':''))+'"><rect x="'+(mid-cell/2)+'" y="'+(bottom+3)+'" width="'+cell+'" height="27" fill="transparent"/><text x="'+mid+'" y="'+(H-8)+'" text-anchor="middle">'+Number(s.month.slice(5))+'</text></a>';
+                const mid=x(i);
+                svg+='<text class="fin-axis-month'+(s.month===month?' fin-axis-selected':'')+'" x="'+mid+'" y="'+(H-8)+'" text-anchor="middle">'+Number(s.month.slice(5))+'</text>';
             });
-            return svg+'</svg>';
+            // Native HTML buttons cover the whole monthly column (axis and both points).
+            // SVG links alone are easy to miss and cannot activate the plotted dots.
+            const hits=hist.map((s,i)=>{
+                const mid=x(i), from=i===0?Math.max(0,mid-cell/2):mid-cell/2;
+                const to=i===11?W:mid+cell/2;
+                const name=label(s.month)+(M.hasMissing(s)?'，還有資料沒取得':'');
+                return '<button type="button" class="fin-chart-hit" data-fin-month="'+s.month+'" aria-label="'+esc(name)+'" title="'+esc(name)+'"'+(s.month===month?' aria-current="date"':'')+' style="left:'+100*from/W+'%;width:'+100*(to-from)/W+'%"></button>';
+            }).join('');
+            return svg+'</svg><div class="fin-chart-hits" role="group" aria-label="選月份看明細">'+hits+'</div>';
         }
         function chart(hist) {
             chartHistory=hist;
@@ -142,7 +151,11 @@
             connectChart();restore?.();
         }
         root.innerHTML=frame(app&&M.APPS[app]||'收支總覽','<section class="card"><p role="status">讀取中…</p></section>');
-        root.addEventListener('click',e=>{const b=e.target.closest('[data-fin-detail]');if(b)showDetail(b.dataset.finDetail);});
+        root.addEventListener('click',e=>{
+            const hit=e.target.closest('[data-fin-month]');
+            if(hit){const target=hit.dataset.finMonth;if(target!==month&&M.monthOk(target)&&target<=currentMonth)window.location.hash=route(target);return;}
+            const b=e.target.closest('[data-fin-detail]');if(b)showDetail(b.dataset.finDetail);
+        });
         fetch('/api/aihankapps/hub/finance?month='+encodeURIComponent(month),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
           .then(async r=>{if(!r.ok)throw new Error(r.status===401||r.status===403?'denied':'unavailable');return r.json();})
           .then(v=>{if(!alive)return;if(v.success!==true||!Array.isArray(v.entries))throw new Error('unavailable');data=v;show();})
