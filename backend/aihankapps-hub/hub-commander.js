@@ -1103,6 +1103,38 @@
       return endpoint + '/tasks/' + encodeURIComponent(taskId)
         + '/attachments/' + encodeURIComponent(attId);
     }
+    function smartAttUrlById(card, attId) {
+      const payload = card.payload || {}, entity = card.entity || {};
+      const taskId = payload.taskId || entity.taskId
+        || (entity.kind === 'board-task' ? entity.sourceId : null);
+      const id = Number(attId);
+      if (!taskId || !Number.isSafeInteger(id) || id <= 0) return null;
+      return endpoint + '/tasks/' + encodeURIComponent(taskId)
+        + '/attachments/' + encodeURIComponent(id);
+    }
+    // UI 改版 Before/After（看板卡 1424）：payload 帶 before/after 附件，
+    // 明示示意或正式結果，不把示意當正式。
+    function smartBeforeAfter(card) {
+      const payload = card.payload || {};
+      const before = smartAttUrlById(card, payload.beforeAttachmentId);
+      const after = smartAttUrlById(card, payload.afterAttachmentId);
+      const target = smartAttUrlById(card, payload.targetAttachmentId);
+      if (!before && !after && !target) return null;
+      const wrap = node('div', 'commander-smart-beforeafter');
+      const label = payload.uiFormal === true ? '正式結果' : '示意（非正式結果）';
+      wrap.append(node('div', 'commander-smart-ba-label', 'UI Before／After · ' + label));
+      const grid = node('div', 'commander-smart-ba-grid');
+      for (const [name, url] of [['Before', before], ['After', after], ['目標圖', target]]) {
+        if (!url) continue;
+        const cell = node('figure', 'commander-smart-ba-cell');
+        const img = node('img', 'commander-smart-media'); img.src = url;
+        img.alt = name + ' 截圖'; img.setAttribute('loading', 'lazy');
+        cell.append(img, node('figcaption', '', name));
+        grid.append(cell);
+      }
+      wrap.append(grid);
+      return wrap;
+    }
     function smartStatusText(card) {
       const payload = card.payload || {};
       const perm = card.permission || {};
@@ -1151,19 +1183,59 @@
           else parts.push(node('p', 'commander-smart-state', '音檔尚未提供。'));
           if (payload.durationSec != null) parts.push(smartField('時長', payload.durationSec + ' 秒'));
           parts.push(smartField('實聽', payload.listened ? '已實聽' : '未實聽'));
+          parts.push(smartField('版本', payload.version || (card.snapshot && card.snapshot.version)));
           parts.push(smartDetail('逐字稿', payload.transcript));
         } else if (card.type === 'video') {
           if (url) { const v = node('video', 'commander-smart-media'); v.controls = true;
-            v.preload = 'metadata'; v.playsInline = true; v.src = url; parts.push(v); }
+            v.preload = 'metadata'; v.playsInline = true; v.src = url;
+            const poster = smartAttUrlById(card, payload.coverAttachmentId);
+            if (poster) v.poster = poster;
+            const capUrl = smartAttUrlById(card, payload.captionAttachmentId);
+            if (capUrl) { const track = document.createElement('track');
+              track.kind = 'subtitles'; track.label = '字幕'; track.srclang = 'zh-Hant';
+              track.src = capUrl; track.default = true; v.append(track); }
+            parts.push(v); }
           else parts.push(node('p', 'commander-smart-state', '影片尚未提供。'));
           if (payload.durationSec != null) parts.push(smartField('時長', payload.durationSec + ' 秒'));
           parts.push(smartField('版本', payload.version));
+          parts.push(smartDetail('字幕', payload.subtitles));
         } else if (card.type === 'post') {
-          const demo = node('div', 'commander-smart-post');
-          demo.append(node('div', 'commander-smart-post-platform',
-            (smartText(payload.platform) || '貼文') + ' · ' + (smartText(payload.status) || '') + '（預覽，不會發文）'));
-          if (url) { const img = node('img', 'commander-smart-media'); img.src = url;
-            img.alt = '貼文素材預覽'; img.setAttribute('loading', 'lazy'); demo.append(img); }
+          // 貼文 Demo（看板卡 1424）：依平台樣式呈現完整文案與素材，
+          // 純預覽、沒有發文鈕，開啟智慧卡不會發貼文。
+          const platform = (smartText(payload.platform) || '').toLowerCase();
+          const platClass = /instagram|ig/.test(platform) ? 'is-ig'
+            : /threads/.test(platform) ? 'is-threads'
+            : /facebook|fb/.test(platform) ? 'is-fb' : 'is-other';
+          const demo = node('div', 'commander-smart-post ' + platClass);
+          const head = node('div', 'commander-smart-post-platform');
+          head.append(node('span', 'commander-smart-post-plat',
+            smartText(payload.platform) || '貼文'));
+          if (smartText(payload.account))
+            head.append(node('span', 'commander-smart-post-account', smartText(payload.account)));
+          head.append(node('span', 'commander-smart-post-badge',
+            (smartText(payload.status) || '待審') + ' · 預覽，不會發文'));
+          demo.append(head);
+          const media = Array.isArray(payload.media) ? payload.media : [];
+          const mediaUrls = media.map(m => m && typeof m === 'object'
+            ? { url: smartAttUrlById(card, m.attachmentId), kind: m.kind } : null)
+            .filter(m => m && m.url);
+          if (!mediaUrls.length && url) mediaUrls.push({ url, kind: 'image' });
+          const cover = smartAttUrlById(card, payload.coverAttachmentId);
+          if (cover && !mediaUrls.some(m => m.url === cover))
+            mediaUrls.unshift({ url: cover, kind: 'image' });
+          if (mediaUrls.length) {
+            const grid = node('div', 'commander-smart-post-media');
+            for (const m of mediaUrls) {
+              if (m.kind === 'video') {
+                const v = node('video', 'commander-smart-media'); v.controls = true;
+                v.preload = 'metadata'; v.playsInline = true; v.src = m.url; grid.append(v);
+              } else {
+                const img = node('img', 'commander-smart-media'); img.src = m.url;
+                img.alt = '貼文素材預覽'; img.setAttribute('loading', 'lazy'); grid.append(img);
+              }
+            }
+            demo.append(grid);
+          } else demo.append(node('p', 'commander-smart-state', '貼文素材尚未提供。'));
           demo.append(node('p', '', smartText(payload.copy) || ''));
           parts.push(demo);
           parts.push(smartField('版本', payload.version));
@@ -1185,9 +1257,41 @@
           parts.push(smartField('應用', payload.name));
           parts.push(smartField('版本', payload.version));
           parts.push(smartField('狀態', payload.status));
-        } else if ((card.type === 'document' || card.type === 'chart') && url) {
+          parts.push(smartBeforeAfter(card));
+        }
+        // 程式／任務卡成品（看板卡 1424）：PR、CI、測試原文、實際截圖。
+        if (card.type === 'task') {
+          const pr = payload.pr && typeof payload.pr === 'object' ? payload.pr : null;
+          if (pr && smartText(pr.url) && /^https:\/\//.test(pr.url)) {
+            const a = node('a', 'commander-smart-link',
+              smartText(pr.label) || '開啟 PR ↗');
+            a.href = pr.url; a.target = '_blank'; a.rel = 'noopener'; parts.push(a);
+          }
+          parts.push(smartDetail('PR 差異摘要', pr && pr.diffSummary));
+          const ci = payload.ci && typeof payload.ci === 'object' ? payload.ci : null;
+          if (ci) parts.push(smartField('CI',
+            [smartText(ci.status), smartText(ci.detail)].filter(Boolean).join(' · ')));
+          if (smartText(payload.testOutput)) {
+            const wrap = node('div', 'commander-smart-detail');
+            wrap.append(node('b', '', '測試原文'),
+              node('pre', 'commander-smart-pre', smartText(payload.testOutput)));
+            parts.push(wrap);
+          }
+          const shot = smartAttUrlById(card, payload.screenshotAttachmentId);
+          if (shot) { const img = node('img', 'commander-smart-media'); img.src = shot;
+            img.alt = '實際畫面截圖'; img.setAttribute('loading', 'lazy'); parts.push(img); }
+          parts.push(smartBeforeAfter(card));
+        }
+        if ((card.type === 'document' || card.type === 'chart') && url) {
           if (card.type === 'chart') { const img = node('img', 'commander-smart-media');
             img.src = url; img.alt = '圖表預覽'; img.setAttribute('loading', 'lazy'); parts.push(img); }
+          if (smartText(payload.previewText)) {
+            const wrap = node('div', 'commander-smart-detail');
+            wrap.append(node('b', '', '內容預覽'),
+              node('pre', 'commander-smart-pre', smartText(payload.previewText)));
+            parts.push(wrap);
+          }
+          parts.push(smartBeforeAfter(card));
           const link = node('a', 'commander-smart-link', '開啟附件 ↗');
           link.href = url; link.target = '_blank'; link.rel = 'noopener';
           parts.push(link);

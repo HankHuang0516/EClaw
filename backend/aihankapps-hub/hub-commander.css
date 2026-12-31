@@ -436,6 +436,26 @@ button.commander-smart-link { background:none; border:0; padding:2px 0; font:inh
 .commander-smart-open { background:none; border:0; padding:4px 0; color:var(--cc-link);
   font-weight:650; font-size:12px; min-height:32px; cursor:pointer; font:inherit; }
 .commander-smart-foot small { font-size:10px; color:var(--cc-soft); margin-left:auto; }
+
+/* 看板卡 1424 各類型成品 */
+.commander-smart-post.is-ig { border-top:3px solid #c13584; }
+.commander-smart-post.is-threads { border-top:3px solid #444; }
+.commander-smart-post.is-fb { border-top:3px solid #1877f2; }
+.commander-smart-post-platform { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.commander-smart-post-plat { font-weight:700; color:var(--cc-link); }
+.commander-smart-post-account { overflow-wrap:anywhere; }
+.commander-smart-post-badge { margin-left:auto; background:var(--cc-hank); color:var(--cc-link);
+  border-radius:5px; padding:2px 7px; }
+.commander-smart-post-media { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.commander-smart-post-media .commander-smart-media:only-child { grid-column:1 / -1; }
+.commander-smart-beforeafter { margin:4px 0 8px; }
+.commander-smart-ba-label { font-size:12px; font-weight:650; color:var(--cc-link); margin-bottom:6px; }
+.commander-smart-ba-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.commander-smart-ba-cell { margin:0; }
+.commander-smart-ba-cell figcaption { font-size:11px; color:var(--cc-soft); text-align:center; }
+.commander-smart-pre { margin:0 0 9px; font-size:11px; white-space:pre-wrap; overflow-wrap:anywhere;
+  background:var(--cc-quick); border-radius:8px; padding:8px; max-height:180px; overflow-y:auto; }
+
 @media (max-width:540px) {
   .commander-smart-float { left:8px !important; right:8px !important; bottom:8px !important;
     top:auto !important; width:auto; max-width:none; max-height:45vh;
