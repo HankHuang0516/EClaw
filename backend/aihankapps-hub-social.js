@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const invariantWiring = require('./aihankapps-invariant-wiring'); // 看板卡 1347：社團人數更新時跑 I3
 
 const EVENT_TABLE = 'aihankapps_hub_task_events';
-const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77 });
+const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77, groupPatrol: 1402, kids: 727 });
 const PLATFORMS = Object.freeze(['Threads', 'IG', '臉書', 'YouTube', 'TikTok']);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR, TZ = 8 * HOUR;
 const WINDOW = 2 * DAY, ROWS_MAX = 600, NOTE_MAX = 20000;
@@ -75,19 +75,41 @@ function relayLine(line, event) {
     return out;
 }
 
-// 看板卡 1480：格外已登記的海巡／私訊／留言（看板卡 971 的「已送」交件行）彙進該棒接力格。
-// 只認執行者交件標題（【muse-N … 平台 海巡/私訊/留言 … 已送】）；核對、失敗、未送不算。
-// 同平台同類同序號（第 N）去重，核對人複述同一件不重複計。送出時間取內文「HH:MM（台北）送出」，沒有就用留言時間。
+// 看板卡 1480：格外已登記的海巡／私訊／留言彙進該棒接力格。來源不只看板卡 971：
+// 971 私訊／海巡交件（含標題沒寫已送、內文寫送出的，與 Threads 海巡一行式）、
+// 1402 FB 社團海巡（本輪則數）、727 Threads 留言。核對、失敗、未送、跳過不算；
+// 同卡同平台同類同序號去重。送出時間取標題／內文的 HH:MM，沒有就用留言時間。
 const REG_KINDS = [['patrol', '海巡'], ['dm', '私訊'], ['comment', '留言']];
 function registrationOf(line, note, event) {
-    if (!/^【muse-\d+/.test(line) || /核對|失敗|未送|還沒送/.test(line) || !/已送/.test(line)) return null;
+    if (/核對|失敗|未送|還沒送|跳過/.test(line)) return null;
+    const sentAt = text => { const m = /(\d{1,2}:\d{2})\s*（台北）\s*送出/.exec(text) || /(\d{1,2}:\d{2})[^\n]{0,12}送出/.exec(text); return (m && clockOf(m[1], event.at)) || null; };
+    const make = (platform, kind, at, ordinal, n = 1) => ({ platform, kind, at: at || event.at, n,
+        key: ordinal ? event.card + ':' + platform + ':' + kind + ':' + ordinal + ':' + dayStart(at || event.at) : 'event:' + event.id });
+    if (event.card === CARDS.groupPatrol) {
+        const m = /^【FB社團海巡第(\d+)輪｜[^】]*?(\d{1,2}:\d{2})[^】]*已做】/.exec(line);
+        if (!m) return null;
+        const per = /本輪[^）)]*?(\d+)\s*則/.exec(note);
+        return make('臉書', 'patrol', clockOf(m[2], event.at), m[1], per ? +per[1] : 1);
+    }
+    if (event.card === CARDS.kids) {
+        const m = /^【muse-\d+[^】]*第(\d+)則[^】]*?(\d{1,2}:\d{2})】已送出/.exec(line);
+        if (m) return make('Threads', 'comment', clockOf(m[2], event.at), m[1]);
+        // 查核登記：「補 HH:MM 第N則查核 …」＋內文查核結果其實已送出；送出時間取補的時間，
+        // 序號去重（核對人複述同序號不重計）；查核結果未送出不算。
+        const c = /補\s*(\d{1,2}:\d{2})\s*第(\d+)則查核/.exec(line);
+        if (c && (/其實已送出|確認已送出/.test(note) || (/已送出/.test(note) && !/未送出|沒有送出|未曾送出/.test(note)))) {
+            return make('Threads', 'comment', clockOf(c[1], event.at), c[2]);
+        }
+        return null;
+    }
+    const threads = /^Threads海巡\S*\s+(\d{1,2}:\d{2})已(?:按愛心)?回覆/.exec(line);
+    if (threads) return make('Threads', 'patrol', clockOf(threads[1], event.at), 't' + threads[1]);
+    if (!/^【muse-\d+/.test(line) || (!/已送/.test(line) && !sentAt(note))) return null;
     const platform = platformOf(line);
     const kind = (REG_KINDS.find(([, label]) => line.includes(label)) || [])[0];
     if (!platform || !kind) return null;
     const ordinal = (/第\s*(\d+)\s*[/／]/.exec(line) || [])[1] || null;
-    const sent = /(\d{1,2}:\d{2})\s*（台北）\s*送出/.exec(note) || /(\d{1,2}:\d{2})[^\n]{0,12}送出/.exec(note);
-    const at = (sent && clockOf(sent[1], event.at)) || event.at;
-    return { platform, kind, at, key: ordinal ? platform + ':' + kind + ':' + ordinal + ':' + dayStart(at) : 'event:' + event.id };
+    return make(platform, kind, sentAt(note), ordinal);
 }
 
 // ---- 有人在等 --------------------------------------------------------------------------------------------
@@ -209,7 +231,7 @@ function read(events, now) {
                     ? { ...group, invariantCheck: split.invariantCheck } : split;
                 continue;
             }
-            if (event.card === CARDS.outreach) { const reg = registrationOf(line, note, event); if (reg && !registrations.has(reg.key)) registrations.set(reg.key, reg); }
+            if ([CARDS.outreach, CARDS.groupPatrol, CARDS.kids].includes(event.card)) { const reg = registrationOf(line, note, event); if (reg && !registrations.has(reg.key)) registrations.set(reg.key, reg); }
             if (line[0] !== '【' || line.length < 6) { if (event.card === CARDS.outreach) counts(line, event, event.at >= today ? done : caps); continue; }
             const baton = event.card === CARDS.relay ? relayLine(line, event) : null;
             if (baton) {
@@ -261,7 +283,7 @@ function read(events, now) {
         // 接力棒在格結束後寫（16:29 做的事記進 16:30 那一棒），所以往上歸到下一個格界，整點整分歸本格。
         const slot = dayStart(reg.at) + Math.ceil((reg.at - dayStart(reg.at)) / (15 * MIN)) * 15 * MIN;
         const key = slot + ':' + reg.platform + ':' + reg.kind;
-        regCounts.set(key, (regCounts.get(key) || 0) + 1);
+        regCounts.set(key, (regCounts.get(key) || 0) + (reg.n || 1));
     }
     for (const b of batons) {
         for (const [key, n] of regCounts) {
