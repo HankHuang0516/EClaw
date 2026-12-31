@@ -267,7 +267,7 @@ function maskSecrets(value) {
 // path), key prefixes and phone numbers. Mask to those rules first so a real emergency is stored, not 503'd.
 function maskForAlert(value) {
     return maskSecrets(value)
-        .replace(/[A-Za-z0-9_\-+/]{40,}={0,2}/g, '[遮罩]')
+        .replace(/[A-Za-z0-9_\-+/]{40,}={0,2}/g, run => (inbox.collapseRuns(run).length < 40 ? run : '[遮罩]'))
         .replace(/\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9]{12,}/gi, '[遮罩]')
         .replace(/\b09\d{2}[- ]?\d{3}[- ]?\d{3}\b/g, '[遮罩]');
 }
