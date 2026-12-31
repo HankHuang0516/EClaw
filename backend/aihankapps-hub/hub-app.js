@@ -1889,12 +1889,24 @@
   if (inPane) document.body.classList.add('hub-in-pane');
   const paneWindow = () => { const p = $('#hub-split-pane'); return p && p.contentWindow; };
   function sendPaneLive() { const w = paneWindow(); if (w) w.postMessage({ hubPane: 'live', on: S.live }, location.origin); }
+  // 看板卡 1453：右格自己選的頁要存起來。以前建右格用左格當下的 hash，
+  // 重新整理（或收起再展開）右格就跳回左格那頁／默認畫面。右格每次換頁
+  // 回報父頁存進瀏覽器儲存；建右格優先還原存的頁。只收形狀合法的 hash，
+  // 不合法就不用（退回左格頁）；頁面已不存在時 parseHash 本來就退總覽。
+  // 自動更新只重畫資料、不重建右格，所以不會重置選頁。
+  const PANE_HASH_KEY = 'hub.splitPaneHash';
+  const validPaneHash = h => (typeof h === 'string' && /^#[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(h) ? h : '');
+  function storedPaneHash() { try { return validPaneHash(localStorage.getItem(PANE_HASH_KEY)); } catch (e) { return ''; } }
+  function rememberPaneHash(h) { const v = validPaneHash(h); if (!v) return; try { localStorage.setItem(PANE_HASH_KEY, v); } catch (e) { /* 存不了就不存 */ } }
+  const reportPaneHash = () => { if (inPane) window.parent.postMessage({ hubPane: 'hash', hash: location.hash }, location.origin); };
+  if (inPane) { window.addEventListener('hashchange', reportPaneHash); reportPaneHash(); }
   window.addEventListener('message', e => {
     if (e.origin !== location.origin || !e.data) return;
     if (inPane && e.source === window.parent && e.data.hubPane === 'live' && typeof e.data.on === 'boolean' && e.data.on !== S.live) {
       S.live = e.data.on; syncLiveUi(); if (S.live) refreshLive();
     }
     if (!inPane && e.source === paneWindow() && e.data.hubPane === 'live-toggle') toggleLive();
+    if (!inPane && e.source === paneWindow() && e.data.hubPane === 'hash') rememberPaneHash(e.data.hash);
   });
   let splitWanted = false;
   try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
@@ -1914,8 +1926,11 @@
     if (on && !pane) {
       pane = document.createElement('iframe');
       pane.id = 'hub-split-pane'; pane.className = 'hub-split-pane'; pane.title = '管理中樞第二頁';
-      pane.src = location.pathname + '?hubPane=split' + location.hash;
-      pane.addEventListener('load', () => { if (!S.live) sendPaneLive(); });   // 已經暫停時才開雙頁：右格也要停
+      pane.src = location.pathname + '?hubPane=split' + (storedPaneHash() || location.hash);
+      pane.addEventListener('load', () => {
+        if (!S.live) sendPaneLive();   // 已經暫停時才開雙頁：右格也要停
+        try { rememberPaneHash(pane.contentWindow.location.hash); } catch (e) { /* 右格還沒載入好就等它自己回報 */ }
+      });
       $('.shell').after(pane);
     }
     if (!on && pane) pane.remove();
