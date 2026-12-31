@@ -6,4 +6,4 @@
 - 只有隔離 fixture 標 fake:true，正式寫入拒絕此標記。
 - 不含付款、轉帳、匯出或任何正式金額。
 - 本機截圖/互動：node tests/browser/aihankapps-hub-finance.cjs（本機 Google Chrome；亦可設定 PLAYWRIGHT_CHROMIUM_EXECUTABLE；FINANCE_SCREENSHOTS 指定輸出位置）。所有網路請求限制本機，資料來自 tests/fixtures/finance-1464.cjs；正式站不會被呼叫。
-- 本輪未實際使用 PostgreSQL、正式登入、Mac 收集器或真實金額。瀏覽器驗收與截圖須在可執行 Chrome 的環境完成，不可用效果圖冒充。
+- 本輪未實際使用 PostgreSQL、正式登入、Mac 收集器或真實金額。Mac Chrome 隔離畫面驗收已完成，截圖在 docs/design/1464-finance/（全是假資料）。
