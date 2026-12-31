@@ -919,6 +919,10 @@ function createRouters(options) {
             || ((await resolveDevice(req).catch(() => null)) || {}).identity || null,
         loadAlerts: () => alerts.load({}),
         audit: (req, id, action, result) => passcodeLogin.audit(req, id, action, result) });
+    // 看板卡 1420 Mac event47871：待裁決件數變動背景送推播（不 await、不拖慢
+    // 裁決）；watcher 每分鐘核一次件數（新警示/外部處理也送），件數沒變不送。
+    const scheduleBadgePush = () => { void hubApp.checkBadgePush().catch(() => {}); };
+    if (process.env.NODE_ENV !== 'test') hubApp.startBadgePushWatcher();
     function readOnlySameOrigin(req, res, next) {
         const origin = req.get('origin');
         if (origin && !['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin)) return res.status(403).json({ success: false, error: 'Same-origin access required' });
@@ -1335,14 +1339,14 @@ function createRouters(options) {
     api.post('/mutes', express.json({ limit: '2kb' }), async (req, res) => {
         try {
             const mute = await hubInbox.setMute(getPool(), req.body);
-            data.invalidate(); alerts.invalidate();
+            data.invalidate(); alerts.invalidate(); scheduleBadgePush();
             res.json({ success: true, mute });
         } catch (error) { muteFailed(res, error); }
     });
     api.delete('/mutes/:type', async (req, res) => {
         try {
             const result = await hubInbox.removeMute(getPool(), String(req.params.type || ''));
-            data.invalidate(); alerts.invalidate();
+            data.invalidate(); alerts.invalidate(); scheduleBadgePush();
             res.json({ success: true, ...result });
         } catch (error) { muteFailed(res, error); }
     });
@@ -1356,14 +1360,14 @@ function createRouters(options) {
     api.post('/acks', express.json({ limit: '8kb' }), async (req, res) => {
         try {
             const ack = await hubInbox.setAck(getPool(), req.body);
-            data.invalidate(); alerts.invalidate();
+            data.invalidate(); alerts.invalidate(); scheduleBadgePush();
             res.json({ success: true, ack });
         } catch (error) { ackFailed(res, error); }
     });
     api.delete('/acks/:ref', async (req, res) => {
         try {
             const result = await hubInbox.removeAck(getPool(), String(req.params.ref || ''));
-            data.invalidate(); alerts.invalidate();
+            data.invalidate(); alerts.invalidate(); scheduleBadgePush();
             res.json({ success: true, ...result });
         } catch (error) { ackFailed(res, error); }
     });
