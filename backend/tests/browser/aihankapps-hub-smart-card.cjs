@@ -497,6 +497,79 @@ async function main() {
       check('版本更新情境 console/pageerror 0', errors.length === 0, errors.join(' | '));
       await context.close();
     }
+    // ---- 看板卡 1425 Dot 複審必修：已確認舊版→讀取失敗→恢復 ----
+    {
+      const { context, page, errors } = await openPage(browser, base, { width: 1280, height: 800 });
+      const submitBtn = () => page.locator(
+        '.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)');
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(250);
+      await page.locator('.commander-smart-choice', { hasText: 'B 先不要' }).click();
+      await page.locator('.commander-smart-answer-text').fill('失敗恢復再確認');
+      check('連續情境 已確認舊版送出啟用', await submitBtn().isEnabled());
+      // 讀取失敗：解除有效綁定、送出停用
+      await page.evaluate(() => { window.__decisionGetMode = 'fail'; });
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(150);
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(300);
+      check('連續情境 讀取失敗送出停用、草稿保留',
+        await submitBtn().isDisabled() && await page.locator('.commander-smart-retry').isVisible()
+          && await page.locator('.commander-smart-answer-text').inputValue() === '失敗恢復再確認'
+          && await page.evaluate(() => window.__decisionPosts.length) === 0);
+      // 恢復時已是新版：必須重新確認，未確認前不得直接啟用送出
+      await page.evaluate(() => {
+        window.__decisionGetMode = 'ok';
+        window.__decisionGet = { id: 7001, status: 'open', state: 'pending',
+          version: 666666, question: '招募文示範可以發嗎？（恢復後新版）',
+          options: 'A 可以發（新版）／B 先不要／C 改天再發', answer: null };
+      });
+      await page.locator('.commander-smart-retry').click();
+      await page.waitForTimeout(300);
+      const recoveredText = await page.locator('.commander-smart-float').innerText();
+      check('連續情境 恢復為新版未重新確認前送出停用、不送出',
+        recoveredText.includes('（恢復後新版）') && recoveredText.includes('C 改天再發')
+          && await submitBtn().isDisabled()
+          && await page.locator('.commander-smart-reconfirm').isVisible()
+          && await page.locator('.commander-smart-answer-text').inputValue() === '失敗恢復再確認'
+          && await page.evaluate(() => window.__decisionPosts.length) === 0,
+        recoveredText.slice(0, 300));
+      await page.locator('.commander-smart-reconfirm').click();
+      check('連續情境 重新確認新版後送出啟用', await submitBtn().isEnabled());
+      await submitBtn().click();
+      await page.waitForTimeout(250);
+      const posts3 = await page.evaluate(() => window.__decisionPosts);
+      check('連續情境 重新確認後以新版本送出、不誤裁決',
+        posts3.length === 1 && posts3[0].expectedVersion === 666666
+          && posts3[0].answer.includes('B 先不要')
+          && (await page.locator('.commander-smart-float').innerText()).includes('已確認收到'),
+        JSON.stringify(posts3));
+      check('連續情境 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    {
+      // 恢復後與已確認版本相同：照舊可送，不要求重新確認
+      const { context, page, errors } = await openPage(browser, base, { width: 1280, height: 800 });
+      const submitBtn = () => page.locator(
+        '.commander-smart-submit:not(.commander-smart-reconfirm):not(.commander-smart-retry)');
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(250);
+      await page.locator('.commander-smart-choice', { hasText: 'B 先不要' }).click();
+      await page.evaluate(() => { window.__decisionGetMode = 'fail'; });
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(150);
+      await page.locator('.commander-smart-kw').nth(4).click();
+      await page.waitForTimeout(300);
+      await page.evaluate(() => { window.__decisionGetMode = 'ok'; });
+      await page.locator('.commander-smart-retry').click();
+      await page.waitForTimeout(300);
+      check('連續情境 恢復同版照舊啟用、不要求重新確認',
+        await submitBtn().isEnabled()
+          && await page.locator('.commander-smart-reconfirm').count() === 0
+          && await page.evaluate(() => window.__decisionPosts.length) === 0);
+      check('連續情境同版 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
     // ---- 同份回報即時狀態同步（Dot 必修）：狀態變更/失權/恢復 ----
     {
       const { context, page, errors } = await openPage(browser, base,

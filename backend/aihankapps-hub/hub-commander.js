@@ -1140,6 +1140,9 @@
     // 裁決（GET /decisions/:id），不用回報快照選項配最新版本送出；未取得
     // 有效版本（讀取中／讀取失敗／版本或選項形狀壞）禁止送出；版本更新
     // 保留草稿，但須按「我已看過新版」再次確認新版內容才可送出。
+    // Dot 複審必修：「上次已確認的版本」與「目前有效綁定版本」分開保存；
+    // 讀取失敗只解除有效綁定，不清已確認版，恢復後內容或版本與已確認版
+    // 不同就必須重新確認，相同才可照舊送出。
     const smartDrafts = new Map();
     const smartDecisionId = card => {
       const payload = (card && card.payload) || {};
@@ -1152,7 +1155,8 @@
       if (!smartDrafts.has(id)) smartDrafts.set(id,
         { choice: '', text: '', state: 'pending', message: '', latest: null,
           loading: false, loadError: false, boundVersion: null, boundQuestion: '',
-          boundOptions: [], needsReconfirm: false, refreshSeq: 0 });
+          boundOptions: [], confirmedVersion: null, confirmedQuestion: '',
+          confirmedOptions: [], needsReconfirm: false, refreshSeq: 0 });
       return smartDrafts.get(id);
     };
     // 正式選項格式同伺服器 parseDecisionOptions：陣列、JSON 陣列字串，
@@ -1188,19 +1192,31 @@
         draft.boundVersion = versionOk ? decision.version : null;
         draft.boundQuestion = questionOk ? decision.question : draft.boundQuestion;
         draft.boundOptions = options || [];
+        draft.confirmedVersion = draft.boundVersion;
+        draft.confirmedQuestion = draft.boundQuestion;
+        draft.confirmedOptions = draft.boundOptions;
         draft.loadError = false; draft.needsReconfirm = false;
         return true;
       }
       if (!versionOk || !questionOk || options === null) return false;
-      const changed = draft.boundVersion != null
-        && (draft.boundVersion !== decision.version
-          || draft.boundQuestion !== decision.question
-          || JSON.stringify(draft.boundOptions) !== JSON.stringify(options));
+      // 與「上次已確認的版本」比，不是與目前綁定比：讀取失敗解除綁定後
+      // 恢復成新版，也要抓到不同、要求重新確認。還沒確認過任何版
+      // （第一次讀到）就把這一版當已確認，照舊可送。
+      const changed = draft.confirmedVersion != null
+        && (draft.confirmedVersion !== decision.version
+          || draft.confirmedQuestion !== decision.question
+          || JSON.stringify(draft.confirmedOptions) !== JSON.stringify(options));
       draft.latest = decision;
       draft.boundVersion = decision.version;
       draft.boundQuestion = decision.question;
       draft.boundOptions = options;
       draft.loadError = false;
+      if (draft.confirmedVersion == null) {
+        draft.confirmedVersion = decision.version;
+        draft.confirmedQuestion = decision.question;
+        draft.confirmedOptions = options;
+      }
+      draft.needsReconfirm = changed;
       if (changed) {
         // 版本更新：草稿文字保留；舊選項不在新版選項內就清掉，不誤裁決；
         // 還在也要再次確認新版內容才可送出。
@@ -1212,10 +1228,10 @@
       return true;
     }
     function smartDecisionLoadFailed(draft, message) {
-      // 讀不到最新正式版就解除綁定：舊畫面選項不得配任何版本送出。
+      // 讀不到最新正式版只解除有效綁定：舊畫面選項不得配任何版本送出。
+      // 上次已確認的版本與待重新確認狀態不清，恢復後才比得出新舊。
       draft.loadError = true;
       draft.boundVersion = null; draft.boundQuestion = ''; draft.boundOptions = [];
-      draft.needsReconfirm = false;
       draft.message = message
         || '最新問題讀取失敗，暫時不能送出；草稿保留，請重新讀取。';
     }
@@ -1267,7 +1283,11 @@
         || draft.state === 'answered' || draft.state === 'withdrawn') return;
       // 未綁定有效版本／待再次確認新版：一律不送，不拿快照選項配版本。
       if (draft.loading || draft.loadError || draft.boundVersion == null
-        || draft.needsReconfirm) {
+        || draft.needsReconfirm
+        || draft.confirmedVersion !== draft.boundVersion
+        || draft.confirmedQuestion !== draft.boundQuestion
+        || JSON.stringify(draft.confirmedOptions)
+          !== JSON.stringify(draft.boundOptions)) {
         draft.message = draft.needsReconfirm
           ? '問題或選項已更新為新版；草稿保留，請看完新版後按'
             + '「我已看過新版」再次確認，才可送出。'
@@ -1380,6 +1400,10 @@
             '我已看過新版，確認用新版作答');
           again.type = 'button';
           again.addEventListener('click', () => {
+            // 重新確認＝把目前綁定的新版記為上次已確認的版本。
+            draft.confirmedVersion = draft.boundVersion;
+            draft.confirmedQuestion = draft.boundQuestion;
+            draft.confirmedOptions = draft.boundOptions;
             draft.needsReconfirm = false;
             draft.message = '已確認新版內容；請選新版選項後再按「確認送出」。';
             smartRender();
@@ -1390,7 +1414,8 @@
           draft.state === 'sending' ? '送出中…' : '確認送出');
         submit.type = 'button';
         submit.disabled = draft.state === 'sending' || draft.loading
-          || !bound || draft.needsReconfirm;
+          || !bound || draft.needsReconfirm
+          || draft.confirmedVersion !== draft.boundVersion;
         submit.addEventListener('click', () => smartDecisionSubmit(id));
         actions.append(submit);
         wrap.append(actions);
