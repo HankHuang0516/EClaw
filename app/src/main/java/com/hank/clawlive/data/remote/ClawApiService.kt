@@ -57,10 +57,6 @@ interface ClawApiService {
     @POST("api/device/status")
     suspend fun getDeviceStatus(@Body request: DeviceStatusRequest): AgentStatus
 
-    // Webhook to wake up agent (now requires deviceId in body)
-    @POST("api/wakeup")
-    suspend fun wakeUpAgent(@Body body: Map<String, String>): ApiResponse
-
     // Send message to bot (requires deviceId)
     // entityId can be: Int, List<Int>, or "all" for broadcast
     @POST("api/client/speak")
