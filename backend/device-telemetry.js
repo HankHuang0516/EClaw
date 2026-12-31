@@ -154,14 +154,18 @@ const POSITION_KEYS = new Set(['lat', 'lng', 'latitude', 'longitude']);
 // A crash report of the Android app ends with lines of its own log; these ones have a position.
 const POSITION_LINES = /(\[Location\] [A-Za-z ]+: )[-\d.]+, ?[-\d.]+/g;
 
+// Deeper than this nothing is recorded.
+const MAX_DEPTH = 8;
+
 // Sensitive keys to strip from logged data
 const SENSITIVE_KEYS = ['deviceSecret', 'botSecret', 'password', 'secret', 'token', 'jwt', 'cookie'];
 
 /**
  * Sanitise an object: remove secrets and positions, truncate long strings.
  */
-function sanitize(obj, maxStrLen = 200) {
+function sanitize(obj, maxStrLen = 200, depth = 0) {
     if (!obj || typeof obj !== 'object') return obj;
+    if (depth >= MAX_DEPTH) return '[nested]';
     const out = Array.isArray(obj) ? [] : {};
     for (const [k, value] of Object.entries(obj)) {
         const v = typeof value === 'string' ? value.replace(POSITION_LINES, '$1[REDACTED]') : value;
@@ -170,7 +174,7 @@ function sanitize(obj, maxStrLen = 200) {
         } else if (typeof v === 'string' && v.length > maxStrLen) {
             out[k] = v.substring(0, maxStrLen) + `…(${v.length})`;
         } else if (v && typeof v === 'object') {
-            out[k] = sanitize(v, maxStrLen);
+            out[k] = sanitize(v, maxStrLen, depth + 1);
         } else {
             out[k] = v;
         }
@@ -183,35 +187,116 @@ function sanitize(obj, maxStrLen = 200) {
 const API_ACTION = /^(?:GET|POST|PUT|PATCH|DELETE)\s+\//;
 const VALUE_KEY = /^(?:id|type|status|state|action|page|platform|version|lang|language|locale|level|category|mode|order|sort|limit|offset|since|until|source|channel|role|priority|provider|publicCode|targetCode|gameCode)$|(?:Id|Ids|_id|_ids|Type|Status|State|Version|Category|Mode|Level)$/;
 const VALUE = /^[A-Za-z0-9_.:+-]{1,64}$/;
-const LENGTH = /^\[text \d+\]$/;
+const FIELD_NAME = /^[\w.$[\]-]{1,64}$/;
+const LENGTH = /^\[(?:text \d+|nested)\]$/;
+// What an app reports about itself. Any other type follows the rule of an API call.
+const APP_TYPES = new Set(['page_view', 'user_action', 'push_received', 'push_sent', 'gatekeeper', 'error', 'crash', 'lifecycle']);
 
-function fieldsOnly(value, key = '') {
+const keepsValue = (key, text) => VALUE_KEY.test(key) && VALUE.test(text);
+const fieldName = key => (FIELD_NAME.test(key) ? key : `[field ${key.length}]`);
+
+function fieldsOnly(value, key = '', depth = 0) {
     if (typeof value === 'string') {
-        return (VALUE_KEY.test(key) && VALUE.test(value)) || LENGTH.test(value) ? value : `[text ${value.length}]`;
+        return keepsValue(key, value) || LENGTH.test(value) ? value : `[text ${value.length}]`;
     }
-    if (Array.isArray(value)) return value.map(item => fieldsOnly(item, key));
-    if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fieldsOnly(v, k)]));
-    }
-    return value;
+    if (!value || typeof value !== 'object') return value;
+    if (depth >= MAX_DEPTH) return '[nested]';
+    if (Array.isArray(value)) return value.map(item => fieldsOnly(item, key, depth + 1));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [fieldName(k), fieldsOnly(v, k, depth + 1)]));
 }
 
-/** An answer keeps its error, and its message when the call failed: both are the server's own words. */
-function answerFields(output) {
+/** The strings of a request that are recorded by their length only. */
+function sentTexts(value, key = '', depth = 0, found = new Set()) {
+    if (typeof value === 'string') {
+        if (value.trim() && !keepsValue(key, value) && !LENGTH.test(value)) found.add(value.trim());
+    } else if (value && typeof value === 'object' && depth < MAX_DEPTH) {
+        for (const [k, v] of Object.entries(value)) {
+            if (found.size >= 200) break;
+            sentTexts(v, Array.isArray(value) ? key : k, depth + 1, found);
+        }
+    }
+    return found;
+}
+
+const WORD = /\w/;
+const lower = text => text.replace(/[A-Z]/g, c => c.toLowerCase()); // same length, unlike toLowerCase()
+const PREFIX = 12; // a message may repeat only the beginning of a long text
+
+/** An error in the server's own words; what it repeats of the request is given by its length. */
+function withoutSent(message, texts) {
+    let out = message.slice(0, 2000);
+    for (const text of [...texts].sort((a, b) => b.length - a.length)) {
+        const cut = /(?:\.\.\.|…)$/.test(text); // an app shortens long fields before it reports them
+        const whole = cut ? text.replace(/(?:\.\.\.|…)$/, '') : text;
+        const start = lower(whole.slice(0, PREFIX));
+        if (!start) continue;
+        for (let from = 0, at; (at = lower(out).indexOf(start, from)) >= 0;) {
+            let end = at + start.length;
+            while (end < out.length && end - at < whole.length && lower(out[end]) === lower(whole[end - at])) end++;
+            if (cut && end - at === whole.length) end = out.length;
+            // `a` or `on` inside another word is not a quote
+            const inWord = (WORD.test(out[at]) && WORD.test(out[at - 1] || '')) || (WORD.test(out[end - 1]) && WORD.test(out[end] || ''));
+            if (inWord && whole.length < PREFIX) { from = at + 1; continue; }
+            const mark = `[text ${end - at}]`;
+            out = out.slice(0, at) + mark + out.slice(end);
+            from = at + mark.length;
+        }
+    }
+    return out.slice(0, 200);
+}
+
+/** An answer keeps its error, and its message when the call failed. */
+function answerFields(output, sent) {
     if (!output || typeof output !== 'object') return null;
     const failed = output.success === false || output.status >= 400;
-    return Object.fromEntries(Object.entries(output).map(([k, v]) =>
-        [k, typeof v === 'string' && (k === 'error' || (k === 'message' && failed)) ? v : fieldsOnly(v, k)]));
+    let texts;
+    return Object.fromEntries(Object.entries(output).map(([k, v]) => {
+        const own = typeof v === 'string' && (k === 'error' || (k === 'message' && failed));
+        return [fieldName(k), own ? withoutSent(v, texts || (texts = sentTexts(sent))) : fieldsOnly(v, k)];
+    }));
 }
+
+/** An action or page without its query, and with only the plain parts of a path. */
+function placeOnly(text, max) {
+    if (typeof text !== 'string' || !text) return null;
+    const place = text.split('?')[0];
+    if (!API_ACTION.test(place)) return place.slice(0, max);
+    const [method, ...rest] = place.split(/\s+(?=\/)/);
+    return (method + ' ' + rest.join(' ').split('/').map(part => (/^[\w.:@~+,-]*$/.test(part) ? part : '[text]')).join('/')).slice(0, max);
+}
+
+/** The words in a path, as an answer would repeat them. */
+function pathTexts(path) {
+    return path.split('/').slice(2).filter(part => part.includes('%')).map(part => {
+        try { return decodeURIComponent(part); } catch { return part; }
+    });
+}
+
+// Set on entries whose parts were already prepared here; a client cannot send a symbol.
+const PREPARED = Symbol('prepared');
 
 /** The parts of an entry as they may be stored. */
 function storedParts(entry) {
     const { type, action, input, output, meta } = entry;
-    if (type === 'user_input' || type === 'bot_response') {
-        return { input: fieldsOnly(input), output: fieldsOnly(output), meta: fieldsOnly(meta) };
-    }
-    if (type !== 'api_req' && type !== 'api_call' && !API_ACTION.test(action || '')) return { input, output, meta };
-    return { input: fieldsOnly(input), output: answerFields(output), meta: fieldsOnly(meta) };
+    if (entry[PREPARED] || (APP_TYPES.has(type) && !API_ACTION.test(action || ''))) return { input, output, meta };
+    const isCall = type === 'api_req' || type === 'api_call' || API_ACTION.test(action || '');
+    return { input: fieldsOnly(input), output: isCall ? answerFields(output, [input, meta]) : fieldsOnly(output), meta: fieldsOnly(meta) };
+}
+
+/** One entry as a row of the table. */
+function storedRow(entry) {
+    const ts       = entry.ts || Date.now();
+    const type     = String(entry.type || 'unknown').substring(0, 32);
+    const action   = placeOnly(entry.action, 128);
+    const page     = placeOnly(entry.page, 64);
+    const parts    = storedParts(entry);
+    const input    = parts.input && !ASSISTANT.test(action) && !POSITION.test(action) ? sanitize(parts.input) : null;
+    const output   = parts.output ? sanitize(parts.output) : null;
+    const duration = typeof entry.duration === 'number' ? Math.round(entry.duration) : null;
+    const meta     = parts.meta ? sanitize(parts.meta) : null;
+    // Estimate row size (JSON overhead)
+    const sizeBytes = Buffer.byteLength(JSON.stringify({ ts, type, action, page, input, output, duration, meta }), 'utf8');
+    return { ts, type, action, page, input, output, duration, meta, sizeBytes };
 }
 
 /**
@@ -231,19 +316,15 @@ async function appendEntries(pool, deviceId, entries) {
     let dropped = 0;
 
     for (const entry of entries) {
-        const ts       = entry.ts || Date.now();
-        const type     = (entry.type || 'unknown').substring(0, 32);
-        const action   = entry.action ? entry.action.substring(0, 128) : null;
-        const page     = entry.page ? entry.page.substring(0, 64) : null;
-        const parts    = storedParts(entry);
-        const input    = parts.input && !ASSISTANT.test(action) && !POSITION.test(action) ? sanitize(parts.input) : null;
-        const output   = parts.output ? sanitize(parts.output) : null;
-        const duration = typeof entry.duration === 'number' ? Math.round(entry.duration) : null;
-        const meta     = parts.meta ? sanitize(parts.meta) : null;
-
-        // Estimate row size (JSON overhead)
-        const rowJson  = JSON.stringify({ ts, type, action, page, input, output, duration, meta });
-        const sizeBytes = Buffer.byteLength(rowJson, 'utf8');
+        let row;
+        try {
+            row = storedRow(entry);
+        } catch (err) {
+            console.error('[Telemetry] Entry not recorded:', err.name);
+            dropped++;
+            continue;
+        }
+        const { ts, type, action, page, input, output, duration, meta, sizeBytes } = row;
 
         // Will this exceed the cap? Prune first, telling prune how much
         // room the incoming entry needs.
@@ -293,7 +374,8 @@ function captureApiCall(pool, deviceId, data) {
         input:    data.input || null,
         output:   data.output || null,
         duration: data.duration ?? null,
-        meta:     data.meta || null
+        meta:     data.meta || null,
+        [PREPARED]: data.prepared === true
     }]).catch(() => {});
 }
 
@@ -428,6 +510,16 @@ function createMiddleware(pool, deviceLookup) {
         // Intercept res.json to capture output
         const originalJson = res.json.bind(res);
         res.json = function (data) {
+            try {
+                record(data);
+            } catch (err) {
+                // The answer goes out whatever happens to its record.
+                console.error('[Telemetry] Call not recorded:', err.name);
+            }
+            return originalJson(data);
+        };
+
+        function record(data) {
             const duration = Date.now() - start;
 
             // Determine deviceId from body or query
@@ -436,15 +528,16 @@ function createMiddleware(pool, deviceLookup) {
                 const inputSummary = {};
                 const body = req.body || {};
                 // Copy only non-sensitive fields for input summary; strings by the rule above fieldsOnly
+                const sent = [body, req.method === 'GET' ? req.query : null, pathTexts(capturedPath)];
                 for (const [k, v] of Object.entries(body)) {
                     if (SENSITIVE_KEYS.some(s => k.toLowerCase().includes(s))) continue;
-                    inputSummary[k] = fieldsOnly(v, k);
+                    inputSummary[fieldName(k)] = fieldsOnly(v, k);
                 }
                 // Copy query params too (for GET requests)
                 if (req.method === 'GET') {
                     for (const [k, v] of Object.entries(req.query)) {
                         if (SENSITIVE_KEYS.some(s => k.toLowerCase().includes(s))) continue;
-                        inputSummary[k] = fieldsOnly(v, k);
+                        inputSummary[fieldName(k)] = fieldsOnly(v, k);
                     }
                 }
 
@@ -452,8 +545,8 @@ function createMiddleware(pool, deviceLookup) {
                 const outputSummary = {};
                 if (data && typeof data === 'object') {
                     if ('success' in data) outputSummary.success = data.success;
-                    if ('error' in data)   outputSummary.error = typeof data.error === 'string' ? data.error.substring(0, 200) : data.error;
-                    if ('message' in data)  outputSummary.message = typeof data.message === 'string' ? data.message.substring(0, 200) : data.message;
+                    if ('error' in data)   outputSummary.error = data.error;
+                    if ('message' in data)  outputSummary.message = data.message;
                     if ('count' in data)   outputSummary.count = data.count;
                     // Capture counts from entity/list responses (fixes logging blind spot for #16)
                     if ('activeCount' in data) outputSummary.activeCount = data.activeCount;
@@ -470,13 +563,12 @@ function createMiddleware(pool, deviceLookup) {
                     method:   req.method,
                     path:     capturedPath,
                     input:    inputSummary,
-                    output:   outputSummary,
-                    duration: duration
+                    output:   answerFields(outputSummary, sent),
+                    duration: duration,
+                    prepared: true
                 });
             }
-
-            return originalJson(data);
-        };
+        }
 
         next();
     };
