@@ -35,14 +35,14 @@ function app(pool,ownerUserIds='fake-owner'){
  },sessionIdentity:req=>req.get('x-test-muse')||null});
  a.use(r);return a;
 }
-test('exact cents, shared deducted once, eight explicit zeros, unknown excluded',()=>{
+test('exact cents, shared deducted once, eleven explicit zeros, unknown excluded',()=>{
  const f=fixture(),s=M.summary(f,'2026-12');
  expect(F.validate(f,{allowFake:true}).entries.length).toBeGreaterThan(0);
  expect(M.decimal(s.totalIncome)).toBe('200.00');
  expect(M.decimal(s.totalExpense)).toBe('1500.00');
  expect(M.decimal(s.balance)).toBe('-1300.00');
  expect(M.decimal(s.shared)).toBe('1350.00');
- expect(s.apps.filter(x=>x.zero)).toHaveLength(8);
+ expect(s.apps.filter(x=>x.zero)).toHaveLength(11);
  expect(s.apps.find(x=>x.id==='fraud-empire').net).toBeNull();
  expect(s.incomplete).toBe(1);
  expect(M.comparable(s,M.summary(f,'2026-11'))).toBe(true);
@@ -144,4 +144,23 @@ test('unlisted source/month cannot be edited explicitly or via moved id',async()
  batch.entries=[{...row,month:'2026-12'}];
  await expect(F.ingest(pool,batch,{allowFake:true})).rejects.toMatchObject({finance:{section:'entries',index:0,field:'existingCoverage'}});
  expect(pool.saved).toEqual(previous);
+});
+
+test('new collector app ids are accepted with exact display labels',()=>{
+ const f=fixture();expect(M.APPS['sleep-park']).toBe('睡公園');expect(M.APPS.doomsday).toBe('世界末日了沒');expect(M.APPS.chumen).toBe('這樣出門');
+ expect(F.validate(f,{allowFake:true}).entries.filter(e=>['sleep-park','doomsday','chumen'].includes(e.app)).length).toBeGreaterThan(0);
+});
+test('app denominator is derived from current catalogue length',()=>{
+ const s=M.summary(fixture(),'2026-12');expect(s.appCount).toBe(Object.keys(M.APPS).length);expect(s.appCount).toBe(15);
+});
+test('no direct expense is unknown, only explicit zero is zero',()=>{
+ const f=fixture();f.entries=f.entries.filter(e=>!(e.month==='2026-12'&&e.kind==='expense'&&e.scope==='app'));
+ expect(M.summary(f,'2026-12').appExpense).toBeNull();
+ const e=fixture().entries.find(e=>e.month==='2026-12'&&e.kind==='expense'&&e.scope==='app'&&e.amountTwd==='0.00');f.entries.push(e);
+ expect(M.summary(f,'2026-12').appExpense).toBe(0n);
+});
+test('past partial amount is estimated, current partial is not finished',()=>{
+ expect(M.stateLabel('partial','2026-11','2026-12')).toBe('預估');
+ expect(M.stateLabel('partial','2026-12','2026-12')).toBe('還沒過完');
+ expect(M.stateLabel('no-report','2026-11','2026-12')).toBe('沒有報表');
 });

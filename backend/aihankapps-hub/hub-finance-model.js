@@ -10,7 +10,8 @@
     wishlist: 'Wishlist', eclawbot: 'EClawbot', 'piggy-mobile': '錢錢長大了',
     'element-fighter': '元素戰機', 'twin-cities': '雙城烽火', 'stray-map': '浪浪地圖',
     dreambuddy: '夢話夥伴', timehut: '拾光', chinesewords: '國小認字寫字',
-    bpmf: '幼稚園ㄅㄆㄇ', 'fraud-empire': '詐騙帝國', 'muse-coop': '共好圈'
+    bpmf: '幼稚園ㄅㄆㄇ', 'fraud-empire': '詐騙帝國', 'muse-coop': '共好圈',
+    'sleep-park': '睡公園', doomsday: '世界末日了沒', chumen: '這樣出門'
   });
   const CATEGORIES = { income: { ads: '廣告', iap: 'App 內購買與訂閱', other: '其他' },
     expense: { hosting: '主機', ai: 'AI 服務', domain: '網域', 'developer-fee': '開發者年費', other: '其他' } };
@@ -41,6 +42,7 @@
     return d.toISOString().slice(0,7);
   }
   const clampMonth = (month, current=monthOf()) => monthOk(month)&&month<=current?month:current;
+  const stateLabel=(state,month,current=monthOf())=>state==='partial'&&month<current?'預估':(STATES[state]||STATES.unread);
   const canNextMonth = (month, current=monthOf()) => monthOk(month)&&month<current&&monthOk(shiftMonth(month,1));
   // Integer-dollar 1/2/5 × 10^n ticks, including zero and negative totals.
   function chartAxis(values) {
@@ -75,6 +77,8 @@
     const partial = noReport.length>0 || estimated;
     const scoped = (kind, app) => available.filter(e => e.kind===kind && (app===undefined || (app===null ? e.scope==='shared' : e.scope==='app' && e.app===app)));
     const totalIncome=sum(scoped('income')), totalExpense=sum(scoped('expense')), shared=sum(scoped('expense',null));
+    const appIncome=sum(scoped('income').filter(e=>e.scope==='app')), appExpense=sum(scoped('expense').filter(e=>e.scope==='app'));
+    const appNet=diff(appIncome,appExpense);
     const balance = totalIncome===null || totalExpense===null ? null : totalIncome-totalExpense;
     const apps=Object.entries(APPS).map(([id,name])=>{
       const a=scoped('income',id), b=scoped('expense',id), inc=sum(a), exp=sum(b);
@@ -89,7 +93,7 @@
       const entries=scoped(kind).filter(e=>e.category===id); return {id,name,entries,total:sum(entries)};
     })]));
     const sharedCategories=Object.entries(CATEGORIES.expense).map(([id,name])=>{const entries=scoped('expense',null).filter(e=>e.category===id);return {id,name,entries,total:sum(entries)};});
-    return {month,sources,rows,available,coverage,status,absent,noReport,unconverted,incomplete,partial,estimated,totalIncome,totalExpense,shared,balance,apps,categories,sharedCategories,
+    return {month,sources,rows,available,coverage,status,absent,noReport,unconverted,incomplete,partial,estimated,totalIncome,totalExpense,shared,balance,apps,appCount:apps.length,appIncome,appExpense,appNet,categories,sharedCategories,
       hasData:rows.length>0||coverage.size>0};
   }
   function comparable(a,b) {
@@ -100,5 +104,5 @@
       &&a.sources.length===b.sources.length&&a.sources.every(s=>b.status.has(s.id)&&unavailable(a,s.id)===unavailable(b,s.id));
   }
   function diff(a,b) {return a===null||b===null?null:a-b;}
-  return { APPS,CATEGORIES,STATES,cents,decimal,format,monthOk,monthOf,shiftMonth,clampMonth,canNextMonth,chartAxis,sum,summary,comparable,diff };
+  return { APPS,CATEGORIES,STATES,cents,decimal,format,monthOk,monthOf,shiftMonth,clampMonth,stateLabel,canNextMonth,chartAxis,sum,summary,comparable,diff };
 });

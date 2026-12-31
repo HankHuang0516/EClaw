@@ -4,7 +4,6 @@
     const M=window.HubFinanceModel;
     const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const label=m=>m.slice(0,4)+'年'+Number(m.slice(5))+'月';
-    const stateText=s=>M.STATES[s]||'還沒有資料';
     const stamp=v=>v?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'—';
     const dText=v=>v===null?'比上月 —':v===0n?'與上月相同':'比上月'+(v>0n?'多 ':'少 ')+M.format(v>0n?v:-v);
     const color=v=>v===null?'muted':v<0n?'fin-loss':v>0n?'fin-profit':'';
@@ -13,6 +12,7 @@
     const opened=new Set(); // expand state only; never store financial values in browser storage
     function mount(el,{month,app,restore}={}) {
         const currentMonth=M.monthOf();month=M.clampMonth(month,currentMonth);
+        const stateText=s=>M.stateLabel(s,month,currentMonth);
         let alive=true, controller=new window.AbortController(), data=null, detailIndex=0, details=new Map(), chartHistory=null, chartObserver=null;
         const root=document.createElement('section');root.className='fin-root';
         el.replaceChildren(root);
@@ -37,7 +37,7 @@
                 const fx=state==='unread'||state==='no-report'?'':e.currency!=='TWD'
                     ? '<p>原幣 '+esc(e.currency)+' '+esc(e.amount)+'；'+(e.fx?'匯率 '+esc(e.fx.rate)+'・'+esc(e.fx.date)+'・'+esc(e.fx.source):'匯率還沒有資料')+'</p>'
                     : '<p>原幣 TWD '+esc(e.amount)+'</p>';
-                return '<li><div><b>'+esc(M.CATEGORIES[e.kind]?.[e.category]||'其他')+'</b><strong>'+esc(value)+'</strong></div><p>'+esc(s?.name||'來源未知')+' · '+esc(stamp(e.readAt))+' · '+esc(stateText(state))+(e.status==='estimate'?' · 預估':'')+'</p>'+fx
+                return '<li><div><b>'+esc(M.CATEGORIES[e.kind]?.[e.category]||'其他')+'</b><strong>'+esc(value)+'</strong></div><p>'+esc(s?.name||'來源未知')+' · '+esc(stamp(e.readAt))+' · '+esc(stateText(e.status==='estimate'&&state==='ok'?'partial':state))+'</p>'+fx
                     +'<p>'+esc(e.basis)+'・'+esc(e.periodStart)+' 至 '+esc(e.periodEnd)+'</p></li>';
             }).join('')+'</ul>';
         }
@@ -128,14 +128,14 @@
             }
             const rows=sorted.filter(a=>a.net!==null).map(row).join('')+
                 (zero.length?'<details class="fin-zero"'+(opened.has(month)?' open':'')+'><summary>另外 '+zero.length+' 個這個月沒有收支 <span>展開／收合</span></summary>'+zero.map(row).join('')+'</details>':'')+sorted.filter(a=>a.net===null).map(row).join('');
-            const appIncome=M.sum(inc.filter(e=>e.scope==='app')),appExpense=M.sum(exp.filter(e=>e.scope==='app')),appNet=M.diff(appIncome,appExpense);
+            const {appIncome,appExpense,appNet}=s;
             const ratio=s.shared!==null&&s.shared>=0n&&appExpense!==null&&appExpense>=0n&&s.totalExpense!==null&&s.totalExpense>0n?Number(s.shared*100n/s.totalExpense):null;
             const expenseFocus=costTop.length?'<section class="card fin-focus"><h2>這個月錢主要花在哪</h2><p class="muted">總支出 NT$ '+M.format(s.totalExpense)+'（含共用費用）</p><div class="fin-share"><span>共用費用</span><strong>'+esc(ratio===null?'—':ratio+'%')+'</strong></div>'+
               (ratio!==null?'<div class="fin-meter" aria-label="共用費用 '+ratio+'%"><span style="width:'+ratio+'%"></span></div>':'')+
               '<div class="fin-share-label"><span>共用 '+amountButton(s.shared,exp.filter(e=>e.scope==='shared'),'',false,'共用費用')+'</span><span>個別 App '+amountButton(appExpense,exp.filter(e=>e.scope==='app'),'',false,'個別 App 支出')+'</span></div>'+
               costTop.map((r,i)=>'<div class="fin-toprow"><span>'+Number(i+1)+'　'+esc(r.name)+'</span>'+amountButton(r.total,r.entries,'',false,r.name)+'</div>').join('')+'</section>':'';
             root.innerHTML=frame('收支總覽','<section class="card fin-hero"><div><span>本月結餘'+(s.partial||s.incomplete||nUnknown?'（暫計）':'')+'</span><strong class="fin-big '+color(s.balance)+'">'+amountButton(s.balance,s.available,'總支出包含共用費用',true,'本月結餘','NT$ ')+'</strong><p>'+esc(comparison(s.balance,p.balance))+'</p><p>上月 '+esc(p.balance===null?'—':'NT$ '+M.format(p.balance))+'</p><p class="fin-loss">'+esc(summaryNote)+'</p></div><div><span>本月收入</span><strong>'+amountButton(s.totalIncome,inc,'',false,'本月收入','NT$ ')+'</strong><p>'+esc(comparison(s.totalIncome,p.totalIncome))+'</p><p>上月 '+esc(p.totalIncome===null?'—':'NT$ '+M.format(p.totalIncome))+'</p></div><div><span>本月支出</span><strong>'+amountButton(s.totalExpense,exp,'',false,'本月支出','NT$ ')+'</strong><p>'+esc(comparison(s.totalExpense,p.totalExpense))+'</p><p>上月 '+esc(p.totalExpense===null?'—':'NT$ '+M.format(p.totalExpense))+'</p></div></section>'+
-               '<section class="card fin-coverage"><b>12 個 App 有 '+nUnknown+' 個還沒有完整資料，缺的部分沒算進來</b><p>'+esc(summaryNote)+(s.noReport.length?' · '+s.noReport.length+' 項沒有報表':'')+'</p><p class="muted">總支出包含共用費用，下面各 App 沒有算進去</p></section>'+
+               '<section class="card fin-coverage"><b>'+s.appCount+' 個 App 有 '+nUnknown+' 個還沒有完整資料，缺的部分沒算進來</b><p>'+esc(summaryNote)+(s.noReport.length?' · '+s.noReport.length+' 項沒有報表':'')+'</p><p class="muted">總支出包含共用費用，下面各 App 沒有算進去</p></section>'+
                '<div class="fin-middle">'+expenseFocus+chart(Array.from({length:12},(_,i)=>M.summary(data,M.shiftMonth(month,i-11))))+'</div>'+
                '<section class="card fin-apps"><h2>各 App 收支</h2><div class="fin-tablehead"><span>App</span><span>收入</span><span>支出</span><span>結餘</span><span>比上月</span><span>狀態</span><span>更新／來源</span></div>'+rows+'<div class="fin-app-total"><b>App 暫計（未含共用費用）</b><span>收入 NT$ '+amountButton(appIncome,inc.filter(e=>e.scope==='app'),'',false,'App 暫計收入')+'</span><span>支出 NT$ '+amountButton(appExpense,exp.filter(e=>e.scope==='app'),'',false,'App 暫計支出')+'</span><span>結餘 NT$ '+amountButton(appNet,s.available.filter(e=>e.scope==='app'),'',true,'App 暫計結餘')+'</span></div></section>'+
                '<section class="card"><h2>收入與支出來源</h2><div class="fin-source-grid"><div><h3>收入</h3>'+categoryRows(s.categories.income)+'<b>合計 '+amountButton(s.totalIncome,inc,'',false,'收入')+'</b></div><div><h3>支出（含共用）</h3>'+categoryRows(s.categories.expense)+'<b>合計 '+amountButton(s.totalExpense,exp,'',false,'支出')+'</b></div><div><h3>共用費用（不分攤）</h3>'+categoryRows(s.sharedCategories,'共用費用・')+'<b>合計 '+amountButton(s.shared,exp.filter(e=>e.scope==='shared'),'',false,'共用費用')+'</b></div></div></section>'+statusList());
