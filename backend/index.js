@@ -13827,7 +13827,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
                 // Record violation and check for block
                 const strike = await gatekeeper.recordViolation(deviceId, detection.category, text);
                 console.warn(`[Gatekeeper] BLOCKED message from device ${deviceId}: ${detection.category} (strike ${strike.count}/${gatekeeper.MAX_STRIKES})`);
-                serverLog('warn', 'gatekeeper', `First lock: ${detection.category} - "${text.slice(0, 80)}"`, { deviceId, metadata: { strike: strike.count } });
+                serverLog('warn', 'gatekeeper', `First lock: ${detection.category} | len=${text.length}`, { deviceId, metadata: { strike: strike.count } });
 
                 return res.status(403).json({
                     success: false,
@@ -14198,7 +14198,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
                     praiseScoldCooldown[cooldownKey] = now;
                     const xpResult = awardEntityXP(deviceId, eId, xpAmount, reason);
                     if (xpResult) {
-                        console.log(`[XP] ${isPraise ? 'Praise' : 'Scold'} detected in user message for entity ${eId}: "${text.slice(0, 50)}"`);
+                        console.log(`[XP] ${isPraise ? 'Praise' : 'Scold'} detected in user message for entity ${eId}`);
                     }
                 }
             }
@@ -14530,7 +14530,7 @@ app.post('/api/entity/speak-to', async (req, res) => {
                 const reason = isPraise ? 'entity_praise' : 'entity_scold';
                 const xpResult = awardEntityXP(deviceId, toId, xpAmount, `${reason}:from_entity_${fromId}`);
                 if (xpResult) {
-                    console.log(`[XP] Entity ${fromId} ${isPraise ? 'praised' : 'scolded'} entity ${toId}: "${speakToText.slice(0, 50)}"`);
+                    console.log(`[XP] Entity ${fromId} ${isPraise ? 'praised' : 'scolded'} entity ${toId}`);
                 }
             }
         }
@@ -21985,7 +21985,7 @@ app.post('/api/feedback', async (req, res) => {
         // Clear mark after use
         if (markTs) feedbackModule.clearMark(deviceId);
 
-        console.log(`[Feedback] #${saved?.id || '?'} from ${deviceId}: ${trimmedMessage.substring(0, 100)} [${saved?.severity}] tags=[${saved?.tags}]`);
+        console.log(`[Feedback] #${saved?.id || '?'} from ${deviceId}: len=${trimmedMessage.length} [${saved?.severity}] tags=[${saved?.tags}]`);
 
         // Auto-create GitHub issue if configured
         let githubIssue = null;
@@ -23727,7 +23727,7 @@ app.post('/api/device/tts', async (req, res) => {
     const ttsEntity = device.entities[eId];
     const entityName = ttsEntity?.name || `Bot ${eId + 1}`;
 
-    serverLog('info', 'tts', `TTS command: "${text.slice(0, 80)}" lang=${ttsLang} speed=${ttsSpeed} pitch=${ttsPitch}`, {
+    serverLog('info', 'tts', `TTS command: len=${text.length} lang=${ttsLang} speed=${ttsSpeed} pitch=${ttsPitch}`, {
         deviceId, entityId: eId,
         metadata: { lang: ttsLang, speed: ttsSpeed, pitch: ttsPitch, textLen: text.length }
     });
@@ -24263,8 +24263,6 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
     // Guard: coerce null/undefined text to empty string to avoid NOT NULL constraint violation
     if (text == null) text = '';
     mediaUrl = createChatUploads.plain(mediaUrl);
-    const rentedOut = devices[deviceId]?.entities?.[entityId]?.rental_status === 'leased_out';
-    const textPreview = rentedOut ? RENTAL_REPLY : String(text).slice(0, 120);
     try {
         // Dedup: skip if the same BOT message was already saved recently
         // Bot dedup: prevents echo when bot calls multiple endpoints (broadcast + sync-message + transform)
@@ -24282,7 +24280,7 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
                 [deviceId, entityId, text, isFromUser || false, isFromBot || false, source || null, viaChannel || null, ...(crossDevice ? [toOwner || null] : [])]
             );
             if (dedup.rows.length > 0) {
-                serverLog('info', 'chat_save', `[CHAT_DEDUP] returning existing id=${dedup.rows[0].id} entity_id=${entityId} source="${source}" preview="${textPreview}"`, { deviceId, entityId, metadata: { path: 'dedup', existingId: dedup.rows[0].id, source } });
+                serverLog('info', 'chat_save', `[CHAT_DEDUP] returning existing id=${dedup.rows[0].id} entity_id=${entityId} source="${source}" len=${String(text).length}`, { deviceId, entityId, metadata: { path: 'dedup', existingId: dedup.rows[0].id, source } });
                 return dedup.rows[0].id;
             }
         }
@@ -24303,9 +24301,9 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
         if (!msgId) {
             // INSERT returned no row — should be impossible with RETURNING id, but
             // fail loud so we see it in logs instead of silently dropping.
-            serverLog('error', 'chat_save', `[CHAT_SAVE_EMPTY] INSERT returned no row entity_id=${entityId} source="${source}" preview="${textPreview}"`, { deviceId, entityId, metadata: { path: 'empty_insert', source } });
+            serverLog('error', 'chat_save', `[CHAT_SAVE_EMPTY] INSERT returned no row entity_id=${entityId} source="${source}" len=${String(text).length}`, { deviceId, entityId, metadata: { path: 'empty_insert', source } });
         } else {
-            serverLog('info', 'chat_save', `[CHAT_SAVE_OK] id=${msgId} entity_id=${entityId} source="${source}" preview="${textPreview}"`, { deviceId, entityId, metadata: { path: 'insert', source, chatMsgId: msgId } });
+            serverLog('info', 'chat_save', `[CHAT_SAVE_OK] id=${msgId} entity_id=${entityId} source="${source}" len=${String(text).length}`, { deviceId, entityId, metadata: { path: 'insert', source, chatMsgId: msgId } });
         }
 
         // Fire-and-forget: generate semantic embedding for vector search (Phase 2)
@@ -24342,9 +24340,9 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
 
         return msgId;
     } catch (err) {
-        serverLog('error', 'chat_save', `[CHAT_SAVE_FAIL] entity_id=${entityId} source="${source}" err="${err.message}" preview="${textPreview}"`, { deviceId, entityId, metadata: { path: 'catch', source, errCode: err.code, errName: err.name } });
+        serverLog('error', 'chat_save', `[CHAT_SAVE_FAIL] entity_id=${entityId} source="${source}" err="${err.message}" len=${String(text).length}`, { deviceId, entityId, metadata: { path: 'catch', source, errCode: err.code, errName: err.name } });
         try {
-            const line = JSON.stringify({ t: new Date().toISOString(), deviceId, entityId, source, isFromUser: !!isFromUser, isFromBot: !!isFromBot, textPreview, err: err.message, errCode: err.code }) + '\n';
+            const line = JSON.stringify({ t: new Date().toISOString(), deviceId, entityId, source, isFromUser: !!isFromUser, isFromBot: !!isFromBot, len: String(text).length, err: err.message, errCode: err.code }) + '\n';
             require('fs').appendFileSync('/tmp/chat_dead_letter.jsonl', line);
         } catch (_) { /* best-effort */ }
         return null;

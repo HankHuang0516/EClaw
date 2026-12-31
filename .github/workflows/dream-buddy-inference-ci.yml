@@ -39,5 +39,5 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: backend
-      - run: npx jest --runInBand tests/jest/dream-buddy-inference.postgres.test.js tests/jest/dream-buddy-minimax-worker.test.js
+      - run: npx jest --runInBand tests/jest/dream-buddy-inference.postgres.test.js tests/jest/dream-buddy-minimax-worker.test.js tests/jest/request-record-fields.postgres.test.js
         working-directory: backend

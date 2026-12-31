@@ -27,7 +27,7 @@ test('the activity record keeps that a position was sent, not the position', asy
     expect(rows.map(r => r[0])).toEqual(['POST /api/device/location', 'GET /api/gps/recommendations', 'POST /api/other', 'POST /api/device/location', 'Error', 'Error', 'Error']);
     for (const crash of rows.slice(4)) expect(crash[1]).toMatch(/start.*\[Location\] .*REDACTED.*end/);
     expect(rows.map(r => r[1]).join()).not.toMatch(NUMBERS);
-    expect(rows[2][1]).toContain('kept');
+    expect(rows[2][1]).toContain('"note":"[text 4]"');
 });
 test('asking what is nearby prints no position', async () => {
     const printed = [];
