@@ -1,7 +1,7 @@
 'use strict';
 // Where the Stray Map App API is. STRAY_MAP_API_URL names another host (https, no path) once the API has moved;
 // without it, or with anything else in it, the address is the one the installed apps use.
-const DEFAULT = 'https://api-production-8bc1.up.railway.app';
+const DEFAULT = 'https://straymap.eclawbot.com';
 function strayMapApi(env = process.env) {
     try {
         const url = new URL(env.STRAY_MAP_API_URL);
