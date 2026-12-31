@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('assert');
 const { DeviceSessionStore, MAX_AGE_MS } = require('../lib/device-session');
-const { countNeedsHank, BadgeState } = require('../lib/badge-count');
+const { BadgeState } = require('../lib/badge-state');
 let passed = 0; const ok = (name, fn) => { fn(); passed++; console.log('ok -', name); };
 
 let clock = 1_700_000_000_000;
@@ -33,16 +33,6 @@ ok('換通行碼全部失效', () => {
 ok('過期拒絕', () => {
   const d = store.issue('舊裝置'); clock += MAX_AGE_MS + 1; assert.strictEqual(store.touch(d.token), null);
 });
-const unpicked = (x) => !!x.unpicked;
-const sample = [
-  { triage: { state: 'human' }, ack: null },
-  { triage: { state: 'human', working: true }, ack: null },
-  { triage: { state: 'human' }, ack: {}, unpicked: true },
-  { triage: { state: 'human' }, ack: {} },
-  { triage: { state: 'auto' }, ack: null },
-  null,
-];
-ok('needsHank 同算法計數', () => assert.strictEqual(countNeedsHank(sample, unpicked), 2));
 ok('角標 0→3→2→0、未知保留、晚到不倒退', () => {
   const s = new BadgeState();
   assert.strictEqual(s.apply({ count: 0, generatedAt: 1 }).showBadge, false);
@@ -52,5 +42,15 @@ ok('角標 0→3→2→0、未知保留、晚到不倒退', () => {
   assert.strictEqual(s.apply({ count: 3, generatedAt: 3 }).count, 2);
   const z = s.apply({ count: 0, generatedAt: 5 });
   assert.strictEqual(z.count, 0); assert.strictEqual(z.showBadge, false);
+});
+const fs = require('fs'); const path = require('path');
+const mainKt = fs.readFileSync(path.join(__dirname, '../android/app/src/main/java/com/hank/hub/MainActivity.kt'), 'utf8');
+ok('MainActivity 不收 hub_url、只收警示頁旗標', () => {
+  assert(!mainKt.includes('getStringExtra("hub_url")'));
+  assert(mainKt.includes('EXTRA_OPEN_ALERTS'));
+});
+ok('shouldOverrideUrlLoading 只放行中樞路徑、非 https 不開', () => {
+  assert(mainKt.includes('startsWith("/AiHankApps/hub/")'));
+  assert(mainKt.includes('if (u.scheme == "https")'));
 });
 console.log(`PASS ${passed} tests`);

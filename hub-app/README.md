@@ -9,13 +9,14 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
   FCM 背景更新只帶 count+generatedAt，晚到不倒退。本機無 Java/Android SDK，
   APK 建置與實機/模擬器截圖交 CI/Mac 與 Hank 手機實測（launcher 是否顯示數字如實判）。
 - `pwa/manifest.webmanifest`＋`pwa/icons/`（192/512/maskable/180，深綠 #1f6350 暖白底，
-  右下小 H 浮水印取自既有 eclaw-icon.png 的 H 圖層，未自成一排、未遮字）＋`pwa/sw.js`
+  右下小 H 在圖內、不遮字、不自成一塊（2026-12-31 重出：「中」字形正、左右兩腳不往下凸出，maskable 重點在中間 80%））＋`pwa/sw.js`
   （快取只限 manifest/圖示公開殼；登入/API/附件/裁決不快取；push 只帶件數）。
 - `lib/device-session.js` 記住裝置純邏輯：每次打開自動延長、單次上限約 400 天、
   我的裝置清單、登出單台/全部、換通行碼全部失效、伺服器只存 SHA-256 雜湊。
-- `lib/badge-count.js` 待裁決計數與警示頁同算法（needsHank）＋角標狀態機
-  （未知保留、晚到不倒退、真 0 清除）。
-- `test/hub-app.test.js`：`node hub-app/test/hub-app.test.js`（10 項）。
+- `lib/badge-state.js` 角標狀態機（未知保留、晚到不倒退、真 0 清除）；
+  待裁決計數只用中樞那一份 needsHank（B 段接線），`lib/badge-count.js` 複製已移除。
+- `test/hub-app.test.js`：`node hub-app/test/hub-app.test.js`（11 項）；
+  另接進現有 Jest：`backend/tests/jest/aihankapps-hub-app1420a.test.js`。
 
 ## 推播憑證需求清單（查既有設定結論：可沿用，不另建一套）
 既有 EClawbot 已有網頁推播與手機推播，程式證據：
