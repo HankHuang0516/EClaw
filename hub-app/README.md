@@ -78,5 +78,5 @@ beta，未實機驗不宣稱可用）；支援數字角標的 launcher 才顯示
 圓點消失。實機型號/launcher/OS 與實際結果等 Hank 實機驗時如實記錄，
 圓點不算數字通過。
 圖示：中字口四邊封口重畫版（深綠 #1f6350、暖白中、右下金點），
-`pwa/icons/*.png.b64`＋Android `ic_launcher.png.b64` 待 Mac assets.decode
-解回真檔並複製到 `backend/aihankapps-hub/icons/`。
+已解回真檔：`pwa/icons/*.png`、Android `ic_launcher.png`，
+正式站送出的 `backend/aihankapps-hub/icons/` 是同一份。

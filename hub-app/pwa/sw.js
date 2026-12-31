@@ -14,7 +14,7 @@
 // 3) 私人角標狀態（身分/世代/待裁決數）存 IndexedDB 專用 store（登出清除），
 //    不進 Cache Storage；Cache Storage 只留公開靜態殼。舊版 badge 快取啟用時刪除。
 const CACHE_PREFIX = 'aihankapps-hub-';
-const CACHE = CACHE_PREFIX + 'shell-v2';
+const CACHE = CACHE_PREFIX + 'shell-v3';
 const LEGACY_CACHES = ['hub-shell-v1', CACHE_PREFIX + 'badge-v1']; // 本 worker 舊版快取名（自己的），一併清掉
 const PUBLIC_SHELL = [
   '/AiHankApps/hub/manifest.webmanifest',

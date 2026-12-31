@@ -94,23 +94,22 @@ describe('hub-app badge state (1420 A)', () => {
     const icons = [['hub-192.png', 192], ['hub-512.png', 512], ['hub-maskable-512.png', 512], ['hub-180.png', 180]];
     for (const [name, size] of icons) {
       const dir = path.join(__dirname, '../../../hub-app/pwa/icons');
-      // .b64 存在＝connector 推的新版圖示（中字封口重畫版）待 Mac 解碼，優先驗它。
-      let body; try { body = Buffer.from(fs.readFileSync(path.join(dir, name + '.b64'), 'utf8').trim(), 'base64'); }
-      catch (_) { body = fs.readFileSync(path.join(dir, name)); }
+      const body = fs.readFileSync(path.join(dir, name));
+      // 正式站實際送出的那一份要和原稿同一張
+      expect(body.equals(fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/icons', name)))).toBe(true);
+      expect(fs.existsSync(path.join(dir, name + '.b64'))).toBe(false);
       expect(body.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
       expect(body.readUInt32BE(16)).toBe(size);
       expect(body.readUInt32BE(20)).toBe(size);
     }
     const launcherDir = path.join(__dirname, '../../../hub-app/android/app/src/main/res/mipmap-xxxhdpi');
-    let launcher; try { launcher = Buffer.from(fs.readFileSync(path.join(launcherDir, 'ic_launcher.png.b64'), 'utf8').trim(), 'base64'); }
-    catch (_) { launcher = fs.readFileSync(path.join(launcherDir, 'ic_launcher.png')); }
+    const launcher = fs.readFileSync(path.join(launcherDir, 'ic_launcher.png'));
     expect(launcher.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
     // 中字口四邊封口重畫版（Mac event47871-5）：512 與 launcher 同版雜湊鎖定，
     // 換圖須連同此雜湊一起更新並交 muse-36/Dot 親看。
     const crypto = require('crypto');
     const sha = b => crypto.createHash('sha256').update(b).digest('hex');
-    const icon512 = Buffer.from(fs.readFileSync(path.join(__dirname,
-      '../../../hub-app/pwa/icons/hub-512.png.b64'), 'utf8').trim(), 'base64');
+    const icon512 = fs.readFileSync(path.join(__dirname, '../../../hub-app/pwa/icons/hub-512.png'));
     expect(sha(icon512)).toBe('75678db6e688533052ba7c597bb19f07e3cd7c3f23bd6b13e2535cacd923f7aa');
     expect(sha(launcher)).toBe(sha(icon512));
   });
