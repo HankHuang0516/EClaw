@@ -75,7 +75,11 @@ const SCHEMA = [`CREATE TABLE IF NOT EXISTS aihankapps_hub_devices (
     revoked_at TIMESTAMPTZ)`,
 'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_push_identity ON aihankapps_hub_push_registrations (identity, last_seen_at DESC)',
 // 既有表補 generation 欄（推播 payload 帶登入世代，舊世代延遲推播不套用）
-'ALTER TABLE aihankapps_hub_push_registrations ADD COLUMN IF NOT EXISTS generation TEXT'];
+'ALTER TABLE aihankapps_hub_push_registrations ADD COLUMN IF NOT EXISTS generation TEXT',
+// 看板卡 1483：上次實際送出的待裁決件數存資料庫（單列），換版重開同數字不重送。
+`CREATE TABLE IF NOT EXISTS aihankapps_hub_badge_push_state (
+    id INTEGER PRIMARY KEY, last_count INTEGER NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`];
 const preparations = new WeakMap();
 function prepare(pool) {
     if (!pool) return Promise.reject(new Error('POOL_UNAVAILABLE'));
@@ -184,7 +188,10 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
     // 對方回 404/410（或 FCM token 失效）刪註冊。送出在背景跑（watcher/裁決
     // 後 schedule 都不 await），不拖慢裁決本身；送失敗記一筆（不含 endpoint/
     // 身分），同一件數不重送，下次件數變動再送。讀不到件數不送、不當 0，
-    // 也不更新 lastBadgeCount，恢復後照當時件數送。
+    // 也不更新基準，恢復後照當時件數送。看板卡 1483：上次實際送出件數存
+    // 資料庫（aihankapps_hub_badge_push_state 單列），換版重開第一次檢查同
+    // 數字不重送；記憶體 lastBadgeCount 只擋本程序內失敗/無收件者每分鐘重試，
+    // 送出失敗（delivered=0）不寫資料庫、不誤記已送，重開後仍會再送。
     // 設定沿用主機既有名稱（值不進 repo/log）：web 用 web-push＋VAPID_*，
     // android 用 firebase-admin＋FIREBASE_SERVICE_ACCOUNT__B64（base64 服務帳號）。
     let vapidConfiguredFor = null, firebaseApp = null;
@@ -246,10 +253,17 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
         const count = countNeedsHank(answer.alerts);
         const generatedAt = Number.isFinite(answer.computedAt) ? answer.computedAt : now();
         if (count === lastBadgeCount) return { sent: false, reason: 'unchanged', count };
-        lastBadgeCount = count; // 已嘗試此件數：失敗記一筆，下次變動再送
-        let rows;
+        let rows, persistedCount = null;
         try {
             await prepare(getPool());
+            const stateRows = (await getPool().query(
+                'SELECT last_count FROM aihankapps_hub_badge_push_state WHERE id = 1')).rows;
+            if (stateRows && stateRows[0]) persistedCount = Number(stateRows[0].last_count);
+            if (count === persistedCount) {
+                lastBadgeCount = count;
+                return { sent: false, reason: 'unchanged', count };
+            }
+            lastBadgeCount = count; // 本程序已嘗試：失敗記一筆，下次變動再送
             rows = (await getPool().query(
                 `SELECT p.* FROM aihankapps_hub_push_registrations p
                  LEFT JOIN aihankapps_hub_devices d ON d.id = p.device_id
@@ -307,6 +321,17 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
                     } catch (_) { failed++; }
                 } else failed++;
             }
+        }
+        if (delivered > 0) {
+            // 實際送出才寫資料庫；寫入失敗記一筆，本程序記憶體基準仍擋重送，
+            // 重開後可能再送一次（無法避免，如實記失敗不假裝已存）。
+            try {
+                await getPool().query(
+                    `INSERT INTO aihankapps_hub_badge_push_state (id, last_count, updated_at)
+                     VALUES (1, $1, $2) ON CONFLICT (id) DO UPDATE
+                     SET last_count = EXCLUDED.last_count, updated_at = EXCLUDED.updated_at`,
+                    [count, new Date(now())]);
+            } catch (_) { failed++; recordBadgePushFailure(count, 1, 'push_state_unavailable'); }
         }
         if (failed) recordBadgePushFailure(count, failed, 'send_failed');
         return { sent: true, count, generatedAt, delivered, removed, failed, skipped };
