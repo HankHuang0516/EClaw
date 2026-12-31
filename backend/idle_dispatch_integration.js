@@ -208,7 +208,7 @@ async function notifyBotOfNewCard(botEntityId, cardId, cardTitle, deviceId) {
             VALUES ($1, $2, 0, $3, TRUE)
         `, [cardId, deviceId, `📧 通知 Bot ${botEntityId}：新任務已自動派發`]);
 
-        console.log(`Notified bot ${botEntityId} of new card ${cardId}: ${cardTitle}`);
+        console.log(`Notified bot ${botEntityId} of new card ${cardId}`);
 
         // In a full implementation, this would call:
         // await speakToBot(botEntityId, `新任務派發：${cardTitle}`, { cardId, urgent: false });

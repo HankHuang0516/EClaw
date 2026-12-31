@@ -43,7 +43,7 @@ function usableAnswer(answer, isError = false) {
         }
     }
     if (!text.trim() || isUpstreamErrorText(text.trim())) {
-        console.error(`[AI Chat] Not an answer, never shown: ${answer.trim().slice(0, 120)}`);
+        console.error(`[AI Chat] Not an answer, never shown: len=${answer.trim().length}`);
         return null;
     }
     return text;

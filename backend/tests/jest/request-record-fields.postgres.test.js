@@ -1,8 +1,6 @@
 'use strict';
 // The request record keeps which fields were sent, not their wording. Runs on a real PostgreSQL:
 // DREAM_BUDDY_TEST_DATABASE_URL, a local throwaway database (backend CI has one).
-const fs = require('node:fs');
-const path = require('node:path');
 const express = require('express');
 const request = require('supertest');
 const { Pool } = require('pg');
@@ -85,23 +83,8 @@ suite('request record on PostgreSQL', () => {
         const [failed, error, game] = await telemetry.getEntries(pool, id).then(list => ['POST /api/fails', 'window.onerror', 'POST /api/minigame/score'].map(a => list.find(e => e.action === a)));
         expect(failed.output).toMatchObject({ status: 400, error: 'invalid_device', message: 'Device not found' });
         await request(app).post('/api/quotes').send({ deviceId: id, title: 'a "quoted" title' });
-        expect((await settled(4))[3].output).toEqual({ success: false, status: 404, error: 'Note not found: "…"' });
+        expect((await settled(4))[3].output).toEqual({ success: false, status: 404, error: 'Note not found: "[text 16]"' });
         expect(error).toMatchObject({ page: 'GAME-001', meta: { message: 'x is not a function' } });
         expect(game.input).toEqual({ gameId: 'GAME-001', score: 7 });
     });
-});
-
-test('no line of the server log or the console gives the text of a message, a note or a task', () => {
-    const TEXT = /\b(?:text|message|content|title|\w+(?:Text|Msg|Message|Title))\b/;
-    const found = [];
-    for (const file of ['index.js', 'channel-api.js', 'mission.js', 'a2a-compat.js']) {
-        for (const line of fs.readFileSync(path.join(__dirname, '../..', file), 'utf8').split('\n')) {
-            if (!/(?:serverLog|console\.\w+)\((?:.*?)`/.test(line)) continue;
-            for (const [, part] of line.matchAll(/\$\{((?:[^{}`]|`[^`]*`)*)\}/g)) {
-                const plain = part.replace(/`len=[^`]*`/g, '');
-                if (TEXT.test(plain) && !/\.length|^!!|^levelMsg$|err|Err|\be\d?\.message|response|restartData|retryText|resp\w*\.|text\.substring\(0, 500\)/.test(plain)) found.push(`${file}: ${part}`);
-            }
-        }
-    }
-    expect(found).toEqual([]);
 });

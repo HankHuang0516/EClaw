@@ -20186,7 +20186,7 @@ app.post('/api/bot/register', async (req, res) => {
 
         // Success - sessions_send actually works
         console.log(`[Bot Register] ✓ Handshake OK: sessions_send dry-run succeeded (HTTP ${probeResponse.status})`);
-        console.log(`[Bot Register] Handshake response: ${responseText.substring(0, 200)}`);
+        console.log(`[Bot Register] Handshake response: len=${responseText.length}`);
 
     } catch (probeErr) {
         // Differentiate timeout vs connection failure
@@ -20855,7 +20855,7 @@ async function discoverSessions(url, token, authOpts = {}) {
         const response = await gatewayFetch(url, token, { tool: "sessions_list", args: {} }, authOpts);
 
         const text = await response.text().catch(() => '');
-        console.log(`[Session] sessions_list response (${response.status}): ${text.substring(0, 500)}`);
+        console.log(`[Session] sessions_list response (${response.status}): len=${text.length}`);
 
         if (!response.ok) {
             console.warn(`[Session] sessions_list not available (${response.status})`);
@@ -21409,7 +21409,7 @@ async function pushToBot(entity, deviceId, eventType, payload, opts = {}) {
             const responseText = await response.text().catch(() => '');
             console.log(`[Push] ✓ Device ${deviceId} Entity ${entity.entityId}: ${eventType} pushed successfully (status: ${response.status})`);
             if (responseText) {
-                console.log(`[Push] Response: ${responseText.substring(0, 200)}`);
+                console.log(`[Push] Response: len=${responseText.length}`);
             }
 
             // Check if response body contains "No session found" error
@@ -23656,7 +23656,7 @@ app.post('/api/device/control', async (req, res) => {
     }
 
     serverLog('info', 'remote_control', `control command: ${command}`, { deviceId, entityId: eId,
-        metadata: { command, params } });
+        metadata: { command, params: Object.keys(params || {}) } });
 
     const controlEntity = device.entities[eId];
     const entityName = controlEntity?.name || `Bot ${eId + 1}`;

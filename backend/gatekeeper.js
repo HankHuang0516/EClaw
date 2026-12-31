@@ -464,11 +464,11 @@ async function loadBlockedDevices() {
  * Record a violation and return updated strike info
  * @param {string} deviceId
  * @param {string} category - violation category
- * @param {string} messagePreview - first 100 chars of the message
+ * @param {string} messageText - only its length is kept
  * @returns {{ count: number, blocked: boolean, justBlocked: boolean }}
  */
-async function recordViolation(deviceId, category, messagePreview) {
-    const preview = (messagePreview || '').substring(0, 100);
+async function recordViolation(deviceId, category, messageText) {
+    const preview = `len=${String(messageText || '').length}`;
 
     // Log violation
     try {
