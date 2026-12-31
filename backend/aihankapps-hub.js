@@ -153,7 +153,7 @@ try { registerPageAssets(PAGE_FILES, fs.readdirSync(PAGE_DIR)); } catch (error) 
 // Scripts and styles only from this path; inline style attributes are needed for bar widths the page computes.
 const CONTENT_SECURITY_POLICY = [
     "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'self'", "frame-src 'self'", "form-action 'none'",
-    "worker-src 'none'", "manifest-src 'self'", "script-src 'self'", "script-src-attr 'none'", "style-src 'self' https://fonts.googleapis.com",
+    "worker-src 'self'", "manifest-src 'self'", "script-src 'self'", "script-src-attr 'none'", "style-src 'self' https://fonts.googleapis.com",
     "style-src-attr 'unsafe-inline'", 'font-src https://fonts.gstatic.com', "img-src 'self' data: https:", "media-src 'self'", "connect-src 'self'",
 ].join('; ');
 const PASSCODE_LOGIN_PAGE = '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -885,11 +885,19 @@ function createRouters(options) {
             res.removeHeader('Pragma'); res.removeHeader('Expires');
             return res.send(JSON.stringify(hubApp1420.MANIFEST));
         }
-        if (req.method === 'GET' && req.path === '/app-icon.png') {
-            // 公開圖示走專屬路徑，不放寬既有頁面檔的登入檢查（eclaw-icon.png 照舊要登入）。
+        // 公開圖示與 sw.js 走專屬路徑，不放寬既有頁面檔的登入檢查（eclaw-icon.png 照舊要登入）。
+        // sw.js scope 僅 hub（本路由掛在 hub 路徑下），快取只限公開靜態殼，見 sw.js。
+        const publicShell = { '/app-icon.png': ['icons/hub-512.png', 'image/png'],
+            '/icons/hub-192.png': ['icons/hub-192.png', 'image/png'],
+            '/icons/hub-512.png': ['icons/hub-512.png', 'image/png'],
+            '/icons/hub-maskable-512.png': ['icons/hub-maskable-512.png', 'image/png'],
+            '/icons/hub-180.png': ['icons/hub-180.png', 'image/png'],
+            '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'] }[req.path];
+        if (req.method === 'GET' && publicShell) {
             try {
-                const body = fs.readFileSync(path.join(pageDir, 'eclaw-icon.png'));
-                res.set({ 'Cache-Control': 'public, max-age=86400', 'Content-Type': 'image/png', 'Content-Length': String(body.length) });
+                let body; try { body = fs.readFileSync(path.join(pageDir, publicShell[0])); }
+                catch (_) { body = Buffer.from(fs.readFileSync(path.join(pageDir, publicShell[0] + '.b64'), 'utf8').trim(), 'base64'); }
+                res.set({ 'Cache-Control': 'public, max-age=86400', 'Content-Type': publicShell[1], 'Content-Length': String(body.length) });
                 res.removeHeader('Pragma'); res.removeHeader('Expires');
                 return res.end(body);
             } catch (_) { return unavailable(res); }

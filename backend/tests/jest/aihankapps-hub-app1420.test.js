@@ -3,6 +3,8 @@
 const express = require('express');
 const supertest = require('supertest');
 const hubApp = require('../../aihankapps-hub-app1420');
+const fs = require('fs');
+const path = require('path');
 
 function fakePool() {
     const rows = [];
@@ -79,5 +81,25 @@ describe('hub app 1420 B段', () => {
         expect((await supertest(a).get('/app/badge-count').set('x-test-id', 'muse-6')).status).toBe(403);
         const ok = await supertest(a).get('/app/badge-count').set('x-test-id', 'admin');
         expect(ok.body).toMatchObject({ success: true, count: 2, generatedAt: 123 });
+    });
+    test('manifest 專屬圖示、index 連結、sw 只快取公開殼', () => {
+        expect(hubApp.MANIFEST.icons).toEqual([
+            { src: 'icons/hub-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: 'icons/hub-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: 'icons/hub-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            { src: 'icons/hub-180.png', sizes: '180x180', type: 'image/png', purpose: 'any' }]);
+        const page = path.join(__dirname, '..', '..', 'aihankapps-hub');
+        for (const icon of hubApp.MANIFEST.icons) {
+            let body; try { body = fs.readFileSync(path.join(page, icon.src)); } catch (_) { body = Buffer.from(fs.readFileSync(path.join(page, icon.src + '.b64'), 'utf8').trim(), 'base64'); }
+            expect(body.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+            expect(body.readUInt32BE(16)).toBe(Number(icon.sizes.split('x')[0]));
+        }
+        const index = fs.readFileSync(path.join(page, 'index.html'), 'utf8');
+        expect(index).toContain('<link rel="manifest" href="manifest.webmanifest">');
+        expect(index).toContain('apple-touch-icon');
+        const sw = fs.readFileSync(path.join(page, 'sw.js'), 'utf8');
+        expect(sw).toContain("'/AiHankApps/hub/manifest.webmanifest'");
+        expect(sw).toContain('PUBLIC_SHELL.includes(url.pathname)');
+        expect(sw).not.toMatch(/api\/aihankapps|attachments|login/);
     });
 });

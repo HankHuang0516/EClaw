@@ -13,7 +13,12 @@ const MANIFEST = {
     id: '/AiHankApps/hub/', start_url: '/AiHankApps/hub/', scope: '/AiHankApps/hub/',
     display: 'standalone', orientation: 'portrait', lang: 'zh-Hant',
     background_color: '#f7f3ea', theme_color: '#1f6350',
-    icons: [{ src: 'app-icon.png', sizes: 'any', type: 'image/png', purpose: 'any maskable' }],
+    icons: [
+        { src: 'icons/hub-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: 'icons/hub-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: 'icons/hub-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: 'icons/hub-180.png', sizes: '180x180', type: 'image/png', purpose: 'any' },
+    ],
 };
 // 與 hub-data.js 同一算法：triage.state=human 且非 working 且（未 ack 或 ack 未選方案且 ask 在問）。
 const ASKS_RE = /請(?:選|回)|回「|要不要|[？?]/;
