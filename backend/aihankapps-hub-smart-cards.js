@@ -578,6 +578,16 @@ function withCurrentState(report, currentByCardId) {
  *  （matters 漏掉私密項、空陣列、事項與卡 scope 矛盾、未知 scope
  *  都不能讓非授權讀者讀到私密正文，Dot 2026-12-31 複審第 1 項）。 */
 const GAP_PLACEHOLDER_BODY = '（智慧卡未驗證，內容不顯示）';
+/** 固定安全占位常數（Mac 定版 2026-12-31）：章對不上時所有讀者一律
+ *  回這一份，不從壞掉的報告抄任何東西（reportId／時間／席位／項目數
+ *  都不抄；席位與時間用資料列外層欄位）。回傳複本，常數本身凍結。 */
+const UNVERIFIED_PLACEHOLDER = Object.freeze({
+    schema: SCHEMA, state: 'unverified', permissionUnverified: true,
+    body: GAP_PLACEHOLDER_BODY, matters: Object.freeze([]), items: Object.freeze([]),
+    gaps: Object.freeze([Object.freeze({ cardId: null, field: null,
+        reason: '智慧卡未驗證，內容不顯示', owner: null })]),
+});
+const unverifiedPlaceholder = () => structuredClone(UNVERIFIED_PLACEHOLDER);
 /** 不依賴資料庫的結構及權限一致性檢查：確認 matters 與 items 一對一、
  *  每個事項恰好涵蓋一個正文單位且全正文無未宣告片段、每張卡的
  *  permission scope/state 合法、事項與卡的 permission 無矛盾。
@@ -870,7 +880,7 @@ function filterGapReport(report, actor, reader) {
         if (refusal.any || refusal.hankOnlyExtra || refusal.malformed
             || (refusal.strict && refusal.strict.scope === 'hank-only')
             || (Array.isArray(report.items) && report.items.length > 0))
-            return wholePlaceholderReport(report);
+            return unverifiedPlaceholder();
         // 正文照原樣給所有人（Mac 第 1 點），但輸出照白名單：額外欄位
         // 與未驗證自由文字中繼資料不沿用輸入（正向契約）。
         const body = typeof report.body === 'string' ? report.body : '';
@@ -901,7 +911,7 @@ function filterGapReport(report, actor, reader) {
     // 讀者整包占位（原文照存歷史），不因沒有受限宣告就照原樣給。
     if (!matters.length && typeof report.body === 'string'
         && bodyUnits(report.body, report.authorSeat).length > 0)
-        return wholePlaceholderReport(report);
+        return unverifiedPlaceholder();
     const legacyItems = Array.isArray(report.items) ? report.items.filter(isObj)
         : isObj(report.items) ? [report.items] : [];
     // 同 matterId 多個宣告取最嚴格，不可被後來 hub 覆蓋，也不能用
@@ -918,21 +928,8 @@ function filterGapReport(report, actor, reader) {
         cardId: null, field: isObj(g) ? safeGapField(g.field) : null,
         reason: '智慧卡未驗證，內容不顯示',
         owner: safeSeat(isObj(g) ? g.owner : null, safeSeat(report.authorSeat)) }));
-    // 整包安全占位：白名單輸出，body／matters.bodyText／keyword／gaps
-    // 及其他原文字欄位全清，整包 JSON 搜不到正文或事項原文字。
-    const wholePlaceholder = () => ({
-        schema: SCHEMA,
-        reportId: safeGapReportId(report.reportId),
-        generatedAt: safeGeneratedAt(report.generatedAt),
-        authorSeat: safeSeat(report.authorSeat, null),
-        body: GAP_PLACEHOLDER_BODY,
-        matters: matters.map((m, i) => ({
-            matterId: 'gap-matter-' + (i + 1),
-            keyword: '（無權限）', occurrence: posInt(m.occurrence) ? m.occurrence : 1,
-            owner: ownerOf(m),
-            permission: { scope: 'hank-only', state: 'no-permission' } })),
-        items: [], state: 'unverified', gaps: cleanGaps(),
-        permissionUnverified: true, scopeUnknown: true });
+    // 整包安全占位：固定常數，不抄報告任何欄位（Mac 定版）。
+    const wholePlaceholder = unverifiedPlaceholder;
     const restricted = matters.filter(m => {
         const perm = permOfMatter(m);
         return !isObj(perm) ? !privileged
@@ -1001,13 +998,17 @@ const DB_SCHEMA = [
         report_id TEXT PRIMARY KEY, holder TEXT NOT NULL,
         generated_at TIMESTAMPTZ NOT NULL, body TEXT NOT NULL,
         report JSONB NOT NULL, report_hash TEXT NOT NULL,
+        smart_cards_sha TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS ${REFUSAL_TABLE} (
         hash TEXT PRIMARY KEY, holder TEXT NOT NULL,
         refused_at TIMESTAMPTZ NOT NULL, passed_at TIMESTAMPTZ)`,
     `ALTER TABLE aihankapps_hub_commander_hourly
         ADD COLUMN IF NOT EXISTS report_id TEXT,
-        ADD COLUMN IF NOT EXISTS smart_cards JSONB`,
+        ADD COLUMN IF NOT EXISTS smart_cards JSONB,
+        ADD COLUMN IF NOT EXISTS smart_cards_sha TEXT`,
+    `ALTER TABLE ${HISTORY_TABLE}
+        ADD COLUMN IF NOT EXISTS smart_cards_sha TEXT`,
 ];
 const RETRY_MS = 30 * 60000;
 /** 鍵順序無關的正規化序列化＋深度比較（Dot 第三輪第 2 組）：PostgreSQL
@@ -1020,6 +1021,15 @@ function canonical(value) {
 }
 const deepEqual = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 const hashOf = value => crypto.createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+/** 寫入蓋章／讀取認章（Mac 定版 2026-12-31）：報告通過完整驗證
+ *  （或缺件／未驗證由伺服器自己產生）後，伺服器對實際要存的那份
+ *  JSON 用 hashOf 算章存進 smart_cards_sha（每小時表與歷史表都存）；
+ *  章只由伺服器算，送來的內容帶什麼都不採用。讀取重算相同才進
+ *  既有權限過濾；沒有章、章不同（空白／錯值／大小寫不同都算不同）、
+ *  JSON 不是物件，一律固定占位常數，不再寫第二套形狀判斷。 */
+const stampOf = report => hashOf(report);
+const stampMatches = (report, sha) => isObj(report)
+    && typeof sha === 'string' && sha === stampOf(report);
 
 /** 正式裁決選項格式：TEXT 欄位，JSON 陣列字串或普通文字分隔清單。 */
 function parseDecisionOptions(value) {
@@ -1149,31 +1159,39 @@ async function saveHistory(pool, holder, report) {
     const frozen = freezeReport(report);
     const hash = hashOf(frozen);
     const inserted = (await pool.query(
-        `INSERT INTO ${HISTORY_TABLE} (report_id, holder, generated_at, body, report, report_hash)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6) ON CONFLICT (report_id) DO NOTHING
+        `INSERT INTO ${HISTORY_TABLE} (report_id, holder, generated_at, body, report, report_hash, smart_cards_sha)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7) ON CONFLICT (report_id) DO NOTHING
          RETURNING report_id`,
         [frozen.reportId, holder, new Date(frozen.generatedAt), frozen.body,
-            JSON.stringify(frozen), hash])).rows[0];
-    if (inserted) return { saved: true, hash };
+            JSON.stringify(frozen), hash, hash])).rows[0];
+    if (inserted) return { saved: true, hash, sha: hash };
     const existing = (await pool.query(
-        `SELECT report_hash, report FROM ${HISTORY_TABLE} WHERE report_id = $1`, [frozen.reportId])).rows[0];
+        `SELECT report_hash, report, smart_cards_sha FROM ${HISTORY_TABLE} WHERE report_id = $1`, [frozen.reportId])).rows[0];
     const prev = existing && existing.report;
+    // 冪等重送沿用原本那份和原本的章；舊列還沒有章才以原內容補蓋。
+    const reuseSha = async () => {
+        if (existing && existing.smart_cards_sha) return existing.smart_cards_sha;
+        const sha = stampOf(prev || frozen);
+        await pool.query(`UPDATE ${HISTORY_TABLE} SET smart_cards_sha = $2
+            WHERE report_id = $1 AND smart_cards_sha IS NULL`, [frozen.reportId, sha]);
+        return sha;
+    };
     if (existing && existing.report_hash === hash)
-        return { saved: false, idempotent: true, hash, report: prev || frozen };
+        return { saved: false, idempotent: true, hash, sha: await reuseSha(), report: prev || frozen };
     // 同次重送冪等、沿用原歷史快照：鍵順序無關深度比較（JSONB 回讀重排鍵
     // 順序不算不同內容）；同小時缺口報告只有 generatedAt 不同同樣冪等，
     // 跨小時 ID 已不同，各寫一筆歷史。
     if (prev && deepEqual(prev, frozen))
-        return { saved: false, idempotent: true, hash, report: prev };
+        return { saved: false, idempotent: true, hash, sha: await reuseSha(), report: prev };
     if (prev && frozen.state && prev.state === frozen.state && prev.body === frozen.body
         && deepEqual(prev.gaps, frozen.gaps) && deepEqual(prev.matters, frozen.matters))
-        return { saved: false, idempotent: true, hash, report: prev };
+        return { saved: false, idempotent: true, hash, sha: await reuseSha(), report: prev };
     return { saved: false, conflict: true, hash };
 }
 async function getHistory(pool, reportId) {
     const row = (await pool.query(
-        `SELECT report FROM ${HISTORY_TABLE} WHERE report_id = $1`, [reportId])).rows[0];
-    return row ? row.report : null;
+        `SELECT report, smart_cards_sha FROM ${HISTORY_TABLE} WHERE report_id = $1`, [reportId])).rows[0];
+    return row ? { report: row.report, sha: row.smart_cards_sha || null } : null;
 }
 
 /** 歷史＋目前欄位同一交易寫入：任一步失敗整批回滾，不留半套。 */
@@ -1184,27 +1202,34 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
         if (client) await q('BEGIN');
         // 缺口報告也寫歷史（穩定 ID 可追蹤），不冒充已交付
         const histReport = report || (isObj(storedCards) && storedCards.state ? storedCards : null);
+        let sha = null;
         if (histReport) {
             const history = await saveHistory({ query: q }, holder, histReport);
             if (history.conflict) {
                 if (client) await q('ROLLBACK');
                 return { conflict: true };
             }
-            // 同次重送沿用原歷史快照（含原 generatedAt），不以新時間戳覆寫。
+            // 同次重送沿用原歷史快照（含原 generatedAt）與原本的章，
+            // 不以新時間戳或新章覆寫。
             if (history.idempotent && history.report) storedCards = history.report;
+            sha = history.sha || null;
         }
+        // 蓋章對象是實際要存的那份 JSON；沒寫歷史的存法同樣伺服器算章。
+        if (!sha && isObj(storedCards)) sha = stampOf(storedCards);
         // Mac 審查第 1、3 點：missing／unverified 目前欄位與歷史都保留原文，
         // 讀取時才依身分遮（filterGapReport），原文不因沒附卡或驗證失敗消失。
         const effectiveBody = body;
-        const saved = (await q(`INSERT INTO aihankapps_hub_commander_hourly (id, holder, body, updated_at, report_id, smart_cards)
-            VALUES (1, $1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO UPDATE
+        const saved = (await q(`INSERT INTO aihankapps_hub_commander_hourly (id, holder, body, updated_at, report_id, smart_cards, smart_cards_sha)
+            VALUES (1, $1, $2, $3, $4, $5::jsonb, $6) ON CONFLICT (id) DO UPDATE
             SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at,
-                report_id = EXCLUDED.report_id, smart_cards = EXCLUDED.smart_cards
-            RETURNING holder, body, updated_at, report_id, smart_cards`,
+                report_id = EXCLUDED.report_id, smart_cards = EXCLUDED.smart_cards,
+                smart_cards_sha = EXCLUDED.smart_cards_sha
+            RETURNING holder, body, updated_at, report_id, smart_cards, smart_cards_sha`,
             [holder, effectiveBody, new Date(now), histReport ? histReport.reportId : null,
-                storedCards ? JSON.stringify(storedCards) : null])).rows[0];
+                storedCards ? JSON.stringify(storedCards) : null,
+                storedCards ? sha : null])).rows[0];
         if (client) await q('COMMIT');
-        return { saved };
+        return { saved, sha: storedCards ? sha : null };
     } catch (err) {
         if (client) { try { await q('ROLLBACK'); } catch (_) { /* 原錯誤優先 */ } }
         throw err;
@@ -1217,122 +1242,12 @@ async function saveHourly(pool, { holder, body, now, report, storedCards }) {
  *  （matters／gaps）照讀者實際權限過濾：正文含受限關鍵字或私密字串的
  *  子句整段遮蔽，只遮關鍵字會讓同子句的細節外流。不信任送出者填的
  *  scope 內容欄位（doneThisHour／evidence／payload／currentState 全不外流）。 */
-/** 整包安全占位（白名單輸出）：正文與事項原文字全清，只留固定安全
- *  欄位及已驗證格式的識別資料；原文仍保存於受控歷史。 */
-function wholePlaceholderReport(report) {
-    const matters = Array.isArray(report.matters) ? report.matters.filter(isObj) : [];
-    return { schema: SCHEMA,
-        reportId: safeGapReportId(report.reportId) || safeId(report.reportId),
-        generatedAt: safeGeneratedAt(report.generatedAt),
-        authorSeat: safeSeat(report.authorSeat, null),
-        body: GAP_PLACEHOLDER_BODY,
-        matters: matters.map((m, i) => ({ matterId: 'gap-matter-' + (i + 1),
-            keyword: '（無權限）', occurrence: posInt(m.occurrence) ? m.occurrence : 1,
-            owner: safeSeat(m.owner, safeSeat(report.authorSeat)),
-            permission: { scope: 'hank-only', state: 'no-permission' } })),
-        items: [], state: 'unverified',
-        gaps: (Array.isArray(report.gaps) ? report.gaps : []).map(g => ({
-            cardId: null, field: isObj(g) ? safeGapField(g.field) : null,
-            reason: '智慧卡未驗證，內容不顯示',
-            owner: safeSeat(isObj(g) ? g.owner : null, safeSeat(report.authorSeat)) })),
-        permissionUnverified: true, scopeUnknown: true };
-}
-/** 讀取端正向驗證報告形狀（muse-37 2026-12-31 重核未解釋 1、2）：
- *  單一 fail-closed 閘門，只認三種正式形狀——missing／unverified
- *  （state 與缺口旗標明示、matters 物件陣列、items 空陣列）、已驗證
- *  （無 state 與缺口旗標、matters 不帶權限宣告、matters 與 items
- *  一對一、權限宣告只在 items[i].permission 且恰好 {scope,state?}
- *  值在已知集合）。帶 v1 結構（schema／matters／items／reportId 等
- *  正式欄位）但不符合任一正式形狀者一律無法確認、預設拒絕整包
- *  占位，不靠「還剩受限宣告」判斷、不逐一猜錯型：宣告被整段拿掉
- *  （items 竄改或刪除、permission 錯型或刪除、matters 空陣列）同樣
- *  擋下。只有真正 legacy（無 v1 結構）照常顯示。 */
-const strictPermissionOk = perm => isObj(perm)
-    && Object.keys(perm).every(k => k === 'scope' || k === 'state')
-    && SCOPES.includes(perm.scope)
-    && (perm.state === undefined || STATES.includes(perm.state));
-const hasV1Structure = report => ['schema', 'reportId', 'generatedAt',
-    'authorSeat', 'matters', 'items', 'gaps', 'state', 'permissionUnverified',
-    'smartCardsMissing', 'scopeUnknown'].some(k => k in report);
-function reportShapeOk(report, refusal) {
-    const mattersOk = Array.isArray(report.matters) && report.matters.every(isObj);
-    const itemsOk = Array.isArray(report.items) && report.items.every(isObj);
-    // 三種正式形狀共同條件：schema 明示 v1、正文是字串、matters／items
-    // 都是物件陣列。任一不合即結構不可信。
-    if (report.schema !== SCHEMA || typeof report.body !== 'string'
-        || !mattersOk || !itemsOk) return false;
-    if (report.gaps !== undefined
-        && (!Array.isArray(report.gaps) || !report.gaps.every(isObj))) return false;
-    if (report.state === 'missing')
-        // missing 正式形狀：旗標明示、items 空、matters 不帶任何權限
-        // 宣告；帶受限宣告即形狀竄改。
-        return report.smartCardsMissing === true
-            && report.permissionUnverified === undefined
-            && report.scopeUnknown === undefined
-            && report.items.length === 0
-            && report.matters.every(m => m.permission === undefined)
-            && !refusal.any && !refusal.hankOnlyExtra && !refusal.malformed
-            && !(refusal.strict && refusal.strict.scope === 'hank-only');
-    if (report.state === 'unverified')
-        // unverified 正式形狀：旗標明示、items 空（未驗證卡不存）、
-        // 正文有實質單位時 matters 不得為空（宣告被拿掉不算沒事）。
-        return report.permissionUnverified === true
-            && report.smartCardsMissing === undefined
-            && (report.scopeUnknown === undefined || report.scopeUnknown === true)
-            && report.items.length === 0
-            && (report.matters.length > 0
-                || bodyUnits(report.body, report.authorSeat).length === 0);
-    if (report.state !== undefined) return false;
-    // 已驗證正式形狀：無缺口旗標、宣告只在 items[i].permission 且
-    // 嚴格合法、matters 與 items 一對一對應（matterId 唯一、每項恰好
-    // 一張卡、關鍵字一致）。permission 錯型／缺失、items 竄改或被刪、
-    // 對應關係破壞，一律形狀不可信。
-    if (report.permissionUnverified !== undefined
-        || report.smartCardsMissing !== undefined
-        || report.scopeUnknown !== undefined) return false;
-    if (refusal.extra || refusal.hankOnlyExtra || refusal.malformed) return false;
-    if (report.matters.some(m => m.permission !== undefined)) return false;
-    if (report.matters.length === 0)
-        return report.items.length === 0
-            && bodyUnits(report.body, report.authorSeat).length === 0;
-    if (report.items.length !== report.matters.length) return false;
-    const matterById = new Map();
-    for (const m of report.matters) {
-        if (!nonEmpty(m.matterId) || !nonEmpty(m.keyword)
-            || matterById.has(m.matterId)) return false;
-        matterById.set(m.matterId, m);
-    }
-    const seenCards = new Set(), covered = new Set();
-    for (const item of report.items) {
-        if (!nonEmpty(item.cardId) || seenCards.has(item.cardId)) return false;
-        seenCards.add(item.cardId);
-        const matter = matterById.get(item.matterId);
-        if (!matter || covered.has(item.matterId)
-            || item.keyword !== matter.keyword) return false;
-        covered.add(item.matterId);
-        if (!strictPermissionOk(item.permission)) return false;
-    }
-    return covered.size === report.matters.length;
-}
-function filterForActor(report, actor, currentPermissions, reader) {
-    if (!isObj(report)) return report;
-    const refusal = refusalInfo(report);
-    const restrictedDeclared = refusal.any || refusal.hankOnlyExtra
-        || refusal.malformed
-        || (refusal.strict && refusal.strict.scope === 'hank-only')
-        || report.permissionUnverified !== undefined
-        || report.smartCardsMissing !== undefined
-        || report.scopeUnknown !== undefined
-        || report.state !== undefined;
-    if (!reportShapeOk(report, refusal)) {
-        // 形狀無法確認：帶 v1 結構（正式形狀被竄改、宣告被拿掉）或
-        // 任一層有受限宣告／缺口旗標／state，預設拒絕，所有讀者整包
-        // 安全占位（原文照存歷史）。只有真正 legacy（無 v1 結構、無
-        // 受限宣告）照常顯示，不猜歷史。
-        if (restrictedDeclared || hasV1Structure(report))
-            return wholePlaceholderReport(report);
-        return report;
-    }
+function filterForActor(report, actor, currentPermissions, reader, sha) {
+    // 讀取只認章（Mac 定版）：重算與 smart_cards_sha 相同才進既有
+    // 權限過濾；沒有章、章不同、JSON 不是物件，一律固定占位常數。
+    // smart_cards 欄位是空的（舊回報）由呼叫端照舊顯示，不進這裡。
+    if (!stampMatches(report, sha)) return unverifiedPlaceholder();
+    if (!Array.isArray(report.items)) return unverifiedPlaceholder();
     // 缺件／未驗證：missing 正文照看；unverified Hank 看原文、其他人遮
     // hank-only 段落（Mac 審查第 1、2 點，filterGapReport）。
     if (report.state === 'missing' || report.state === 'unverified')
@@ -1476,10 +1391,11 @@ function filterForActor(report, actor, currentPermissions, reader) {
 /** 讀取時核實目前權限：主實體、證據附件或 payload 附件已不存在／已移除
  *  的卡即時降為無權限占位（不回私密摘要與附件引用），不只相信儲存當時
  *  的 scope/state；權限查詢資料庫失敗明示無法核實、全卡占位，不照舊放行。 */
-async function filterForActorLive(pool, report, actor, reader) {
-    if (!isObj(report) || report.state === 'missing' || report.state === 'unverified'
+async function filterForActorLive(pool, report, actor, reader, sha) {
+    if (!stampMatches(report, sha)) return unverifiedPlaceholder();
+    if (report.state === 'missing' || report.state === 'unverified'
         || !Array.isArray(report.items) || !report.items.length)
-        return filterForActor(report, actor, undefined, reader);
+        return filterForActor(report, actor, undefined, reader, sha);
     const taskIds = new Set(), attachmentIds = new Set(), decisionIds = new Set(), alertIds = new Set();
     for (const item of report.items) {
         if (!isObj(item)) continue;
@@ -1513,7 +1429,7 @@ async function filterForActorLive(pool, report, actor, reader) {
         const overrides = {};
         for (const item of report.items)
             if (isObj(item)) overrides[item.cardId] = { state: 'no-permission', unverified: true };
-        return filterForActor(report, actor, overrides, reader);
+        return filterForActor(report, actor, overrides, reader, sha);
     }
     const overrides = {};
     for (const item of report.items) {
@@ -1531,7 +1447,7 @@ async function filterForActorLive(pool, report, actor, reader) {
                 && !alive.has(`attachment:${ev.id}`)) gone = true;
         if (gone) overrides[item.cardId] = { state: 'no-permission' };
     }
-    return filterForActor(report, actor, overrides, reader);
+    return filterForActor(report, actor, overrides, reader, sha);
 }
 
 /** 現在狀態以類型＋來源為鍵即時讀：只有 board-task 實體讀任務狀態，
@@ -1582,4 +1498,4 @@ async function withLiveState(pool, report, now = Date.now()) {
 module.exports = { SCHEMA, TYPES, STATES, SCOPES, METRIC_SOURCES, bodyClauses, validateReport, buildReport, freezeReport,
     withCurrentState, gapReport, HISTORY_TABLE, REFUSAL_TABLE, DB_SCHEMA, checkReport,
     checkMissing, saveHistory, getHistory, saveHourly, filterForActor, filterForActorLive,
-    parseDecisionOptions, parseOwnerUserIds, isHubOwner, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, filterGapReport, withLiveState, deepEqual, structuralScopeOk };
+    parseDecisionOptions, parseOwnerUserIds, isHubOwner, matterSpan, uncoveredChunks, bodyUnits, generatedBody, gapPlaceholder, filterGapReport, withLiveState, deepEqual, structuralScopeOk, stampOf, stampMatches, UNVERIFIED_PLACEHOLDER, unverifiedPlaceholder };
