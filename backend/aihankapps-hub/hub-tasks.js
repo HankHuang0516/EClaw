@@ -69,7 +69,7 @@
   const clock = new Intl.DateTimeFormat('zh-TW', {timeZone:'Asia/Taipei', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
   const errors = {
     TASK_LIMIT:'這位 Muse 這條線已有一件正在動手的任務（已接或自己寫程式中）。', CODER_BUSY:'Dot 正在寫另一件任務。',
-    TASK_TRANSITION:'這一步現在不能做，請重新整理看最新狀態', TASK_SECRET:'內容看起來有金鑰或密碼，請拿掉再送',
+    TASK_TRANSITION:'這一步現在不能做，請重新整理看最新狀態', TASK_SECRET:'內容看起來有金鑰或密碼，請拿掉再送', TASK_CONTACT:'內容有信箱或電話，請改寫代號再送',
     TASK_TAKEN:'這件任務已有人接手。', TASK_NOT_FOUND:'找不到這件任務。', TASK_SHAPE:'有欄位缺漏或格式不符。',
     TASK_ASSIGNEE:'指定的人現在接不了（分頁凍住或用量快用完），換一個人再送。',
     TASK_TEXT_LIMIT:'文字超出可輸入的長度。', TASK_FORBIDDEN:'這個帳號沒有執行這項操作的權限。',

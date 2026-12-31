@@ -2,6 +2,7 @@
 
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
+const { findContact } = require('./aihankapps-hub-contact-check');
 
 const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
@@ -141,7 +142,7 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const taskErrors = new Map(Object.entries({
     TASK_UNAUTHORIZED: 401, TASK_FORBIDDEN: 403, TASK_NOT_FOUND: 404, TASK_METHOD: 405,
     TASK_TAKEN: 409, TASK_LIMIT: 409, CODER_BUSY: 409, TASK_TRANSITION: 409, TASK_ASSIGNEE: 409,
-    TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
+    TASK_SHAPE: 400, TASK_SECRET: 400, TASK_CONTACT: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
     TASK_ATTACHMENT_TYPE: 400, TASK_ATTACHMENT_SIZE: 413, TASK_ATTACHMENT_LIMIT: 409,
     TASK_ATTACHMENT_EXPIRED: 410, TASK_ATTACHMENT_UNAVAILABLE: 502,
     TASK_VIDEO_ROUTINE_ONLY: 409, TASK_VIDEO_DUPLICATE: 409, TASK_ATTACHMENT_BUSY: 503,
@@ -192,6 +193,16 @@ function safeText(value, { required = false, max = TEXT_MAX, field = null } = {}
     const trimmed = value.trim();
     if (required && !trimmed) fail('TASK_SHAPE', { reason: 'missing_field', field, example: { [field || 'text']: '…' } });
     return trimmed || null;
+}
+// Comments and evidence stay on the card for good: a mailbox or phone number is sent back with what to write instead.
+function safeNote(value, options = {}) {
+    const text = safeText(value, options), kind = text && findContact(text);
+    if (kind) {
+        const name = kind === 'email' ? '信箱' : '電話';
+        fail('TASK_CONTACT', { reason: 'contact_in_text', field: options.field || 'note', kind,
+            fix: `內文有${name}，留言存了就不能改，所以沒有寫入。請改寫代號再送，例如「商家A的${name}」「申請人K003的${name}」；真的要用時到原信或原頁面看。系統寄件地址（noreply 這類）可以寫` });
+    }
+    return text;
 }
 function safePrUrl(value) {
     const url = safeText(value, { max: 500 });
@@ -337,7 +348,7 @@ function transitionInput(body) {
             allowedTransitions: [...STATUSES, 'reopened'],
             example: { to: 'awaiting_acceptance', evidence: '…' } });
     }
-    const note = safeText(body.note, { field: 'note' }), evidence = safeText(body.evidence, { field: 'evidence' }),
+    const note = safeNote(body.note, { field: 'note' }), evidence = safeNote(body.evidence, { field: 'evidence' }),
         prUrl = safePrUrl(body.prUrl);
     const mergeSha = body.mergeSha == null ? null : body.mergeSha;
     if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) {
@@ -1492,7 +1503,7 @@ async function addNote(pool, id, actor, body, now, holder = null, desk = null) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
         shape(body, ['note']);
-        const note = safeText(body.note, { required: true });
+        const note = safeNote(body.note, { required: true });
         // 12/22 (commander #3849): a reply that broke off was retried and #816 got the same note three times in one
         // second; every copy is relayed to the people on the card. Same rule as create above: the same actor's latest
         // entry on this card, same text, same status, under 10 minutes old, is the note the server already saved.
