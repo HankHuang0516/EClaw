@@ -89,7 +89,7 @@ function start(firstHourly) {
         sessionStorage: { getItem: k => store.get(k) ?? null, get length() { return store.size; },
             key: i => [...store.keys()][i] ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
         fetch, console, Intl, Date: FakeDate, setInterval: () => 1, clearInterval: () => {} };
-    for (const file of ['hub-drafts.js', 'hub-photo.js', 'hub-commander.js']) {
+    for (const file of ['hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-commander.js']) {
         vm.runInNewContext(fs.readFileSync(path.join(HUB_DIR, file), 'utf8'), sandbox);
     }
     const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };

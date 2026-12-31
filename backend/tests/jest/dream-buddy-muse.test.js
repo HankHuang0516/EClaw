@@ -28,15 +28,19 @@ describe('guest text is data, not instruction', () => {
     });
 });
 
-describe('hook wake dedup / backoff decision (15s poll)', () => {
-    const { shouldWake, MUSE_POLL_MS, MUSE_DEADLINE_MS, MUSE_CLAIM_WINDOW_MS } = createInference;
-    test('poll interval is 15s and muse deadline is 60s', () => {
-        expect(MUSE_POLL_MS).toBe(15_000);
-        expect(MUSE_DEADLINE_MS).toBe(60_000);
+describe('hook wake dedup / backoff decision (5s poll)', () => {
+    const { shouldWake, duration, LIMITS, MUSE_POLL_MS, MUSE_DEADLINE_MS, MUSE_CLAIM_WINDOW_MS } = createInference;
+    // The store app stops waiting after 45s: whatever Muse uses, MiniMax must
+    // still fit in behind it.
+    test('claim 15s, deadline 25s: together with a slow MiniMax answer the guest waits 45s at most', () => {
+        expect([MUSE_POLL_MS, MUSE_CLAIM_WINDOW_MS, MUSE_DEADLINE_MS]).toEqual([5_000, 15_000, 25_000]);
+        expect(LIMITS).toMatchObject({ GUEST_WAIT_MS: 45_000, MUSE_MISSES: 3, MUSE_PAUSE_MS: 600_000 });
+        expect(MUSE_DEADLINE_MS + LIMITS.MINIMAX_SLOW_MS + LIMITS.MARGIN_MS).toBe(45_000);
+        expect(MUSE_CLAIM_WINDOW_MS).toBeLessThan(MUSE_DEADLINE_MS);
     });
-    // #1079: unclaimed jobs hand over to MiniMax at 35s, not 60s.
-    test('unclaimed claim window is 35s', () => {
-        expect(MUSE_CLAIM_WINDOW_MS).toBe(35_000);
+    test('a limit from the environment has to be whole milliseconds up to 45s, otherwise the default stays', () => {
+        expect(['8000', ' 20000 ', '45000'].map(value => duration(value, 1))).toEqual([8_000, 20_000, 45_000]);
+        for (const value of [undefined, '', '0', '15', '45001', '60000', '-5000', '1e4', '15s']) expect(duration(value, 1)).toBe(1);
     });
     test('never wakes on zero pending (no empty-run usage)', () => {
         expect(shouldWake({ count: 0, lastCount: 0, lastWakeAt: 0, now: 10 ** 12 })).toBe(false);

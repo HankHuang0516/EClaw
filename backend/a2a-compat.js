@@ -327,7 +327,7 @@ module.exports = function (devices, { publicCodeIndex, serverLog, missionPool })
         await client.query('COMMIT');
 
         if (serverLog) {
-          serverLog('info', 'a2a', `[A2A] Task ${existingIdx >= 0 ? 'continued' : 'created'}: "${task.title}"`, { deviceId: targetDeviceId });
+          serverLog('info', 'a2a', `[A2A] Task ${existingIdx >= 0 ? 'continued' : 'created'} ${task.id}`, { deviceId: targetDeviceId });
         }
 
         res.json({
@@ -450,7 +450,7 @@ module.exports = function (devices, { publicCodeIndex, serverLog, missionPool })
         await client.query('COMMIT');
 
         if (serverLog) {
-          serverLog('info', 'a2a', `[A2A] Task canceled: "${todoList[taskIdx].title}"`, { deviceId });
+          serverLog('info', 'a2a', `[A2A] Task canceled ${todoList[taskIdx].id}`, { deviceId });
         }
 
         res.json({

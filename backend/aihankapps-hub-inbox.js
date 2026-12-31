@@ -34,6 +34,7 @@
  */
 
 'use strict';
+const { choiceOf, options, withOptions } = require('./aihankapps-hub-answer');
 
 const DAY_MS = 86400000;
 const FEEDBACK_DAYS = 30;
@@ -63,6 +64,8 @@ const SCHEMA = [
         type TEXT PRIMARY KEY, label TEXT NOT NULL, sample_ref TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS aihankapps_hub_acks (
         ref TEXT PRIMARY KEY, title TEXT, plan TEXT, acked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), plan_at TIMESTAMPTZ)`,
+    // 2026-12-29: the question as he saw it when he answered; closing the alert clears the note's own ask.
+    'ALTER TABLE aihankapps_hub_acks ADD COLUMN IF NOT EXISTS ask TEXT',
 ];
 const preparations = new WeakMap();
 function prepare(pool) {
@@ -110,7 +113,10 @@ const SENSITIVE = [/[A-Za-z0-9_\-+/]{40,}={0,2}/, /\b09\d{2}[- ]?\d{3}[- ]?\d{3}
 // with a link failed NOTE_SENSITIVE. Links are now checked part by part (path segments, query values): a long random
 // segment such as a signed file token still counts, an ordinary path does not.
 const linkParts = text => String(text).replace(/https?:\/\/[^\s<>"'）」]+/g, url => url.split(/[/?&=#]/).join(' '));
-const sensitive = text => SENSITIVE.some(re => re.test(linkParts(text)));
+// 12/31: a divider line (the same mark typed 8 times or more, e.g. 62 hyphens) is not a token; shortened before the check, so
+// a real key next to one is still refused.
+const collapseRuns = text => String(text).replace(/([-=_*·~.#+/—─━…])\1{7,}/g, (_, mark) => mark.repeat(3));
+const sensitive = text => { const plain = linkParts(collapseRuns(text)); return SENSITIVE.some(re => re.test(plain)); };
 
 // ---- reading (inside the hub answer's read-only transaction) ---------------------------------------------------------
 async function exists(query, table) {
@@ -155,21 +161,31 @@ async function readInbox(query, { now = Date.now(), appIds = null } = {}) {
         text: clean(r.message, TEXT_MAX), version: r.version || null, channel: r.channel || null, reporter: r.reporter || null, rating: null, hasImage: r.has_image === true, at: ms(r.created_at) });
 
     feedback.sort((a, b) => (b.at || 0) - (a.at || 0));
+    // What the operator confirmed on the page, and the countermeasure he wrote with it.
+    const acks = (await query("SELECT ref, title, plan, acked_at, plan_at, to_jsonb(aihankapps_hub_acks)->>'ask' AS ask FROM aihankapps_hub_acks WHERE acked_at >= $1 ORDER BY acked_at DESC LIMIT 500", [new Date(now - ACK_DAYS * DAY_MS)])).rows
+        .map(r => ({ ref: r.ref, title: r.title || null, plan: r.plan || null, at: ms(r.acked_at), planAt: ms(r.plan_at), ...(r.plan ? { ask: r.ask || null, choice: choiceOf(r.ask, r.plan) } : {}) }));
     // Open notes, and closed ones recent enough to still matter (a closed report is hidden only while it is shown).
+    // 2026-12-27: 450 of the 500 newest notes were closed human-* ones (escalations), so the closed note of a 7-day-old
+    // report fell off the list, the report came back as 急件・新意見回饋, and marking it pushed the next one off. The rows the
+    // page needs come first (open, on a report or a computed alert, or answering what Hank wrote); the rest fill the limit.
     const notes = (await query(`SELECT ref, app_id, state, title, note, ask, standalone, by_who, created_at, updated_at FROM aihankapps_hub_notes
-        WHERE state <> 'done' OR updated_at >= $1 ORDER BY updated_at DESC LIMIT 500`, [new Date(since)])).rows
+        WHERE state <> 'done' OR updated_at >= $1
+        ORDER BY (state = 'done' AND standalone IS TRUE AND NOT (ref = ANY($2::text[]))),
+            updated_at DESC LIMIT 500`, [new Date(since), acks.filter(k => k.plan).map(k => k.ref)])).rows
         .map(r => ({ ref: r.ref, app: r.app_id || null, state: r.state, title: r.title || null, note: r.note, ask: r.ask || null, standalone: r.standalone === true,
             by: r.by_who, createdAt: ms(r.created_at), updatedAt: ms(r.updated_at) }));
     const mutes = (await query('SELECT type, label, sample_ref, created_at FROM aihankapps_hub_mutes ORDER BY created_at LIMIT 200')).rows
         .map(r => ({ type: r.type, label: r.label, sampleRef: r.sample_ref || null, at: ms(r.created_at) }));
-    // What the operator confirmed on the page, and the countermeasure he wrote with it.
-    const acks = (await query('SELECT ref, title, plan, acked_at, plan_at FROM aihankapps_hub_acks WHERE acked_at >= $1 ORDER BY acked_at DESC LIMIT 500', [new Date(now - ACK_DAYS * DAY_MS)])).rows
-        .map(r => ({ ref: r.ref, title: r.title || null, plan: r.plan || null, at: ms(r.acked_at), planAt: ms(r.plan_at) }));
     // 警示直接掛圖 (12/21 Hank #350): which alerts carry images (metadata only; the bytes stay behind their own URL).
     let alertImages = {};
     try { alertImages = await require('./aihankapps-hub-alert-images').imagesByRef(query, notes.map(n => n.ref)); }
     catch (_) { partial.push('aihankapps_hub_alert_images'); }
-    return { feedback, notes, mutes, acks, alertImages, partial, days: FEEDBACK_DAYS };
+    // 警示直接播影片（看板 #1333）：有影片的警示另外帶題目的選項，頁面做成按鈕；解析跟「他選了哪個」用同一套，不會對不上。
+    let alertVideos = {};
+    try { alertVideos = await require('./aihankapps-hub-alert-videos').videosByRef(query, notes.map(n => n.ref)); }
+    catch (_) { partial.push('aihankapps_hub_alert_videos'); }
+    for (const n of notes) if (alertVideos[n.ref]) n.options = Object.entries(options(n.ask, 'ABCDEFGH')).map(([key, text]) => ({ key, text }));
+    return { feedback, notes, mutes, acks, alertImages, alertVideos, partial, days: FEEDBACK_DAYS };
 }
 
 // ---- confirmations and countermeasures (the page's own admin-only write) ---------------------------------------------
@@ -183,15 +199,27 @@ function validateAck(input) {
     if (input.plan !== undefined && input.plan !== null && (typeof input.plan !== 'string' || input.plan.length > PLAN_MAX)) fail('ACK_PLAN');
     return { ref: input.ref, title: clean(input.title, 200) || null, plan: clean(input.plan, PLAN_MAX) || null };
 }
+// The question he answered: the note's ask, or, when the alert was closed a moment before, the last one it carried;
+// options that stood only in that same entry's explanation come with it.
+// closed: he answered from a page that still showed an alert already dealt with; the page tells him when that was.
+async function askedFor(pool, ref) {
+    const n = (await pool.query('SELECT state, note, ask, updated_at, history FROM aihankapps_hub_notes WHERE ref = $1', [ref])).rows[0];
+    if (!n) return { ask: null, closed: null };
+    const last = (Array.isArray(n.history) ? n.history : []).filter(h => h && h.ask).pop();
+    const at = n.ask ? n : last;
+    return { ask: at ? withOptions(at.ask, at.note) : null, closed: n.state === 'done' ? { at: ms(n.updated_at), note: n.note || null } : null };
+}
 async function setAck(pool, input) {
     const a = validateAck(input);
     await prepare(pool);
+    const { ask, closed } = await askedFor(pool, a.ref);
     // Confirming again keeps the first confirmation's time; plan_at moves only when the countermeasure's words change.
-    const row = (await pool.query(`INSERT INTO aihankapps_hub_acks (ref, title, plan, plan_at) VALUES ($1, $2, $3, CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END)
+    const row = (await pool.query(`INSERT INTO aihankapps_hub_acks (ref, title, plan, ask, plan_at) VALUES ($1, $2, $3, $4, CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END)
         ON CONFLICT (ref) DO UPDATE SET title = COALESCE(EXCLUDED.title, aihankapps_hub_acks.title), plan = EXCLUDED.plan,
+            ask = CASE WHEN EXCLUDED.plan IS DISTINCT FROM aihankapps_hub_acks.plan THEN EXCLUDED.ask ELSE COALESCE(aihankapps_hub_acks.ask, EXCLUDED.ask) END,
             plan_at = CASE WHEN EXCLUDED.plan IS NULL THEN NULL WHEN EXCLUDED.plan IS DISTINCT FROM aihankapps_hub_acks.plan THEN NOW() ELSE aihankapps_hub_acks.plan_at END
-        RETURNING acked_at, plan_at`, [a.ref, a.title, a.plan])).rows[0];
-    return { ref: a.ref, title: a.title, plan: a.plan, at: row ? ms(row.acked_at) : null, planAt: row ? ms(row.plan_at) : null };
+        RETURNING acked_at, plan_at`, [a.ref, a.title, a.plan, a.plan ? ask : null])).rows[0];
+    return { ref: a.ref, title: a.title, plan: a.plan, at: row ? ms(row.acked_at) : null, planAt: row ? ms(row.plan_at) : null, closed };
 }
 async function removeAck(pool, ref) {
     if (typeof ref !== 'string' || !REF.test(ref)) fail('ACK_REF');
@@ -204,7 +232,7 @@ async function removeAck(pool, ref) {
 // The type is the alert's kind as the page computes it (worker-bad-timehut-mcode, feedback-eclaw-health, rating-alpha…).
 // Never muted: the schedule's own "needs you" items, a fold, and individual people's reports (muting one would silence a
 // whole app's users); those keep being shown one by one.
-const UNMUTABLE = /^(human|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord|stray-map-web|parent-web))$/;
+const UNMUTABLE = /^(human|fyi|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord|stray-map-web|parent-web))$/;
 const MUTE_TYPE = /^[A-Za-z0-9._:-]{1,120}$/;
 function validateMute(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) fail('MUTE_SHAPE');
@@ -254,7 +282,7 @@ function validateNote(input, appIds) {
 async function setNote(pool, input, { appIds } = {}) {
     const n = validateNote(input, appIds instanceof Set ? appIds : null);
     await prepare(pool);
-    const entry = { at: new Date().toISOString(), state: n.state, note: n.note, by: n.by };
+    const entry = { at: new Date().toISOString(), state: n.state, note: n.note, by: n.by, ...(n.ask ? { ask: n.ask } : {}) };
     const row = (await pool.query(`INSERT INTO aihankapps_hub_notes (ref, app_id, state, title, note, ask, standalone, by_who, history)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, jsonb_build_array($9::jsonb))
         ON CONFLICT (ref) DO UPDATE SET app_id = COALESCE(EXCLUDED.app_id, aihankapps_hub_notes.app_id), state = EXCLUDED.state,
@@ -266,12 +294,25 @@ async function setNote(pool, input, { appIds } = {}) {
     return { ref: row.ref, state: row.state, updatedAt: ms(row.updated_at) };
 }
 
-async function listNotes(pool, { all = false } = {}) {
+// Three sizes of the same list (2026-12-31: every row with its whole history had grown to 1.1 MB, 78% of it history):
+//   default   open notes and those closed in the last 7 days; `history` holds only the first entry (what was asked), cut short
+//   full      the same rows with their whole history
+//   refs      every note ever written, but only { ref, state, updatedAt }: for "was this ID used before?"
+// `truncated` is true when a limit was reached, so that a reader never takes a missing row for "there is none".
+const NOTES_LIMIT = 2000;
+const REFS_LIMIT = 50000;
+const FIRST_NOTE_CHARS = 200;
+const firstEntry = history => (Array.isArray(history) ? history : []).slice(0, 1).map(h => ({ ...h, note: typeof h.note === 'string' && h.note.length > FIRST_NOTE_CHARS ? h.note.slice(0, FIRST_NOTE_CHARS) + '…' : h.note }));
+async function listNotes(pool, { all = false, full = false, refs = false } = {}) {
     await prepare(pool);
+    if (refs) {
+        const found = (await pool.query(`SELECT ref, state, updated_at FROM aihankapps_hub_notes ORDER BY updated_at DESC LIMIT ${REFS_LIMIT}`)).rows;
+        return { notes: found.map(r => ({ ref: r.ref, state: r.state, updatedAt: ms(r.updated_at) })), truncated: found.length >= REFS_LIMIT };
+    }
     const rows = (await pool.query(`SELECT ref, app_id, state, title, note, ask, standalone, by_who, created_at, updated_at, history FROM aihankapps_hub_notes
-        ${all ? '' : "WHERE state <> 'done' OR updated_at >= NOW() - INTERVAL '7 days'"} ORDER BY updated_at DESC LIMIT 500`)).rows;
-    return rows.map(r => ({ ref: r.ref, app: r.app_id, state: r.state, title: r.title, note: r.note, ask: r.ask, standalone: r.standalone, by: r.by_who,
-        createdAt: ms(r.created_at), updatedAt: ms(r.updated_at), history: r.history }));
+        ${all ? '' : "WHERE state <> 'done' OR updated_at >= NOW() - INTERVAL '7 days'"} ORDER BY updated_at DESC LIMIT ${NOTES_LIMIT}`)).rows;
+    return { truncated: rows.length >= NOTES_LIMIT, notes: rows.map(r => ({ ref: r.ref, app: r.app_id, state: r.state, title: r.title, note: r.note, ask: r.ask, standalone: r.standalone, by: r.by_who,
+        createdAt: ms(r.created_at), updatedAt: ms(r.updated_at), history: full ? r.history : firstEntry(r.history) })) };
 }
 
 // { schemaVersion: 1, source: 'timehut-app' | 'timehut-line', collectedAt, feedback: [{ id, category?, message, version?,
@@ -367,6 +408,6 @@ async function submitParentFeedback(pool, input) {
     return { received: true, stored: r.rows.length > 0 };
 }
 
-module.exports = { SCHEMA, FEEDBACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive,
+module.exports = { SCHEMA, FEEDBACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive, collapseRuns,
     validateMute, setMute, removeMute, UNMUTABLE, validateAck, setAck, removeAck, ACK_DAYS, PLAN_MAX,
     validateParentFeedback, submitParentFeedback, PARENT_FEEDBACK_CATEGORIES };

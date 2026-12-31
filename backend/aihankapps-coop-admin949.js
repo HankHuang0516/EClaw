@@ -8,16 +8,16 @@
 // Hank 2026-12-24 15:01：投稿 muse-1 看過（記時間理由）即可刊出扣 10，
 // 不再等三位回饋；總表顯示 muse-1 看過時間與理由，不顯示三位進度。
 // 邊界：不建社團/不加入/不收費/不註冊金流/不對外發文/不新增憑證；測試假資料。
-// 規章 v13（2026-12-25）：回饋要給點，一定要附核對憑據（muse-coop/accounts.js）——作品底下的帳號、
-// 留言原文、截圖指紋。三條會給回饋點數的路（POST /feedback、/feedback/:id/approve、/backfill）走同一套核對。
-// 平台帳號、留言原文、截圖指紋只有 muse-1、值班、Mac、Hank 看得到，不進公開總榜。
+// 規章 v24（2026-12-30，看板卡 1374）：回饋不用截圖，貼那篇連結，核對者點進去看留言，
+// 看不到不給點（muse-coop/accounts.js）。三條給點的路走同一套核對。
+// 平台帳號、留言原文只有 muse-1、值班、Mac、Hank 看得到，不進公開總榜。
 
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const { authorize, ROLES } = require('./aihankapps-coop-admin938');
 const { aggregateInternal, aggregatePublic, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
 const accounts = require('./muse-coop/accounts');
-const { normalizeWorkUrl, isCoopGroupPost, needsLook } = require('./muse-coop/links');
+const { normalizeWorkUrl, isCoopGroupPost, isCoopPostLink, needsLook } = require('./muse-coop/links');
 const { HOST_ID } = require('./muse-coop/points');
 
 const HEADERS = Object.freeze({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
@@ -58,8 +58,18 @@ const isReviewer = (identity) => !!identity && identity.role === ROLES.REVIEWER;
 // 排給 muse-1 的工作，代班也接得到
 const dutyOf = (identity, assignedId) => (isReviewer(identity) && assignedId === REVIEWER_ID ? identity.id : assignedId);
 // 只收帶時區的時間，不得晚於現在（容忍 5 分鐘時鐘誤差）。回 { ms } 或 { error }。
+// 日期嚴格驗證（看板卡 1374 Dot 剩項2）：2026-11-31 這種日曆上沒有的日子
+// 不得被 Date.parse 進位成 12/1，一律拒絕。
 const parseOccurredAt = (v, nowMs) => {
-  const ms = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v) ? Date.parse(v) : NaN;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.exec(typeof v === 'string' ? v : '');
+  let ms = NaN;
+  if (m) {
+    const year = +m[1], month = +m[2], day = +m[3];
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    if (daysInMonth && day >= 1 && day <= daysInMonth && +m[4] <= 23 && +m[5] <= 59
+      && (m[6] === undefined || +m[6] <= 59)) ms = Date.parse(v);
+  }
   if (Number.isNaN(ms)) return { error: 'occurred_at_untrusted_format' };
   return ms > nowMs + 5 * 60 * 1000 ? { error: 'future_event_not_allowed' } : { ms };
 };
@@ -91,6 +101,8 @@ function leaderboardRows(coop, memberMeta = {}, opts = {}) {
   return rows.map(r => ({
     memberId: r.rawId, displayName: r.displayName, points: r.balance,
     earned: r.feedbackPoints, monthFeedback: r.monthlyFeedbackCount,
+    questions: coop.questionsStatus ? coop.questionsStatus(r.rawId) : null,
+    frozen: coop.isFrozen ? coop.isFrozen(r.rawId) : false,
   }));
 }
 function publicRows(coop, memberMeta = {}, opts = {}) {
@@ -115,7 +127,10 @@ function publicRows(coop, memberMeta = {}, opts = {}) {
     e.code = 'COOP_RECONCILE_INCONSISTENT'; e.inconsistencies = inconsistencies;
     throw e;
   }
-  return rows; // 白名單：rank/displayName/feedbackPoints/monthlyFeedbackCount/balance
+  // 看板卡 1374：凍結狀態要在排行榜看得懂（只加 frozen 布林，不加身分欄位）。
+  const frozenNames = new Set(members.filter(m => coop.isFrozen && coop.isFrozen(m.id))
+    .map(m => m.displayName));
+  return rows.map(r => ({ ...r, frozen: frozenNames.has(r.displayName) }));
 }
 
 function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async () => DEFAULT_HOLDER } = {}) {
@@ -176,8 +191,10 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         earned: board.get(memberId) ? board.get(memberId).earned : 0,
         monthFeedback: board.get(memberId) ? board.get(memberId).monthFeedback : 0,
         queued, appeals, left: !!v.left, leftAt: meta.leftAt || null, leftKind: meta.leftKind || null,
-        needsAttention: appeals > 0 || queued > 0 || v.available < 0,
-        attentionReason: [appeals && '有申訴待處理', v.available < 0 && '點數異常', queued && '投稿等 muse-1 看過'].filter(Boolean).join('、') || null,
+        questions: v.questions || null, frozen: !!(v.questions && v.questions.frozen),
+        needsAttention: appeals > 0 || queued > 0 || v.available < 0 || !!(v.questions && v.questions.frozen),
+        attentionReason: [appeals && '有申訴待處理', v.available < 0 && '點數異常', queued && '投稿等 muse-1 看過',
+          v.questions && v.questions.frozen && '三題逾期未補，點數凍結'].filter(Boolean).join('、') || null,
       };
     }).sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention) || Number(a.left) - Number(b.left));
   }
@@ -249,6 +266,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         return { ...halted, body: { ...halted.body, halted: true } };
       }
       if (e && /entry forfeited/.test(e.message)) return err(409, 'entry_forfeited');
+      if (e && /points_frozen/.test(e.message)) return err(409, 'points_frozen');
       if (e && /already reversed|cannot be reversed|unknown entry|not found/i.test(e.message))
         return err(409, String(e.message));
       return err(503, 'persist_failed');
@@ -270,13 +288,17 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
     return {
       load: async (client, env) => ({
         accounts: await accounts.loadAccounts(client, env, evidence.platform, [evidence.account, evidence.previousAccount]),
-        checks: await accounts.loadChecks(client, env, { ...key, screenshot: evidence.screenshot }),
+        checks: await accounts.loadChecks(client, env, { ...key }),
       }),
       check: (coop, loaded, world) => {
         // 同一個連結再投一次會有新的投稿編號；同一個人留過言的，不再給點
         const sources = ((world || {}).assignments || {}).backfillProvenance || {};
         const link = (sources[`submission:${key.workId}`] || {}).workLink;
-        if (link && coop.ledger().some(e => e.type === 'feedback' && e.memberId === key.memberId && e.workId !== key.workId
+        // 回報附的作品連結須與原投稿登記的連結同一篇（看板卡 1374 Dot 必修）；
+        // 原投稿沒登記連結就核對不了，不給點、帳本不動。
+        if (!link) return err(409, 'work_link_missing');
+        if (evidence.workLink !== link) return err(409, 'work_link_mismatch');
+        if (coop.ledger().some(e => e.type === 'feedback' && e.memberId === key.memberId && e.workId !== key.workId
           && (sources[`submission:${e.workId}`] || {}).workLink === link)) return err(409, 'already_reviewed');
         const r = accounts.checkFeedback(coop, loaded, { ...key, evidence });
         if (r.error) return err(409, r.error);
@@ -412,6 +434,38 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
           return ok({ category: cat.key, length: len });
         });
     }
+    if (path === '/approval-receipts') {
+      // 可信核准回執登記（看板卡 1374 Dot 複審）：凍結中補登歷史核准前，
+      // 核對者先登記回執綁會員/事件/核准時間/來源；回執用過作廢、不可重用。
+      // 登記只准核對者／管理身分（核對 muse-1/代班、值班、Hank）；
+      // 一般呼叫端、唯讀、稽核身分不能自登記回執繞凍結。
+      if (!identity || ![ROLES.REVIEWER, ROLES.SUPERVISOR, ROLES.HANK].includes(identity.role))
+        return deny(identity, 'approval_receipt', 'forbidden');
+      const reason = body && typeof body.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 200) : null;
+      if (!reason) return err(400, 'reason_required');
+      return mutate(identity, 'approval_receipt', { reason, sourceId: body && body.source }, (coop) => {
+        const res = coop.registerApprovalReceipt({ receiptId: body && body.receiptId,
+          memberId: body && body.memberId, kind: body && body.kind, eventId: body && body.eventId,
+          approvedAt: body && body.approvedAt, source: body && body.source, reviewer: identity.id });
+        if (!res.ok) return err(409, res.reason);
+        return ok({ receipt: res.receipt });
+      });
+    }
+    if (seg[0] === 'members' && seg[1] && (seg[2] === 'questions-complete' || seg[2] === 'questions-deadline')) {
+      if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role))
+        return deny(identity, 'questions', 'forbidden');
+      const reason = body && typeof body.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 200) : null;
+      if (!reason) return err(400, 'reason_required');
+      return mutate(identity, seg[2], { reason, sourceId: seg[1] }, (coop) => {
+        const res = seg[2] === 'questions-complete'
+          ? coop.completeQuestions(seg[1], { at: body && isId(body.at) ? body.at : undefined, reason, reviewer: identity.id, verifiedAt: new Date(now()).toISOString() })
+          : coop.setQuestionsDeadline(seg[1], body && body.dueAt, { reason, reviewer: identity.id });
+        if (!res.ok) return err(409, res.reason);
+        return ok({ memberId: seg[1], ...res, questions: coop.questionsStatus(seg[1]) });
+      });
+    }
     if (seg[0] === 'feedback' && seg[2] === 'approve') {
       if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role)) return deny(identity, 'approve', 'forbidden');
       const ev = accounts.parseEvidence(body || {});
@@ -440,7 +494,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
           return err(409, 'work_not_published');
         const bad = verify.check(coop, loaded, world);
         if (bad) return bad;
-        const res = coop.approveFeedback(seg[1], identity.id, isId(body && body.reason) ? body.reason.slice(0, 200) : null);
+        const res = coop.approveFeedback(seg[1], identity.id, isId(body && body.reason) ? body.reason.slice(0, 200) : null, { recordedAt: new Date(now()).toISOString() });
         if (!res.ok) return err(409, res.reason);
         return ok({});
       }).then(async (out) => out.status === 403 ? deny(identity, 'approve', 'forbidden') : out);
@@ -453,7 +507,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
       if (!reason) return err(400, 'reason_required');
       return mutate(identity, 'approve_submission',
         { reason, sourceId: (body && isId(body.sourceUrl) && body.sourceUrl.slice(0, 500)) || seg[1] }, (coop) => {
-        const res = coop.approveSubmission(seg[1], { reviewer: identity.id, reviewers: [identity.id], reason });
+        const res = coop.approveSubmission(seg[1], { reviewer: identity.id, reviewers: [identity.id], reason, recordedAt: new Date(now()).toISOString() });
         if (!res.ok) return err(409, res.reason);
         return ok({ approvedAt: res.approvedAt, approvedBy: identity.id, approveReason: reason });
       });
@@ -468,6 +522,27 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
         const res = coop.rejectSubmission(seg[1], { reviewer: identity.id, reason });
         if (!res.ok) return err(409, res.reason);
         return ok({ status: 'rejected', rejectReason: reason });
+      });
+    }
+    // 主辦人投稿在社團重發後，更正「社團那篇的連結」（看板 #1205）。只改這一格：作品、刊出時間、狀態、點數都不動，
+    // 改前的連結留在 sourceHistory，稽核也有一筆。社員投稿不能從這裡改，免得換掉給點的憑據。
+    if (seg[0] === 'submissions' && seg[2] === 'source') {
+      if (!isReviewer(identity)) return deny(identity, 'correct_host_source', 'forbidden');
+      const reason = textOf(body && body.reason), sourceUrl = body && isId(body.sourceUrl) ? body.sourceUrl.trim() : '';
+      if (!reason) return err(400, 'reason_required');
+      const link = sourceUrl.length <= 500 ? normalizeWorkUrl(sourceUrl) : null;
+      if (!isCoopPostLink(link)) return err(400, 'source_url_not_group_post');
+      return mutate(identity, 'correct_host_source', { reason, sourceId: sourceUrl }, (coop, world) => {
+        const hit = (JSON.parse(coop.serialize()).submissions || []).find(([id]) => id === seg[1]);
+        if (!hit) return err(404, 'unknown_work');
+        const sources = (world.assignments || {}).backfillProvenance || {}, key = `submission:${seg[1]}`, prev = sources[key];
+        if (!hit[1].host || hit[1].status !== 'approved' || !prev) return err(409, 'not_host_submission');
+        if (normalizeWorkUrl(prev.sourceUrl) === link) return ok({ workId: seg[1], sourceUrl: prev.sourceUrl, duplicate: true });
+        if (Object.entries(sources).some(([k, p]) => k !== key && k.startsWith('submission:') && normalizeWorkUrl(p.sourceUrl) === link))
+          return err(409, 'source_url_used');
+        sources[key] = { ...prev, sourceUrl,
+          sourceHistory: [...(prev.sourceHistory || []), { sourceUrl: prev.sourceUrl, replacedAt: new Date(now()).toISOString(), by: identity.id, reason }] };
+        return ok({ workId: seg[1], sourceUrl, before: prev.sourceUrl });
       });
     }
     if (seg[0] === 'ledger' && seg[2] === 'reverse') {
@@ -747,11 +822,17 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
             if ((coop.memberView(b.memberId) || {}).left) return err(409, 'member_left');
             const prevMeta = world.memberMeta[b.memberId] || {};
             const named = !!prevMeta.displayName;
-            if (!named && !joinName) return err(400, 'display_name_required');
-            if (named && joinName && joinName.value !== prevMeta.displayName && b.displayName.slice(0, 60) !== prevMeta.displayName)
+            // 明確寫不同意規章／未滿 18 歲不入社；漏填記為未確認（不假裝同意）。
+            if (b.rulesAgreed === false) return err(400, 'rules_not_agreed');
+            if (b.ageConfirmed === false) return err(400, 'age_not_confirmed');
+            // 沒填名稱、或沒同意公開名稱：用代號顯示，不擋入社、不公開未同意的名字。
+            const nameConsent = !!joinName && b.displayNameConsent === true; // 漏填同意公開一律用代號，不推定同意（看板卡 1374 Dot 複審）
+            const codeName = `社員 ${isId(b.memberCode) ? b.memberCode : String(Object.keys(world.memberMeta).length + 1).padStart(2, '0')}`; // 代號不露內部編號
+            const publicName = joinName && nameConsent ? joinName.value : codeName;
+            if (named && joinName && nameConsent && joinName.value !== prevMeta.displayName && b.displayName.slice(0, 60) !== prevMeta.displayName)
               return err(409, 'source_conflict');
             // 第一次取名跟 /members/rename 同一套檢查：網址、太長、同名、他自己的平台帳號都擋
-            if (!named) {
+            if (!named && joinName && nameConsent) {
               if (joinName.error) return err(400, joinName.error);
               if (nameTaken(coop, world, b.memberId, joinName.value)) return err(409, 'display_name_taken');
               if ((loaded || []).some(a => accounts.sameName(a, joinName.value))) return err(409, 'display_name_is_account');
@@ -760,11 +841,16 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
             if (conflict) return conflict;
             if (!named)
               world.memberMeta[b.memberId] = { ...prevMeta,
-                displayName: joinName.value,
+                displayName: publicName,
+                displayNameConsent: nameConsent,
+                rulesAgreed: b.rulesAgreed === true,
+                ageConfirmed: b.ageConfirmed === true,
                 memberCode: isId(b.memberCode) ? b.memberCode : prevMeta.memberCode };
-            // 歷史入會按原始時間歸月、保留寫入時間（必修3）
-            const r = coop.addMember(b.memberId, { at, recordedAt });
-            return ok({ duplicate: !r.ok });
+            // 漏填 questionsPending 一律當還沒補齊（看板卡 1374 Dot 必修）；
+            // 歷史補登已補齊者要明寫 questionsPending:false，不能漏填永久免凍結。
+            const r = coop.addMember(b.memberId, { at, recordedAt, questionsPending: b.questionsPending !== false });
+            return ok({ duplicate: !r.ok, displayName: (world.memberMeta[b.memberId] || {}).displayName,
+              questions: coop.questionsStatus(b.memberId, recordedAt) });
           }
           if (isHost) {
             if (!isId(b.workId)) return err(400, 'ids_required');
@@ -787,18 +873,18 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
               return err(409, 'daily_submission_limit');
             const conflict = (prevStatus ? null : recentSameLink()) || claimProvenance(`submission:${b.workId}`);
             if (conflict) return conflict;
-            const s = coop.submit({ memberId: b.memberId, workId: b.workId, at, recordedAt });
+            const s = coop.submit({ memberId: b.memberId, workId: b.workId, at, recordedAt, historicalApproval: b.historicalApproval });
             if (s.status === 'rejected_duplicate_work' || s.status === 'rejected_not_author')
               return err(409, 'source_conflict');
             // 沒收的一律回 409 說原因，整筆退回：不留來源、不佔編號，之後同一個編號照樣能送
-            const refused = { rejected_insufficient: 'insufficient_points', rejected_left: 'not_active_member', rejected_reconcile: 'reconcile_halt' }[s.status];
+            const refused = { rejected_insufficient: 'insufficient_points', rejected_left: 'not_active_member', rejected_reconcile: 'reconcile_halt', rejected_frozen: 'points_frozen' }[s.status];
             if (refused) return err(409, refused, refused === 'insufficient_points'
               ? `他現在有 ${coop.balance(b.memberId).available} 點，投稿要 ${coop.config.submissionCost} 點。` : '');
             if (prevStatus && b.approved && prevStatus !== 'approved')
               return err(409, 'source_conflict');
             if (s.status === 'queued' && b.approved) {
               const a = coop.approveSubmission(b.workId,
-                { reviewer: identity.id, reviewers: [identity.id], reason: b.reason, at, recordedAt });
+                { reviewer: identity.id, reviewers: [identity.id], reason: b.reason, at, recordedAt, historicalApproval: b.historicalApproval });
               if (!a.ok) return err(409, a.reason);
               return ok({ status: 'approved', approvedAt: a.approvedAt, ...reminder });
             }
@@ -829,7 +915,7 @@ function createCoopAdmin949({ store, now = () => Date.now(), getHolder = async (
             if (!f.ok && f.reason !== 'duplicate') return err(409, f.reason);
             if (b.approved) {
               const a = coop.approveFeedback(b.commentId, identity.id, b.reason.slice(0, 200),
-                { at, recordedAt });
+                { at, recordedAt, historicalApproval: b.historicalApproval });
               if (!a.ok && a.reason !== 'not_pending') return err(409, a.reason);
               return ok({ duplicate: !f.ok, approved: a.ok });
             }

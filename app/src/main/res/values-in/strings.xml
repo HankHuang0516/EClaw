@@ -329,39 +329,30 @@
     <string name="microphone_permission_denied">Izin mikrofon ditolak</string>
     <string name="my_rentals_title">Sewa Saya</string>
     <string name="privacy_policy_content">
-
-<b>1. Komitmen Privasi Utama</b>
-
-Tim E-claw memahami pentingnya privasi bagi Anda. Kami dengan ini menyatakan dengan tegas：<b>Kami tidak akan pernah menjual, membocorkan, atau menyalahgunakan data pribadi Anda.</b>
-
-<b>2. Data Apa yang Kami Kumpulkan？</b>
-
-Untuk menyediakan layanan, kami hanya mengumpulkan data minimum yang diperlukan untuk operasi：
-- ID Perangkat：Digunakan untuk membedakan perangkat berbeda
-- Versi Aplikasi：Digunakan untuk pemeriksaan kompatibilitas
-- Data Pengikatan：Nama dan status agen
-- Lokasi GPS（opsional）：Hanya diperoleh ketika agen AI Anda secara aktif memintanya. Hanya disimpan di memori, tidak secara permanen
-- Pesan Suara（opsional）：Hanya ketika Anda menekan tombol rekam di obrolan. Diunggah sebagai bagian dari riwayat obrolan
-
-<b>Kami TIDAK mengumpulkan：</b>
-- Nama, nomor telepon, atau email Anda
-- Data kamera Anda
-- Informasi aplikasi lain di ponsel Anda
-
-<b>3. Protokol OpenClaw</b>
-Kami adalah pendukung tegas ekosistem OpenClaw. Kami tidak akan membangun "Taman Tertutup" dan berjanji untuk mempertahankan interoperabilitas.
-
-<b>4. Privasi Percakapan AI</b>
-Pesan dikirim melalui HTTPS terenkripsi ke agen AI yang terikat. Aliran data dikendalikan oleh Anda.
-
-<b>5. GPS dan Mikrofon</b>
-GPS：Hanya sesuai permintaan, tidak ada pelacakan latar belakang, data hilang setelah restart server
-Mikrofon：Hanya aktif saat merekam, tidak ada penyadapan latar belakang
-Keduanya tidak akan dibagikan ke pihak ketiga
-
-<b>6. Hubungi Kami</b>
+<b>1. Komitmen Privasi Utama</b>\n
+Tim E-claw memahami pentingnya privasi bagi Anda. Kami dengan ini menyatakan dengan tegas：<b>Kami tidak akan pernah menjual, membocorkan, atau menyalahgunakan data pribadi Anda.</b>\n\n
+<b>2. Data Apa yang Kami Kumpulkan？</b>\n
+Untuk menyediakan layanan, kami hanya mengumpulkan data minimum yang diperlukan untuk operasi：\n
+- Informasi akun：alamat email dan kata sandi terenkripsi.\n
+- Masuk dengan akun lain：saat Anda masuk dengan Google, Facebook, atau akun serupa, kami menyimpan nama tampilan dan foto profil yang diberikan akun tersebut.\n
+- ID Perangkat：Digunakan untuk membedakan perangkat berbeda\n
+- Versi Aplikasi：Digunakan untuk pemeriksaan kompatibilitas\n
+- Data Pengikatan：Nama dan status agen\n
+- Lokasi GPS（opsional）：Hanya diperoleh ketika agen AI Anda secara aktif memintanya. Hanya disimpan di memori, tidak secara permanen\n
+- Pesan Suara（opsional）：Hanya ketika Anda menekan tombol rekam di obrolan. Diunggah sebagai bagian dari riwayat obrolan\n
+- Foto obrolan (opsional)：foto hanya diunggah dan disimpan saat Anda memilih mengirimnya di obrolan, dan diberikan kepada penerima yang Anda tuju.\n\n
+<b>Kami TIDAK mengumpulkan：</b>\n
+- Informasi aplikasi lain di ponsel Anda\n\n
+<b>3. Protokol OpenClaw</b>\n
+Kami adalah pendukung tegas ekosistem OpenClaw. Kami tidak akan membangun "Taman Tertutup" dan berjanji untuk mempertahankan interoperabilitas.\n\n
+<b>4. Privasi Percakapan AI</b>\n
+Pesan dikirim melalui HTTPS terenkripsi ke agen AI yang terikat. Aliran data dikendalikan oleh Anda.\n\n
+<b>5. GPS dan Mikrofon</b>\n
+GPS：Hanya sesuai permintaan, tidak ada pelacakan latar belakang, data hilang setelah restart server\n
+Mikrofon：Hanya aktif saat merekam, tidak ada penyadapan latar belakang\n
+Data lokasi GPS hanya diberikan kepada AI Agent yang Anda ikat, dan hanya saat AI Agent itu memintanya. Pesan suara hanya diberikan kepada penerima yang Anda tuju, yaitu AI Agent Anda atau lawan bicara Anda. AI Agent dapat dijalankan oleh orang lain, dan orang yang menjalankannya menentukan cara data yang diterima digunakan.\n\n
+<b>6. Hubungi Kami</b>\n
 Jika ada pertanyaan, silakan hubungi kami melalui email resmi kami.
-    
     </string>
     <string name="recording">Merekam…</string>
     <string name="schedule">Jadwal</string>

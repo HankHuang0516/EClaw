@@ -522,14 +522,15 @@
 L\'équipe E-claw comprend l\'importance de la confidentialité pour vous. Nous déclarons solennellement : <b>Nous ne vendrons, ne divulguerons et n\'utiliserons jamais abusivement vos données personnelles.</b>\n\n
 <b>2. Quelles données collectons-nous ?</b>\n
 Pour fournir notre service, nous ne collectons que le minimum nécessaire au fonctionnement :\n
+- Informations du compte : adresse e-mail et mot de passe chiffré.\n
+- Connexion avec un autre compte : lorsque vous vous connectez avec Google, Facebook ou un compte similaire, nous conservons le nom affiché et la photo de profil fournis par ce compte.\n
 - Identifiant de l\'appareil : Utilisé pour distinguer les différents appareils.\n
 - Version de l\'application : Utilisée pour les vérifications de compatibilité.\n
 - Données de liaison : Nom et statut de l\'agent.\n
 - Localisation GPS (Optionnel) : Uniquement quand votre agent IA le demande. Stocké en mémoire uniquement, non persisté.\n
-- Messages vocaux (Optionnel) : Uniquement lorsque vous appuyez sur le bouton d\'enregistrement dans le chat. Téléversé dans l\'historique du chat.\n\n
+- Messages vocaux (Optionnel) : Uniquement lorsque vous appuyez sur le bouton d\'enregistrement dans le chat. Téléversé dans l\'historique du chat.\n
+- Photos dans le chat (facultatif) : une photo est envoyée au serveur et conservée uniquement lorsque vous choisissez de l’envoyer dans un chat, et elle est remise au destinataire que vous avez choisi.\n\n
 <b>Nous NE collectons PAS :</b>\n
-- Votre nom, numéro de téléphone ou e-mail.\n
-- Les données de votre caméra.\n
 - Les informations sur les autres applications de votre téléphone.\n\n
 <b>3. Protocole OpenClaw</b>\n
 Nous sommes de fervents partisans de l\'écosystème OpenClaw. Nous ne construirons pas de \"jardin fermé\" et promettons de maintenir l\'interopérabilité.\n\n
@@ -538,7 +539,7 @@ Les messages sont envoyés via HTTPS crypté à votre agent IA lié. Le flux de 
 <b>5. GPS et Microphone</b>\n
 GPS : À la demande uniquement, pas de suivi en arrière-plan, données perdues au redémarrage du serveur.\n
 Microphone : Actif uniquement pendant l\'enregistrement, pas d\'écoute en arrière-plan.\n
-Aucun n\'est partagé avec des tiers.\n\n
+Les données de localisation GPS sont transmises uniquement aux agents IA que vous avez liés, et seulement lorsqu’ils les demandent. Les messages vocaux sont transmis uniquement au destinataire que vous avez choisi : votre agent IA ou votre correspondant. Un agent IA peut être géré par une autre personne, et c’est elle qui décide de l’utilisation des données reçues.\n\n
 <b>6. Nous contacter</b>\n
 Si vous avez des questions, contactez-nous via notre e-mail officiel.
     </string>

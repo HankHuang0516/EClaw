@@ -3,9 +3,7 @@
  *
  * 1. Service probes. Once a minute this server asks each back-end's public health URL and records whether it
  *    answered and how long it took: five-minute buckets for 14 days, hourly buckets for 400 days. The URLs are
- *    hard-coded below; nothing from a request can choose a host or a path. Back-ends that sleep when nobody uses
- *    them (Railway App Sleeping, 2026-12-04) are asked every SLEEPING_EVERY_MIN minutes instead, with time to wake
- *    up: a check every minute kept them awake and billed around the clock while no player was there.
+ *    hard-coded below; nothing from a request can choose a host or a path.
  *
  * 2. Imported back-end numbers. The game servers, Wishlist and other back-ends live in their own projects and
  *    databases, which this server cannot reach. An operator's collector (tools/aihankapps-hub) reads daily counts
@@ -24,12 +22,9 @@ const DAY_MS = 86400000, HOUR_MS = 3600000, BUCKET_MS = 5 * 60000, TAIPEI_OFFSET
 const RECENT_BUCKETS = 288, DAILY_DAYS = 90;                 // what the page gets: 24 hours of buckets, 90 days of days
 const KEEP_BUCKET_DAYS = 14, KEEP_HOUR_DAYS = 400;
 const PROBE_TIMEOUT_MS = 10000;
-// Hank 2026-12-04 (Railway bill): the three game servers had only these checks for seven days; each check wakes a
-// sleeping service, which then stays up about ten minutes, so they are asked rarely and given a minute. 2026-12-25:
-// every six hours; and a restart of this server no longer counts as a reason to ask, because this server restarts
-// with every release, which on a busy day woke them about three times an hour.
-const SLEEPING_EVERY_MIN = 360, SLEEPING_TIMEOUT_MS = 60000, SLEEPING_RETRY_MIN = 10;
-const SLEEPS = { everyMinutes: SLEEPING_EVERY_MIN, timeoutMs: SLEEPING_TIMEOUT_MS };
+// A service that sleeps when idle can set everyMinutes/timeoutMs and is then asked rarely (2026-12-04);
+// since 2026-12-31 none of the services below sleeps, so none sets them. A failed sleeper is retried sooner.
+const SLEEPING_RETRY_MIN = 10;
 const PROBE_UA = 'aihankapps-hub-probe/1.0 (+https://eclawbot.com/AiHankApps/)';
 const MAX_IMPORT_BYTES = 512 * 1024, MAX_SERIES = 200, MAX_VALUES = 800, MAX_FACTS = 200, MAX_FACT_BYTES = 8192;
 const { validateAgents, agentCounts, mostlyUnread, withLastRead } = require('./aihankapps-hub-agents');
@@ -41,18 +36,20 @@ const STRAY_TYPES = new Set(('cat dog bird rabbit hamster guinea_pig mouse rat f
 const STRAY_STATUSES = new Set(['recently_seen', 'not_seen_recently', 'cared_for', 'adopted', 'hospitalized', 'deceased', 'unknown']);
 // Per-service resources from the Railway collector (2026-11-11): traffic, CPU, memory, space, latest deployment.
 const MAX_INFRA = 80, INFRA_FIELDS = ['netInMb', 'netOutMb', 'cpu', 'memMb'];
-const DEPLOY_STATES = ['SUCCESS', 'FAILED', 'CRASHED', 'BUILDING', 'DEPLOYING', 'INITIALIZING', 'QUEUED', 'WAITING', 'REMOVED', 'REMOVING', 'SLEEPING', 'SKIPPED'];
+const DEPLOY_STATES = ['SUCCESS', 'FAILED', 'CRASHED', 'BUILDING', 'DEPLOYING', 'INITIALIZING', 'QUEUED', 'WAITING', 'REMOVED', 'REMOVING', 'SLEEPING', 'SKIPPED',
+    'EXITED', 'MISSING'];    // a service that should be running and is not: it ended by itself or was stopped / nothing says why
 const SERVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const isOk = body => !!body && body.ok === true;
 const text = (value, max) => (typeof value === 'string' && value ? value.slice(0, max) : null);
 // `healthy` judges the JSON the service's own health route gives; without it, answering 200 is enough.
+// `sameHost`: asked without leaving the machine this server runs on, so a broken line out never explains its silence.
 const SERVICES = [
-    { id: 'eclaw', name: 'EClaw 主站', apps: ['eclawbot', 'dreambuddy'], url: 'https://eclawbot.com/api/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.build, 40) },
-    { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], url: 'https://wishlist-app-production.up.railway.app/' },
-    { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], url: 'https://rebound-api-production-801c.up.railway.app/health', healthy: isOk, ...SLEEPS },
-    { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-battle-api-production.up.railway.app/health', healthy: isOk, ...SLEEPS, info: body => text(body.version, 40) },
-    { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api-production-3ec9.up.railway.app/health', healthy: isOk, ...SLEEPS },
+    { id: 'eclaw', name: 'EClaw 主站', apps: ['eclawbot', 'dreambuddy'], url: 'https://eclawbot.com/api/health', sameHost: true, healthy: body => !!body && body.status === 'ok', info: body => text(body.build, 40) },
+    { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], url: 'https://wishlist.eclawbot.com/', sameHost: true },
+    { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], url: 'https://rebound-api.eclawbot.com/health', healthy: isOk },
+    { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-api.eclawbot.com/health', healthy: isOk, info: body => text(body.version, 40) },
+    { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api.eclawbot.com/health', healthy: isOk },
     { id: 'timehut', name: '時光相簿後台', apps: ['timehut'], url: 'https://just-healing-production.up.railway.app/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.version, 40) },
     // The same service at its public address (2026-12: the website and newer Apps use it), which goes through the CDN
     // first. Asked beside the address above, which older Apps and the operator's workers still use: when only one of
@@ -111,8 +108,31 @@ async function probeOne(service, { fetchImpl = fetch, now = Date.now } = {}) {
     }
 }
 
+// ---- is it the service, or the line out of this machine? (2026-12-31) ------------------------------------------------
+// That night the line out dropped everything towards one network for thirteen minutes while others were fine; two healthy
+// back-ends were reported as not answering, severe. So when a back-end gives no answer at all, two well-known sites on
+// each network are asked too. Any status they give means the line works; a network on which neither answers is broken.
+// A back-end that does answer, whatever its status, was reached: that is never the line. A back-end is put down to the
+// line while more than half of its last LINE_ROUNDS checks saw the line broken, and never once it was already down for
+// DOWN_AFTER_MS with the line working, so a real outage is not hidden by a line fault that comes later.
+const LINE_CONTROLS = [['https://www.cloudflare.com/cdn-cgi/trace', 'https://one.one.one.one/cdn-cgi/trace'], ['https://www.google.com/generate_204', 'https://www.gstatic.com/generate_204']];
+const LINE_ID = '_line', LINE_TIMEOUT_MS = 5000, LINE_ROUNDS = 3, DOWN_AFTER_MS = 90 * 1000;
+async function lineBroken({ fetchImpl = fetch } = {}) {
+    const answers = async url => {
+        try {
+            const response = await fetchImpl(url, { headers: { 'User-Agent': PROBE_UA }, redirect: 'manual', signal: AbortSignal.timeout(LINE_TIMEOUT_MS) });
+            if (response.body && typeof response.body.cancel === 'function') Promise.resolve(response.body.cancel()).catch(() => {});
+            return true;
+        } catch (_) { return false; }
+    };
+    const networks = await Promise.all(LINE_CONTROLS.map(urls => Promise.all(urls.map(answers))));
+    return networks.some(sites => sites.every(ok => !ok));
+}
+const mayBeLine = (service, r) => !r.ok && !r.status && !service.sameHost;
+const mostlyLine = rounds => rounds.filter(Boolean).length * 2 > rounds.length;
+
 function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES }) {
-    const latest = new Map();
+    const latest = new Map(), runs = new Map();
     let running = false, scheduled = null, lastError = '';
     async function store(results) {
         const pool = getPool();
@@ -165,11 +185,21 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
             // failingSince: the first failed check of the run of failures a service is in. One failed check says little
             // (usually that back-end switching to a new deployment), so the page raises 沒有回應 only once a run has lasted
             // 90 seconds (hub-data.js); the table shows every answer at once, as before.
+            const byId = new Map(services.map(s => [s.id, s]));
+            const broken = results.some(r => mayBeLine(byId.get(r.id), r)) && await lineBroken({ fetchImpl });
             for (const r of results) {
                 const before = latest.get(r.id);
-                latest.set(r.id, r.ok ? r : { ...r, failingSince: (before && before.failingSince) || r.at });
+                if (r.ok) { latest.set(r.id, r); runs.delete(r.id); continue; }
+                const failingSince = (before && before.failingSince) || r.at, run = runs.get(r.id) || { rounds: [], own: false };
+                run.rounds = [...run.rounds, broken && mayBeLine(byId.get(r.id), r)].slice(-LINE_ROUNDS);
+                const line = !run.own && mostlyLine(run.rounds);
+                if (!line && r.at - failingSince >= DOWN_AFTER_MS) run.own = true;
+                runs.set(r.id, run);
+                latest.set(r.id, { ...r, failingSince, ...(line ? { line: true } : {}) });
             }
-            try { await store(results); lastError = ''; } catch (error) {
+            // The broken line goes on record beside the checks, so that afterwards anyone can tell the two apart.
+            const noted = broken ? [...results, { id: LINE_ID, ok: false, status: 0, ms: 0, at: Math.min(...results.map(r => r.at)), info: null }] : results;
+            try { await store(noted); lastError = ''; } catch (error) {
                 if (error.message !== lastError) console.error('[AiHankAppsHub] probe record failed:', error.message);
                 lastError = error.message;
             }
@@ -187,7 +217,7 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
         run, prune,
         // What the page shows as "now": the last answer of each service, or ok: null before the first round.
         latest: () => services.map(s => { const r = latest.get(s.id); return { id: s.id, name: s.name, apps: s.apps, ok: r ? r.ok : null, status: r ? r.status : null, ms: r ? r.ms : null, at: r ? r.at : null, info: r ? r.info : null,
-            ...(r && r.failingSince ? { failingSince: r.failingSince } : {}), ...(s.everyMinutes ? { everyMinutes: s.everyMinutes } : {}) }; }),
+            ...(r && r.failingSince ? { failingSince: r.failingSince } : {}), ...(r && r.line ? { line: true } : {}), ...(s.everyMinutes ? { everyMinutes: s.everyMinutes } : {}) }; }),
         start(options = {}) {
             if (scheduled) return scheduled;
             const cron = options.cron || require('node-cron');
@@ -382,7 +412,9 @@ function validateInfra(list, known, lastDay) {
             if (typeof row.deploy !== 'object' || !DEPLOY_STATES.includes(row.deploy.status)) fail('IMPORT_INFRA');
             const at = row.deploy.at;
             if (at !== null && (!Number.isSafeInteger(at) || at < 0)) fail('IMPORT_INFRA');
-            deploy = { status: row.deploy.status, at };
+            // Why it is not running (who started it, exit code, last lines), written and masked where it runs.
+            const note = row.deploy.note === undefined ? null : text(row.deploy.note, 600);
+            deploy = { status: row.deploy.status, at, ...(note ? { note } : {}) };
         }
         let volume = null;
         if (row.volume !== null && row.volume !== undefined) {
@@ -457,4 +489,4 @@ async function readImports(query, startIso) {
     return { rows, facts, sources, infra };
 }
 
-module.exports = { SERVICES, IMPORT_METRICS, DEPLOY_STATES, MAX_IMPORT_BYTES, PROBE_UA, prepare, probeOne, createProbes, readProbes, validateEnvelope, validateStrayMapDaily, STRAY_REASONS, importEnvelope, readImports };
+module.exports = { SERVICES, IMPORT_METRICS, DEPLOY_STATES, MAX_IMPORT_BYTES, PROBE_UA, prepare, probeOne, lineBroken, mayBeLine, mostlyLine, LINE_ID, LINE_CONTROLS, createProbes, readProbes, validateEnvelope, validateStrayMapDaily, STRAY_REASONS, importEnvelope, readImports };

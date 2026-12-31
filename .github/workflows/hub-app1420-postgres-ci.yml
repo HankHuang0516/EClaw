@@ -1,0 +1,45 @@
+name: Hub app device registration
+on:
+  pull_request:
+    paths: ['backend/aihankapps-hub*.js', 'hub-app/lib/**', 'backend/tests/jest/aihankapps-hub-app1420*', '.github/workflows/hub-app1420-postgres-ci.yml']
+  push:
+    branches: [main]
+    paths: ['backend/aihankapps-hub*.js', 'hub-app/lib/**', 'backend/tests/jest/aihankapps-hub-app1420*', '.github/workflows/hub-app1420-postgres-ci.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    name: Hub app device registration PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: hub_app1420_test_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      HUB1420_TEST_DATABASE_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/hub_app1420_test_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - run: npx jest --runInBand --json --outputFile=pg1420.json tests/jest/aihankapps-hub-app1420-postgres.test.js
+        working-directory: backend
+      # 沒連到資料庫時測試會整組略過，略過也算失敗
+      - run: node -e "const r=require('./pg1420.json');if(!r.numPassedTests||r.numPendingTests)process.exit(1)"
+        working-directory: backend

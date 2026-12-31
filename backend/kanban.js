@@ -4939,7 +4939,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
             }
             await recordEntityNudge(card.device_id, bots);
         }
-        console.log(`[Kanban] Nudged card ${card.id} (${card.title}) — ${elapsedHrs}h in ${card.status}`);
+        console.log(`[Kanban] Nudged card ${card.id} — ${elapsedHrs}h in ${card.status}`);
     }
 
     /**
@@ -4972,7 +4972,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
                 try { await bumpVersion(card.device_id); } catch (e) { /* ignore */ }
 
-                console.log(`[Kanban] Auto-archived card ${card.id} (${card.title})`);
+                console.log(`[Kanban] Auto-archived card ${card.id}`);
             }
         } catch (err) {
             console.error('[Kanban] Auto-archive check error:', err.message);
@@ -5021,7 +5021,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                         await addSystemComment(card.id, card.device_id,
                             `🛑 排程自動停用 — 卡片已${disableReason === 'archived' ? '封存' : '完成'}，停止觸發 (schedule auto-disabled: ${disableReason})`);
                     } catch (e) { /* best-effort: comment on an archived card is non-critical */ }
-                    console.log(`[Kanban] Schedule auto-disabled: card ${card.id} (${card.title}) is ${disableReason} → schedule_enabled=false (re-nudge loop broken)`);
+                    console.log(`[Kanban] Schedule auto-disabled: card ${card.id} is ${disableReason} → schedule_enabled=false (re-nudge loop broken)`);
                     continue;
                 }
 
@@ -5037,7 +5037,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                                 [fireDecision.realignTo, card.id]
                             );
                         }
-                        console.log(`[Kanban] Schedule realign: ${card.id} (${card.title}) skipped (${fireDecision.reason}), next: ${fireDecision.realignTo?.toISOString?.() || 'unchanged'}`);
+                        console.log(`[Kanban] Schedule realign: ${card.id} skipped (${fireDecision.reason}), next: ${fireDecision.realignTo?.toISOString?.() || 'unchanged'}`);
                         continue;
                     }
                 }
@@ -5068,11 +5068,11 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                     }
 
                     try { await bumpVersion(card.device_id); } catch (e) { /* ignore */ }
-                    console.log(`[Kanban] Once-trigger: ${card.id} (${card.title}) → ${newStatus}`);
+                    console.log(`[Kanban] Once-trigger: ${card.id} → ${newStatus}`);
 
                 } else if (schedType === 'recurring' && card.is_automation) {
                     // ── Automation card: spawn child card ──
-                    console.log(`[Kanban] Automation trigger: ${card.id} (${card.title}), checking active child`);
+                    console.log(`[Kanban] Automation trigger: ${card.id}, checking active child`);
 
                     // Check if there's already an active child (not done, not archived)
                     if (card.active_child_id) {
@@ -5208,7 +5208,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                          card.reviewer_entity_id || null, inheritScreenshot]
                     );
                     const childCard = childResult.rows[0];
-                    console.log(`[Kanban] Automation child created: ${childCard.id} (${childTitle})`);
+                    console.log(`[Kanban] Automation child created: ${childCard.id}`);
 
                     // Update parent: lastRunAt, nextRunAt, activeChildId
                     const nextRun = computeNextRun(card.schedule_cron, tz);
@@ -5327,7 +5327,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                     }
 
                     try { await bumpVersion(card.device_id); } catch (e) { /* ignore */ }
-                    console.log(`[Kanban] Recurring-trigger: ${card.id} (${card.title}) → ${newStatus}, next: ${nextRun?.toISOString()}`);
+                    console.log(`[Kanban] Recurring-trigger: ${card.id} → ${newStatus}, next: ${nextRun?.toISOString()}`);
                 }
             }
         } catch (err) {
@@ -5354,7 +5354,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
             console.log(`[Kanban] Pending dispatch check: ${result.rows.length} card(s) waiting`);
 
             for (const card of result.rows) {
-                console.log(`[Kanban] Checking pending dispatch: ${card.id} (${card.title})`);
+                console.log(`[Kanban] Checking pending dispatch: ${card.id}`);
 
                 // Check if target entities are idle now
                 const bots = card.assigned_bots || [];
@@ -5557,7 +5557,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                     if ((shot.rows[0]?.cnt || 0) === 0) {
                         const nudge = `⏸️ Bot #${entityId} 已回報完成，但此卡開啟「截圖審查」且尚無完成截圖 — 不自動結案。請用 POST /api/mission/card/${card.id}/file 附上 image/png R2 URL 後，再讓 bot 重送 IDLE transform。`;
                         await addSystemComment(card.id, deviceId, nudge);
-                        console.log(`[Kanban] Auto-close blocked by screenshot gate: card ${card.id} (${card.title}) by entity ${entityId} — awaiting screenshot`);
+                        console.log(`[Kanban] Auto-close blocked by screenshot gate: card ${card.id} by entity ${entityId} — awaiting screenshot`);
                         try {
                             notifyEntities(deviceId, [entityId],
                                 `⏸️ 「${card.title}」需附上完成截圖才能自動結案。請先 POST /api/mission/card/${card.id}/file 附 image/png，再重送 IDLE transform。`,
@@ -5581,7 +5581,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                 await addSystemComment(card.id, deviceId,
                     `✅ Bot #${entityId} 已回報完成，自動結案${msgPreview}`);
 
-                console.log(`[Kanban] Auto-done: child card ${card.id} (${card.title}) marked done by entity ${entityId}${reviewerId != null ? `, reviewer: #${reviewerId}` : ''}`);
+                console.log(`[Kanban] Auto-done: child card ${card.id} marked done by entity ${entityId}${reviewerId != null ? `, reviewer: #${reviewerId}` : ''}`);
 
                 // Auto-close bypasses /move, so notifyDevice fires here too.
                 // Always classified as kanban_done_auto since this branch only

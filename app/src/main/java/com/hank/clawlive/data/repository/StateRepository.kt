@@ -335,24 +335,6 @@ class StateRepository(
     }
 
     /**
-     * Wake up the agent (called when user taps the wallpaper)
-     * Note: wakeUp now requires botSecret which client doesn't have.
-     * This is a best-effort call that may fail silently.
-     */
-    suspend fun wakeUp(entityId: Int = 0) {
-        try {
-            val body = mapOf(
-                "deviceId" to deviceManager.deviceId,
-                "entityId" to entityId.toString()
-            )
-            api.wakeUpAgent(body)
-            Timber.d("Wake Up Signal Sent for device ${deviceManager.deviceId} entity $entityId")
-        } catch (e: Exception) {
-            Timber.e(e, "Error sending wakeup webhook (may require botSecret)")
-        }
-    }
-
-    /**
      * Translate system marker messages to localized user-facing text.
      * Backend sends markers like [SYSTEM:WEBHOOK_ERROR] which need to be
      * converted to the device's locale language.

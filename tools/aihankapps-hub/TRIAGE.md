@@ -22,9 +22,9 @@ Hank 的要求（2026-11-13）：「確保排程可以自主處理判斷所有�
 | `note <通知ID> --state auto --note "…"` | 排程處理中，或會自己恢復：寫明怎麼恢復、大約什麼時候 |
 | `note <通知ID> --state done --note "…"` | 不需要任何人再處理：寫明原因 |
 | `note <通知ID> --state human --title "…" --ask "…" --note "…"` | 只有 Hank 能處理：`--ask` 寫明要他做什麼 |
-| `raise <slug> --title "…" --ask "…" --note "…" [--app <id>]` | 你發現了一個沒有規則會顯示的問題；slug 用小寫英數與連字號 |
+| `raise <slug> --title "…" --ask "…" --note "…" [--app <id>]` | 你發現了一個沒有規則會顯示的問題；slug 用小寫英數與連字號。Hank 回過的代號要問新問題會被退（`ALREADY_ANSWERED`，附他的回答），請換新代號；只更新說明、問題不變照舊可以。自動監看加 `--recur`，會自己換成 -v2、-v3 |
 | `resolve <通知ID> --note "…"` | 結案自己先前寫的判斷，例如問題已經消失 |
-| `notes` | 看排程寫過的判斷 |
+| `notes` | 看排程寫過的判斷：未結案，加上最近 7 天結案的（`--all` 全部、`--full` 連同每次修改紀錄、`--refs` 只列全部編號和狀態） |
 | `acks` | 看 Hank 近期在中樞按過「確認」的警示，以及他寫的對策 |
 | `kick collector` ／ `kick collector-hourly` ／ `kick report-watchdog` | 重新執行這台 Mac 上中樞自己的收集工具或報表看門狗 |
 
@@ -44,6 +44,7 @@ Hank 在中樞每則警示上可以按「確認」，旁邊可以寫一段**對�
 
 - `ack` 是 `null`：他還沒按。
 - `ack.at` 有時間、`ack.plan` 是 `null`：他看過了，沒有另外交代。照下面各類警示的一般規則判斷就好；`human` 的項目他確認過之後，不要再用別的 ID 重複提醒同一件事。
+- `ack.choice`：他只回字母或數字時，那個選項的原文（「Hank 選 B＝全部留著」）；`ack.ask` 是他當時看到的整題。照 `choice` 做；寫著「選項對不上，不要猜，問 Mac」就不要做，寫 `--state auto` 說明要問 Mac。轉給別人時三樣一起帶：標題、`ask`、他的原話。
 - `ack.plan` 有文字：這是他給你的**指示**，優先於下面的一般規則。這種項目的 `reason` 是 `plan`，排在最前面，先處理。
 
 `reason` 是 `plan` 的項目這樣處理：
@@ -126,12 +127,14 @@ Hank 在中樞每則警示上可以按「確認」，旁邊可以寫一段**對�
 **後台服務（`svc-down-*`）**：
 
 - `since` 距今不到 30 分鐘 → `auto`。
-- 超過 30 分鐘 → `human`：「<服務> 從 <時間> 起沒有回應，請到 Railway 看部署與日誌。」
+- 超過 30 分鐘 → `human`：「<服務> 從 <時間> 起沒有回應，請把這則 ID 貼給 Claude 查那段時間的紀錄。」
 - `svc-down-timehut-public` 是拾光的新網址（網站和新版 App 用的，先經過 Cloudflare 才到伺服器）；`svc-down-timehut` 是同一台伺服器自己的網址。超過 30 分鐘時先看兩則是不是都在：
   - 兩則都在 → 伺服器本身的問題，照上一條寫 `svc-down-timehut`；`svc-down-timehut-public` 寫 `auto`：「和 svc-down-timehut 同一件事，伺服器恢復後會一起解除。」
   - 只有 `svc-down-timehut-public` → 伺服器沒事，問題在新網址到伺服器之間（DNS、Cloudflare 或憑證）。寫 `human`，`--ask`：「拾光新網址從 <時間> 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。請把這則 ID 貼給 Claude。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。」不要寫「請到 Railway 看部署與日誌」。
 
-**部署失敗（`deploy-*`）** → `human`，寫出服務名稱與狀態。
+**主機往外的線路不穩（`host-line`）** → 一直 `auto`：是主機的線路，不是裡面列的服務壞了，不用開急件。線路好了還連不到，會變成 `svc-down-*`。
+
+**服務沒有在跑（`deploy-*`）** → `human`，寫出服務名稱、狀態，和警示內容裡的原因（誰、結束碼、最後幾行、影響哪個站）。沒有結束碼就寫「不見了，原因不明」，不要寫當掉。
 
 **空間（`space-*`）**：
 

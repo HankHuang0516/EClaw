@@ -3,9 +3,15 @@
 // Delivery runs inside the game's own container (`railway ssh`), using the game's own mail
 // code, database connection and configuration. This tool never reads a game's secrets or
 // database URL; it only receives the one-line JSON result the script prints.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { spawnSync } = require('child_process');
 
 const RESULT_MARK = 'GIFT_RESULT ';
+// Node cuts a child's output at 1 MiB unless told otherwise. The hub's list of alert notes grew past that on 2026-12-31 and
+// every read of it failed.
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 // Wraps a Node script so it runs from the game's application directory. GIFT_APP_DIR lets a
 // rehearsal point at a local copy of the game server.
@@ -42,12 +48,11 @@ function finish(result) {
   if (line) {
     try { value = JSON.parse(line.slice(RESULT_MARK.length)); } catch (_error) { value = null; }
   }
-  return {
-    value,
-    exitCode: result.status,
-    // Shown only when no result line came back, to explain why.
-    detail: value ? null : [result.error ? String(result.error.message) : '', result.stderr || '', stdout].join('\n').trim().slice(-600)
-  };
+  if (value) return { value, exitCode: result.status, detail: null, problem: null };
+  // Only when no result line came back, to explain why. The reason goes first: a long half-printed answer must not push it out.
+  const tooLong = !!result.error && result.error.code === 'ENOBUFS';
+  const why = [result.error ? String(result.error.message) : '', String(result.stderr || '').trim().slice(-300)].filter(Boolean).join('\n');
+  return { value: null, exitCode: result.status, problem: tooLong ? 'OUTPUT_TOO_LONG' : 'NO_RESULT', detail: [why, stdout.trim().slice(-200)].filter(Boolean).join('\n').slice(0, 600) };
 }
 
 // Some services sleep when idle (Railway "Sleep when idle", turned on for the game servers on 2026-12-04 to cut cost),
@@ -67,9 +72,30 @@ function wake(url, { spawn = spawnSync, pause = pauseMs, tries = 6 } = {}) {
   return false;
 }
 
-function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pause = pauseMs } = {}) {
+// A back-end that has moved off Railway is reached over SSH instead. Which ones have moved, and how to reach them, is in a
+// file on the operator's Mac (never in this repository); without the file, or for a service it does not list, nothing
+// changes. {"ssh": ["-F", "/path/to/ssh_config", "host-alias"], "services": {"<projectId>/<service>": "<app>"}}
+// The far end takes only an app's name and runs the script it reads from standard input inside that app's container.
+// Callers whose service has definitely moved (gift delivery: both games, confirmed 2026-12-31) pass
+// requireHostMapping, so a missing entry stops with an error instead of quietly running on the old Railway service,
+// which may be stopped or deleted and would take the mail to the wrong place. Callers still on Railway do not pass it.
+const HOSTS_FILE = path.join(os.homedir(), '.config', 'aihankapps', 'hosts.json');
+function sshRoute(target, file = process.env.AIHANKAPPS_HOSTS_FILE || HOSTS_FILE) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  const hosts = JSON.parse(text);
+  const app = (hosts.services || {})[`${target.projectId}/${target.service}`];
+  if (app === undefined) return null;
+  if (!/^[a-z]+$/.test(app) || !Array.isArray(hosts.ssh) || !hosts.ssh.length || hosts.ssh.some(arg => typeof arg !== 'string')) throw new Error('invalid_hosts_file');
+  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', ...hosts.ssh, app];
+}
+
+function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pause = pauseMs, hostsFile, requireHostMapping = false } = {}) {
+  const route = sshRoute(target, hostsFile);
+  if (route) return finish(spawn('ssh', route, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, input: script }));
+  if (requireHostMapping) throw new Error(`host_mapping_missing:${target.service}`);
   const ssh = () => finish(spawn('railway', ['ssh', '-p', target.projectId, '-e', target.environment, '-s', target.service, encode(script)],
-    { encoding: 'utf8', timeout: timeoutMs }));
+    { encoding: 'utf8', timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES }));
   if (!target.wakeUrl) return ssh();
   wake(target.wakeUrl, { spawn, pause });
   const first = ssh();
@@ -80,7 +106,7 @@ function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pau
 }
 
 function runLocal(script, { env = {}, spawn = spawnSync, timeoutMs = 180000 } = {}) {
-  return finish(spawn('sh', ['-c', script], { encoding: 'utf8', timeout: timeoutMs, env: { ...process.env, ...env } }));
+  return finish(spawn('sh', ['-c', script], { encoding: 'utf8', timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, env: { ...process.env, ...env } }));
 }
 
-module.exports = { RESULT_MARK, SLEEPING, WAKE_UA, shellFor, encode, finish, wake, runRailway, runLocal };
+module.exports = { RESULT_MARK, MAX_OUTPUT_BYTES, SLEEPING, WAKE_UA, shellFor, encode, finish, wake, sshRoute, runRailway, runLocal };

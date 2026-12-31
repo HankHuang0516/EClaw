@@ -1,0 +1,45 @@
+name: Hub Layout CI
+
+# 看板 #1331：中樞畫面有改就用真的瀏覽器量一次（單頁／雙頁 × 電腦、平板、手機寬度）
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/aihankapps-hub/**'
+      - 'backend/public/AiHankApps/shared/**'
+      - 'backend/tests/browser/aihankapps-hub-layout.cjs'
+      - '.github/workflows/hub-layout-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/aihankapps-hub/**'
+      - 'backend/public/AiHankApps/shared/**'
+      - 'backend/tests/browser/aihankapps-hub-layout.cjs'
+      - '.github/workflows/hub-layout-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  layout:
+    name: Hub layout in a real browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Measure headers, tabs and scrolling
+        run: node tests/browser/aihankapps-hub-layout.cjs
+        working-directory: backend

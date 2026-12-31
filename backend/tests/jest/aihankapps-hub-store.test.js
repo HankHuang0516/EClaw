@@ -152,7 +152,8 @@ describe('admin hub store: service probes', () => {
         }
 
         test('is asked every six hours, with a minute to wake', async () => {
-            expect(store.SERVICES.filter(s => s.everyMinutes).map(s => [s.id, s.everyMinutes, s.timeoutMs])).toEqual([['rebound', 360, 60000], ['summit', 360, 60000], ['leaderboard', 360, 60000]]);
+            expect(store.SERVICES.filter(s => s.everyMinutes)).toEqual([]); // 2026-12-31: the three game servers moved to always-on hosts, none sleeps now
+            expect(store.SERVICES.filter(s => ['rebound', 'summit', 'leaderboard'].includes(s.id)).map(s => s.url)).toEqual(['https://rebound-api.eclawbot.com/health', 'https://summit-api.eclawbot.com/health', 'https://leaderboard-api.eclawbot.com/health']);
             const { round, probes, state } = start({ at: NOW });
             expect(await round(0)).toBe('as');                       // nothing on record: asked, so the page has an answer
             expect(await round(MIN)).toBe('a');
@@ -375,8 +376,10 @@ describe('admin hub store: Railway service resources', () => {
     test('rows are checked whole: service ids, catalog apps, known deployment states, numbers only, nothing after the collection day', () => {
         const clean = store.validateEnvelope(envelope({ infra: [row()] }), APPS);
         expect(clean.infra).toEqual([row()]);
+        const gone = { status: 'MISSING', at: NOW - 3600000, note: '原因不明' };             // not running, with the reason found where it runs
+        expect(store.validateEnvelope(envelope({ infra: [row({ deploy: gone })] }), APPS).infra[0].deploy).toEqual(gone);
         expect(store.validateEnvelope(envelope(), APPS).infra).toBeUndefined();            // collectors without resources leave them alone
-        const refused = [{ id: 'not-a-uuid' }, { apps: ['ghost'] }, { apps: ['weesh', 'weesh', 'weesh', 'weesh', 'weesh'] }, { deploy: { status: 'HACKED', at: 1 } },
+        const refused = [{ id: 'not-a-uuid' }, { apps: ['ghost'] }, { apps: ['weesh', 'weesh', 'weesh', 'weesh', 'weesh'] }, { deploy: { status: 'HACKED', at: 1 } }, { deploy: { status: 'EXITED', at: 1, note: 'x'.repeat(601) } }, { deploy: { status: 'EXITED', at: 1, note: 7 } },
             { volume: { usedMb: 1, sizeMb: 0 } }, { name: '' }, { project: 'x'.repeat(81) }, { hourly: { ...row().hourly, step: 60000 } },
             { hourly: { ...row().hourly, cpu: [0.1] } }, { daily: { ...row().daily, netOutMb: [1, -1, 2] } }, { daily: { ...row().daily, start: '2026-11-09' } },
             { daily: { ...row().daily, memMb: ['900', 1, 2] } }];
@@ -440,6 +443,38 @@ describe('admin hub store: Railway service resources', () => {
         expect(out.series).toEqual([{ app: 'weesh', metric: 'netOutMb', start: '2026-10-11', values: app.daily.netOutMb }]);
         const built = collect.toEnvelope({ id: 'railway', apps: ['weesh'] }, { value: out }, { now: Date.now() });
         expect(built.error).toBeUndefined();
+    });
+
+    test('usage read from a second place is added to Railway\'s, and nothing is asked when none is configured', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-hosts-')), file = path.join(dir, 'hosts.json'), now = Date.UTC(2026, 10, 10, 13, 30);
+        const spawn = jest.fn(() => ({ status: 0, stdout: JSON.stringify(answer) }));
+        expect(railway.hostClient({ spawn, now, file })).toBeNull();
+        fs.writeFileSync(file, JSON.stringify({ ssh: ['somewhere'], services: {} }));
+        expect(railway.hostClient({ spawn, now, file })).toBeNull();
+        expect(spawn).not.toHaveBeenCalled();
+        const usage = (id, name, value) => ({ structure: { project: { environments: { edges: [{ node: { id: 'e', name: 'production', serviceInstances: { edges: [{ node: { serviceId: id, serviceName: name, latestDeployment: name === 'wishlist' ? { status: 'EXITED', createdAt: '2026-11-10T01:00:00Z', note: '結束碼 0' } : null } }] } } }] }, volumes: { edges: [] } } },
+            metrics: { metrics: [{ measurement: 'NETWORK_TX_GB', tags: { serviceId: id }, values: [{ ts: Date.UTC(2026, 10, 8, 16) / 1000, value }] }] } });
+        const answer = { at: now / 1000 - 60, ...usage('99999999-2222-3333-4444-555555555555', 'wishlist', 1) }, first = usage(SID, 'wishlist-app', 0.5);
+        const gql = async (query, variables) => {
+            if (query !== railway.STRUCTURE) return first.metrics;
+            if (variables.id !== railway.PROJECTS[1].projectId) throw new Error('down');
+            return first.structure;
+        };
+        fs.writeFileSync(file, JSON.stringify({ usage: ['somewhere', 'usage'] }));
+        const both = await railway.collectAll({ now, gql, host: railway.hostClient({ spawn, now, file }) });
+        expect(spawn).toHaveBeenCalledTimes(1);
+        expect(both.infra.map(row => [row.name, row.project])).toEqual([['wishlist-app', 'Wishlist.ai'], ['wishlist', '主機']]);
+        expect(both.infra.map(row => row.deploy)).toEqual([null, { status: 'EXITED', at: Date.UTC(2026, 10, 10, 1), note: '結束碼 0' }]);
+        expect(both.series).toHaveLength(1);
+        expect(both.series[0]).toMatchObject({ app: 'weesh', metric: 'netOutMb' });
+        expect(both.series[0].values[29]).toBe(1536);
+        const alone = await railway.collectAll({ now, gql, host: null });
+        expect(alone).toEqual(await railway.collectRailway({ now, gql }));
+        answer.at -= 7200;                                                      // an old answer is not today's usage
+        expect((await railway.collectAll({ now, gql, host: railway.hostClient({ spawn, now, file }) })).notes).toContain('主機：讀不到服務清單');
+        fs.writeFileSync(file, '{');
+        expect(() => railway.hostClient({ spawn, now, file })).toThrow('invalid_hosts_file');
+        fs.rmSync(dir, { recursive: true });
     });
 
     test('the Railway login is read from the CLI after refreshing it, and missing logins stop that source only', async () => {

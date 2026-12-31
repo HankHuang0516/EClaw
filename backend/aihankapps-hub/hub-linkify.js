@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document, window, module */
 (function () {
   'use strict';
   // #290 智慧連結：把使用者文字裡的網址變成可點超連結。
@@ -30,6 +30,21 @@
     if (/^#[A-Za-z][\w-]*$/.test(url)) return url;
     return null;
   }
+
+  // 看板卡 1341：看板引用共用規則，hub-commander.js 與 hub-linkify-all.js 都用這一份，不要各寫一份。
+  // 帶 #（看板#1338／看板 #1338／任務卡 #83）和「看板卡 N」3 位數以上：一定是卡號，
+  // 後面只排除 張、件、句、%、小數，所以「看板卡 1338 點不開／分兩支／日報」都要能點。
+  // 沒 # 的「看板 N」（3 位數以上）和 1-2 位的「看板卡 N」容易撞到數量、日期、時間，才加排量詞規則。
+  var boardLoose = String.raw`(?![\d%])(?!\.\d)(?!\s*[張件句])`;
+  var boardStrict = boardLoose + String.raw`(?!\s*[個天年月日點分秒則次項筆位])(?!\s*[:：]\d)(?!\s*[/／]\d{1,2}(?!\d))`;
+  var boardRef = {
+    source: String.raw`(?:(?:看板卡|看板|任務卡|任務|卡片|board)\s*#\s*|看板卡\s*(?=[1-9]\d{2})|看板卡\s*(?=[1-9]\d?` + boardStrict
+      + String.raw`)|看板\s+(?=[1-9]\d{2,5}` + boardStrict + String.raw`))([1-9]\d{0,5})` + boardLoose,
+    // 連續編號（、/／ 後面再一個，3 位數以上）：跟著前一個的寫法走；年份和時間一律不算。
+    cont: function (head) {
+      return new RegExp(String.raw`^\s*[、/／]\s*([1-9]\d{2,5})` + (/^看板\s+\d/.test(head) ? boardStrict : boardLoose + String.raw`(?!\s*年)(?!\s*[:：]\d)`));
+    }
+  };
   function isExternal(href) { return /^https?:\/\//i.test(href); }
   function makeLink(text, href) {
     var a = document.createElement('a');
@@ -80,5 +95,7 @@
     if (className) p.className = className;
     return linkify(p, text);
   }
-  window.HubLinkify = { linkify: linkify, paragraph: paragraph, safeHref: safeHref, trimTrailing: trimTrailing };
+  if (typeof window !== 'undefined') { window.HubBoardRef = boardRef;
+    window.HubLinkify = { linkify: linkify, paragraph: paragraph, safeHref: safeHref, trimTrailing: trimTrailing, boardRef: boardRef }; }
+  if (typeof module !== 'undefined' && module.exports) module.exports = { boardRef: boardRef };
 })();

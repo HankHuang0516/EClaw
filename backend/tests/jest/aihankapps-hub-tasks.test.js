@@ -26,6 +26,7 @@ const terminal = ['cancelled', 'accepted'];
 function fakePool(initial = {}) {
     let data = { tasks: [], events: [], mail: [], attachments: [], ...initial };
     let tail = Promise.resolve();
+    let refusals = [];   // a log of its own, not part of any card
     const rows = values => ({ rows: structuredClone(values) });
     const empty = () => rows([]);
     const query = async (state, sql, args = []) => {
@@ -57,6 +58,17 @@ function fakePool(initial = {}) {
         if (sql === "ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'P2' CHECK (priority IN ('P0', 'P1', 'P2', 'P3'))") {
             for (const task of board) if (task.priority === undefined) task.priority = 'P2';
             return empty();
+        }
+        // #1338: what was written on the card about 原因／修在哪／怎麼不再發生
+        if (sql.startsWith('SELECT note FROM aihankapps_hub_task_events WHERE task_id = $1 AND note ~ $2::text')) {
+            return rows(events.filter(event => event.task_id === args[0] && new RegExp(args[1]).test(event.note || '')).map(event => ({ note: event.note })));
+        }
+        // 12/29 escalate-6762: a PR the writer or the console only wrote in a note
+        if (sql.startsWith('SELECT substring(note from $3::text) AS pr FROM aihankapps_hub_task_events')) {
+            if (!sql.includes('actor = ANY($2)')) throw new Error('Expected only the writer, holder and console');
+            const hit = events.filter(event => event.task_id === args[0] && args[1].includes(event.actor))
+                .map(event => new RegExp(args[2]).exec(event.note || '')).filter(Boolean).pop();
+            return rows(hit ? [{ pr: hit[0] }] : []);
         }
         if (sql.startsWith('SELECT id, title, kind, status FROM aihankapps_hub_tasks')) {
             // In hand only: claimed by the Muse, or coding with the Muse as coder (Dot-coding cards wait on Dot).
@@ -100,8 +112,9 @@ function fakePool(initial = {}) {
             state.pieces = [...(state.pieces || []), args[2]];
             return rows([{ part: row.data ? Buffer.from(row.data).subarray(args[1] - 1, args[1] - 1 + args[2]) : null }]);
         }
-        if (sql.startsWith('SELECT id, uploaded_by FROM aihankapps_hub_task_attachments WHERE task_id = $1 AND sha256 = $2')) {
-            return rows(attachments.filter(row => row.task_id === args[0] && row.sha256 === args[1] && row.mime === 'video/mp4'));
+        if (sql.startsWith('SELECT id, uploaded_by, (data IS NOT NULL) AS here FROM aihankapps_hub_task_attachments WHERE task_id = $1 AND sha256 = $2')) {
+            return rows(attachments.filter(row => row.task_id === args[0] && row.sha256 === args[1] && row.mime === 'video/mp4')
+                .map(row => ({ id: row.id, uploaded_by: row.uploaded_by, here: row.data != null })).sort((a, b) => b.here - a.here || a.id - b.id));
         }
         if (sql.includes('data IS NOT NULL AS stored')) {
             if (!sql.includes("mime = 'video/mp4'")) throw new Error('Expected clips only');
@@ -211,7 +224,7 @@ function fakePool(initial = {}) {
                 if (args.length > 7) next.requirements = args[7];
             } else {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer,
-                    next.submitted_by, next.submitted_coder, next.waiting_on] = args.slice(1);
+                    next.submitted_by, next.submitted_coder, next.waiting_on, next.claimed_by] = args.slice(1);
             }
             const conflicting = board.filter(other => other.id !== next.id);
             // 12/17: only Dot keeps a database-enforced single coding card; Muse slots are checked at claim.
@@ -227,10 +240,19 @@ function fakePool(initial = {}) {
             mail.push(args);
             return rows([{ id: mail.length, created_at: new Date(EPOCH) }]);
         }
+        // 2026-12-31 急件 8642: refusals live outside any transaction and never decide an answer
+        if (sql.startsWith('INSERT INTO aihankapps_hub_task_refusals')) {
+            const [actor, task_id, action, code, reason, from_status, to_status, at] = args;
+            refusals.push({ id: refusals.length + 1, actor, task_id, action, code, reason, from_status, to_status, at });
+            return empty();
+        }
+        if (sql.startsWith('DELETE FROM aihankapps_hub_task_refusals')) { refusals = refusals.filter(row => row.at >= args[0]); return empty(); }
+        if (sql.startsWith('SELECT id, actor, task_id, action, code, reason, from_status, to_status, at FROM aihankapps_hub_task_refusals')) return rows(refusals.filter(row => row.at >= args[0]).reverse());
         throw new Error('Unexpected task SQL');
     };
     return {
         get data() { return data; },
+        get refusals() { return refusals; },
         query: (...args) => query(data, ...args),
         async connect() {
             const previous = tail;
@@ -306,6 +328,10 @@ describe('task board transition graph', () => {
         // 12/26 escalate-5795: the seat, commander and console submit a blocked card in one step, with proof.
         ['blocked', 'awaiting_acceptance', 'commander', 'awaiting_acceptance', 'info'],
         ['blocked', 'awaiting_acceptance', 'console', 'awaiting_acceptance', 'info'],
+        // 12/29 escalate-6878: merged while blocked: one step to the verifier.
+        ['blocked', 'verifying', 'commander', 'verifying', 'info'],
+        ['blocked', 'verifying', 'admin', 'verifying', 'info'],
+        ['blocked', 'verifying', 'console', 'verifying', 'info'],
         ['awaiting_acceptance', 'accepted', 'admin', 'accepted', 'info'],
         ['awaiting_acceptance', 'reopened', 'admin', 'claimed', 'info'],
         ['blocked', 'coding', 'admin', 'coding', null],
@@ -390,11 +416,127 @@ describe('task board transition graph', () => {
         ['awaiting_acceptance', 'reopened', 'commander', 'note'],
         ['claimed', 'blocked', OWN, 'note'],
         ['blocked', 'awaiting_acceptance', 'commander', 'evidence,mergeSha'],
+        ['blocked', 'verifying', 'commander', 'mergeSha'],
     ])('%s → %s requires its evidence', (from, to, actor, missing) => {
         expect(() => tasks.decideTransition({ ...task, status: from }, actor, { ...input(to), ...Object.fromEntries(missing.split(',').map(k => [k, null])) })).toThrow('TASK_TRANSITION');
     });
+    test.each(['claimed', 'coding'])('待接的卡轉 %s：409 說清楚用 claim 接、誰能接（看板卡 1348）', to => {
+        const refused = (card, actor) => {
+            try { tasks.decideTransition({ ...task, id: 1348, status: 'open', claimed_by: null, ...card }, actor, input(to)); } catch (error) { return error; }
+        };
+        const free = refused({ coder: null }, OWN);
+        expect(free.message).toBe('TASK_TRANSITION');
+        expect(free.detail.hint).toBe('待接的卡用 POST /tasks/1348/claim 接，不是轉狀態');
+        const named = refused({ coder: OTHER }, OWN);
+        expect(named.detail.hint).toBe('待接的卡用 POST /tasks/1348/claim 接，不是轉狀態；只有 ' + OTHER + ' 能接');
+        expect(named.detail.whoCanTransition).toBe(OTHER);
+        // claim 本來就不替 dot 擋人，不能寫成「只有 dot 能接」
+        expect(refused({ coder: 'dot' }, OWN).detail.hint).not.toContain('只有');
+    });
     test.each(['ops', 'verify', 'other'])('%s tasks cannot enter coding', kind => {
         expect(() => tasks.decideTransition({ ...task, kind, status: 'claimed' }, OWN, input('coding'))).toThrow('TASK_TRANSITION');
+    });
+    test('putting a card on hold needs a day still to come, or the card it waits for (#1209)', () => {
+        const flow = require('../../aihankapps-hub-desk-flow'), now = Date.parse('2026-12-31T06:00:00+08:00');
+        for (const note of ['13:39 緩辦：先停，等值班通知恢復', '緩辦，MM/DD HH:MM 再看', '12/27 13:39 說先緩緩', '【處置 2027-01-02】先緩',
+            '說過「1/7 再看」，先放著', '緩辦，1/30 再看', '緩辦，12/31 05:00 再看', '先擱置，看過 #1423']) expect([note, flow.holdWithoutDay(note, now)]).toEqual([note, true]);
+        for (const note of ['緩辦，等到 2027-01-07 09:00 再看', '緩辦，1/7 再看', '【處置 2026-12-31】12/27 說緩辦，01/07 09:00 再看', '緩辦，明天再看', '先緩，今晚再看',
+            '先緩，等看板卡 1423 合併', '等 Mac 錄音', '等 12/29 10:00 的排程', '改派中', '', null]) expect([note, flow.holdWithoutDay(note, now)]).toEqual([note, false]);
+        const go = (actor, note) => tasks.decideTransition({ ...task, status: 'claimed' }, actor, { to: 'blocked', note, evidence: null, prUrl: null, mergeSha: null, waitingOn: null }, 'muse-10');
+        for (const actor of ['muse-10', 'commander', OWN]) {
+            expect(() => go(actor, '緩辦，等通知恢復')).toThrow(expect.objectContaining({ code: 'TASK_TRANSITION',
+                detail: expect.objectContaining({ reason: 'missing_fields', missingFields: ['note'], hint: flow.HOLD_HINT }) }));
+            expect(go(actor, '緩辦，明天 09:00 再看').next.status).toBe('blocked');
+        }
+    });
+
+    test('a card waiting on the Mac in batches goes back to coding for one batch, and only the seat may do it (escalate-8600)', () => {
+        const HOLDER = 'muse-10', waits = { ...task, status: 'blocked', coder: OWN, reviewer: OTHER, blocked_from: 'awaiting_acceptance', waiting_on: 'mac', merge_sha: SHA, submitted_by: OWN, submitted_coder: OWN };
+        const go = (card, actor, to, note = '本批：正式站 abc1234 的 650 句') => tasks.decideTransition(card, actor, { to, note, evidence: null, prUrl: null, mergeSha: null, waitingOn: null }, HOLDER);
+        for (const actor of [HOLDER, 'commander', 'admin']) {
+            const { next, message } = go(waits, actor, 'coding');
+            expect(next).toMatchObject({ status: 'coding', claimed_by: OWN, coder: OWN, reviewer: OTHER, blocked_from: null, blocked_by: null, waiting_on: null, submitted_by: null, submitted_coder: null });
+            expect(message.to).toBe(OWN);
+        }
+        for (const note of [null, '可以做了']) expect(() => go(waits, HOLDER, 'coding', note)).toThrow(expect.objectContaining({ code: 'TASK_TRANSITION', detail: expect.objectContaining({ reason: 'missing_fields', missingFields: ['note'] }) }));
+        for (const actor of [OWN, OTHER, 'dot', 'console']) expect(() => go(waits, actor, 'coding')).toThrow('TASK_TRANSITION');
+        for (const card of [{ ...waits, waiting_on: 'hank' }, { ...waits, waiting_on: null }, { ...waits, kind: 'ops' }, { ...waits, claimed_by: null }]) expect(() => go(card, HOLDER, 'coding')).toThrow('TASK_TRANSITION');
+        // It opens no shortcut: finished still needs evidence, a submission and somebody else's acceptance.
+        const batch = go(waits, HOLDER, 'coding').next;
+        for (const from of [waits, batch]) for (const actor of [HOLDER, 'commander', OWN, OTHER]) expect(() => go(from, actor, 'accepted')).toThrow('TASK_TRANSITION');
+        expect(() => go(waits, HOLDER, 'awaiting_acceptance')).not.toThrow();   // restoring where it came from, as before
+        expect(() => go(batch, OWN, 'awaiting_acceptance')).toThrow('TASK_TRANSITION');
+        // Done with this batch: blocked again with a new reason, and the next batch opens the same way.
+        const again = go(batch, HOLDER, 'blocked', '等剩下 5 支，01/01 18:00 再看').next;
+        expect(again).toMatchObject({ status: 'blocked', blocked_from: 'coding' });
+    });
+    test('a second batch replaces the blocked reason; the answer says when a date is missing (escalate-8600)', async () => {
+        const HOLDER = 'muse-10', { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: OWN, reviewer: OTHER }).expect(201);
+        await claim(client, 1, OWN).expect(200);
+        await move(client, 1, OWN, 'coding').expect(200);
+        await move(client, 1, OWN, 'reviewing', { prUrl: PR }).expect(200);
+        const bare = await move(client, 1, HOLDER, 'blocked', { note: '等 Mac 錄音', waitingOn: 'mac' }).expect(200);
+        expect(bare.body.task.reminders).toContainEqual(expect.objectContaining({ code: 'no_date', text: expect.stringContaining('哪天再看') }));
+        expect((await move(client, 1, OWN, 'coding', { note: '本批：650 句' }).expect(409)).body.detail.whoCanTransition).toEqual([HOLDER]);
+        const asked = await move(client, 1, HOLDER, 'coding').expect(409);
+        expect(asked.body.detail).toMatchObject({ missingFields: ['note'], example: { to: 'coding', note: expect.stringContaining('本批：') } });
+        expect((await move(client, 1, HOLDER, 'coding', { note: '本批：650 句' }).expect(200)).body.task).toMatchObject({ status: 'coding', waitingFor: OWN, blockedReason: null });
+        const again = await move(client, 1, HOLDER, 'blocked', { note: '等剩下 5 支，01/01 18:00 再看', waitingOn: 'mac' }).expect(200);
+        expect(again.body.task).toMatchObject({ status: 'blocked', blockedReason: '等剩下 5 支，01/01 18:00 再看' });
+        expect(again.body.task.reminders).toBeUndefined();
+        await move(client, 1, HOLDER, 'accepted').expect(409);
+    });
+    test('a blocked card with a merge SHA goes to the verifier, unblocked; who may do it depends on what it waits for (escalate-6878)', () => {
+        const blocked = { ...task, status: 'blocked', reviewer: OTHER, blocked_from: 'claimed', waiting_on: 'mac' };
+        for (const actor of ['console', 'commander', OWN, OTHER, 'dot']) {
+            const { next, message } = tasks.decideTransition(blocked, actor, input('verifying'));
+            expect(next).toMatchObject({ status: 'verifying', merge_sha: SHA, blocked_from: null, blocked_by: null, waiting_on: null, claimed_by: OWN });
+            if (actor !== OTHER) expect(message.to).toBe(OTHER);
+        }
+        for (const waiting_on of ['hank', null]) for (const actor of [OWN, OTHER, 'dot']) {
+            expect(() => tasks.decideTransition({ ...blocked, waiting_on }, actor, input('verifying'))).toThrow('TASK_TRANSITION');
+        }
+        const unclaimed = { ...blocked, claimed_by: null, blocked_from: 'open' };
+        for (const actor of ['console', 'commander']) {   // #1333: written by the Mac, nobody ever claimed it
+            const { next, message } = tasks.decideTransition(unclaimed, actor, input('verifying'));
+            expect(next).toMatchObject({ status: 'verifying', merge_sha: SHA, blocked_from: null, waiting_on: null, claimed_by: OTHER });
+            expect(message.to).toBe(OTHER);
+        }
+        expect(() => tasks.decideTransition(unclaimed, OTHER, input('verifying'))).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition({ ...unclaimed, reviewer: null }, 'commander', input('verifying'))).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition({ ...unclaimed, reviewer: OTHER, coder: OTHER }, 'commander', input('verifying'))).toThrow('TASK_TRANSITION');
+    });
+    // 看板卡 1387: listed transitions must really pass for that actor; field-gated ones are
+    // conditional with the missing fields, never listed as directly allowed.
+    test('transitionOptions: every status × actor, listed passes bare, unlisted refuses bare', () => {
+        const actors = [OWN, OTHER, 'dot', 'console', 'commander', 'admin'];
+        const bare = to => ({ to, note: null, evidence: null, prUrl: null, mergeSha: null });
+        for (const from of tasks.STATUSES) {
+            for (const actor of actors) {
+                const card = { ...task, status: from, reviewer: OTHER };
+                const options = tasks.transitionOptions(card, actor);
+                for (const to of options.allowedTransitions) {
+                    expect(() => tasks.decideTransition(card, actor, bare(to))).not.toThrow();
+                }
+                for (const cond of options.conditionalTransitions) {
+                    expect(options.allowedTransitions).not.toContain(cond.to);
+                    expect(cond.missingFields.length).toBeGreaterThan(0);
+                    expect(cond.example.to).toBe(cond.to);
+                    let error;
+                    try { tasks.decideTransition(card, actor, bare(cond.to)); } catch (e) { error = e; }
+                    expect(error.detail.reason).toBe('missing_fields');
+                }
+                const listed = new Set([...options.allowedTransitions, ...options.conditionalTransitions.map(c => c.to)]);
+                for (const to of tasks.STATUSES) {
+                    if (to !== from && !listed.has(to)) expect(() => tasks.decideTransition(card, actor, bare(to))).toThrow();
+                }
+            }
+        }
+        // The reported case: coder on a claimed code card must not see verifying/awaiting as direct.
+        const mine = tasks.transitionOptions({ ...task, status: 'claimed', coder: OWN, reviewer: OTHER }, OWN);
+        expect(mine.allowedTransitions).not.toContain('verifying');
+        expect(mine.conditionalTransitions.find(c => c.to === 'verifying')?.missingFields).toContain('mergeSha');
     });
     test('event schema guards update, delete and truncate', () => {
         expect(tasks.SCHEMA.join(' ')).toContain('BEFORE UPDATE OR DELETE OR TRUNCATE ON aihankapps_hub_task_events');
@@ -402,6 +544,67 @@ describe('task board transition graph', () => {
 });
 
 describe('task board HTTP API with synthetic identities', () => {
+    test('a card nobody claimed goes blocked → verifying → accepted, held by its verifier (#1333)', async () => {
+        const { client } = await setup();
+        const id = (await create(client, 'commander', { ...BODY, kind: 'code', coder: 'muse-1', reviewer: 'muse-2' }).expect(201)).body.task.id;
+        await move(client, id, 'commander', 'blocked', { note: '等 Mac 寫' }).expect(200);
+        const sent = await move(client, id, 'commander', 'verifying', { mergeSha: SHA }).expect(200);
+        expect(sent.body.task).toMatchObject({ status: 'verifying', claimedBy: 'muse-2', waitingFor: 'muse-2' });
+        await move(client, id, 'muse-2', 'awaiting_acceptance', { evidence: '逐條驗過，未解釋 0' }).expect(200);
+        await move(client, id, 'commander', 'accepted').expect(200);
+    });
+
+    describe('每日回歸自動開的卡：結案當下要有三行 (#1338)', () => {
+        const MARKED = { ...BODY, kind: 'ops', requirements: '修好它\n識別碼：【回歸項：demo-item】' };
+        const ALL = ['原因：排程被停掉沒有人發現', '修在哪：排程檔重新建立', '怎麼不再發生：停掉十分鐘就通知值班'];
+        const ready = async (body = MARKED, evidence = '修好了，連續兩輪過') => {
+            const { client, pool } = await setup();
+            const id = (await create(client, 'commander', body).expect(201)).body.task.id;
+            await claim(client, id).expect(200);
+            await move(client, id, OWN, 'awaiting_acceptance', { evidence }).expect(200);
+            return { client, id, pool };
+        };
+        const note = (client, id, actor, text) => client.post(`${API}/${id}/note`).set(auth(actor)).send({ note: text });
+        const refused = async (client, id, missing, actor = 'commander', extra) => {
+            const { body } = await move(client, id, actor, 'accepted', extra).expect(409);
+            expect(body.error).toBe('TASK_TRANSITION');
+            expect(body.detail).toMatchObject({ reason: 'regression_lines_missing', missingFields: missing });
+            missing.forEach(key => expect(body.detail.hint).toContain('「' + key + '：」'));
+            expect((await detail(client, id).expect(200)).body.task.status).toBe('awaiting_acceptance');
+        };
+
+        test('一行都沒有、只有一行、寫了「待補」都不給結案，並說缺哪行；補齊就能結案', async () => {
+            const { client, id } = await ready();
+            await refused(client, id, ['原因', '修在哪', '怎麼不再發生']);
+            await refused(client, id, ['原因', '修在哪', '怎麼不再發生'], 'admin');
+            await note(client, id, OWN, ALL[0] + '\n修在哪：…\n怎麼不再發生：待補').expect(200);
+            await refused(client, id, ['修在哪', '怎麼不再發生']);
+            await note(client, id, OWN, '【' + ALL[1].replace('：', '】：') + '｜' + ALL[2]).expect(200);
+            await move(client, id, 'commander', 'accepted').expect(200);
+        });
+        test('寫在交件證據、或結案備註也算', async () => {
+            const one = await ready(MARKED, ALL.join('\n'));
+            await move(one.client, one.id, 'commander', 'accepted').expect(200);
+            const two = await ready();
+            await refused(two.client, two.id, ['怎麼不再發生'], 'commander', { note: ALL[0] + '\n' + ALL[1] });
+            await move(two.client, two.id, 'commander', 'accepted', { note: ALL.join('；') }).expect(200);
+        });
+        test('總站貼的格式說明不算；別張卡寫的不算', async () => {
+            const { client, id } = await ready();
+            await note(client, id, 'commander', '【巡檢回歸｜還沒過】\n' + ALL.join('\n')).expect(200);
+            const other = (await create(client, 'commander', { ...BODY, title: '另一張', kind: 'ops' }).expect(201)).body.task.id;
+            await note(client, other, 'commander', ALL.join('\n')).expect(200);
+            await refused(client, id, ['原因', '修在哪', '怎麼不再發生']);
+        });
+        test('一般的卡不檢查；退回和取消也不檢查', async () => {
+            const plain = await ready({ ...BODY, kind: 'ops', requirements: '一般工作，標題有回歸兩個字' });
+            await move(plain.client, plain.id, 'commander', 'accepted').expect(200);
+            const back = await ready();
+            await move(back.client, back.id, 'commander', 'reopened', { note: '再看一次' }).expect(200);
+            await move(back.client, back.id, 'commander', 'cancelled').expect(200);
+        });
+    });
+
     test.each([...mailbox.IDENTITIES, 'admin'])('%s can read; only authorized identities can create or claim', async actor => {
         const { client } = await setup();
         await client.get(API).set(auth(actor)).expect(200);
@@ -675,7 +878,7 @@ describe('V2 priority and same-status notes', () => {
         // #165: dot is not this card's coder yet, but an authenticated identity may still note it.
         if (actor === 'dot') await note(client, 1, actor, { note: '跨卡通知' }).expect(200);
         await move(client, 1, OWN, 'coding').expect(200);
-        // Only console (sim.run scope) and duet-ro (read-only) stay refused.
+        // Only console (sim.run / ci.results scope) and duet-ro (read-only) stay refused.
         const permitted = !['console', 'duet-ro'].includes(actor);
         const r = await note(client, 1, actor, { note: '  假進度  ' }).expect(permitted ? 200 : 403);
         if (permitted) {
@@ -684,6 +887,28 @@ describe('V2 priority and same-status notes', () => {
         } else expect(r.body.error).toBe('TASK_FORBIDDEN');
         expect(pool.data.events).toHaveLength(permitted ? (actor === 'dot' ? 5 : 4) : 3);
         expect(pool.data.mail).toHaveLength(1);
+    });
+
+    test('console may post a CI failure note only on the card named in a running ci.results command', async () => {
+        const pool = fakePool(); const asked = [];
+        const live = [{ verb: 'ci.results', card: '1' }, { verb: 'muse.send', card: '2' }];
+        const wrap = run => async (sql, args) => {
+            if (!/FROM aihankapps_hub_commands/.test(sql)) return run(sql, args);
+            asked.push(sql);
+            const verbs = [...(/verb IN \(([^)]+)\)|verb = ('[^']+')/.exec(sql) || [''])[0].matchAll(/'([^']+)'/g)].map(m => m[1]);
+            return { rows: live.filter(c => verbs.includes(c.verb) && c.card === args[0]).map(() => ({ id: 1 })) };
+        };
+        const connect = pool.connect.bind(pool);
+        pool.connect = async () => { const c = await connect(); const run = c.query.bind(c); return { query: wrap(run), release: () => c.release && c.release() }; };
+        const { client } = await setup({ pool });
+        await create(client).expect(201);
+        await create(client, 'commander', { ...BODY, title: '另一張卡' }).expect(201);
+        await note(client, 1, 'console', { note: '失敗的測試：a.test.js' }).expect(200);
+        expect((await detail(client, 1).expect(200)).body.events.at(-1)).toMatchObject({ actor: 'console', note: '失敗的測試：a.test.js' });
+        await note(client, 2, 'console', { note: '別張卡不行' }).expect(403);
+        live.length = 0;
+        await note(client, 1, 'console', { note: '指令結束後不行' }).expect(403);
+        expect(asked).toHaveLength(3);
     });
 
     test('#165 non-participant muse notes a card and reads back its own actor; other writes stay refused', async () => {
@@ -768,6 +993,22 @@ describe('V2 priority and same-status notes', () => {
         await note(client, 999, 'commander', { note: '查無任務' }).expect(404);
         await client.post(API + '/1/note').set({ 'x-test-admin': '1', Origin: 'https://example.invalid' })
             .send({ note: '非同源登入' }).expect(401);
+    });
+
+    test('a mailbox or phone number in a note or evidence is refused with what to write instead, never echoed', async () => {
+        const { client, pool, log } = await setup();
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        const before = pool.data.events.length;
+        for (const [value, kind] of [['店家信箱 fake.shop@mail-host.tw 已回', 'email'], ['電話 0900-000-000', 'phone']]) {
+            const r = await note(client, 1, 'commander', { note: value }).expect(400);
+            expect(r.body).toMatchObject({ error: 'TASK_CONTACT', detail: { kind, fix: expect.stringContaining('代號') } });
+            const m = await move(client, 1, OWN, 'awaiting_acceptance', { evidence: value }).expect(400);
+            expect(m.body).toMatchObject({ error: 'TASK_CONTACT', detail: { field: 'evidence' } });
+            expect(JSON.stringify([r.body, m.body, log.error.mock.calls])).not.toMatch(/fake\.shop|0900-000/);
+        }
+        expect(pool.data.events).toHaveLength(before);
+        await note(client, 1, 'commander', { note: '收到 registration@facebookmail.com 的確認信；商家A的信箱在原信' }).expect(200);
     });
 
     test('secret-like notes are not stored, returned or logged, and length is measured in UTF-8 bytes', async () => {
@@ -1247,7 +1488,7 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             expect(pool.data.attachments).toHaveLength(1);
         });
 
-        test('the same clip twice on a card: 409 with the first attachment, also after it was cleared', async () => {
+        test('the same clip twice on a card: 409 while the first file is here; once cleared it may come back, saying what it replaces', async () => {
             const { client, pool } = await routineCard();
             await upload(client, 1, OWN, film()).expect(201);
             const [code, detail] = await errorOf(upload(client, 1, OTHER, film(clip(), 'renamed.mp4')), 409);
@@ -1255,8 +1496,17 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             expect(detail).toMatchObject({ attachmentId: 1, uploadedBy: OWN });
             expect(detail.hint).toContain('已經交過了，是附件 #1');
             Object.assign(pool.data.attachments[0], { data: null, removed_at: new Date(EPOCH) });
-            await upload(client, 1, OWN, film()).expect(409);
-            await upload(client, 1, OWN, film(clip('another'))).expect(201);
+            // two people send it back at the same moment: one gets in, the other is told which attachment it is now
+            const both = await Promise.all([OWN, OTHER].map(who => upload(client, 1, who, film(clip(), 'back.mp4'))));
+            expect(both.map(res => res.status).sort()).toEqual([201, 409]);
+            const back = both.find(res => res.status === 201).body.attachment, refused = both.find(res => res.status === 409).body;
+            expect(back).toMatchObject({ id: 2, replacesExpired: 1, message: '取代已過期附件 #1' });
+            expect(refused.detail).toMatchObject({ reason: 'video_already_submitted', attachmentId: 2 });
+            expect(pool.data.attachments).toHaveLength(2);
+            expect(pool.data.attachments[0]).toMatchObject({ id: 1, data: null }); // the old record stays
+            expect(pool.data.attachments[0].sha256).toBe(pool.data.attachments[1].sha256);
+            const fresh = (await upload(client, 1, OWN, film(clip('another'))).expect(201)).body.attachment;
+            expect(fresh).not.toHaveProperty('replacesExpired');
             pool.data.tasks.push({ ...pool.data.tasks[0], id: 2 });
             await upload(client, 2, OWN, film()).expect(201);
         });
@@ -1540,6 +1790,26 @@ describe('#62 muse coder / muse reviewer roles', () => {
         expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // card 1 counts again
     });
 
+    test('new names written only in the card text are reported as not swapped (12/31 escalate-8870)', async () => {
+        const { client } = await setup({ holder: 'muse-10' });
+        const edit = body => client.patch(API + '/1').set(auth('muse-10')).send(body);
+        await create(client, 'commander', { ...BODY, requirements: '寫：muse-3｜驗：muse-4\n新增測試' }).expect(201);
+        await claim(client, 1, 'muse-3').expect(200);
+        const text = (await edit({ requirements: '寫：muse-5｜驗：muse-4\n新增測試，改派', reason: '改派' }).expect(200)).body.task;
+        expect(text).toMatchObject({ coder: 'muse-3', claimedBy: 'muse-3', reviewer: 'muse-4' });
+        expect(text.roleNotice).toMatchObject({ reason: 'roles_not_changed', send: { coder: 'muse-5' } });
+        expect(text.roleNotice.hint).toContain('寫 muse-5（目前是 muse-3）');
+        expect(text.roleNotice.hint).not.toContain('驗 muse-4');
+        const events = (await detail(client, 1).expect(200)).body, last = (events.events || events.task.events).filter(e => /改卡面/.test(e.note || '')).pop();
+        expect(last.note.indexOf('【還沒換人】')).toBeGreaterThan(0);
+        expect(last.note.indexOf('【還沒換人】')).toBeLessThan(last.note.indexOf('以下是改之前的內容'));
+        // The body it suggests really swaps the writer, and the same text is then silent.
+        const swapped = (await edit({ ...text.roleNotice.send, reason: '改派' }).expect(200)).body.task;
+        expect(swapped).toMatchObject({ coder: 'muse-5', claimedBy: 'muse-5', waitingFor: 'muse-5' });
+        expect((await edit({ requirements: '寫：muse-5｜驗：muse-4\n再改一次', reason: '補字' }).expect(200)).body.task.roleNotice).toBeUndefined();
+        expect((await edit({ title: '只改標題', reason: '補字' }).expect(200)).body.task.roleNotice).toBeUndefined();
+    });
+
     test('the seat can correct a card whose dates or rules changed; old text stays in history (12/24 急件 4520)', async () => {
         const { client } = await setup({ holder: 'muse-10' });
         const edit = (id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
@@ -1553,6 +1823,7 @@ describe('#62 muse coder / muse reviewer roles', () => {
         expect((await edit(1, 'muse-10', { requirements: ' ', reason: '改' }).expect(400)).body.error).toBe('TASK_SHAPE');
         const done = (await edit(1, 'muse-10', { title: '每日運行（已開放）', requirements: '執行：muse-9｜核對：muse-8\n已開放，muse-1 看過就刊出', reason: '需求方 12/24 作廢舊日期' }).expect(200)).body.task;
         // 改字不換人：前幾行的名字照欄位寫回
+        expect(done.roleNotice.send).toEqual({ assignee: 'muse-9', reviewer: 'muse-8' });
         expect(done).toMatchObject({ title: '每日運行（已開放）', status: 'claimed', claimedBy: 'muse-1', reviewer: 'muse-24', acceptance: BODY.acceptance });
         expect(done.requirements).toBe('執行：muse-1｜核對：muse-24\n已開放，muse-1 看過就刊出');
         const full = (await detail(client, 1).expect(200)).body, log = (full.events || full.task.events).filter(e => /改卡面/.test(e.note || ''));
@@ -1718,6 +1989,11 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
         expect((await patch(client, 1, 'muse-8', { coder: 'muse-2' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
         expect((await patch(client, 1, OTHER, { reviewer: 'muse-3' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        // 12/29 #950：把回報當成改卡面送，403 要說清楚該走留言
+        for (const body of [{ note: '這輪做完' }, { requirements: '這輪做完', reason: '回報' }]) {
+            const refused = (await patch(client, 1, 'muse-8', body).expect(403)).body;
+            expect(refused).toMatchObject({ error: 'TASK_FORBIDDEN', detail: { reason: 'patch_is_seat_only', hint: expect.stringContaining('POST /tasks/1/note') } });
+        }
         await patch(client, 1, 'commander', { coder: 'muse-2' }).expect(200);
         await patch(client, 1, 'console', { coder: 'muse-3' }).expect(200);
         await patch(client, 1, 'admin', { coder: 'muse-4' }).expect(200);
@@ -1916,7 +2192,9 @@ describe('#103 structured 409/400 detail (409/429/COMMANDER_SHAPE說明)', () =>
         expect(res.body.detail).toMatchObject({ currentStatus: 'reviewing', targetStatus: 'awaiting_acceptance',
             reason: 'missing_fields', missingFields: ['evidence'], waitingFor: HOLDER });
         expect(res.body.detail.example).toEqual({ to: 'awaiting_acceptance', evidence: '…' });
-        expect(res.body.detail.allowedTransitions).toContain('awaiting_acceptance');
+        expect(res.body.detail.allowedTransitions).not.toContain('awaiting_acceptance');
+        expect(res.body.detail.conditionalTransitions).toContainEqual(expect.objectContaining({ to: 'awaiting_acceptance', missingFields: ['evidence'] }));
+        expect(res.body.detail.hint).toContain('現在是 reviewing');
     });
 
     test('open/cancelled cannot jump to awaiting; 409 lists allowed transitions', async () => {
@@ -1924,7 +2202,12 @@ describe('#103 structured 409/400 detail (409/429/COMMANDER_SHAPE說明)', () =>
         await create(client).expect(201);
         const open = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
         expect(open.body.detail).toMatchObject({ currentStatus: 'open', reason: 'transition_not_allowed' });
-        expect(open.body.detail.allowedTransitions).toEqual(['claimed', 'blocked', 'cancelled']);
+        expect(open.body.detail.allowedTransitions).toEqual(['cancelled']);
+        expect(open.body.detail.conditionalTransitions.map(c => c.to)).toEqual(['blocked']);
+        // Listing claimed here made people retry a move that is always refused; the hint names the claim route instead.
+        const claimed = await move(client, 1, HOLDER, 'claimed', {}).expect(409);
+        expect(claimed.body.detail.allowedTransitions).not.toContain('claimed');
+        expect(claimed.body.detail.hint).toContain('/tasks/1/claim');
         await move(client, 1, 'commander', 'cancelled').expect(200);
         const cancelled = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
         expect(cancelled.body.detail.allowedTransitions).toEqual([]);
@@ -2099,6 +2382,17 @@ describe('#143 attach prUrl while verifying / awaiting acceptance (multi-PR card
         expect((await detail(client, 1).expect(200)).body.events.length).toBe(before);
     });
 
+    test('a card created with a bare repo name takes that owner\'s PRs (12/27 escalate-5961)', async () => {
+        const { client, pool } = await setup({ holder: HOLDER });
+        const made = await create(client, 'commander', { ...BODY, repo: 'wishlist-app', coder: CODER, reviewer: REVIEWER }).expect(201);
+        expect(made.body.task.repo).toBe('HankHuang0516/wishlist-app');
+        // A card stored before this fix still has the bare name.
+        pool.data.tasks[0].repo = 'wishlist-app';
+        await claim(client, 1, CODER).expect(200);
+        const pr = 'https://github.com/HankHuang0516/wishlist-app/pull/609';
+        expect((await move(client, 1, CODER, 'reviewing', { prUrl: 'https://github.com/other/wishlist-app/pull/7' }).expect(400)).body.detail.reason).toBe('pr_repo_mismatch');
+        expect((await move(client, 1, CODER, 'reviewing', { prUrl: pr }).expect(200)).body.task.prUrls).toEqual([pr]);
+    });
     test('a PR from another repo of the same owner attaches (12/18 escalate-1158: kids card + its EClaw PR)', async () => {
         const { client } = await setup({ holder: HOLDER });
         await verifyingCard(client);
@@ -2342,6 +2636,90 @@ describe('#173 non-code claimed/coding submit and verifying without mergeSha', (
     });
 });
 
+describe('12/29 escalate-6762: a code card without a PR is submitted by its checker', () => {
+    const WRITER = 'muse-27', CHECKER = 'muse-22', HOLDER = 'muse-11', PR = 'https://github.com/example/demo/pull/9';
+    const CLEAN = 'Mac 直接改中樞上線；逐條核對，未解釋 0';
+    const card = { title: '#1326 重播', requirements: '寫：' + WRITER + '｜驗：' + CHECKER + '\nMac 改巡檢', acceptance: '核對通過', kind: 'code' };
+    const started = async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', card).expect(201);
+        await claim(client, 1, WRITER).expect(200);
+        return client;
+    };
+
+    test.each(['claimed', 'coding'])('from %s: the checker submits with 未解釋 0, then the seat accepts', async from => {
+        const client = await started();
+        if (from === 'coding') await move(client, 1, WRITER, 'coding').expect(200);
+        const done = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(200);
+        expect(done.body.task).toMatchObject({ status: 'awaiting_acceptance', evidence: CLEAN, waitingFor: HOLDER });
+        await move(client, 1, WRITER, 'accepted').expect(409);
+        await move(client, 1, HOLDER, 'accepted').expect(200);
+    });
+
+    test('the writer, a passer-by and an unfinished check are refused, and the 409 names who can', async () => {
+        const client = await started();
+        const own = await move(client, 1, WRITER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(own.body.detail).toMatchObject({ whoCanTransition: [CHECKER, HOLDER], hint: expect.stringContaining('由驗的人 ' + CHECKER) });
+        await move(client, 1, OTHER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        for (const evidence of ['看過了', '未解釋 1', '未解釋 0.5', '未解釋 10']) await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence }).expect(409);
+        // a card whose holder is also named as checker, or that names no checker, gets no shortcut
+        const base = { id: 1, kind: 'code', status: 'coding', claimed_by: WRITER, coder: WRITER, reviewer: CHECKER, pr_urls: [], merge_sha: null };
+        const input = { to: 'awaiting_acceptance', note: null, evidence: CLEAN, prUrl: null, mergeSha: null };
+        expect(tasks.decideTransition(base, CHECKER, input, HOLDER).next.status).toBe('awaiting_acceptance');
+        for (const over of [{ claimed_by: CHECKER }, { coder: CHECKER }, { reviewer: null }]) {
+            expect(() => tasks.decideTransition({ ...base, ...over }, CHECKER, input, HOLDER)).toThrow('TASK_TRANSITION');
+        }
+    });
+
+    test('once there is a PR or a merge the PR rules are back', async () => {
+        const base = { id: 1, kind: 'code', status: 'coding', claimed_by: WRITER, coder: WRITER, reviewer: CHECKER, pr_urls: [], merge_sha: null };
+        const input = extra => ({ to: 'awaiting_acceptance', note: null, evidence: CLEAN, prUrl: null, mergeSha: null, ...extra });
+        for (const over of [{ pr_urls: [PR] }, { merge_sha: 'abc1234' }]) expect(() => tasks.decideTransition({ ...base, ...over }, CHECKER, input(), HOLDER)).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition(base, CHECKER, input({ prUrl: PR }), HOLDER)).toThrow('TASK_TRANSITION');
+        // the writer attached one later
+        const client = await started();
+        await move(client, 1, WRITER, 'coding').expect(200);
+        await move(client, 1, WRITER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, HOLDER, 'coding', { note: '退回' }).expect(200);
+        const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(refused.body.detail.hint).toContain('這張卡有 PR');
+    });
+
+    test('a PR the writer only wrote in a note still counts', async () => {
+        const client = await started();
+        await move(client, 1, WRITER, 'blocked', { note: 'PR 在 ' + PR + ' 等 Mac' }).expect(200);
+        await move(client, 1, WRITER, 'claimed').expect(200);
+        const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(refused.body.detail).toMatchObject({ reason: 'pr_not_attached', pr: PR });
+    });
+
+    test('#1324 replay: the writer trying to submit a card in verifying is told whose move it is', async () => {
+        const client = await started();
+        await move(client, 1, WRITER, 'verifying', { mergeSha: '87deefa604f4' }).expect(200);
+        const refused = await move(client, 1, WRITER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(refused.body.detail).toMatchObject({ reason: 'checker_must_submit', whoCanTransition: [CHECKER, HOLDER] });
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(200);
+    });
+
+    test('#1162 replay: blocked on the Mac, the checker is told the two steps, and they work', async () => {
+        const client = await started();
+        await move(client, 1, WRITER, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
+        expect(refused.body.detail.hint).toContain('先轉回 claimed');
+        await move(client, 1, CHECKER, 'claimed').expect(200);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(200);
+    });
+
+    test('creating a code card that names no repository gets a hint, never a refusal', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        const hint = async over => (await create(client, 'commander', { ...card, ...over }).expect(201)).body.hint;
+        expect(await hint({})).toContain('ops 或 other');
+        expect(await hint({ requirements: '寫：muse-4｜驗：muse-26\n公開 repo／對外文字不放金鑰，PR 不貼正式站數字' })).toContain('ops 或 other');
+        for (const over of [{ repo: 'EClaw' }, { requirements: '改 repo：wishlist-app 的首頁' }, { acceptance: 'EClaw#6731 合併' },
+            { requirements: '看 https://github.com/example/demo' }, { kind: 'ops', requirements: '執行：muse-4\n查核' }]) expect(await hint(over)).toBeUndefined();
+    });
+});
+
 describe('12/19 escalate-1309: roles below 「照共用設計手冊」, legacy null reviewer, non-code send-back via coding', () => {
     const HOLDER = 'muse-11';
     const UI = { ...BODY, repo: 'example/demo', requirements: '照共用設計手冊\n寫：muse-2｜驗：muse-10\n做事' };
@@ -2375,7 +2753,8 @@ describe('12/19 escalate-1309: roles below 「照共用設計手冊」, legacy n
         await claim(client, 1, 'muse-27').expect(200);
         await move(client, 1, 'muse-27', 'verifying', { note: '做完了' }).expect(200);
         const refused = await move(client, 1, 'muse-3', 'coding', { note: '路人' }).expect(409);
-        expect(refused.body.detail.allowedTransitions).toEqual(['claimed', 'awaiting_acceptance', 'blocked', 'cancelled']);
+        expect(refused.body.detail.allowedTransitions).toEqual([]);
+        expect(refused.body.detail.conditionalTransitions.map(c => c.to)).toContain('awaiting_acceptance');
         const noNote = await move(client, 1, 'muse-18', 'coding');
         expect([400, 409]).toContain(noNote.status);
         const back = await move(client, 1, 'muse-18', 'coding', { note: '第 6 條筆誤：上2、下2' }).expect(200);
@@ -2390,7 +2769,8 @@ describe('12/19 escalate-1309: roles below 「照共用設計手冊」, legacy n
         await claim(client, 1, 'muse-2').expect(200);
         await move(client, 1, 'muse-2', 'verifying', { mergeSha: SHA, prUrl: PR }).expect(200);
         const refused = await move(client, 1, 'muse-3', 'coding', { note: '路人' }).expect(409);
-        expect(refused.body.detail.allowedTransitions).toEqual(['coding', 'awaiting_acceptance', 'blocked', 'cancelled']);
+        expect(refused.body.detail.allowedTransitions).toEqual([]);
+        expect(refused.body.detail.conditionalTransitions.map(c => c.to)).toContain('awaiting_acceptance');
         const back = await move(client, 1, 'muse-10', 'coding', { note: 'E2E 第 3 條失敗' }).expect(200);
         expect(back.body.task).toMatchObject({ status: 'coding', waitingFor: 'muse-2' });
     });
@@ -2709,6 +3089,20 @@ describe('急件 5077：指定的人現在接不了，開卡和改派當場擋',
     });
 });
 
+// 12/27 急件 5938：建卡時寫「值班指定」、後來才改成「寫：muse-4」的程式卡，coder 欄位是空的，轉寫程式中會填成 dot
+describe('急件 5938：開工時照卡面寫的人，不預設成 dot', () => {
+    const row = (requirements, over = {}) => ({ id: 1179, kind: 'code', status: 'claimed', claimed_by: OWN, coder: null, reviewer: null, pr_urls: [], requirements, ...over });
+    const coderAfter = task => tasks.decideTransition(task, 'commander', { to: 'coding', note: '開工' }, 'muse-11').next.coder;
+    test('「寫：」就是接卡的人、另有驗的人：記成他', () => {
+        expect(coderAfter(row(`寫：${OWN}｜驗：${OTHER}`))).toBe(OWN);
+        expect(coderAfter(row(`寫：${OWN}`, { reviewer: OTHER }))).toBe(OWN);
+    });
+    test('沒寫、寫別人、沒有驗的人、驗的人就是自己、欄位已經有人：照舊', () => {
+        for (const text of ['寫、驗：值班指定', `寫：muse-9｜驗：${OTHER}`, `寫：${OWN}`, `寫：${OWN}｜驗：${OWN}`, `寫：dot｜驗：${OTHER}`]) expect([text, coderAfter(row(text))]).toEqual([text, 'dot']);
+        expect(coderAfter(row(`寫：${OWN}｜驗：${OTHER}`, { coder: 'dot' }))).toBe('dot');
+    });
+});
+
 // 12/25 急件 5076（值班）：#809 在等 Mac 錄音，「等」欄固定是接卡的人，巡檢就算 muse-21 閒置。
 describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
     const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
@@ -2758,7 +3152,8 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
             const { client, pool } = await board();
             await move(client, 1, OWN, 'blocked', { note: 'Mac 整件接手', waitingOn: 'mac' }).expect(200);
             const bare = (await move(client, 1, who, 'awaiting_acceptance', { note: '好了' }).expect(409)).body.detail;
-            expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: ['claimed', 'awaiting_acceptance', 'cancelled'] });
+            expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: who === 'console' ? [] : ['claimed', 'cancelled'] });
+            expect(bare.conditionalTransitions.map(c => c.to)).toEqual(expect.arrayContaining(['verifying', 'awaiting_acceptance']));
             const done = (await move(client, 1, who, 'awaiting_acceptance', proof).expect(200)).body.task;
             expect(done).toMatchObject({ status: 'awaiting_acceptance', evidence, mergeSha: proof.mergeSha || null, waitingFor: 'muse-11', waitingOn: null,
                 blockedFrom: null, blockedBy: null, claimedBy: OWN, submittedBy: OWN });
@@ -2785,6 +3180,33 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         await move(client, 3, 'muse-11', 'awaiting_acceptance', { evidence: '已上線，附件 14467' }).expect(200);
     });
 
+    // 12/27 急件 5938：#1177、#1179 是 dot 按「等 Mac」，Mac 做完後寫的人、驗的人轉狀態都回 409，只能等值班
+    describe('急件 5938：等 Mac 的卡，卡上的人都能回到卡住前的狀態', () => {
+        const blockedOn = async waitingOn => {
+            const ctx = await setup({ holder: 'muse-11' });
+            await create(ctx.client, 'commander', { ...BODY, coder: 'dot', reviewer: OTHER }).expect(201);
+            await claim(ctx.client, 1).expect(200);
+            await move(ctx.client, 1, OWN, 'coding').expect(200);
+            await move(ctx.client, 1, 'dot', 'blocked', { note: '等 Mac 套回原 PR', ...(waitingOn ? { waitingOn } : {}) }).expect(200);
+            return ctx;
+        };
+        test('接卡的人、驗的人解得開；不相干的人照舊 409；別的狀態不能跳', async () => {
+            for (const actor of [OWN, OTHER]) {
+                const { client } = await blockedOn('mac');
+                await move(client, 1, 'muse-9', 'coding').expect(409);
+                await move(client, 1, actor, 'reviewing', { prUrl: 'https://github.com/HankHuang0516/EClaw/pull/1' }).expect(409);
+                expect((await move(client, 1, actor, 'coding').expect(200)).body.task).toMatchObject({ status: 'coding', waitingOn: null, blockedBy: null });
+            }
+        });
+        test('等 Hank、或沒寫在等誰的：照舊只有按卡住的人和值班解得開', async () => {
+            for (const waitingOn of ['hank', null]) {
+                const { client } = await blockedOn(waitingOn);
+                for (const actor of [OWN, OTHER]) await move(client, 1, actor, 'coding').expect(409);
+                await move(client, 1, 'dot', 'coding').expect(200);
+            }
+        });
+    });
+
     test('不是卡住的卡、不相干的人、沒寫原因、別的值都不收', async () => {
         const { client } = await board();
         expect((await patch(client, 1, 'commander', { waitingOn: 'mac', reason: 'x' }).expect(409)).body.detail.reason).toBe('waiting_on_requires_blocked');
@@ -2795,5 +3217,68 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         await patch(client, 1, OTHER, { waitingOn: 'mac', reason: 'x' }).expect(403);
         await patch(client, 1, OWN, { waitingOn: 'mac' }).expect(400);
         await patch(client, 1, OWN, { waitingOn: 'mac', reason: 'x', coder: 'dot' }).expect(400);
+    });
+});
+
+describe('refusals the board records itself (2026-12-31 急件 8642)', () => {
+    const HOLDER = 'muse-11', HOUR = 3600000, settle = () => new Promise(resolve => setImmediate(resolve));
+    const read = (client, actor = 'console', query = '') => client.get(API + '/refusals' + query).set(auth(actor));
+    async function board() {
+        const clock = { at: EPOCH }, ctx = await setup({ holder: HOLDER, now: () => clock.at });
+        await create(ctx.client).expect(201);
+        await claim(ctx.client, 1).expect(200);
+        return { ...ctx, clock };
+    }
+
+    test('a refused status change is recorded: who, which card, from where to where, which code', async () => {
+        const { client } = await board();
+        const refused = await move(client, 1, OWN, 'accepted').expect(409);
+        await settle();
+        const { body } = await read(client).expect(200);
+        expect(body.refusals).toEqual([{ id: 1, actor: OWN, taskId: 1, action: 'transition', code: refused.body.error,
+            reason: refused.body.detail.reason, from: 'claimed', to: 'accepted', at: EPOCH }]);
+    });
+
+    test('a note that quotes a 409, a change that works and a 400 record nothing', async () => {
+        const { client } = await board();
+        await client.post(API + '/1/note').set(auth(OWN)).send({ note: '重新綁定 2 張 gateway 回 409 INVALID_OBJECT' }).expect(200);
+        await move(client, 1, OWN, 'coding').expect(200);
+        await move(client, 1, OWN, 'nowhere-at-all');
+        await settle();
+        expect((await read(client).expect(200)).body.refusals.filter(row => row.code !== 'TASK_TRANSITION')).toEqual([]);
+        expect((await read(client).expect(200)).body.refusals.filter(row => row.action === 'note')).toEqual([]);
+    });
+
+    test('nothing the caller wrote is kept: no note, no evidence, no token, no made-up status', async () => {
+        const { client, pool } = await board(), token = 'ghp' + '_' + 'Ab1'.repeat(12);
+        await move(client, 1, OWN, 'accepted', { note: '看這裡 ' + 'private words', evidence: 'private words' });
+        await move(client, 1, OWN, token);
+        await move(client, 1, OWN, 'accepted', { note: token });
+        await settle();
+        expect(JSON.stringify(pool.refusals)).not.toMatch(/private words|看這裡|ghp_|測試看板/);
+        for (const row of pool.refusals) expect(Object.keys(row).sort()).toEqual(['action', 'actor', 'at', 'code', 'from_status', 'id', 'reason', 'task_id', 'to_status']);
+    });
+
+    test('only the console, the commander, the seat holder and the admin may read it; hours are bounded; a week is kept', async () => {
+        const { client, clock, pool } = await board();
+        await move(client, 1, OWN, 'accepted').expect(409); await settle();
+        for (const actor of ['console', 'commander', HOLDER, 'admin']) await read(client, actor).expect(200);
+        for (const actor of [OWN, 'duet-ro']) await read(client, actor).expect(403);
+        for (const hours of ['0', '169', 'x', '1.5']) await read(client, 'console', '?hours=' + hours).expect(400);
+        clock.at += 25 * HOUR;
+        expect((await read(client).expect(200)).body.refusals).toEqual([]);
+        expect((await read(client, 'console', '?hours=48').expect(200)).body.refusals).toHaveLength(1);
+        clock.at += 7 * 24 * HOUR;
+        await move(client, 1, OWN, 'accepted').expect(409); await settle();
+        expect(pool.refusals).toHaveLength(1);
+    });
+
+    test('a record that cannot be written changes nothing for the caller', async () => {
+        const pool = fakePool(), real = pool.query;
+        pool.query = async (sql, args) => { if (/task_refusals \(actor/.test(sql)) throw new Error('down'); return real(sql, args); };
+        const { client, log } = await setup({ pool, holder: HOLDER });
+        await create(client).expect(201); await claim(client, 1).expect(200);
+        const res = await move(client, 1, OWN, 'accepted').expect(409); await settle();
+        expect(res.body.error).toBe('TASK_TRANSITION'); expect(log.error).not.toHaveBeenCalled();
     });
 });

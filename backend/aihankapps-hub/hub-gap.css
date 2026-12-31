@@ -1,0 +1,37 @@
+/* 看板 #1338 每日回歸報告：安靜清楚，紅只給沒過/沒跑/讀不到 */
+.gap-report{background:var(--card,#fff);border:1px solid var(--line,#e3e6ea);border-radius:14px;padding:16px 18px 8px;margin:0 0 16px}
+.gap-title{margin:0 0 6px;font-size:20px}
+.gap-headline{margin:0;font-size:17px;font-weight:700}
+.gap-note,.gap-empty{margin:6px 0 0;color:var(--muted,#5b6572);font-size:13px}
+.gap-ok{color:#1e8449;font-weight:700}
+.gap-red{display:grid;gap:10px;margin-top:12px}
+.gap-row{border-left:6px solid #c0392b;background:var(--soft,#f8f9fb);border-radius:10px;padding:10px 12px;min-height:44px}
+.gap-row.is-過{border-left-color:#1e8449}
+.gap-row.is-正在做{border-left-color:#d4a017}
+.is-正在做 .gap-tag{background:#fdf6e0;color:#8a6d00}
+.gap-tag{display:inline-block;padding:1px 9px;border-radius:99px;background:#fdecea;color:#c0392b;font-weight:700;font-size:12px;margin-right:8px}
+.is-過 .gap-tag{background:#e8f6ee;color:#1e8449}
+.gap-row small{color:var(--muted,#5b6572);margin-left:8px}
+.gap-meta{margin-top:4px;color:var(--muted,#5b6572);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.gap-report[hidden]{display:none}
+.gap-all,.gap-green{margin-top:4px}
+.gap-report .gap-rest{margin-top:4px}
+.gap-report .gap-green .gap-row{margin-top:5px}
+@media (max-width:480px){.gap-report[class]{padding:14px 14px 8px}}
+.gap-all>summary,.gap-green>summary{min-height:56px;display:flex;align-items:center;gap:6px;cursor:pointer}
+.gap-arrow{display:inline-block;transition:transform .15s}
+.gap-evidence{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;text-decoration:underline;text-underline-offset:2px}
+details[open]>summary .gap-arrow{transform:rotate(90deg)}
+.gap-rest{margin-top:10px}
+.gap-green .gap-row{margin-top:8px}
+@media (max-width:480px){.gap-report{padding:14px}.gap-headline{font-size:16px}}
+.gap-warn{color:#b3261e;font-weight:600;margin:4px 0}
+/* 看板卡 1347 數字核對一行＋點開明細 */
+.gap-invariant{margin-top:4px}
+.gap-invariant>summary{min-height:56px;display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;overflow-wrap:anywhere}
+.gap-invariant-source{font-weight:700;margin:10px 0 6px}
+.gap-invariant-row{border-left:6px solid #c0392b;background:var(--soft,#f8f9fb);border-radius:10px;padding:10px 12px;min-height:44px;margin-top:8px;overflow-wrap:anywhere}
+.gap-invariant-row.is-對{border-left-color:#1e8449}
+.gap-invariant-row.is-沒核對{border-left-color:#d4a017}
+.is-對 .gap-tag{background:#e8f6ee;color:#1e8449}
+.is-沒核對 .gap-tag{background:#fdf6e0;color:#8a6d00}

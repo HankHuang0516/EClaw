@@ -134,6 +134,8 @@ describe('passcode session on board/chat APIs (#121 E2E return)', () => {
         expect(fs.readFileSync(path.join(page, 'hub-app.js'), 'utf8')).toContain('/passcode/logout');
         const css = fs.readFileSync(path.join(page, 'hub.css'), 'utf8');
         expect(css).not.toMatch(/\.admin span\{display:none\}/);
-        expect(css).toMatch(/@media \(max-width:560px\)\{[\s\S]*?\.brand-sub,#quota,#theme-btn\{display:none\}/);
+        // 看板卡 1359：手機頂列留 logo＋電池＋搜尋＋警示，電池不藏（Mac 核准目標圖）；
+        // 身分/登出/深淺色進「更多｜帳號與顯示」，不再佔頂列，#121 藏電池的理由已不存在。
+        expect(css).not.toMatch(/\.brand-sub,#quota,#theme-btn\{display:none\}/);
     });
 });

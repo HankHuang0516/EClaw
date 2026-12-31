@@ -19,6 +19,9 @@ import com.hank.clawlive.data.model.WallpaperKanbanCard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 
+// How long an entity looks excited after a tap on the wallpaper.
+private const val TAP_REACTION_MS = 2000L
+
 class ClawWallpaperService : WallpaperService() {
 
     override fun onCreate() {
@@ -60,6 +63,7 @@ class ClawWallpaperService : WallpaperService() {
             com.hank.clawlive.data.local.LayoutPreferences.getInstance(this@ClawWallpaperService)
         private val dragController = com.hank.clawlive.engine.WallpaperDragController()
         private var pendingLongPress: Runnable? = null
+        private var tapJob: kotlinx.coroutines.Job? = null
 
         private val engineScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()
@@ -383,8 +387,8 @@ class ClawWallpaperService : WallpaperService() {
                 }
                 android.view.MotionEvent.ACTION_UP -> {
                     if (handleDragUp(event)) return
-                    // Not a drag — original tap = wake-entity-0 behavior.
-                    handleTapWake()
+                    // Not a drag: a plain tap.
+                    handleTap()
                 }
                 android.view.MotionEvent.ACTION_CANCEL -> {
                     cancelPendingLongPress()
@@ -468,7 +472,7 @@ class ClawWallpaperService : WallpaperService() {
         /**
          * ACTION_UP: if a drag was in progress, persist the drop point as the
          * entity's pinned custom position and stop the gesture. Returns true when
-         * a drag was committed (so the Engine skips tap=wake).
+         * a drag was committed (so the Engine skips the tap).
          */
         private fun handleDragUp(event: android.view.MotionEvent): Boolean {
             cancelPendingLongPress()
@@ -485,37 +489,39 @@ class ClawWallpaperService : WallpaperService() {
             return true
         }
 
-        private fun handleTapWake() {
-            // Only wake up if there are bound entities
+        /**
+         * A tap is answered on this phone only: the first entity looks excited for a
+         * moment and then goes back. Nothing is sent, so its own words stay as they are.
+         */
+        private fun handleTap() {
+            if (tapJob?.isActive == true) return
             if (multiEntityMode) {
-                if (currentEntities.isEmpty()) return
-                // Wake up entity 0 on tap
-                currentEntities = currentEntities.mapIndexed { index, entity ->
-                    if (index == 0) entity.copy(message = "Waking up...", state = CharacterState.EXCITED)
-                    else entity
+                val first = currentEntities.firstOrNull() ?: return
+                if (first.state == CharacterState.EXCITED) return
+                showFirstEntityAs(first.entityId, from = first.state, to = CharacterState.EXCITED)
+                tapJob = engineScope.launch {
+                    kotlinx.coroutines.delay(TAP_REACTION_MS)
+                    showFirstEntityAs(first.entityId, from = CharacterState.EXCITED, to = first.state)
                 }
             } else {
-                currentStatus = currentStatus.copy(message = "Waking up...", state = CharacterState.EXCITED)
-            }
-            if (visible) draw()
-
-            engineScope.launch {
-                try {
-                    repository.wakeUp()
-                    if (multiEntityMode && currentEntities.isNotEmpty()) {
-                        currentEntities = currentEntities.mapIndexed { index, entity ->
-                            if (index == 0) entity.copy(message = "I'm Awake!")
-                            else entity
-                        }
-                    } else {
-                        currentStatus = currentStatus.copy(message = "I'm Awake!")
-                    }
+                val before = currentStatus.state
+                if (before == CharacterState.EXCITED) return
+                currentStatus = currentStatus.copy(state = CharacterState.EXCITED)
+                if (visible) draw()
+                tapJob = engineScope.launch {
+                    kotlinx.coroutines.delay(TAP_REACTION_MS)
+                    if (currentStatus.state == CharacterState.EXCITED) currentStatus = currentStatus.copy(state = before)
                     if (visible) draw()
-                    kotlinx.coroutines.delay(2000)
-                } catch (e: Exception) {
-                    Timber.e(e, "Wake up failed")
                 }
             }
+        }
+
+        // Leaves an entity alone that the server has updated in the meantime.
+        private fun showFirstEntityAs(entityId: Int, from: CharacterState, to: CharacterState) {
+            currentEntities = currentEntities.map { entity ->
+                if (entity.entityId == entityId && entity.state == from) entity.copy(state = to) else entity
+            }
+            if (visible) draw()
         }
 
         override fun onSurfaceCreated(holder: SurfaceHolder?) {

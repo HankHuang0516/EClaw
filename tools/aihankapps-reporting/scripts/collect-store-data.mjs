@@ -46,9 +46,9 @@ export async function collectStoreData({ root = ROOT, day, now = new Date(), com
   const checks = [];
   const record = (source, operation, result) => checks.push({ source, operation, result });
   // Runs one CLI call into FILE; on failure keeps its error text in FILE.err and returns null.
-  async function capture(program, args, file) {
+  async function capture(program, args, file, transform = out => out) {
     try {
-      const out = await command(program, args);
+      const out = transform(await command(program, args));
       await writeFile(file, out, { mode: 0o600 });
       return out;
     } catch (error) {
@@ -89,7 +89,13 @@ export async function collectStoreData({ root = ROOT, day, now = new Date(), com
     for (const id of unique(ids)) {
       const dir = join(apple, 'apps', safeName(id));
       await mkdir(dir, { recursive: true, mode: 0o700 });
-      record('app-store', `versions:${id}`, await capture('asc', ['versions', 'list', '--app', id, '--latest'], join(dir, 'versions.json')) === null ? 'FAILED' : 'OK');
+      // --latest returns only the newest version, hiding the live one while a
+      // successor is in preparation/review; list recent versions instead and
+      // store the data list as items, the shape readers already expect.
+      record('app-store', `versions:${id}`, await capture('asc', ['versions', 'list', '--app', id, '--limit', '20'], join(dir, 'versions.json'), out => {
+        const parsed = parse(out);
+        return parsed && Array.isArray(parsed.data) ? JSON.stringify({ items: parsed.data }) : out;
+      }) === null ? 'FAILED' : 'OK');
       record('app-store', `reviews:${id}`, await capture('asc', ['reviews', '--app', id, '--paginate'], join(dir, 'reviews.json')) === null ? 'FAILED' : 'OK');
       record('app-store', `analytics:${id}`, await capture('asc', ['analytics', 'requests', '--app', id], join(dir, 'analytics-requests.json')) === null ? 'FAILED' : 'OK');
     }

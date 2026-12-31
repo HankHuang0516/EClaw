@@ -28,18 +28,50 @@
   // 裸 #N 靠前後文排除非任務卡：前面貼著英數字（如 cw#61）或 Hank/PR/訊息/留言/cw
   // 直接帶 # 時不算，後面接 % 或小數不算。有前綴的引用不受 guard 影響
   // （「Hank 看板 #83」是合法引用）。
+  // 看板卡 1341 補件：給 Hank 的文字規定寫「看板卡 N」（沒有 #），所以
+  // 「看板卡 N」「看板卡N」「看板 N」也要認，畫面文字照原樣不加 #；
+  // 規則共用 hub-linkify.js 的 HubBoardRef（帶 # 和 3 位數以上的看板卡 N 只排除張件句、%、小數；看板 N
+  // 後接量詞/日期/時間不算），不要在這裡另寫一份。
+  // 連續寫「看板卡 1338、1344」「看板卡 1338/1344」兩個都要能點。
   function taskRefs(text) {
     const source = String(text || '');
     const refs = [];
-    const pattern = /(?:看板|任務卡|任務|卡片|board)\s*#([1-9]\d{0,5})(?![\d%])(?!\.\d)|#([1-9]\d{0,5})(?![\d%])(?!\.\d)/gi;
+    const shared = window.HubBoardRef;
+    if (!shared) return refs;
+    const pattern = new RegExp(shared.source + String.raw`|#([1-9]\d{0,5})(?![\d%])(?!\.\d)`, 'gi');
     let match;
     while ((match = pattern.exec(source)) !== null) {
       if (match[2] != null) {
         const before = source.slice(Math.max(0, match.index - 16), match.index);
         if (/[A-Za-z0-9]$/.test(before)) continue;
-        if (/(?:中樞訊息|訊息|留言|Hank|PR|cw)\s*$/i.test(before)) continue;
+        if (/(?:中樞訊息|你的訊息|訊息|留言|指令編號|指令|escalate|review\.add|event|Hank|PR|cw)\s*$/i.test(before)) continue;
+        refs.push({ id: Number(match[2]), index: match.index, length: match[0].length });
+        continue;
       }
-      refs.push({ id: Number(match[1] || match[2]), index: match.index, length: match[0].length });
+      refs.push({ id: Number(match[1]), index: match.index, length: match[0].length });
+      // 連續寫法：後面接 、/／ 再一個編號（3 位數以上、同 guard），逐個收。
+      const cont = shared.cont(match[0]);
+      let at = match.index + match[0].length, next;
+      while ((next = cont.exec(source.slice(at))) !== null) {
+        const idAt = at + next[0].length - next[1].length;
+        refs.push({ id: Number(next[1]), index: idAt, length: next[1].length });
+        at += next[0].length;
+      }
+      pattern.lastIndex = at;
+    }
+    return refs;
+  }
+  // 看板 #1341: repo 名帶 #數字（如 EClaw#6760）是 GitHub 的 PR/issue，不是看板卡；
+  // 只認已知 repo，連到 GitHub。裸 PR #N 不猜 repo、不做連結。
+  const REPO_REFS = { EClaw: 'HankHuang0516/EClaw', 'chinesewords-web': 'HankHuang0516/chinesewords-web', 'qa-playbook': 'HankHuang0516/qa-playbook' };
+  function repoRefs(text) {
+    const source = String(text || '');
+    const refs = [];
+    const pattern = /\b(EClaw|chinesewords-web|qa-playbook)#([1-9]\d{0,8})(?![\d%])(?!\.\d)/g;
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+      refs.push({ repo: REPO_REFS[match[1]], id: Number(match[2]), index: match.index,
+        length: match[0].length, href: 'https://github.com/' + REPO_REFS[match[1]] + '/issues/' + match[2] });
     }
     return refs;
   }
@@ -47,6 +79,15 @@
   const drafts = window.HubDrafts;
   const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' });
   const stamp = value => (typeof value === 'number' && value > 0 ? time.format(new Date(value)) : '時間未確認');
+  // 看板卡 1354 Mac 退回：今天只寫時間，跨天才帶日期。
+  const clockFmt = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const dayFmt = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric' });
+  const dayKey = value => dayFmt.format(new Date(value));
+  const clock = value => (typeof value === 'number' && value > 0 ? clockFmt.format(new Date(value)) : '時間未確認');
+  const clockOrDay = value => (typeof value === 'number' && value > 0
+    ? (dayKey(value) === dayKey(Date.now()) ? clock(value) : dayKey(value) + ' ' + clock(value)) : '時間未確認');
+  const TASK_STATUS = { open: '待接', claimed: '已接手', coding: '寫程式中', reviewing: '等合併',
+    verifying: '驗證中', awaiting_acceptance: '等驗收', accepted: '已結案', blocked: '卡住', cancelled: '已取消' };
   const stateLabel = { queued: '排隊中', done: '完成', refused: '拒絕', failed: '失敗' };
   function person(id) {
     if (!id) return '空席（Claude 代行）';
@@ -254,7 +295,7 @@
     };
   }
   function mount(el) {
-    const section = node('section', 'commander-seat');
+    const section = node('section', 'commander-seat commander-after');
     const heading = node('header', 'commander-head');
     heading.append(node('h2', '', '總指揮席位'));
     const status = node('p', 'commander-status', '正在讀取席位…');
@@ -269,13 +310,107 @@
     // Everything renders through textContent — message text is never HTML.
     const chatBox = node('div', 'commander-chat');
     const chatHead = node('div', 'commander-chat-head');
-    const chatTitle = node('h3', 'commander-chat-title', '跟值班總指揮說');
+    const chatAvatar = node('div', 'commander-chat-avatar', '指');
+    chatAvatar.setAttribute('aria-hidden', 'true');
+    const chatTitleWrap = node('div', 'commander-chat-titlewrap');
+    const chatTitle = node('h3', 'commander-chat-title', '值班總指揮');
+    const chatSub = node('div', 'commander-chat-sub');
+    const chatDot = node('span', 'commander-chat-dot', '● ');
+    const chatSubText = node('span', 'commander-chat-sub-text', '值班總指揮');
+    chatSub.append(chatDot, chatSubText);
+    chatTitleWrap.append(chatTitle, chatSub);
+    const chatSearchBtn = node('button', 'commander-chat-iconbtn');
+    chatSearchBtn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>';
+    chatSearchBtn.type = 'button'; chatSearchBtn.setAttribute('aria-label', '搜尋對話紀錄');
+    const chatMoreBtn = node('button', 'commander-chat-iconbtn', '⋯');
+    chatMoreBtn.type = 'button'; chatMoreBtn.setAttribute('aria-label', '更多操作');
     // Hank #104 (看板 #129): reset for the resizable chat box (handle below the list).
     const chatResetSize = node('button', 'commander-chat-reset-size', '回復預設大小');
     chatResetSize.type = 'button';
-    chatHead.append(chatTitle, chatResetSize);
+    chatHead.append(chatAvatar, chatTitleWrap, chatSearchBtn, chatMoreBtn);
     const chatList = node('div', 'commander-chat-list');
     chatList.setAttribute('aria-live', 'polite');
+    // 看板卡 1354 After: search, category filters, bottom sheet, receipt.
+    const chatSearchBox = node('div', 'commander-chat-searchbox'); chatSearchBox.hidden = true;
+    const chatSearch = node('input', 'commander-chat-search');
+    chatSearch.setAttribute('placeholder', '搜尋對話紀錄'); chatSearch.setAttribute('aria-label', '搜尋對話紀錄');
+    chatSearchBox.append(chatSearch);
+    const chatFilters = node('div', 'commander-chat-filters');
+    let chatFilter = 'all'; let chatSearchText = '';
+    const filterBtns = [['all','全部'],['decision','待我裁決'],['task','派工紀錄'],['attachment','附件']].map(([v,label]) => {
+      const b = node('button', 'commander-chat-filter' + (v === 'all' ? ' is-active' : ''), label);
+      b.type = 'button'; b.setAttribute('data-filter', v);
+      b.addEventListener('click', () => { chatFilter = v;
+        filterBtns.forEach(x => x.className = 'commander-chat-filter' + (x === b ? ' is-active' : ''));
+        renderChat(); });
+      chatFilters.append(b); return b;
+    });
+    chatSearchBtn.addEventListener('click', () => { chatSearchBox.hidden = !chatSearchBox.hidden;
+      if (!chatSearchBox.hidden && chatSearch.focus) chatSearch.focus(); });
+    chatSearch.addEventListener('input', () => { chatSearchText = chatSearch.value || ''; renderChat(); });
+    const chatSheetWrap = node('div', 'commander-chat-sheet-wrap'); chatSheetWrap.hidden = true;
+    const chatSheet = node('div', 'commander-chat-sheet'); chatSheet.hidden = true;
+    const chatSheetTitle = node('div', 'commander-chat-sheet-title');
+    const chatSheetBody = node('div', 'commander-chat-sheet-body');
+    const chatSheetClose = node('button', 'commander-chat-sheet-close', '✕');
+    chatSheetClose.type = 'button'; chatSheetClose.setAttribute('aria-label', '關閉');
+    function closeSheet() { chatSheet.hidden = true; chatSheetWrap.hidden = true; }
+    chatSheetClose.addEventListener('click', closeSheet);
+    chatSheetWrap.addEventListener('click', event => { if (event.target === chatSheetWrap) closeSheet(); });
+    const sheetHead = node('div', 'commander-chat-sheet-head');
+    sheetHead.append(chatSheetTitle, chatSheetClose);
+    chatSheet.append(sheetHead, chatSheetBody);
+    chatSheetWrap.append(chatSheet);
+    function openSheet(title, items) {
+      chatSheetTitle.textContent = title;
+      chatSheetBody.replaceChildren(...items.map(([label, fn]) => {
+        const b = node('button', 'commander-chat-sheet-item', label); b.type = 'button';
+        b.addEventListener('click', () => { closeSheet(); if (fn) fn(); });
+        return b;
+      }));
+      chatSheet.hidden = false; chatSheetWrap.hidden = false;
+    }
+    const adminBox = node('div', 'commander-admin'); adminBox.hidden = true;
+    const adminBack = node('button', 'commander-admin-back', '← 返回');
+    adminBack.type = 'button'; adminBack.setAttribute('aria-label', '返回聊天室');
+    const adminTitle = node('span', 'commander-admin-title');
+    const adminHead = node('div', 'commander-admin-head');
+    adminHead.append(adminBack, adminTitle);
+    const adminNotice = node('p', 'commander-admin-notice', '這個身分看不到');
+    adminNotice.hidden = true;
+    const seatBox = node('div', 'commander-admin-seat');
+    const queueBox = node('div', 'commander-admin-queue');
+    const historyBox = node('div', 'commander-admin-history');
+    const adminGroups = { seat: seatBox, queue: queueBox, history: historyBox };
+    function closeAdmin() { adminBox.hidden = true; }
+    adminBack.addEventListener('click', closeAdmin);
+    function refreshAdminPermission() {
+      adminNotice.hidden = chatReader;
+      if (!chatReader) Object.values(adminGroups).forEach(box => { box.hidden = true; });
+    }
+    function openAdmin(kind, title) {
+      adminTitle.textContent = title;
+      Object.entries(adminGroups).forEach(([k, box]) => { box.hidden = !chatReader || k !== kind; });
+      refreshAdminPermission();
+      adminBox.hidden = false;
+      if (chatReader) render();
+    }
+    const onOverlayKey = event => {
+      if (!event || event.key !== 'Escape') return;
+      if (typeof smartClose === 'function' && !smartFloat.hidden) { smartClose(true); return; }
+      if (typeof closeExpand === 'function' && expandOpen()) closeExpand();
+      else if (!chatSheetWrap.hidden) closeSheet();
+      else if (!adminBox.hidden) closeAdmin();
+    };
+    document.addEventListener('keydown', onOverlayKey);
+    chatMoreBtn.addEventListener('click', () => openSheet('更多操作', [
+      ['總指揮席位', () => openAdmin('seat', '總指揮席位')],
+      ['指令佇列', () => openAdmin('queue', '指令佇列')],
+      ['訊息紀錄', () => openAdmin('history', '訊息紀錄')],
+      ['回復預設大小', () => resetChatSize()],
+    ]));
+    const chatReceipt = node('div', 'commander-chat-receipt'); chatReceipt.hidden = true;
+    chatReceipt.setAttribute('role', 'status');
     // Hank #102 (看板 #129): shown only when a new message arrives while the
     // reader is scrolled up; clicking it is what scrolls to the bottom.
     const chatNewBtn = node('button', 'commander-chat-new', '有新訊息 ↓');
@@ -298,12 +433,146 @@
     const chatInput = node('textarea', 'commander-chat-input');
     chatInput.id = 'commander-chat-input';
     drafts.bind(chatInput, 'commander-chat');
-    chatInput.setAttribute('rows', '2');
+    chatInput.setAttribute('rows', '1');
     chatInput.setAttribute('maxlength', '2000');
     chatInput.setAttribute('aria-label', '傳訊息給值班總指揮');
-    const chatSend = node('button', 'btn commander-chat-send', '送出');
-    chatSend.type = 'button';
-    chatForm.append(chatInput, chatSend);
+    chatInput.setAttribute('placeholder', '跟總指揮說…');
+    const chatSend = node('button', 'btn commander-chat-send', '送出 ↑');
+    chatSend.type = 'button'; chatSend.setAttribute('aria-label', '送出');
+    const chatAttach = node('button', 'commander-chat-attach', '＋');
+    chatAttach.type = 'button'; chatAttach.setAttribute('aria-label', '新增附件');
+    // 看板卡 1418 After: editor card — line count + 展開 on top, attach/status/send
+    // fixed at the bottom; the textarea grows upward with visual lines.
+    const chatEditorHead = node('div', 'commander-chat-editor-head');
+    const chatLineCount = node('span', 'commander-chat-linecount', '1 行');
+    const chatExpandBtn = node('button', 'commander-chat-expand', '⤢ 展開');
+    chatExpandBtn.type = 'button'; chatExpandBtn.setAttribute('aria-label', '展開編輯');
+    chatEditorHead.append(chatLineCount, chatExpandBtn);
+    const chatEditorActions = node('div', 'commander-chat-editor-actions');
+    const chatDraftStatus = node('span', 'commander-chat-draft-status', '草稿已保留');
+    chatEditorActions.append(chatAttach, chatDraftStatus, chatSend);
+    chatForm.append(chatEditorHead, chatInput, chatEditorActions);
+    // Near-fullscreen expand editor: same draft, cursor/scroll carried both ways;
+    // quote/attachment context stays in the composer underneath, untouched.
+    const chatExpand = node('div', 'commander-chat-expand-overlay'); chatExpand.hidden = true;
+    chatExpand.setAttribute('role', 'dialog'); chatExpand.setAttribute('aria-label', '編輯訊息草稿');
+    const chatExpandHead = node('div', 'commander-chat-expand-head');
+    const chatExpandTitle = node('span', '', '編輯訊息草稿');
+    const chatCollapseBtn = node('button', 'commander-chat-expand', '⤡ 收合');
+    chatCollapseBtn.type = 'button'; chatCollapseBtn.setAttribute('aria-label', '收合編輯');
+    chatExpandHead.append(chatExpandTitle, chatCollapseBtn);
+    const chatExpandInput = node('textarea', 'commander-chat-expand-input');
+    chatExpandInput.id = 'commander-chat-expand-input';
+    chatExpandInput.setAttribute('maxlength', '2000');
+    chatExpandInput.setAttribute('aria-label', '展開編輯訊息');
+    const chatExpandFoot = node('div', 'commander-chat-expand-foot');
+    const chatExpandCount = node('span', 'commander-chat-linecount', '1 行');
+    const chatExpandSend = node('button', 'btn commander-chat-send', '送出 ↑');
+    chatExpandSend.type = 'button'; chatExpandSend.setAttribute('aria-label', '送出');
+    chatExpandFoot.append(chatExpandCount, chatExpandSend);
+    chatExpand.append(chatExpandHead, chatExpandInput, chatExpandFoot);
+    const expandOpen = () => !chatExpand.hidden;
+    // Auto-grow by visual lines: reset then read scrollHeight (wrap included).
+    // Min 44px; cap at ~54% of the chat box height, then internal scroll.
+    function autoGrowChatInput() {
+      if (!chatInput.style) chatInput.style = {};
+      const boxH = chatBox.clientHeight || window.innerHeight || 800;
+      const max = Math.max(44, Math.min(Math.floor(boxH * 0.54), boxH - 320)); // 矮視窗（手機鍵盤）再扣固定列，送出列不被擠出
+      chatInput.style.height = 'auto';
+      const natural = chatInput.scrollHeight || 44;
+      const h = Math.max(44, Math.min(natural, max));
+      chatInput.style.height = h + 'px';
+      chatInput.style.overflowY = natural > max ? 'auto' : 'hidden';
+      // 行數依實際視覺行高算（大字型 line-height 變大，不能硬除 24）：
+      // scrollHeight 含上下 padding，扣掉再除 computed line-height。
+      let lineH = 24, padV = 20;
+      try {
+        const cs = window.getComputedStyle && window.getComputedStyle(chatInput);
+        if (cs) {
+          const lh = parseFloat(cs.lineHeight);
+          if (lh > 0) lineH = lh;
+          const pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom);
+          if (pt >= 0 && pb >= 0) padV = pt + pb;
+        }
+      } catch (_) {}
+      const lines = Math.max(1, Math.round((natural - padV) / lineH));
+      const label = lines + ' 行' + (natural > max ? ' · 可展開' : '');
+      chatLineCount.textContent = label;
+      chatExpandCount.textContent = lines + ' 行 · 草稿同步保留';
+      return { height: h, max, natural, lines };
+    }
+    function syncExpandToInput() {
+      chatInput.value = chatExpandInput.value;
+      drafts.set('commander-chat', chatExpandInput.value);
+      autoGrowChatInput();
+    }
+    function openExpand() {
+      chatExpandInput.value = chatInput.value;
+      chatExpand.hidden = false;
+      // 展開時隱藏底層送出列，overlay 下緣不露出綠色一截（muse-18 未解釋 1）
+      if (chatEditorActions.style) chatEditorActions.style.visibility = 'hidden';
+      autoGrowChatInput();
+      if (chatExpandInput.focus) chatExpandInput.focus();
+      const at = chatInput.selectionStart != null ? chatInput.selectionStart : chatInput.value.length;
+      const end = chatInput.selectionEnd != null ? chatInput.selectionEnd : at;
+      if (chatExpandInput.setSelectionRange) { try { chatExpandInput.setSelectionRange(at, end); } catch (_) {} }
+      chatExpandInput.scrollTop = chatInput.scrollTop || 0;
+    }
+    function closeExpand() {
+      if (chatExpand.hidden) return;
+      syncExpandToInput();
+      const at = chatExpandInput.selectionStart;
+      const end = chatExpandInput.selectionEnd;
+      const top = chatExpandInput.scrollTop;
+      chatExpand.hidden = true;
+      if (chatEditorActions.style) chatEditorActions.style.visibility = '';
+      if (chatInput.focus) chatInput.focus();
+      if (at != null && chatInput.setSelectionRange) { try { chatInput.setSelectionRange(at, end); } catch (_) {} }
+      chatInput.scrollTop = top || 0;
+    }
+    chatExpandBtn.addEventListener('click', openExpand);
+    chatCollapseBtn.addEventListener('click', closeExpand);
+    chatExpandInput.addEventListener('input', syncExpandToInput);
+    chatExpandInput.addEventListener('compositionend', syncExpandToInput);
+    chatInput.addEventListener('input', autoGrowChatInput);
+    chatInput.addEventListener('compositionend', autoGrowChatInput);
+    chatInput.addEventListener('paste', () => { if (window.setTimeout) window.setTimeout(autoGrowChatInput, 0); });
+    if (window.addEventListener) window.addEventListener('resize', autoGrowChatInput);
+    if (typeof window.ResizeObserver === 'function') {
+      try { new window.ResizeObserver(() => autoGrowChatInput()).observe(chatBox); } catch (_) {}
+    }
+    const chatQuick = node('div', 'commander-chat-quick');
+    [['＋ 新增任務','新增任務：'],['查進度','請查詢任務進度：'],['待裁決',null],['引用卡片',null]].forEach(([label,prefix]) => {
+      const b = node('button', 'commander-chat-quickbtn', label); b.type = 'button';
+      b.addEventListener('click', () => {
+        if (label === '待裁決') { if (filterBtns[1].click) filterBtns[1].click(); return; }
+        if (label === '引用卡片') {
+          const seen = new Set(); const recent = [];
+          for (const m of [...chatMessages.values()].sort((a, b) => b.id - a.id)) {
+            for (const r of taskRefs(m.body)) {
+              if (seen.has(r.id)) continue;
+              seen.add(r.id); recent.push(r.id);
+              if (recent.length >= 5) break;
+            }
+            if (recent.length >= 5) break;
+          }
+          openSheet('引用卡片', recent.length ? recent.map(id => {
+            const known = taskCardCache.get(id);
+            return ['看板卡 ' + id + (known && known.title ? '｜' + known.title : ''), () => {
+              chatInput.value = '引用看板卡 ' + id + '：' +
+                chatInput.value.replace(/^引用看板卡\s*\d*：/, '');
+              autoGrowChatInput();
+              if (chatInput.focus) chatInput.focus();
+            }];
+          }) : [['最近對話沒有提到看板卡', null]]);
+          return;
+        }
+        else chatInput.value = prefix + chatInput.value;
+        autoGrowChatInput();
+        if (chatInput.focus) chatInput.focus();
+      });
+      chatQuick.append(b);
+    });
     // #442: structured quote — picking 引用 on a message arms quoteId for the
     // next send; the bar shows author + excerpt and can be cancelled.
     const chatQuoteBar = node('div', 'commander-chat-quote-bar');
@@ -323,16 +592,63 @@
     // #243: shared add-photos picker (album/camera, file pick, drag-drop, paste).
     const chatPhoto = window.HubPhoto.create({ maxBytes: 2 * 1024 * 1024, maxCount: 10 });
     chatPhoto.bindPaste(chatInput);
-    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatQuoteBar, chatPhoto.el, chatForm);
+    if (chatPhoto.el) chatPhoto.el.hidden = true;
+    chatAttach.addEventListener('click', () => {
+      if (chatPhoto.el) chatPhoto.el.hidden = !chatPhoto.el.hidden;
+    });
+    const chatComposer = node('div', 'commander-chat-composer');
+    chatComposer.append(chatQuick, chatQuoteBar, chatPhoto.el, chatForm);
+    chatBox.append(chatHead, chatSearchBox);
     // 在職總指揮每小時任務回報 (看板 #315): latest 【每小時回報】 chat message,
     // rendered with textContent only — no links, no task-ref buttons, nothing
     // for link enhancement to decorate.
     const hourly = node('div', 'commander-hourly');
-    const hourlyTitle = node('h3', 'commander-hourly-title', '在職總指揮每小時任務回報');
+    const hourlyTitle = node('h3', 'commander-hourly-title', '▤ 每小時回報');
     const hourlyMeta = node('p', 'commander-hourly-meta', '正在讀取每小時回報…');
     const hourlyBody = node('div', 'commander-hourly-body');
-    hourly.append(hourlyTitle, hourlyMeta, hourlyBody);
-    section.append(heading, status, hourly, chatBox, history, stale, list, more);
+    const hourlyToggle = node('button', 'commander-hourly-toggle', '展開 ⌄');
+    hourlyToggle.type = 'button'; hourlyToggle.setAttribute('aria-expanded', 'false');
+    hourlyMeta.hidden = true; hourlyBody.hidden = true;
+    hourlyToggle.addEventListener('click', () => {
+      const open = hourlyBody.hidden;
+      hourlyBody.hidden = !open; hourlyMeta.hidden = !open;
+      hourlyToggle.textContent = open ? '收合 ⌃' : '展開 ⌄';
+      hourlyToggle.setAttribute('aria-expanded', String(open));
+    });
+    const hourlyHead = node('div', 'commander-hourly-head');
+    hourlyHead.append(hourlyTitle, hourlyToggle);
+    hourly.append(hourlyHead, hourlyMeta, hourlyBody);
+    // 看板卡 1423 智慧卡浮窗（照 Hank 確認原型）：只連 smartCards.items 明確
+    // reference 的關鍵字；一般數字不猜、舊報告無卡照舊純文字。
+    const smartFloat = node('div', 'commander-smart-float');
+    smartFloat.hidden = true;
+    smartFloat.setAttribute('role', 'dialog');
+    smartFloat.setAttribute('aria-label', '智慧卡詳細資訊');
+    const smartMode = node('span', 'commander-smart-mode', '◉ 即時預覽');
+    const smartPinBtn = node('button', 'commander-smart-pin', '📌 固定');
+    smartPinBtn.type = 'button'; smartPinBtn.setAttribute('aria-label', '固定浮窗');
+    const smartCloseBtn = node('button', 'commander-smart-close', '✕');
+    smartCloseBtn.type = 'button'; smartCloseBtn.setAttribute('aria-label', '關閉浮窗');
+    const smartActions = node('div', 'commander-smart-actions');
+    smartActions.append(smartPinBtn, smartCloseBtn);
+    const smartTop = node('div', 'commander-smart-top');
+    smartTop.append(smartMode, smartActions);
+    const smartTitle = node('div', 'commander-smart-title');
+    const smartSource = node('div', 'commander-smart-source');
+    const smartStatus = node('span', 'commander-smart-status');
+    const smartHead = node('div', 'commander-smart-head');
+    smartHead.append(smartTop, smartTitle, smartSource, smartStatus);
+    const smartBody = node('div', 'commander-smart-body');
+    smartBody.tabIndex = 0;
+    smartBody.setAttribute('aria-label', '智慧卡明細，可捲動');
+    const smartFoot = node('div', 'commander-smart-foot');
+    smartFloat.append(smartHead, smartBody, smartFoot);
+    chatBox.append(hourly, smartFloat, chatFilters, chatList, chatReceipt, chatNewBtn, chatResize, chatNote, chatComposer, chatSheetWrap, chatExpand);
+    seatBox.append(heading, status, stale, chatResetSize);
+    queueBox.append(list, more);
+    historyBox.append(history);
+    adminBox.append(adminHead, adminNotice, seatBox, queueBox, historyBox);
+    section.append(chatBox, adminBox);
     el.prepend(section);
     const chatMessages = new Map();
     let hourlyMessage = null; let hourlyError = null; let hourlyLoaded = false;
@@ -445,6 +761,36 @@
     // #482: reuse unchanged message DOM across polls so attached images are not
     // re-created (and re-fetched) every 10s; signature covers edit/seen/quote.
     const chatItemCache = new Map(); // id -> { sig, el }
+    const taskCardCache = new Map(); // task id -> task|null|undefined(讀取中)
+    let taskReads = 0; let taskInFlight = 0; const taskQueue = [];
+    function queueTaskRead(id, apply) {
+      const known = window.HubTasks && window.HubTasks.taskById && window.HubTasks.taskById(id);
+      if (known) { taskCardCache.set(id, known); apply(known); return; }
+      if (taskCardCache.has(id)) { const v = taskCardCache.get(id); if (v !== undefined) apply(v); return; }
+      taskQueue.push([id, apply]); pumpTaskReads();
+    }
+    function pumpTaskReads() {
+      while (taskInFlight < 2 && taskQueue.length && taskReads < 10) {
+        const [id, apply] = taskQueue.shift();
+        if (taskCardCache.has(id)) { const v = taskCardCache.get(id); if (v !== undefined) apply(v); continue; }
+        taskCardCache.set(id, undefined); taskReads++; taskInFlight++;
+        chatApi('/tasks/' + id).then(d => (d && d.task) || null).catch(() => null).then(t => {
+          taskInFlight--; taskCardCache.set(id, t); apply(t); pumpTaskReads();
+        });
+      }
+      // 超過每次開頁 10 個：留在佇列，捲到看得見也先不讀，寫狀態讀不到
+      if (taskReads >= 10) while (taskQueue.length) { const [id, apply] = taskQueue.shift(); apply(null); }
+    }
+    let cardObserver = null;
+    function watchCard(el, id, apply) {
+      if (typeof window.IntersectionObserver === 'function') {
+        if (!cardObserver) cardObserver = new window.IntersectionObserver(entries => {
+          for (const e of entries) if (e.isIntersecting) { cardObserver.unobserve(e.target); e.target._loadCard(); }
+        }, { root: chatList });
+        el._loadCard = () => queueTaskRead(id, apply);
+        cardObserver.observe(el);
+      } else queueTaskRead(id, apply);
+    }
     // Chat requests carry the epoch they started in; a response from before a loss
     // (epoch bumped by a 401/chat 403) is stale and dropped, never written back.
     async function chatApi(path, body, method) {
@@ -460,8 +806,20 @@
       const source = String(text || '');
       const parts = [];
       let at = 0;
-      for (const ref of taskRefs(source)) {
+      const refs = [...taskRefs(source).map(ref => ({ ...ref, task: true })),
+        ...repoRefs(source)].sort((a, b) => a.index - b.index);
+      for (const ref of refs) {
+        if (ref.index < at) continue;
         if (ref.index > at) parts.push(node('span', '', source.slice(at, ref.index)));
+        if (!ref.task) {
+          const link = node('a', 'commander-task-ref', source.slice(ref.index, ref.index + ref.length));
+          link.href = ref.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+          link.title = '在 GitHub 開啟 ' + ref.repo + ' #' + ref.id;
+          link.setAttribute('aria-label', link.title);
+          parts.push(link);
+          at = ref.index + ref.length;
+          continue;
+        }
         const btn = node('button', 'commander-task-ref', source.slice(ref.index, ref.index + ref.length));
         btn.type = 'button';
         btn.title = '開啟看板 #' + ref.id + ' 任務卡';
@@ -485,17 +843,8 @@
       const side = message.author === 'hank' ? 'is-hank'
         : message.author === 'commander' ? 'is-claude' : 'is-holder';
       const item = node('div', 'commander-chat-msg ' + side);
-      const meta = node('div', 'commander-chat-meta');
-      // Hank #102 (看板 #129): never a bare "#100" — that reads as task card
-      // #100. The label says 訊息 #100; body task refs (#100) stay clickable.
-      const idBtn = node('button', 'commander-chat-id', '訊息 #' + message.id);
-      idBtn.type = 'button';
-      idBtn.title = '複製引用（中樞訊息 #' + message.id + '），貼給 Claude 就能查這則';
-      idBtn.setAttribute('aria-label', idBtn.title);
-      idBtn.addEventListener('click', () =>
-        copyQuote('📌 中樞訊息 #' + message.id + ': ' + excerpt(message.body), chatNote));
-      meta.append(idBtn, node('span', '', chatAuthorLabel(message.author) + '・' + stamp(message.createdAt)));
-      item.append(meta);
+      const bubble = node('div', 'commander-chat-bubble');
+      item.append(bubble);
       if (editingId === message.id) {
         const editor = node('textarea', 'commander-chat-input');
         editor.id = 'commander-chat-edit-' + message.id;
@@ -521,7 +870,7 @@
           drafts.set('commander-chat-edit-' + message.id, ''); renderChat(); });
         const row = node('div', 'commander-chat-actions');
         row.append(save, cancel);
-        item.append(editor, row);
+        bubble.append(editor, row);
         return item;
       }
       // 12/20 (cost): the list shows a small preview (?size=thumb, ~1/10 of the bytes); tapping it opens the original in a new tab
@@ -530,16 +879,16 @@
         const link = node('a', 'commander-chat-image-link');
         link.href = full; link.target = '_blank'; link.rel = 'noopener'; link.title = '點開看原圖';
         const img = node('img', 'commander-chat-image'); img.src = full + '?size=thumb'; img.alt = '訊息附圖（點開看原圖）'; img.setAttribute('loading', 'lazy');
-        link.append(img); item.append(link);
+        link.append(img); bubble.append(link);
       }
       if (message.quote) {
         const quoteEl = node('div', 'commander-chat-quote');
         quoteEl.append(node('span', 'commander-chat-quote-meta',
           '引用 訊息 #' + message.quote.id + '・' + chatAuthorLabel(message.quote.author)));
         quoteEl.append(node('span', 'commander-chat-quote-excerpt', message.quote.excerpt || ''));
-        item.append(quoteEl);
+        bubble.append(quoteEl);
       }
-      if (message.body) { const bodyEl = node('p', 'commander-chat-body'); bodyEl.append(...richText(message.body)); item.append(bodyEl); }
+      if (message.body) { const bodyEl = node('p', 'commander-chat-body'); bodyEl.append(...richText(message.body)); bubble.append(bodyEl); }
       const foot = node('div', 'commander-chat-foot');
       if (message.edited) {
         const editedBtn = node('button', 'commander-chat-edited', '已編輯（看歷次版本）');
@@ -561,55 +910,544 @@
         foot.append(editedBtn);
         item.append(foot, versionsBox);
       }
-      if (message.seen) foot.append(node('span', 'commander-chat-seen', '已讀'));
-      const quoteBtn = node('button', 'commander-chat-quote-btn', '引用');
-      quoteBtn.type = 'button';
-      quoteBtn.title = '引用這則訊息回覆';
-      quoteBtn.addEventListener('click', () => { setPendingQuote(message); chatInput.focus(); });
-      foot.append(quoteBtn);
-      if (message.author === chatMe) {
-        const editBtn = node('button', 'commander-chat-edit', '修改');
-        editBtn.type = 'button';
-        editBtn.addEventListener('click', () => { editingId = message.id; renderChat(); });
-        foot.append(editBtn);
+      foot.append(node('span', 'commander-chat-who', chatAuthorLabel(message.author) + '　' + clockOrDay(message.createdAt)));
+      if (message.seen) foot.append(node('span', 'commander-chat-seen', '✓✓ 已讀'));
+      if (!message.edited) item.append(foot);
+      // 看板卡 1354: 任務引用卡在泡泡裡，第一張＋另外 N 張可點開；捲到看得見才讀。
+      const refs = taskRefs(message.body);
+      if (refs.length) {
+        const uniq = [...new Map(refs.map(r => [r.id, r])).values()];
+        const card = node('div', 'commander-task-card');
+        const cardHead = node('div', 'commander-task-card-head');
+        const cardTag = node('span', 'commander-task-card-tag', '讀取中');
+        cardHead.append(node('span', 'commander-task-card-label', '▤ 任務引用'), cardTag);
+        const cardName = node('div', 'commander-task-card-name', '看板卡 ' + uniq[0].id);
+        const cardMeta = node('div', 'commander-task-card-meta');
+        const line = (k, v) => { const d = node('div', 'commander-task-card-line', k + '　' + v); cardMeta.append(d); return d; };
+        line('看板卡', String(uniq[0].id));
+        const execLine = line('執行', '讀取中'); const checkLine = line('核對', '讀取中');
+        line('送出', clockOrDay(message.createdAt));
+        const cardLink = node('button', 'commander-task-card-link', '查看任務卡　↗');
+        cardLink.type = 'button';
+        cardLink.addEventListener('click', () => {
+          if (window.HubTasks && window.HubTasks.openTask) window.HubTasks.openTask(uniq[0].id, cardLink);
+          else chatNote.textContent = '任務卡視窗目前打不開，請重新整理';
+        });
+        card.append(cardHead, cardName, cardMeta, cardLink);
+        if (uniq.length > 1) {
+          const moreBtn = node('button', 'commander-task-card-more', '另外 ' + (uniq.length - 1) + ' 張');
+          moreBtn.type = 'button';
+          moreBtn.addEventListener('click', () => openSheet('任務引用', uniq.slice(1).map(r =>
+            ['看板卡 ' + r.id, () => { if (window.HubTasks && window.HubTasks.openTask) window.HubTasks.openTask(r.id, moreBtn); }])));
+          card.append(moreBtn);
+        }
+        bubble.append(card);
+        watchCard(card, uniq[0].id, t => {
+          if (!t) { cardTag.textContent = '狀態讀不到'; execLine.textContent = '執行　狀態讀不到'; checkLine.textContent = '核對　狀態讀不到'; return; }
+          cardTag.textContent = TASK_STATUS[t.status] || '狀態未確認';
+          if (t.title) cardName.textContent = t.title;
+          execLine.textContent = '執行　' + (t.coder || t.claimedBy || t.assignee || '未派');
+          checkLine.textContent = '核對　' + (t.reviewer || '未派');
+        });
       }
-      if (foot.children.length && !message.edited) item.append(foot);
+      // Long-press / right-click message menu: quote, edit own, copy, info.
+      let holdTimer = null;
+      const openMenu = () => openSheet('訊息操作', [
+        ['引用訊息', () => { setPendingQuote(message); if (chatInput.focus) chatInput.focus(); }],
+        ...(message.author === chatMe ? [['編輯', () => { editingId = message.id; renderChat(); }]] : []),
+        ['複製文字', () => copyQuote(message.body || '', chatNote)],
+        ['複製編號引用', () => copyQuote('📌 中樞訊息 #' + message.id + ': ' + excerpt(message.body), chatNote)],
+        ['訊息詳情', () => { chatNote.textContent = '訊息 #' + message.id + '・' +
+          chatAuthorLabel(message.author) + '・' + stamp(message.createdAt) + (message.seen ? '・已讀' : ''); }],
+      ]);
+      const menuBtn = node('button', 'commander-chat-menubtn', '⋯');
+      menuBtn.type = 'button'; menuBtn.setAttribute('aria-label', '訊息操作');
+      menuBtn.addEventListener('click', openMenu);
+      foot.append(menuBtn);
+      item.addEventListener('contextmenu', e => { if (e.preventDefault) e.preventDefault(); openMenu(); });
+      item.addEventListener('touchstart', () => { holdTimer = setTimeout(openMenu, 550); });
+      const clearHold = () => { if (holdTimer) clearTimeout(holdTimer); holdTimer = null; };
+      item.addEventListener('touchend', clearHold);
+      item.addEventListener('touchmove', clearHold);
       return item;
+    }
+
+    // ---- 看板卡 1423 智慧卡浮窗 ----
+    const SMART_TYPE = { voice: '語音卡', video: '影片卡', post: '貼文卡', task: '任務卡',
+      decision: '待裁決卡', metric: '指標卡', app: '應用卡', alert: '警示卡',
+      document: '文件卡', chart: '圖表卡' };
+    let smartActive = null; let smartCard = null; let smartPinned = false;
+    let smartOpenTimer = null; let smartCloseTimer = null;
+    let smartSavedScroll = null; let lastHourlySig = null;
+    let lastHourlyStructureSig = null;
+    // 最新一輪輪詢的權威卡片（key→card）：關鍵字按鈕與已顯示浮窗都讀這份，
+    // 同份回報狀態變更時不重建回報區也能同步（Dot 必修）。
+    let smartCardsByKey = new Map();
+    const smartCardKey = card => String((card && (card.cardId || card.matterId))
+      || ((card && card.reference ? card.reference.start + '-' + card.reference.end : '')
+        + ':' + ((card && card.keyword) || '')));
+    const smartClearTimers = () => { window.clearTimeout && window.clearTimeout(smartOpenTimer); window.clearTimeout && window.clearTimeout(smartCloseTimer);
+      smartOpenTimer = null; smartCloseTimer = null; };
+    function smartPlace() {
+      if (!smartActive || smartFloat.hidden || !smartActive.getBoundingClientRect) return;
+      if ((window.innerWidth || 0) <= 540) return; // 窄窗底部抽屜由 CSS 定位
+      const r = smartActive.getBoundingClientRect();
+      const w = smartFloat.offsetWidth || 390, h = smartFloat.offsetHeight || 200;
+      const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+      let x = r.right + 12;
+      if (x + w > vw - 8) x = r.left - w - 12;
+      let y = r.top - 8;
+      if (x < 8) { // 左右都放不下：放關鍵字下方，太低改上方
+        x = Math.max(8, Math.min(r.left, vw - w - 8));
+        y = r.bottom + 12;
+        if (y + h > vh - 8) y = r.top - h - 12;
+      }
+      if (y + h > vh - 8) y = vh - h - 8;
+      smartFloat.style.left = Math.max(8, x) + 'px';
+      smartFloat.style.top = Math.max(8, y) + 'px';
+    }
+    // 正式格式守門（看板卡 1423 補修）：judgement 是物件、evidence 是
+    // kind/id 物件；任何欄位都不得 String(物件) 印出 [object Object]。
+    // 只取認得的文字欄位，不認得的不顯示、絕不印物件原文。
+    const smartText = value => {
+      if (typeof value === 'string') return value.trim() ? value : null;
+      if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+      if (typeof value === 'boolean') return value ? '是' : '否';
+      if (Array.isArray(value)) {
+        const items = value.map(smartText).filter(Boolean);
+        return items.length ? items.join('、') : null;
+      }
+      if (value && typeof value === 'object') {
+        for (const key of ['reason', 'text', 'label', 'name', 'value']) {
+          const text = smartText(value[key]);
+          if (text) return text;
+        }
+      }
+      return null;
+    };
+    const smartField = (label, value) => {
+      const text = smartText(value);
+      if (!text) return null;
+      const row = node('div', 'commander-smart-field');
+      row.append(node('span', '', label), node('span', '', text));
+      return row;
+    };
+    const smartDetail = (label, value) => {
+      const text = smartText(value);
+      if (!text) return null;
+      const wrap = node('div', 'commander-smart-detail');
+      wrap.append(node('b', '', label), node('p', '', text));
+      return wrap;
+    };
+    // judgement 物件：reason 為主文，其餘認得欄位中文標籤列出。
+    const SMART_JUDGEMENT_LABELS = [
+      ['verdict', '判定'], ['conclusion', '結論'],
+      ['unexplained', '未解釋'], ['unexplainedCount', '未解釋'],
+      ['negativeCases', '反例'], ['counterexamples', '反例'],
+      ['basis', '依據'], ['evidence', '實證'], ['checkedBy', '核對'],
+    ];
+    const smartJudgement = value => {
+      if (!value || typeof value !== 'object' || Array.isArray(value))
+        return smartDetail('判定原因／實證', value);
+      const lines = [];
+      const reason = smartText(value.reason);
+      if (reason) lines.push(reason);
+      for (const [key, label] of SMART_JUDGEMENT_LABELS) {
+        const text = smartText(value[key]);
+        if (text) lines.push(label + '：' + text);
+      }
+      return lines.length ? smartDetail('判定原因／實證', lines.join('\n')) : null;
+    };
+    // 證據：顯示「看板卡 N」／「附件 N」並可點開，不只印數字。
+    const smartEvidenceItem = (ev, card) => {
+      const li = node('li');
+      const entity = (card && card.entity) || {};
+      const payload = (card && card.payload) || {};
+      if (!ev || typeof ev !== 'object') {
+        const text = smartText(ev);
+        li.textContent = text && /^\d+$/.test(text) ? '證據 ' + text : (text || '證據');
+        return li;
+      }
+      const id = Number(ev.id);
+      const hasId = Number.isSafeInteger(id) && id > 0;
+      if ((ev.kind === 'board-task' || ev.kind === 'task') && hasId) {
+        const btn = node('button', 'commander-smart-link', '看板卡 ' + id);
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          if (window.HubTasks && window.HubTasks.openTask) window.HubTasks.openTask(id, btn);
+        });
+        li.append(btn);
+      } else if (ev.kind === 'attachment' && hasId) {
+        const taskId = Number(ev.taskId || payload.taskId
+          || (entity.kind === 'board-task' ? entity.sourceId : entity.taskId));
+        if (Number.isSafeInteger(taskId) && taskId > 0) {
+          const link = node('a', 'commander-smart-link', '附件 ' + id);
+          link.href = endpoint + '/tasks/' + encodeURIComponent(taskId)
+            + '/attachments/' + encodeURIComponent(id);
+          link.target = '_blank'; link.rel = 'noopener';
+          li.append(link);
+        } else li.textContent = '附件 ' + id;
+      } else {
+        const text = smartText(ev.label || ev.name || ev.text);
+        const kindLabel = { decision: '裁決', alert: '警示', note: '紀錄' }[ev.kind];
+        li.textContent = text || (kindLabel && hasId ? kindLabel + ' ' + id : '證據');
+      }
+      return li;
+    };
+    function smartAttachmentUrl(card) {
+      const payload = card.payload || {}, entity = card.entity || {};
+      const taskId = payload.taskId || entity.taskId
+        || (entity.kind === 'board-task' ? entity.sourceId : null);
+      const attId = payload.attachmentId;
+      if (!taskId || !attId) return null;
+      return endpoint + '/tasks/' + encodeURIComponent(taskId)
+        + '/attachments/' + encodeURIComponent(attId);
+    }
+    function smartStatusText(card) {
+      const payload = card.payload || {};
+      const perm = card.permission || {};
+      const noPerm = perm.state === 'no-permission';
+      const noData = perm.state === 'no-data' || card.state === 'no-data';
+      const cur = card.currentState || null;
+      const timedOut = !noPerm && !noData && cur
+        && (cur.status === 'unknown' || cur.fetchedAt == null);
+      const liveStatus = cur && cur.status && cur.status !== 'unknown'
+        ? (TASK_STATUS[cur.status] || cur.status) : null;
+      return noPerm ? '無權限'
+        : noData ? '尚無資料'
+        : timedOut ? '即時狀態無法確認（逾時）'
+        : (liveStatus || payload.status || '回報當時快照');
+    }
+    function smartRender() {
+      const card = smartCard || {};
+      const payload = card.payload || {};
+      const perm = card.permission || {};
+      const noPerm = perm.state === 'no-permission';
+      const noData = perm.state === 'no-data' || card.state === 'no-data';
+      const cur = card.currentState || null;
+      const timedOut = !noPerm && !noData && cur
+        && (cur.status === 'unknown' || cur.fetchedAt == null);
+      smartMode.textContent = smartPinned ? '📌 已固定' : '◉ 即時預覽';
+      smartPinBtn.textContent = smartPinned ? '取消固定' : '📌 固定';
+      smartTitle.textContent = noPerm ? '無權限查看' : (smartText(payload.title) || smartText(card.keyword) || '智慧卡');
+      smartSource.textContent = (SMART_TYPE[card.type] || '智慧卡')
+        + (card.snapshot && card.snapshot.at ? ' · 快照 ' + stamp(
+          typeof card.snapshot.at === 'number' ? card.snapshot.at : Date.parse(card.snapshot.at)) : '')
+        + (card.snapshot && smartText(card.snapshot.version) ? ' · 版本 ' + smartText(card.snapshot.version) : '');
+      smartStatus.textContent = smartStatusText(card);
+      const parts = [];
+      if (noPerm) {
+        parts.push(node('p', 'commander-smart-state', '無權限查看這張智慧卡的內容。'));
+      } else if (noData) {
+        parts.push(node('p', 'commander-smart-state', '尚無資料：這張卡的成品尚未提供，不以示意代替。'));
+      } else {
+        if (timedOut) parts.push(node('p', 'commander-smart-state is-timeout',
+          '即時狀態讀取逾時／無法確認，以下是回報當時的快照，不是最新狀態。'));
+        // 型別成品：有附件就直接播／看，沒有就明示尚未提供，不假裝可播。
+        const url = smartAttachmentUrl(card);
+        if (card.type === 'voice') {
+          if (url) { const a = node('audio', 'commander-smart-media'); a.controls = true;
+            a.preload = 'metadata'; a.src = url; parts.push(a); }
+          else parts.push(node('p', 'commander-smart-state', '音檔尚未提供。'));
+          if (payload.durationSec != null) parts.push(smartField('時長', payload.durationSec + ' 秒'));
+          parts.push(smartField('實聽', payload.listened ? '已實聽' : '未實聽'));
+          parts.push(smartDetail('逐字稿', payload.transcript));
+        } else if (card.type === 'video') {
+          if (url) { const v = node('video', 'commander-smart-media'); v.controls = true;
+            v.preload = 'metadata'; v.playsInline = true; v.src = url; parts.push(v); }
+          else parts.push(node('p', 'commander-smart-state', '影片尚未提供。'));
+          if (payload.durationSec != null) parts.push(smartField('時長', payload.durationSec + ' 秒'));
+          parts.push(smartField('版本', payload.version));
+        } else if (card.type === 'post') {
+          const demo = node('div', 'commander-smart-post');
+          demo.append(node('div', 'commander-smart-post-platform',
+            (smartText(payload.platform) || '貼文') + ' · ' + (smartText(payload.status) || '') + '（預覽，不會發文）'));
+          if (url) { const img = node('img', 'commander-smart-media'); img.src = url;
+            img.alt = '貼文素材預覽'; img.setAttribute('loading', 'lazy'); demo.append(img); }
+          demo.append(node('p', '', smartText(payload.copy) || ''));
+          parts.push(demo);
+          parts.push(smartField('版本', payload.version));
+        } else if (card.type === 'decision' || card.type === 'alert') {
+          parts.push(smartDetail('問題', payload.question));
+          const options = Array.isArray(payload.options) ? payload.options : [];
+          if (options.length) {
+            const list = node('ul', 'commander-smart-options');
+            list.append(...options.map(o => node('li', '', smartText(o) || '')));
+            parts.push(list);
+          }
+          parts.push(node('p', 'commander-smart-note',
+            '作答走原本的裁決入口；滑過／固定／看選項都不會送出答案。'));
+        } else if (card.type === 'metric') {
+          parts.push(smartField('數值', payload.value != null
+            ? payload.value + (payload.unit ? ' ' + payload.unit : '') : null));
+          parts.push(smartField('來源', payload.source));
+        } else if (card.type === 'app') {
+          parts.push(smartField('應用', payload.name));
+          parts.push(smartField('版本', payload.version));
+          parts.push(smartField('狀態', payload.status));
+        } else if ((card.type === 'document' || card.type === 'chart') && url) {
+          if (card.type === 'chart') { const img = node('img', 'commander-smart-media');
+            img.src = url; img.alt = '圖表預覽'; img.setAttribute('loading', 'lazy'); parts.push(img); }
+          const link = node('a', 'commander-smart-link', '開啟附件 ↗');
+          link.href = url; link.target = '_blank'; link.rel = 'noopener';
+          parts.push(link);
+          parts.push(smartField('版本', payload.version));
+        }
+        parts.push(smartField('負責', card.owner ? person(card.owner) : null));
+        parts.push(smartField('核對', card.reviewer ? person(card.reviewer) : null));
+        parts.push(smartDetail('這一小時完成了什麼', card.doneThisHour));
+        parts.push(smartJudgement(card.judgement));
+        if (card.negativeCases != null)
+          parts.push(smartDetail('反例', card.negativeCases));
+        parts.push(smartDetail('剩餘問題', card.remaining));
+        parts.push(smartDetail('下一步', card.nextStep));
+        if (card.needsHankDecision) parts.push(node('p', 'commander-smart-state', '需要 Hank 裁決。'));
+        const evidence = Array.isArray(card.evidence) ? card.evidence : [];
+        if (evidence.length) {
+          const list = node('ul', 'commander-smart-evidence');
+          list.append(...evidence.map(ev => smartEvidenceItem(ev, card)));
+          const wrap = node('div', 'commander-smart-detail');
+          wrap.append(node('b', '', '證據與紀錄'), list);
+          parts.push(wrap);
+        }
+        if (!smartPinned) parts.push(node('p', 'commander-smart-note',
+          '點擊關鍵字固定，閱讀完整明細。'));
+      }
+      smartBody.replaceChildren(...parts.filter(Boolean));
+      // 頁尾：任務卡可開完整任務；其餘只提示關閉方式，不造假連結。
+      smartFoot.replaceChildren();
+      const entity = card.entity || {};
+      if (!noPerm && entity.kind === 'board-task' && Number.isSafeInteger(Number(entity.sourceId))) {
+        const open = node('button', 'commander-smart-open', '開啟完整任務 ↗');
+        open.type = 'button';
+        open.addEventListener('click', () => {
+          if (window.HubTasks && window.HubTasks.openTask) {
+            window.HubTasks.openTask(Number(entity.sourceId), open);
+          }
+        });
+        smartFoot.append(open);
+      }
+      smartFoot.append(node('small', '', 'Esc 關閉'));
+      (document.querySelectorAll ? document.querySelectorAll('.commander-smart-kw') : []).forEach(k => {
+        const on = k === smartActive;
+        k.classList.toggle('is-selected', on);
+        k.setAttribute('aria-expanded', String(on && !smartFloat.hidden));
+      });
+    }
+    function smartShow(btn, card, pin) {
+      smartClearTimers();
+      if (!smartActive) smartSavedScroll = { body: hourlyBody.scrollTop,
+        page: window.scrollY || 0 };
+      smartActive = btn; smartCard = card; smartPinned = !!pin;
+      smartFloat.hidden = false;
+      smartRender();
+      smartBody.scrollTop = 0;
+      smartPlace();
+    }
+    function smartClose(refocus) {
+      smartClearTimers();
+      const old = smartActive;
+      const media = smartBody.querySelectorAll ? smartBody.querySelectorAll('audio,video') : [];
+      media.forEach(m => { if (m.pause) m.pause(); }); // 關閉停止播放
+      smartActive = null; smartCard = null; smartPinned = false;
+      smartFloat.hidden = true;
+      // 已顯示內容一併移除：失權/卡片消失/失權清除後，舊內容不留在 DOM。
+      smartTitle.textContent = ''; smartSource.textContent = '';
+      smartStatus.textContent = '';
+      smartBody.replaceChildren(); smartFoot.replaceChildren();
+      (document.querySelectorAll ? document.querySelectorAll('.commander-smart-kw') : []).forEach(k => {
+        k.classList.remove('is-selected'); k.setAttribute('aria-expanded', 'false');
+      });
+      if (smartSavedScroll) { // 回原捲動位置，不跳頁
+        hourlyBody.scrollTop = smartSavedScroll.body;
+        smartSavedScroll = null;
+      }
+      if (refocus && old && old.focus) { old.focus(); smartClearTimers(); }
+    }
+    // 同份回報輪詢同步（Dot 必修）：正文/報告ID/卡數沒變不代表卡片沒變。
+    // 已顯示的卡換成最新權威版本，維持固定與浮窗/回報捲動；卡片消失立即
+    // 關閉並移除內容；失權由新版卡的 no-permission 呈現立即剝除原內容。
+    function smartSync(cards) {
+      smartCardsByKey = new Map(cards.map(c => [smartCardKey(c), c]));
+      if (!smartActive || smartFloat.hidden || !smartCard) return;
+      const fresh = smartCardsByKey.get(smartCardKey(smartCard));
+      if (!fresh) { smartClose(false); return; }
+      if (JSON.stringify(fresh) === JSON.stringify(smartCard)) return;
+      const stripState = c => {
+        const copy = { ...c }; delete copy.currentState; return JSON.stringify(copy);
+      };
+      const onlyStateChanged = stripState(fresh) === stripState(smartCard);
+      smartCard = fresh;
+      if (onlyStateChanged) {
+        // 只換狀態行：浮窗內容、媒體與捲動位置原地不動。
+        smartStatus.textContent = smartStatusText(fresh);
+        return;
+      }
+      const bodyScroll = smartBody.scrollTop;
+      const hourlyScroll = hourlyBody.scrollTop;
+      smartRender();
+      smartBody.scrollTop = bodyScroll;
+      hourlyBody.scrollTop = hourlyScroll;
+      smartPlace();
+    }
+    const smartLater = () => { window.clearTimeout && window.clearTimeout(smartOpenTimer);
+      if (!smartPinned) { window.clearTimeout && window.clearTimeout(smartCloseTimer);
+        smartCloseTimer = window.setTimeout(() => smartClose(false), 350); } };
+    smartFloat.addEventListener('mouseenter', smartClearTimers);
+    smartFloat.addEventListener('mouseleave', smartLater);
+    smartFloat.addEventListener('focusin', smartClearTimers);
+    smartFloat.addEventListener('focusout', event => {
+      if (!smartFloat.contains(event.relatedTarget)) smartLater();
+    });
+    // 滾輪只捲浮窗：到底／到頂也不把捲動傳給原回報或主頁。
+    smartFloat.addEventListener('wheel', event => {
+      const b = smartBody, dy = event.deltaY || 0;
+      const atTop = b.scrollTop <= 0;
+      const atBottom = b.scrollTop + b.clientHeight >= b.scrollHeight - 1;
+      if (b.scrollHeight <= b.clientHeight || (dy < 0 && atTop) || (dy > 0 && atBottom)) {
+        if (event.preventDefault) event.preventDefault();
+      }
+      if (event.stopPropagation) event.stopPropagation();
+    }, { passive: false });
+    smartPinBtn.addEventListener('click', () => {
+      if (!smartActive) return;
+      smartPinned = !smartPinned;
+      smartRender(); smartPlace();
+      if (!smartPinned) smartLater();
+    });
+    smartCloseBtn.addEventListener('click', () => smartClose(true));
+    const smartOnResize = () => smartPlace();
+    const smartOnScroll = event => {
+      if (event && event.target && smartFloat.contains(event.target)) return;
+      smartPlace();
+    };
+    if (window.addEventListener) {
+      window.addEventListener('resize', smartOnResize);
+      window.addEventListener('scroll', smartOnScroll, true);
+    }
+    function smartKeyword(text, card) {
+      const btn = node('button', 'commander-smart-kw', text);
+      btn.type = 'button';
+      btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-haspopup', 'dialog');
+      btn.title = '滑過預覽，點擊固定看明細';
+      // 開啟時讀最新一輪輪詢的權威卡，不用建按鈕當下捕捉的舊版本。
+      const latest = () => smartCardsByKey.get(smartCardKey(card)) || card;
+      btn.addEventListener('mouseenter', () => {
+        smartClearTimers();
+        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, latest(), false), 150);
+      });
+      btn.addEventListener('mouseleave', smartLater);
+      btn.addEventListener('focus', () => {
+        smartClearTimers();
+        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, latest(), false), 150);
+      });
+      btn.addEventListener('blur', smartLater);
+      btn.addEventListener('click', () => {
+        // 點同一詞取消固定、點其他詞替換並固定；手機點擊直接固定。
+        if (smartActive === btn && smartPinned) { smartPinned = false; smartRender(); smartLater(); }
+        else smartShow(btn, latest(), true);
+      });
+      return btn;
+    }
+    // 只依 smartCards.items 的 reference 切字；對不上正文的一律不連（不猜）。
+    function smartRich(itemText, body, cards, cursor) {
+      const at = body.indexOf(itemText, cursor.at);
+      if (at < 0) return [node('span', '', itemText)];
+      cursor.at = at + itemText.length;
+      const inside = cards.filter(c => c && c.reference
+        && c.reference.start >= at && c.reference.end <= at + itemText.length
+        && body.slice(c.reference.start, c.reference.end) === c.keyword
+        && itemText.slice(c.reference.start - at, c.reference.end - at) === c.keyword)
+        .sort((a, b) => a.reference.start - b.reference.start);
+      if (!inside.length) return [node('span', '', itemText)];
+      const parts = []; let pos = at;
+      for (const card of inside) {
+        if (card.reference.start < pos) continue;
+        if (card.reference.start > pos) parts.push(node('span', '', body.slice(pos, card.reference.start)));
+        parts.push(smartKeyword(card.keyword, card));
+        pos = card.reference.end;
+      }
+      if (pos < at + itemText.length) parts.push(node('span', '', body.slice(pos, at + itemText.length)));
+      return parts;
     }
 
     function renderHourly() {
       if (hourlyError) {
-        hourlyMeta.textContent = '每小時回報讀取失敗（' + hourlyError + '），請重新整理；不是尚無回報';
-        hourlyBody.replaceChildren();
+        if (lastHourlySig !== 'error:' + hourlyError) {
+          lastHourlySig = 'error:' + hourlyError;
+          smartClose(false);
+          hourlyMeta.textContent = '每小時回報讀取失敗（' + hourlyError + '），請重新整理；不是尚無回報';
+          hourlyBody.replaceChildren();
+        }
         return;
       }
       const report = hourlyReport(hourlyMessage ? [hourlyMessage] : [], Date.now());
       if (!report) {
-        hourlyMeta.textContent = hourlyLoaded ? '尚無每小時回報' : '正在讀取每小時回報…';
-        hourlyBody.replaceChildren();
+        const sig = 'none:' + hourlyLoaded;
+        if (lastHourlySig !== sig) { lastHourlySig = sig; smartClose(false);
+          hourlyMeta.textContent = hourlyLoaded ? '尚無每小時回報' : '正在讀取每小時回報…';
+          hourlyBody.replaceChildren(); }
         return;
       }
       if (!report.valid) {
-        hourlyMeta.textContent = '最新一則每小時回報格式不正確（兩段順序須先 Hank 交代事項、後要問 Hank）';
-        hourlyBody.replaceChildren();
+        if (lastHourlySig !== 'invalid') { lastHourlySig = 'invalid'; smartClose(false);
+          hourlyMeta.textContent = '最新一則每小時回報格式不正確（兩段順序須先 Hank 交代事項、後要問 Hank）';
+          hourlyBody.replaceChildren(); }
         return;
       }
+      hourlyTitle.textContent = '▤ 每小時回報 ' + clockOrDay(report.at);
       hourlyMeta.textContent = '回報時間：' + stamp(report.at) + '｜在職總指揮：' + report.holder +
         '｜字數 ' + report.length + '/500' +
         (report.stale ? '｜上次回報 ' + stamp(report.at) + '，已超過 1 小時未更新' : '');
+      // 同一份回報重複輪詢不重建：關鍵字、固定浮窗與捲動位置都不丟。
+      // 但不得只憑正文/卡數/報告ID認定未變（Dot 必修）：簽名含整份卡片，
+      // 結構（正文/報告/關鍵字位置）相同而卡片權威狀態變了，只同步浮窗。
+      const smart = hourlyMessage && hourlyMessage.smartCards;
+      const body = (hourlyMessage && hourlyMessage.body) || '';
+      const cards = smart && Array.isArray(smart.items) ? smart.items : [];
+      const structureSig = JSON.stringify([body, smart && smart.reportId,
+        smart && smart.state,
+        cards.map(c => [smartCardKey(c), c && c.keyword,
+          c && c.reference && c.reference.start, c && c.reference && c.reference.end])]);
+      const sig = JSON.stringify([structureSig, cards]);
+      if (sig === lastHourlySig && hourlyBody.children && hourlyBody.children.length) return;
+      if (structureSig === lastHourlyStructureSig
+        && hourlyBody.children && hourlyBody.children.length) {
+        lastHourlySig = sig;
+        smartSync(cards);
+        return;
+      }
+      lastHourlySig = sig;
+      lastHourlyStructureSig = structureSig;
+      smartCardsByKey = new Map(cards.map(c => [smartCardKey(c), c]));
+      smartClose(false);
+      const cursor = { at: 0 };
       const sectionList = (label, items) => {
         const wrap = node('div', 'commander-hourly-section');
         wrap.append(node('p', 'commander-hourly-label', label + (items.length ? '：' : '：無')));
         if (items.length) {
           const ul = node('ul', 'commander-hourly-list');
-          ul.append(...items.map(item => node('li', '', item)));
+          ul.append(...items.map(item => {
+            const li = node('li', '');
+            li.append(...smartRich(item, body, cards, cursor));
+            return li;
+          }));
           wrap.append(ul);
         }
         return wrap;
       };
-      hourlyBody.replaceChildren(
-        sectionList('Hank 交代事項', report.tasks),
-        sectionList('要問 Hank', report.questions));
+      const prevScroll = hourlyBody.scrollTop;
+      const sections = [sectionList('Hank 交代事項', report.tasks),
+        sectionList('要問 Hank', report.questions)];
+      if (smart && smart.state === 'missing') {
+        sections.push(node('p', 'commander-smart-note', '這份回報沒有智慧卡，關鍵字不連動。'));
+      } else if (smart && smart.state === 'unverified') {
+        sections.push(node('p', 'commander-smart-note is-timeout',
+          '智慧卡未驗證／讀取逾時，內容不顯示為最新，關鍵字不連動。'));
+      }
+      hourlyBody.replaceChildren(...sections);
+      hourlyBody.scrollTop = prevScroll;
     }
     function renderChat(force, opts) {
       // #83 任務卡視窗開著時不重建對話列表：開啟按鈕、捲動位置與焦點都不丟，
@@ -631,7 +1469,18 @@
       const stick = force || (opts && opts.stick) ||
         (firstPaint ? !restore : nearBottom());
       const prevTop = restore ? savedChatScroll.top : chatList.scrollTop;
-      const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
+      const allOrdered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
+      const lastReply = [...allOrdered].reverse().find(m => m.author !== 'hank');
+      chatDot.className = 'commander-chat-dot' + (chatHolder === null ? ' is-empty' : '');
+      chatSubText.textContent = (chatHolder ? person(chatHolder) : '值班總指揮') +
+        (lastReply ? ' · 回覆 ' + clockOrDay(lastReply.createdAt) : '');
+      const ordered = allOrdered.filter(m => {
+        if (chatSearchText && !(m.body || '').toLowerCase().includes(chatSearchText.toLowerCase())) return false;
+        if (chatFilter === 'attachment') return !!m.image;
+        if (chatFilter === 'task') return taskRefs(m.body).length > 0;
+        if (chatFilter === 'decision') return /裁決|待我|請決定|要問/.test(m.body || '');
+        return true;
+      });
       if (force) chatItemCache.clear();
       const live = new Set();
       const items = ordered.map(message => {
@@ -646,10 +1495,20 @@
         return el;
       });
       for (const id of [...chatItemCache.keys()]) if (!live.has(id)) chatItemCache.delete(id);
-      chatList.replaceChildren(...items);
-      if (!ordered.length) chatList.append(node('p', 'commander-empty', chatReader ? '還沒有訊息。' : '這個身分看不到值班對話。'));
+      const withDays = [];
+      let prevDay = null;
+      ordered.forEach((m, i) => {
+        const d = m.createdAt > 0 ? dayKey(m.createdAt) : null;
+        if (d && prevDay && d !== prevDay) withDays.push(node('div', 'commander-chat-day',
+          d === dayKey(Date.now()) ? '今天' : d));
+        if (d) prevDay = d;
+        withDays.push(items[i]);
+      });
+      chatList.replaceChildren(...withDays);
+      if (!ordered.length) chatList.append(node('p', 'commander-empty', !chatReader ? '這個身分看不到值班對話。' : (chatFilter !== 'all' || chatSearchText) ? '目前沒有此類訊息' : '還沒有訊息。'));
+      if (chatPhoto.el && (chatPhoto.ready().length || chatPhoto.failed().length || chatPhoto.processing())) chatPhoto.el.hidden = false;
       chatInput.setAttribute('placeholder', !chatReader ? '只有值班總指揮和管理者可以傳訊息' : chatHolder === null
-        ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
+        ? '目前空席，訊息會留給下一位值班' : '跟總指揮說…');
       if (force) savedChatScroll = null; // auth loss: forget position too
       if (stick) scrollChatBottom();
       else {
@@ -668,6 +1527,8 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
+      smartClose(false); lastHourlySig = null; lastHourlyStructureSig = null;
+      smartCardsByKey = new Map();
       const tasks = window.HubTasks || {}, close = (chatOnly && tasks.closeChatTask) || tasks.closeTask;
       if (close) close();
       renderChat(true);
@@ -678,6 +1539,7 @@
       chatEpoch++;
       drafts.forbidden('commander');
       status.textContent = READERS_ONLY;
+      refreshAdminPermission();
       dropChat(true);
     }
     // 每小時回報的回答帶著我是誰、現任是誰：接了班就開始問，交了班就停。
@@ -730,7 +1592,8 @@
     // photos go as consecutive image messages (text rides the first) so
     // every photo is attached to a message and survives refresh. A failure
     // keeps the text and the not-yet-sent photos for "重新傳送".
-    chatSend.addEventListener('click', async () => {
+    const sendChat = async () => {
+      if (expandOpen()) syncExpandToInput();
       const body = chatInput.value.trim();
       const ready = chatPhoto.ready();
       if (chatPhoto.processing()) { chatNote.textContent = '照片還在處理中，處理好再送出'; return; }
@@ -739,7 +1602,7 @@
         return;
       }
       const epoch = chatEpoch;
-      chatSend.disabled = true;
+      chatSend.disabled = true; chatExpandSend.disabled = true;
       chatSending++;
       let sent = 0;
       try {
@@ -760,32 +1623,40 @@
           }
         }
         chatInput.value = '';
+        chatExpandInput.value = '';
         drafts.set('commander-chat', '');
+        autoGrowChatInput();
+        if (expandOpen()) { chatExpand.hidden = true; if (chatEditorActions.style) chatEditorActions.style.visibility = ''; }
         setPendingQuote(null);
         chatPhoto.consume(sent);
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
+        chatReceipt.textContent = 'ⓘ 訊息已送出，尚未收到接手回執（送出不等於接手）';
+        chatReceipt.hidden = false;
         renderChat(false, { stick: true }); // own send always goes to bottom
       } catch (error) {
         chatPhoto.consume(sent);
-        if (sent > 0) { chatInput.value = ''; drafts.set('commander-chat', ''); }
+        if (sent > 0) { chatInput.value = ''; chatExpandInput.value = ''; drafts.set('commander-chat', ''); autoGrowChatInput(); }
         if (!error || !error.stale) chatNote.textContent = sent > 0
           ? '已送出 ' + sent + ' 張，剩下的照片還在上面，按「送出」重新傳送'
           : '送出失敗，文字和照片都還在，按「送出」重新傳送';
       } finally {
         chatSending--;
       }
-      chatSend.disabled = false;
-    });
+      chatSend.disabled = false; chatExpandSend.disabled = false;
+    };
+    chatSend.addEventListener('click', sendChat);
+    chatExpandSend.addEventListener('click', sendChat);
+    autoGrowChatInput();
     let disposed = false;
     const thisChat = {
-      holding: () => editingId !== null || !!pendingQuote
+      holding: () => editingId !== null || !!pendingQuote || smartPinned
         || chatPhoto.processing() || chatPhoto.ready().length > 0 || chatPhoto.failed().length > 0,
       text: () => !!chatInput.value.trim(),
     };
     mountedChat = thisChat;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
-    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; setPendingQuote(null); chatInput.value = ''; drafts.set('commander-chat', ''); chatPhoto.clear(); renderChat(true); };
+    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; setPendingQuote(null); chatInput.value = ''; chatExpandInput.value = ''; chatExpand.hidden = true; drafts.set('commander-chat', ''); autoGrowChatInput(); chatPhoto.clear(); renderChat(true); };
     document.addEventListener('hub-chat-forbidden', onForbidden);
     const offClear = drafts.onClear ? drafts.onClear(() => {
       chatEpoch++;
@@ -851,8 +1722,12 @@
         if (!commands.length) list.append(node('li', 'commander-empty', '還沒有指令紀錄。'));
         more.hidden = expanded || commands.length <= 5;
         more.textContent = '看更多指令（共 ' + commands.length + ' 筆）';
-      } catch (_) {
-        if (!disposed) status.textContent = '總指揮席位讀取失敗，請重新整理';
+      } catch (error) {
+        if (disposed) return;
+        if (error && (error.status === 401 || error.status === 403)) {
+          adminNotice.hidden = false;
+          Object.values(adminGroups).forEach(box => { box.hidden = true; });
+        } else status.textContent = '總指揮席位讀取失敗，請重新整理';
       }
     }
     more.addEventListener('click', () => { expanded = true; render(); });
@@ -903,9 +1778,15 @@
       chatList.replaceChildren();
       window.clearInterval(chatTimer);
       document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('keydown', onOverlayKey);
+      if (window.removeEventListener) {
+        window.removeEventListener('resize', smartOnResize);
+        window.removeEventListener('scroll', smartOnScroll, true);
+      }
+      smartClose(false);
       section.remove();
     };
   }
 
-  window.HubCommander = { mount, taskRefs, hourlyReport, busy, holding };
+  window.HubCommander = { mount, taskRefs, repoRefs, hourlyReport, busy, holding };
 })();

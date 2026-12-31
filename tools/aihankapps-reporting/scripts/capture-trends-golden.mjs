@@ -174,6 +174,8 @@ try {
   for (const width of [320, 390, 768]) {
     await mobile.setViewportSize({ width, height: 844 });
     await mobile.waitForTimeout(100);
+    // The chart redraws after the new width; a busy machine needs longer than a fixed pause. A chart that never redraws still fails below.
+    await mobile.waitForFunction(() => { const matrix = document.querySelector('#trend-chart text')?.getScreenCTM(); const ratio = matrix && Math.abs(matrix.a / matrix.d); return ratio >= .75 && ratio <= 1.5; }, null, { timeout: 10000 }).catch(() => {});
     const audit = await mobile.evaluate(() => {
       const navigation = [...document.querySelectorAll('.topnav a')].filter(element => getComputedStyle(element).display !== 'none').map(element => {
         const range = document.createRange(); range.selectNodeContents(element);

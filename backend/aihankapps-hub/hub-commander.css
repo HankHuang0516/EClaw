@@ -238,11 +238,13 @@
 
 /* #83 對話中的任務卡引用：可點擊開任務卡視窗 */
 .commander-task-ref {
-  border: none; background: none; padding: 2px 2px; margin: 0;
+  border: none; background: none; margin: 0;
   color: var(--accent, #1f6350); font: inherit; font-weight: 700;
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
-  min-height: 32px; overflow-wrap: anywhere;
+  /* 看板卡 1341：可點範圍 44 高但不撐高整行（偽元素上下擴） */
+  position: relative; padding: 2px 4px; overflow-wrap: anywhere;
 }
+.commander-task-ref::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
 .commander-task-ref:hover { text-decoration-thickness: 2px; }
 
 
@@ -255,3 +257,190 @@
 .commander-chat-quote-bar-text { flex: 1; min-width: 0; color: var(--ink-2); font-size: 13px; }
 .commander-chat-quote-cancel, .commander-chat-quote-btn { border: 0; background: none; color: var(--ink-3); cursor: pointer; font-size: 12px; min-height: 32px; padding: 2px 6px; }
 .commander-chat-quote-cancel:hover, .commander-chat-quote-btn:hover { color: var(--ink); }
+
+/* 聊天室顏色：淺色＝已核准原型；深色跟著中樞的深色切換（12/30 muse-9：深色時聊天室還是淺色、每小時回報標題看不見） */
+.commander-after { --cc-ink:#142b31; --cc-soft:#65756e; --cc-dim:#738078; --cc-foot:#718079; --cc-rc:#687970; --cc-bg:#f2efe9; --cc-bar:#fdfcf9; --cc-hank:#dcebdd; --cc-card:#f8faf6; --cc-field:#f8f8f4; --cc-quick:#edf2e9; --cc-rcbg:#e8e9e2; --cc-tagbg:#eee7d6; --cc-tag:#806129; --cc-fill:#1f6350; --cc-link:#1f6350; --cc-line:#d9ddd4; --cc-edge:#b9c3bb; --cc-empty:#9aa39d; --cc-dot:#2e9e62; --cc-lccc:#ccc; --cc-ldedfd7:#dedfd7; --cc-ld3d9cf:#d3d9cf; --cc-lccd9cd:#ccd9cd; --cc-ldce4da:#dce4da; --cc-ld5dbd2:#d5dbd2; --cc-ld9e2d5:#d9e2d5; --cc-ld6ddd2:#d6ddd2; --cc-lddd:#ddd; --cc-smart-kwbg:#e1e9dd; --cc-smart-kw:#28563d; --cc-smart-kwline:#72917a; --cc-smart-kwho:#c9dfca; --cc-smart-accent:#3b7651; --cc-smart-bg:#fffefa; --cc-smart-ink:#344139; --cc-smart-edge:#cdd8cb; --cc-smart-line:#e7e9e1; --cc-smart-head:#fafbf7; --cc-smart-soft:#6e8072; --cc-smart-act:#5e7263; --cc-smart-actho:#e3ebe1; --cc-smart-src:#82877e; --cc-smart-tagbg:#e5eee3; --cc-smart-tag:#386347; --cc-smart-scroll:#a8b9a8; --cc-smart-scrollbg:#f1f3ee; --cc-smart-label:#7e887e; --cc-smart-detail:#e8ebe4; --cc-smart-detailink:#3d5945; --cc-smart-warn:#8a5a12; --cc-smart-note:#748275; --cc-smart-post:#e1e6dc; --cc-smart-link:#366c48; --cc-smart-foot:#8b958a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .commander-after { --cc-ink:#e6ece8; --cc-soft:#a9b8b0; --cc-dim:#a3b1a9; --cc-foot:#a3b1a9; --cc-rc:#a9b8b0; --cc-bg:#0c1518; --cc-bar:#131f23; --cc-hank:#234337; --cc-card:#18272c; --cc-field:#0c1518; --cc-quick:#1d2f35; --cc-rcbg:#1d2f35; --cc-tagbg:#40361f; --cc-tag:#e6c98c; --cc-fill:#1f6350; --cc-link:#7fd0b0; --cc-line:#2b3f45; --cc-edge:#35494f; --cc-empty:#7f8b85; --cc-dot:#4cc487; --cc-lccc:#2b3f45; --cc-ldedfd7:#2b3f45; --cc-ld3d9cf:#2b3f45; --cc-lccd9cd:#2b3f45; --cc-ldce4da:#2b3f45; --cc-ld5dbd2:#2b3f45; --cc-ld9e2d5:#2b3f45; --cc-ld6ddd2:#2b3f45; --cc-lddd:#2b3f45; --cc-smart-kwbg:#234337; --cc-smart-kw:#bfe3cd; --cc-smart-kwline:#4c7a5f; --cc-smart-kwho:#2b5240; --cc-smart-accent:#7fd0b0; --cc-smart-bg:#18272c; --cc-smart-ink:#e6ece8; --cc-smart-edge:#35494f; --cc-smart-line:#2b3f45; --cc-smart-head:#131f23; --cc-smart-soft:#a9b8b0; --cc-smart-act:#a9b8b0; --cc-smart-actho:#234337; --cc-smart-src:#a3b1a9; --cc-smart-tagbg:#234337; --cc-smart-tag:#bfe3cd; --cc-smart-scroll:#35494f; --cc-smart-scrollbg:#131f23; --cc-smart-label:#a3b1a9; --cc-smart-detail:#2b3f45; --cc-smart-detailink:#bfe3cd; --cc-smart-warn:#e6c98c; --cc-smart-note:#a3b1a9; --cc-smart-post:#2b3f45; --cc-smart-link:#7fd0b0; --cc-smart-foot:#a3b1a9; } }
+:root[data-theme="dark"] .commander-after { --cc-ink:#e6ece8; --cc-soft:#a9b8b0; --cc-dim:#a3b1a9; --cc-foot:#a3b1a9; --cc-rc:#a9b8b0; --cc-bg:#0c1518; --cc-bar:#131f23; --cc-hank:#234337; --cc-card:#18272c; --cc-field:#0c1518; --cc-quick:#1d2f35; --cc-rcbg:#1d2f35; --cc-tagbg:#40361f; --cc-tag:#e6c98c; --cc-fill:#1f6350; --cc-link:#7fd0b0; --cc-line:#2b3f45; --cc-edge:#35494f; --cc-empty:#7f8b85; --cc-dot:#4cc487; --cc-lccc:#2b3f45; --cc-ldedfd7:#2b3f45; --cc-ld3d9cf:#2b3f45; --cc-lccd9cd:#2b3f45; --cc-ldce4da:#2b3f45; --cc-ld5dbd2:#2b3f45; --cc-ld9e2d5:#2b3f45; --cc-ld6ddd2:#2b3f45; --cc-lddd:#2b3f45; --cc-smart-kwbg:#234337; --cc-smart-kw:#bfe3cd; --cc-smart-kwline:#4c7a5f; --cc-smart-kwho:#2b5240; --cc-smart-accent:#7fd0b0; --cc-smart-bg:#18272c; --cc-smart-ink:#e6ece8; --cc-smart-edge:#35494f; --cc-smart-line:#2b3f45; --cc-smart-head:#131f23; --cc-smart-soft:#a9b8b0; --cc-smart-act:#a9b8b0; --cc-smart-actho:#234337; --cc-smart-src:#a3b1a9; --cc-smart-tagbg:#234337; --cc-smart-tag:#bfe3cd; --cc-smart-scroll:#35494f; --cc-smart-scrollbg:#131f23; --cc-smart-label:#a3b1a9; --cc-smart-detail:#2b3f45; --cc-smart-detailink:#bfe3cd; --cc-smart-warn:#e6c98c; --cc-smart-note:#a3b1a9; --cc-smart-post:#2b3f45; --cc-smart-link:#7fd0b0; --cc-smart-foot:#a3b1a9; }
+.commander-after .commander-hourly-title, .commander-after .commander-chat-search, .commander-after .commander-chat-sheet-close { color:var(--cc-ink); }
+.commander-after .commander-chat-search { background:var(--cc-field); }
+
+/* 看板卡 1354 After · 專屬聊天室（照已核准原型；Mac 01:55 退回 12 點） */
+.commander-after { background:var(--cc-bg); color:var(--cc-ink); border:1px solid var(--cc-edge); border-radius:0; padding:0; overflow:hidden;
+  display:flex; flex-direction:column; height:calc(100dvh - var(--top-h,52px) - 96px); min-height:420px; margin:0; }
+.commander-after .commander-chat { margin:0; display:flex; flex-direction:column; flex:1; min-height:0; }
+.commander-after .commander-chat-head { background:var(--cc-bar); padding:6px 10px; gap:9px; border-bottom:1px solid var(--cc-line); flex:none; }
+.commander-chat-avatar { background:var(--cc-fill); color:#fff; width:36px; height:36px; border-radius:12px; display:grid; place-items:center; font-weight:700; flex:none; }
+.commander-chat-titlewrap { flex:1; min-width:0; }
+.commander-after .commander-chat-title { margin:0; font-size:15px; font-weight:750; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.commander-chat-sub { color:var(--cc-soft); font-size:11px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.commander-chat-sub .green, .commander-chat-sub { color:var(--cc-soft); }
+.commander-chat-iconbtn { min-width:44px; min-height:44px; border:0; background:none; font-size:20px; color:var(--cc-ink); cursor:pointer; display:grid; place-items:center; padding:0; }
+.commander-chat-searchbox { padding:8px; background:var(--cc-bar); flex:none; }
+.commander-chat-searchbox[hidden] { display:none; }
+.commander-chat-search { width:100%; box-sizing:border-box; padding:10px; border:1px solid var(--cc-lccc); border-radius:6px; font:inherit; min-height:44px; }
+.commander-after .commander-hourly { background:var(--cc-bar); border:0; border-bottom:1px solid var(--cc-ldedfd7); border-radius:0; margin:0; padding:0 12px; flex:none; }
+.commander-hourly-head { display:flex; justify-content:space-between; align-items:center; gap:8px; min-height:44px; }
+.commander-after .commander-hourly-title { font-size:13px; margin:0; font-weight:400; }
+.commander-hourly-toggle { border:0; background:none; color:var(--cc-link); font-weight:700; min-height:44px; min-width:44px; cursor:pointer; }
+.commander-after .commander-hourly-body { max-height:180px; overflow:auto; padding-bottom:8px; }
+.commander-chat-filters { display:flex; gap:4px; padding:8px; overflow-x:auto; white-space:nowrap; flex:none; }
+.commander-chat-filter { position:relative; border:1px solid var(--cc-ld3d9cf); background:transparent; border-radius:20px; padding:6px 12px; font-size:12px; min-height:32px; cursor:pointer; color:var(--cc-ink); }
+.commander-chat-filter::after { content:''; position:absolute; left:0; right:0; top:50%; height:44px; transform:translateY(-50%); }
+.commander-chat-filter.is-active { background:var(--cc-fill); color:#fff; border-color:var(--cc-fill); }
+.commander-after .commander-chat-list { flex:1; min-height:0; max-height:none; border:0; border-radius:0; background:var(--cc-bg); padding:6px 11px 12px; display:flex; flex-direction:column; gap:2px; overflow-y:auto; }
+.commander-chat-day { text-align:center; color:var(--cc-dim); font-size:10px; margin:6px 0 17px; }
+.commander-after .commander-chat-msg { max-width:92%; position:relative; }
+.commander-after .commander-chat-msg.is-hank { align-self:flex-end; }
+.commander-after .commander-chat-msg.is-holder { align-self:flex-start; }
+.commander-after .commander-chat-msg.is-claude { align-self:center; }
+.commander-chat-bubble { padding:12px; border-radius:14px; box-shadow:0 1px 2px #142b3110; }
+.is-hank .commander-chat-bubble { background:var(--cc-hank); border-top-right-radius:3px; }
+.is-holder .commander-chat-bubble { background:var(--cc-bar); border-top-left-radius:3px; }
+.is-claude .commander-chat-bubble { background:transparent; box-shadow:none; padding:2px 8px; }
+.commander-after .commander-chat-body { padding:0; margin:0; line-height:1.65; border-radius:0; font-size:14px; box-shadow:none; border:0; background:transparent; overflow-wrap:anywhere; }
+.commander-after .commander-chat-foot { font-size:10px; color:var(--cc-foot); margin:5px 0 15px; display:flex; gap:6px; align-items:center; }
+.commander-after .is-hank .commander-chat-foot { justify-content:flex-end; }
+.commander-chat-menubtn { border:0; background:none; min-width:44px; min-height:44px; margin:-14px 0; cursor:pointer; color:var(--cc-foot); opacity:0; }
+.commander-after .commander-chat-msg:hover .commander-chat-menubtn,
+.commander-chat-menubtn:focus-visible { opacity:1; }
+@media (hover:none) { .commander-chat-menubtn { opacity:.55; } }
+.commander-task-card { background:var(--cc-card); border:1px solid var(--cc-lccd9cd); border-left:3px solid var(--cc-link); border-radius:7px; margin-top:10px; padding:10px; font-size:12px; text-align:left; }
+.commander-task-card-head { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+.commander-task-card-tag { font-size:10px; background:var(--cc-tagbg); padding:3px 5px; border-radius:4px; color:var(--cc-tag); white-space:nowrap; }
+.commander-task-card-name { font-weight:750; margin:7px 0; overflow-wrap:anywhere; }
+.commander-task-card-meta { color:var(--cc-ink); line-height:1.6; overflow-wrap:anywhere; }
+.commander-task-card-link, .commander-task-card-more { display:block; width:100%; text-align:left; color:var(--cc-link); border:0; border-top:1px solid var(--cc-ldce4da); background:none; margin-top:8px; padding:0; font-weight:700; min-height:44px; cursor:pointer; }
+.commander-chat-receipt { font-size:11px; color:var(--cc-rc); text-align:center; line-height:1.6; padding:8px 4px; margin:0 11px 8px; background:var(--cc-rcbg); border-radius:7px; flex:none; }
+.commander-chat-receipt[hidden] { display:none; }
+.commander-after .commander-chat-new { flex:none; min-height:44px; }
+.commander-after .commander-chat-resize { display:none; }
+.commander-after .commander-chat-note { flex:none; margin:0 11px; }
+.commander-after .commander-chat-note:empty { display:none; }
+.commander-chat-composer { background:var(--cc-bar); border-top:1px solid var(--cc-ld5dbd2); padding:10px 8px calc(10px + env(safe-area-inset-bottom)); flex:none; }
+.commander-chat-quick { display:flex; gap:4px; overflow-x:auto; margin-bottom:10px; }
+.commander-chat-quickbtn { position:relative; background:var(--cc-quick); border:1px solid var(--cc-ld9e2d5); border-radius:6px; white-space:nowrap; font-size:12px; padding:7px 10px; min-height:32px; color:var(--cc-link); cursor:pointer; }
+.commander-chat-quickbtn::after { content:''; position:absolute; left:0; right:0; top:50%; height:44px; transform:translateY(-50%); }
+.commander-after .commander-chat-form { margin-top:0; align-items:center; gap:6px; display:flex; }
+.commander-chat-attach { font-size:22px; color:var(--cc-link); border:0; background:none; min-width:44px; min-height:44px; cursor:pointer; }
+.commander-after .commander-chat-input { flex:1; min-width:0; padding:11px 8px; border:1px solid var(--cc-ld6ddd2); border-radius:9px; background:var(--cc-field); color:var(--cc-ink); resize:none; font-size:16px; max-height:120px; }
+.commander-after .commander-chat-send { background:var(--cc-fill); color:#fff; border:0; border-radius:9px; padding:0; min-width:44px; min-height:44px; font-size:16px; cursor:pointer; }
+.commander-chat-sheet { background:var(--cc-bar); border-radius:18px 18px 0 0; padding:18px; box-shadow:0 -5px 30px #142b3120; flex:none; max-height:60%; overflow:auto; }
+.commander-chat-sheet[hidden] { display:none; }
+.commander-chat-sheet-head { display:flex; justify-content:space-between; align-items:center; }
+.commander-chat-sheet-title { font-weight:750; }
+.commander-chat-sheet-close { border:0; background:none; min-width:44px; min-height:44px; cursor:pointer; }
+.commander-chat-sheet-item { display:block; text-align:left; width:100%; padding:12px 0; min-height:44px; border:0; border-bottom:1px solid var(--cc-lddd); background:none; cursor:pointer; color:var(--cc-ink); font:inherit; }
+.commander-admin { overflow:auto; padding:12px; }
+.commander-admin[hidden] { display:none; }
+.commander-after .commander-chat-edited { min-height:44px; min-width:44px; margin:-14px 0; }
+@media (max-width:900px){ .commander-after{ height:calc(100dvh - var(--top-h,52px) - 108px); } }
+@media (min-width:901px){ .commander-after{ height:calc(100dvh - var(--top-h,52px) - 40px); } }
+
+/* 看板卡 1354 Mac 6 點小修：覆蓋選單/席位頁、送出置中、綠點 */
+.commander-after { position:relative; }
+.commander-chat-dot { color:var(--cc-dot); }
+.commander-chat-dot.is-empty { color:var(--cc-empty); }
+.commander-after .commander-chat-send { display:grid; place-items:center; text-align:center; line-height:1; }
+.commander-chat-sheet-wrap { position:absolute; inset:0; z-index:30; background:rgba(20,43,49,.45);
+  display:flex; align-items:flex-end; }
+.commander-chat-sheet-wrap[hidden] { display:none; }
+.commander-chat-sheet-wrap .commander-chat-sheet { width:100%; box-sizing:border-box; flex:none; }
+.commander-admin { position:absolute; inset:0; z-index:25; background:var(--cc-bar); overflow:auto; padding:12px; box-sizing:border-box; }
+.commander-admin-head { display:flex; align-items:center; gap:8px; min-height:44px; border-bottom:1px solid var(--cc-line); margin-bottom:10px; }
+.commander-admin-back { border:0; background:none; color:var(--cc-link); font-weight:700; font:inherit;
+  min-width:44px; min-height:44px; cursor:pointer; padding:0 8px 0 0; }
+.commander-admin-title { font-weight:750; }
+.commander-admin-notice { color:var(--cc-soft); padding:24px 4px; }
+.commander-admin-notice[hidden], .commander-admin-seat[hidden],
+.commander-admin-queue[hidden], .commander-admin-history[hidden] { display:none; }
+
+/* 看板卡 1418 After: 輸入框依視覺行數自動增高＋展開編輯（照核准原型） */
+.commander-after .commander-chat-form { display:block; border:1px solid var(--cc-fill); border-radius:10px;
+  background:var(--cc-bar); box-shadow:0 0 0 2px rgba(31,99,80,.07); overflow:hidden; }
+.commander-chat-editor-head { display:flex; align-items:center; justify-content:space-between;
+  padding:2px 10px 0; color:var(--cc-soft); font-size:11px; }
+.commander-chat-expand { border:0; background:none; color:var(--cc-link); font-weight:700;
+  min-height:44px; min-width:44px; cursor:pointer; font:inherit; font-size:12px; }
+.commander-after .commander-chat-input { display:block; width:100%; box-sizing:border-box;
+  padding:10px 11px; border:0; border-radius:0; background:var(--cc-bar); color:var(--cc-ink);
+  resize:none; font-size:16px; line-height:1.5; min-height:44px; max-height:none; overflow-y:hidden;
+  scrollbar-width:thin; outline:none; }
+.commander-chat-editor-actions { display:flex; align-items:center; gap:8px; padding:6px 8px;
+  border-top:1px solid var(--cc-line); }
+.commander-chat-draft-status { flex:1; min-width:0; color:var(--cc-soft); font-size:11px; }
+.commander-after .commander-chat-editor-actions .commander-chat-send { padding:8px 13px; min-height:44px; }
+.commander-chat-expand-overlay { position:absolute; inset:0; z-index:40; border:0;
+  background:var(--cc-bar); color:var(--cc-ink); border-radius:0; padding:12px;
+  display:flex; flex-direction:column; gap:10px; box-shadow:0 4px 24px rgba(20,43,49,.13); box-sizing:border-box; }
+.commander-chat-expand-overlay[hidden] { display:none; }
+.commander-chat-expand-head { display:flex; align-items:center; justify-content:space-between;
+  font-size:15px; font-weight:700; flex:none; }
+.commander-chat-expand-input { flex:1; min-height:0; width:100%; box-sizing:border-box; resize:none;
+  padding:12px; border:1px solid var(--cc-edge); border-radius:9px; background:var(--cc-bar);
+  color:var(--cc-ink); font:inherit; font-size:16px; line-height:1.7; outline:none; }
+.commander-chat-expand-foot { display:flex; justify-content:space-between; align-items:center;
+  color:var(--cc-soft); font-size:11px; flex:none; }
+.commander-chat-expand-foot .commander-chat-send { padding:8px 13px; min-height:44px; }
+@media (max-height:560px){ .commander-after{ min-height:0; height:calc(100dvh - var(--top-h,52px) - 8px); }
+  /* 矮視窗（手機鍵盤）：固定列總高超過容器會把送出列擠出卡外被切，
+     先收起每小時回報/篩選/快捷列，標頭＋訊息區＋編輯卡完整留在畫面內。 */
+  .commander-after .commander-hourly, .commander-chat-filters, .commander-chat-quick { display:none; }
+  .commander-chat-composer { padding:6px 8px calc(6px + env(safe-area-inset-bottom)); } }
+
+/* 看板卡 1423 智慧卡浮窗：照 Hank 確認原型（深綠／淡綠底＋細底線、約390px/45vh），顏色走 --cc-* 變數跟深色 */
+.commander-smart-kw { display:inline; background:var(--cc-hank); color:var(--cc-link); border:0;
+  border-bottom:1px dashed var(--cc-edge); border-radius:3px; padding:1px 3px; margin:0;
+  font:inherit; font-weight:600; line-height:inherit; cursor:pointer; text-align:left; }
+.commander-smart-kw:hover, .commander-smart-kw:focus-visible, .commander-smart-kw.is-selected {
+  background:var(--cc-quick); outline:none; border-bottom:1px solid var(--cc-link); }
+.commander-smart-kw:focus-visible { outline:2px solid var(--cc-link); outline-offset:1px; }
+.commander-smart-float { position:fixed; z-index:120; width:390px; max-width:calc(100vw - 24px);
+  max-height:45vh; background:var(--cc-bar); color:var(--cc-ink); border:1px solid var(--cc-edge); border-radius:12px;
+  box-shadow:0 10px 32px rgba(35,61,41,.17); display:flex; flex-direction:column; overflow:hidden;
+  font-size:13px; box-sizing:border-box; }
+.commander-smart-float[hidden] { display:none; }
+.commander-smart-head { padding:12px 14px 10px; border-bottom:1px solid var(--cc-line);
+  background:var(--cc-card); flex:none; }
+.commander-smart-top { display:flex; align-items:center; justify-content:space-between; gap:8px;
+  font-size:11px; color:var(--cc-soft); }
+.commander-smart-actions { display:flex; align-items:center; gap:5px; }
+.commander-smart-actions button { background:transparent; border:0; color:var(--cc-soft);
+  padding:4px 6px; border-radius:5px; min-height:32px; min-width:32px; cursor:pointer; font:inherit; }
+.commander-smart-actions button:hover { background:var(--cc-quick); }
+.commander-smart-title { font-size:15px; font-weight:700; margin:8px 0 3px; overflow-wrap:anywhere; }
+.commander-smart-source { font-size:11px; color:var(--cc-soft); overflow-wrap:anywhere; }
+.commander-smart-status { display:inline-block; background:var(--cc-hank); color:var(--cc-link);
+  font-size:11px; padding:3px 8px; border-radius:5px; margin-top:6px; }
+.commander-smart-body { padding:12px 14px; overflow-y:auto; overscroll-behavior:contain;
+  line-height:1.65; min-height:0; scrollbar-color:var(--cc-edge) var(--cc-field); scrollbar-width:thin;
+  overflow-wrap:anywhere; }
+.commander-smart-field { display:flex; gap:12px; margin-bottom:7px; font-size:12px; }
+.commander-smart-field span:first-child { color:var(--cc-soft); min-width:55px; flex:none; }
+.commander-smart-detail { border-top:1px solid var(--cc-line); padding-top:10px; margin-top:12px; }
+.commander-smart-detail b { display:block; font-size:12px; margin-bottom:5px; color:var(--cc-link); }
+.commander-smart-detail p { margin:0 0 9px; font-size:12px; white-space:pre-wrap; }
+.commander-smart-state { margin:0 0 9px; font-size:12px; font-weight:650; color:var(--cc-link); }
+.commander-smart-state.is-timeout, .commander-smart-note.is-timeout { color:var(--cc-tag); }
+.commander-smart-note { margin:8px 0 0; font-size:11px; color:var(--cc-soft); }
+.commander-smart-media { width:100%; max-width:100%; border-radius:8px; margin:4px 0 8px; }
+.commander-smart-post { border:1px solid var(--cc-line); border-radius:10px; padding:10px; margin-bottom:8px; }
+.commander-smart-post-platform { font-size:11px; color:var(--cc-soft); margin-bottom:6px; }
+.commander-smart-post p { margin:0; font-size:12px; white-space:pre-wrap; }
+.commander-smart-options, .commander-smart-evidence { margin:0 0 9px; padding-left:18px; font-size:12px; }
+.commander-smart-link { color:var(--cc-link); font-weight:650; }
+button.commander-smart-link { background:none; border:0; padding:2px 0; font:inherit;
+  cursor:pointer; text-decoration:underline; }
+.commander-smart-foot { padding:9px 14px; border-top:1px solid var(--cc-line); display:flex;
+  justify-content:space-between; align-items:center; gap:8px; flex:none; background:var(--cc-bar); }
+.commander-smart-open { background:none; border:0; padding:4px 0; color:var(--cc-link);
+  font-weight:650; font-size:12px; min-height:32px; cursor:pointer; font:inherit; }
+.commander-smart-foot small { font-size:10px; color:var(--cc-soft); margin-left:auto; }
+@media (max-width:540px) {
+  .commander-smart-float { left:8px !important; right:8px !important; bottom:8px !important;
+    top:auto !important; width:auto; max-width:none; max-height:45vh;
+    border-radius:14px 14px 9px 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .commander-smart-kw, .commander-smart-float { transition:none !important; animation:none !important; }
+}

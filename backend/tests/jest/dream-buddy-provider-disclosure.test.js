@@ -62,3 +62,10 @@ test('EClaw 隱私權政策 8 種語言和 PRIVACY_POLICY.md 都寫到兩家', (
         expect(body).not.toMatch(CHAT_NOTICE);
     });
 });
+
+test('Muse 仍預設只給名單內的測試裝置', () => {
+    // Muse answers listed test devices only, until DREAM_BUDDY_MUSE_AUDIENCE is set to "all".
+    const code = fs.readFileSync(path.join(__dirname, '../../dream-buddy-inference.js'), 'utf8');
+    expect(code).toContain("const forGuests = () => String(museAudience() || '').trim().toLowerCase() === 'all';");
+    expect(code).toContain('(museForAll() && version === CONSENT_VERSION)');
+});

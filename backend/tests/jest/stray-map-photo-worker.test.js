@@ -43,7 +43,7 @@ function harness({ photos = [], describe = () => CLEAN, verdictStatus = 200, lis
             const offset = Number(new URL(url).searchParams.get('offset'));
             return reply(listStatus, listStatus === 200 ? { photos: offset === 0 ? photos : [] } : { error: 'unauthorized' });
         }
-        const verdict = /^https:\/\/api-production-8bc1\.up\.railway\.app\/v1\/admin\/photos\/([^/]+)\/worker-verdict$/.exec(url);
+        const verdict = /^https:\/\/straymap\.eclawbot\.com\/v1\/admin\/photos\/([^/]+)\/worker-verdict$/.exec(url);
         if (verdict) {
             const body = JSON.parse(options.body);
             sent.push({ id: verdict[1], body, options });
@@ -224,6 +224,24 @@ describe('Stray Map photo worker', () => {
             return { ok: true, code: 0, stdout: JSON.stringify({ JWT_SECRET: SECRET, OTHER: 'x' }), stderr: '' };
         };
         await expect(worker.railwaySecret(good, '/folder')).resolves.toBe(SECRET);
+    });
+
+    test('the key comes from the machine hosts.json names, and from Railway when it names none', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-worker-hosts-')), file = path.join(dir, 'hosts.json'), calls = [];
+        const run = async (name, args, options) => { calls.push([name, args, options.input]); return { ok: true, code: 0, stdout: name === 'ssh' ? SECRET : JSON.stringify({ JWT_SECRET: 'from railway' }), stderr: '' }; };
+        await expect(worker.hubSecret(run, dir, file)).resolves.toBe('from railway');
+        fs.writeFileSync(file, JSON.stringify({ ssh: ['somewhere'], services: { 'other/service': 'other' } }));
+        await expect(worker.hubSecret(run, dir, file)).resolves.toBe('from railway');
+        fs.writeFileSync(file, JSON.stringify({ ssh: ['somewhere'], services: { '844a6139-9b8f-43d6-a698-f97db1fa05c0/eclaw': 'eclaw' } }));
+        await expect(worker.hubSecret(run, dir, file)).resolves.toBe(SECRET);
+        expect(calls.map(c => c[0])).toEqual(['railway', 'railway', 'ssh']);
+        expect(calls[2][1].slice(-2)).toEqual(['somewhere', 'eclaw']);
+        const failed = async () => ({ ok: false, code: 255, stdout: SECRET, stderr: SECRET });
+        await expect(worker.hubSecret(failed, dir, file)).rejects.toThrow(/^reading the hub key failed \(exit 255\)$/);
+        fs.writeFileSync(file, '{');
+        await expect(worker.hubSecret(run, dir, file)).rejects.toThrow('hosts.json cannot be read');
+        await expect(worker.runCommand('cat', [], { input: 'hello' })).resolves.toMatchObject({ ok: true, stdout: 'hello' });
+        fs.rmSync(dir, { recursive: true });
     });
 
     test('MiniMax\'s answer is read only when it says plainly whether the photo is sexual', () => {

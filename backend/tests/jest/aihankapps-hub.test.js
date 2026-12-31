@@ -63,6 +63,10 @@ function fakePool(overrides = {}) {
         vvRows: [{ day: '2026-11-09', code: 'B-07', title: '律動', url: 'https://www.youtube.com/shorts/abc123XYZ-_', views: 100, likes: 3, comments: 0, updatedAt: new Date(NOW - 86400000) },
             { day: '2026-11-10', code: 'B-07', title: '律動', url: 'https://www.youtube.com/shorts/abc123XYZ-_', views: 130, likes: 4, comments: 1, updatedAt: new Date(NOW) }],
         vvMeta: [{ day: '2026-11-10', subscribers: 42, uploadedCount: 101, pendingCount: 44, updatedAt: new Date(NOW) }],
+        // #1282 產出者／交片日對照表
+        vvProducers: [{ code: 'B-07', producer: 'muse-3', producedDate: '2026-11-09' }],
+        // #1284 videoLine 長期紀錄與 #990 附件 fallback：預設都沒資料
+        vvLine: [], vvAttachments: [],
         hubDaily: [{ app_id: 'alpha', metric: 'activeUsers', day: '2026-11-08', value: 4 }, { app_id: 'alpha', metric: 'activeUsers', day: '2026-11-09', value: 6 },
             { app_id: 'alpha', metric: 'bogus', day: '2026-11-09', value: 9 }, { app_id: 'ghost', metric: 'plays', day: '2026-11-09', value: 9 }],
         hubFacts: [{ app_id: 'alpha', key: 'playersTotal', value: { label: '玩家總數', value: 12, unit: '人', order: 10 }, source: 'rebound', observed_at: new Date(NOW - 3600000) },
@@ -83,10 +87,10 @@ function fakePool(overrides = {}) {
     pool.query = async sql => { pool.direct.push(sql); return { rows: [] }; };
     const pick = key => { if (tables[key] instanceof Error) throw tables[key]; return { rows: tables[key] }; };
     const answer = (sql, values) => {
-        if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ')) return { rows: [] };
+        if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ') || /^(ROLLBACK TO )?SAVEPOINT vv_step$/.test(sql)) return { rows: [] };
         const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_alert_images') ? 'alertImages' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
             : sql.includes('FROM feedback') ? 'eclawFeedback' : sql.includes("comment <> ''") ? 'betaItems' : sql.includes('description, app_version') ? 'fraudItems'
-            : sql.includes('FROM aihankapps_hub_video_views_meta') ? 'vvMeta' : sql.includes('FROM aihankapps_hub_video_views') ? 'vvRows'
+            : sql.includes('FROM aihankapps_hub_ops_ingest') ? 'vvLine' : sql.includes('FROM aihankapps_hub_task_attachments') ? 'vvAttachments' : sql.includes('FROM aihankapps_hub_video_producers') ? 'vvProducers' : sql.includes('FROM aihankapps_hub_video_views_meta') ? 'vvMeta' : sql.includes('FROM aihankapps_hub_video_views') ? 'vvRows'
             : sql.includes('FROM kids_event_daily') ? (sql.includes('GROUP BY day') ? 'kidsRows' : 'kidsFirst')
             : sql.includes('MIN(day)') ? 'trafficFirst' : sql.includes('FROM app_portfolio_traffic_daily') ? 'trafficRows'
             : sql.includes('FROM app_portfolio_likes') ? 'likes' : sql.includes('FROM app_portfolio_comments') ? 'comments' : sql.includes('FROM app_portfolio_beta_feedback') ? 'beta'
@@ -277,7 +281,7 @@ describe('admin hub: who gets in', () => {
 
 describe('admin hub: service checks', () => {
     test('the latest check of each back-end is for administrators only, and comes from memory', async () => {
-        const fetchImpl = async url => ({ status: url.includes('wishlist-app') ? 503 : 200, body: null, json: async () => ({ status: 'ok', ok: true, workers: [], version: 'v9' }) });
+        const fetchImpl = async url => ({ status: url.includes('//wishlist.') ? 503 : 200, body: null, json: async () => ({ status: 'ok', ok: true, workers: [], version: 'v9' }) });
         const { app, routers, state } = mount({ fetchImpl });
         const ask = async who => as((await request(app)).get('/api/aihankapps/hub/services'), who);
         expect([(await (await request(app)).get('/api/aihankapps/hub/services')).status, (await ask('member')).status]).toEqual([401, 403]);
@@ -386,7 +390,7 @@ describe('admin hub: the data answer', () => {
         expect(pool.log.join('\n')).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b/);
         // outside those transactions only the hub's own tables are prepared, once
         expect(pool.direct.map(sql => sql.split('(')[0].trim())).toEqual(['aihankapps_hub_probes', 'aihankapps_hub_daily', 'aihankapps_hub_facts', 'aihankapps_hub_sources', 'aihankapps_hub_infra'].map(t => 'CREATE TABLE IF NOT EXISTS ' + t)
-            .concat(['CREATE TABLE IF NOT EXISTS aihankapps_hub_feedback', 'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_feedback_created ON aihankapps_hub_feedback', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_notes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_mutes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_acks']));
+            .concat(['CREATE TABLE IF NOT EXISTS aihankapps_hub_feedback', 'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_feedback_created ON aihankapps_hub_feedback', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_notes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_mutes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_acks', 'ALTER TABLE aihankapps_hub_acks ADD COLUMN IF NOT EXISTS ask TEXT']));
         expect(pool.log.join('\n')).toMatch(/FROM tappay_transactions WHERE status = 'success' AND currency = 'TWD' AND tappay_response -> 'payment' ->> 'formal' = 'true'/);
         expect(pool.log.join('\n')).toMatch(/FROM topup_orders WHERE status = 'paid' AND refunded_at IS NULL AND amount_twd > 0 AND \(external_raw -> 'payment' ->> 'formal' = 'true'/);
         // nothing personal is selected: counts and days only — except the problem reports Hank asked to read as alerts
@@ -502,7 +506,11 @@ describe('admin hub: kids events section (#431)', () => {
         // #712 影片觀看數 ride the same answer
         expect(res.body.sources.videoViews).toMatchObject({ ok: true, latestDate: TODAY });
         expect(res.body.videoViews).toMatchObject({ hasData: true, latestDate: TODAY, latestTotal: 130, latestDelta: 30, uploadedCount: 101, pendingCount: 44 });
-        expect(res.body.videoViews.videos).toEqual([expect.objectContaining({ code: 'B-07', views: 130, delta: 30 })]);
+        expect(res.body.videoViews.videos).toEqual([expect.objectContaining({ code: 'B-07', views: 130, delta: 30, producer: 'muse-3', producedDate: '2026-11-09' })]);
+        // #1282 近7天明細與趨勢雙數跟著總覽資料一起到
+        expect(res.body.videoViews.weekDetail).toEqual([expect.objectContaining({ code: 'B-07', weekDelta: 30, producer: 'muse-3', producedDate: '2026-11-09' })]);
+        expect(res.body.videoViews.daily.at(-1)).toMatchObject({ date: TODAY, producedCount: 0, uploadedDelta: null });
+        expect(res.body.videoViews.daily.at(-2)).toMatchObject({ producedCount: 1 });
     });
 
     test('buildKidsEvents ignores other apps and other events, and sums a window only over known days', () => {
@@ -592,14 +600,112 @@ describe('admin hub: the page reads the answer correctly', () => {
         const {D}=await loadPage();
         D.inbox={feedback:[],notes:[
             {ref:'human-commander-escalate-9',state:'human',title:'正在處理中｜請 Mac 合併',note:'正在處理中（Mac 11:46）：CI 跑完就合併｜原請求：…',ask:'請 Mac 合併'},
-            {ref:'human-card9-decision',state:'human',title:'請決定 #9',note:'值班建的',ask:'A／B'},
+            {ref:'human-card9-decision',state:'human',title:'需要你處理：需要你處理：請決定 #9',note:'值班建的',ask:'A／B'},
         ]};
         D.computeAlerts(NOW);
         const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
-        expect(by['human-commander-escalate-9']).toMatchObject({sev:'warn',title:'正在處理中：請 Mac 合併',triage:expect.objectContaining({label:'正在處理中',working:true})});
+        expect(by['human-commander-escalate-9']).toMatchObject({sev:'warn',title:'Mac 處理中：請 Mac 合併',triage:expect.objectContaining({label:'正在處理中',working:true})});
         expect(by['human-card9-decision']).toMatchObject({sev:'crit',title:'需要你處理：請決定 #9',triage:expect.objectContaining({label:'需要你處理',working:false})});
         const ranked=D.byUrgency(D.ALERTS);
         expect(ranked.findIndex(a=>a.ref==='human-card9-decision')).toBeLessThan(ranked.findIndex(a=>a.ref==='human-commander-escalate-9'));
+    });
+
+    test('值班或 Mac 的事（12/28 看板 #1284）：標題不加「需要你處理」，是警告、不算要 Hank 處理', async () => {
+        const {D}=await loadPage();
+        D.inbox={feedback:[],notes:[
+            {ref:'human-video-short-1228',state:'human',title:'值班處理：每日影片 12/28 交 30 支',note:'n',ask:'值班：分批叫'},
+            {ref:'human-video-diff-1228',state:'human',title:'Mac 處理：總覽對不起來',note:'n',ask:'Mac：查'},
+            {ref:'human-video-noup-1228',state:'human',title:'值班處理：還沒上架',note:'正在處理中（muse-7）',ask:'值班：補'},
+            {ref:'human-card9-decision',state:'human',title:'值班處理不了，請決定 #9',note:'n',ask:'A／B'},
+        ]};
+        D.computeAlerts(NOW);
+        const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
+        expect(by['human-video-short-1228']).toMatchObject({sev:'warn',title:'值班處理：每日影片 12/28 交 30 支',triage:expect.objectContaining({label:'值班處理',working:true})});
+        expect(by['human-video-diff-1228']).toMatchObject({sev:'warn',title:'Mac 處理：總覽對不起來',triage:expect.objectContaining({label:'Mac 處理',working:true})});
+        expect(by['human-video-noup-1228'].triage.label).toBe('正在處理中');
+        expect(by['human-card9-decision']).toMatchObject({sev:'crit',title:'需要你處理：值班處理不了，請決定 #9',triage:expect.objectContaining({working:false})});
+    });
+
+    // 12/29：這兩則是值班交給 Mac 的，標題寫「需要你處理」，Hank 在手機上回了「Mac快去處理」「Mac去處理」
+    test('交 Mac 的急件不寫「需要你處理」、不在「要你回的」那一區；真的要他選的在', async () => {
+        const {D}=await loadPage();
+        const none='你不用做什麼。這是值班交給 Mac 處理的事，下面是工作內容，做完會自動結案。';
+        D.inbox={feedback:[],acks:[],notes:[
+            {ref:'human-commander-escalate-6729',state:'human',title:'有關：錄音剩 9 音，標記 46 小時沒更新',note:'請 Mac 更新',ask:none},
+            {ref:'human-commander-escalate-6730',state:'human',title:'正在處理中｜有關：補位 2 位請 Mac 看',note:'正在處理中（Mac 08:13）',ask:'補位 2 位請看，可以嗎？'},
+            {ref:'human-sched-fail-1',state:'human',title:'排程失敗，Mac 在修',note:'n',ask:'你不用做什麼。都補好了。'},
+            {ref:'human-stall-1',state:'human',title:'卡住了',note:'n',ask:'值班：先查為什麼'},
+            {ref:'human-pick-1',state:'human',title:'要留幾隻',note:'n',ask:'請選：A 留 2 隻／B 全部留著'},
+            {ref:'human-pick-2',state:'human',title:'要不要續用',note:'n',ask:'你不用處理現在的，請選：A 續用／B 不用'},
+        ],decisions:[{id:7,taskId:12,status:'open',kind:'protected-pr',title:'請 Mac 合併：看板 #12',question:'q',createdAt:1},{id:8,taskId:13,status:'open',kind:'decision',title:'選哪個',question:'q',createdAt:1}]};
+        D.computeAlerts(NOW);
+        const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
+        expect(by['human-commander-escalate-6729']).toMatchObject({sev:'warn',title:'Mac 處理中：有關：錄音剩 9 音，標記 46 小時沒更新'});
+        expect(by['human-commander-escalate-6730']).toMatchObject({sev:'warn',title:'Mac 處理中：有關：補位 2 位請 Mac 看'});
+        expect(by['human-sched-fail-1'].title).toBe('Mac 處理中：排程失敗，Mac 在修');
+        expect(by['human-stall-1'].title).toBe('值班處理：卡住了');
+        expect(by['decision-7']).toMatchObject({sev:'warn',title:'Mac 處理中：請 Mac 合併：看板 #12'});
+        expect(D.ALERTS.filter(D.needsHank).map(a=>a.ref).filter(r=>/^(human|decision)-/.test(r)).sort()).toEqual(['decision-8','human-pick-1','human-pick-2']);
+        // 他回了就不再算「要你回的」
+        D.inbox.acks=[{ref:'human-pick-1',at:NOW,plan:'B',planAt:NOW,choice:'Hank 選 B＝全部留著'}];
+        D.computeAlerts(NOW);
+        expect(D.needsHank(D.ALERTS.find(a=>a.ref==='human-pick-1'))).toBe(false);
+    });
+    test('「讓你知道」：已經補好的不寫「需要你處理」、不算要他回、滿 24 小時收起；內容在問他的照樣要他回（看板 #1337）', async () => {
+        const {D}=await loadPage(), H=3600e3, ask='成果：https://eclawbot.com/AiHankApps/hub/?a=1#tasks\nIG 海巡每天 3 則，今天第一批 15:45 開始\n不用你決定，也不用回覆。';
+        const notes=[
+            {ref:'human-gap-fixed-ig-patrol-1229',state:'human',title:'需要你處理：已補上：IG 海巡',note:'n',ask,createdAt:NOW-2*H,updatedAt:NOW-2*H},
+            {ref:'human-gap-fixed-old',state:'human',title:'已補上：昨天那件',note:'n',ask,createdAt:NOW-30*H,updatedAt:NOW-24*H},
+            {ref:'human-gap-fixed-asks',state:'human',title:'已補上：影片，順便問',note:'n',ask:'請選：A 留／B 刪',createdAt:NOW-H,updatedAt:NOW-H},
+            {ref:'human-commander-escalate-9',state:'human',title:'已補上：給 Mac 的',note:'n',ask,createdAt:NOW-H,updatedAt:NOW-H},
+            {ref:'human-pick-1',state:'human',title:'要留幾隻',note:'n',ask:'請選：A 留 2 隻／B 全部留著',createdAt:NOW-H,updatedAt:NOW-H}];
+        D.inbox={feedback:[],acks:[],notes};
+        D.computeAlerts(NOW);
+        const of=ref=>D.ALERTS.find(a=>a.ref===ref), zones=()=>{const z=D.alertZones(D.ALERTS);return Object.fromEntries(Object.entries(z).map(([k,L])=>[k,L.map(a=>a.ref).filter(r=>/^human-/.test(r)).sort()]));};
+        expect(of('human-gap-fixed-ig-patrol-1229')).toMatchObject({id:'fyi',sev:'info',title:'已補上：IG 海巡',triage:{label:'讓你知道',working:true,fyi:true}});
+        expect(of('human-gap-fixed-old')).toBeUndefined();
+        expect(of('human-gap-fixed-asks').title).toBe('需要你處理：已補上：影片，順便問');
+        expect(zones()).toEqual({yours:['human-gap-fixed-asks','human-pick-1'],fyi:['human-gap-fixed-ig-patrol-1229'],rest:['human-commander-escalate-9'],muted:[]});
+        expect(D.mutable(of('human-gap-fixed-ig-patrol-1229'))).toBe(false);
+        // 看過（只按確認）還是告知；寫了話就有人要接，不會被 24 小時收掉
+        D.inbox.acks=[{ref:'human-gap-fixed-ig-patrol-1229',at:NOW,plan:null},{ref:'human-gap-fixed-old',at:NOW,plan:'這個不對',planAt:NOW}];
+        D.computeAlerts(NOW);
+        expect(zones().fyi).toEqual(['human-gap-fixed-ig-patrol-1229']);
+        expect(zones().rest).toEqual(['human-commander-escalate-9','human-gap-fixed-old']);
+        const z=D.alertZones(D.ALERTS); expect(z.yours.length+z.fyi.length+z.rest.length+z.muted.length).toBe(D.ALERTS.length);
+    });
+    test('按過「確認」不是結案：全部寫了答案才是 Mac 區 9 件；選擇題只按確認、沒選，留在「要你回的」（12/29 正式站變成 0）', async () => {
+        const {D}=await loadPage(), refs=Array.from({length:9},(_,i)=>i<3?'human-commander-escalate-'+(9000+i):'human-x-'+i);
+        D.inbox={feedback:[],notes:refs.map(ref=>({ref,standalone:true,state:'human',title:'第幾件 '+ref,note:'n',ask:'請選：A 補／B 不補',createdAt:1,updatedAt:1})),acks:[]};
+        D.computeAlerts(NOW);
+        const mine=L=>L.filter(a=>refs.includes(a.ref)); let z=D.alertZones(D.ALERTS);
+        expect([mine(z.yours).length,mine(z.rest).length]).toEqual([6,3]);
+        // 只按確認：六題還沒選，照樣是他的
+        D.inbox.acks=D.ALERTS.map(a=>({ref:a.ref,at:NOW,plan:null,planAt:null}));
+        D.computeAlerts(NOW); z=D.alertZones(D.ALERTS);
+        expect([mine(z.yours).length,mine(z.rest).length]).toEqual([6,3]);
+        expect(D.unpicked(D.ALERTS.find(a=>a.ref==='human-x-5'))).toBe(true);
+        expect(D.doing(D.ALERTS.find(a=>a.ref==='human-x-5'))).toBe(false);
+        D.inbox.acks=D.ALERTS.map(a=>({ref:a.ref,at:NOW,plan:'Ａ',planAt:NOW,choice:'Hank 選 A＝補'}));
+        D.computeAlerts(NOW); z=D.alertZones(D.ALERTS);
+        expect([z.yours.length,mine(z.rest).length]).toEqual([0,9]);
+        expect(z.yours.length+z.rest.length+z.muted.length).toBe(D.ALERTS.length);
+        // 已略過的合併提醒沒有人在做：自己一行，不算進「Mac 在處理」；按沒按過確認都一樣
+        const list=[...D.ALERTS,...[1,2,3,4].map(n=>({ref:'muted-'+n,id:'muted',sev:'info',muted:{type:'t'+n,members:[]},ack:n>2?{at:NOW,plan:null}:null}))], y=D.alertZones(list);
+        expect([y.yours.length,mine(y.rest).length,y.rest.filter(a=>a.muted).length,y.muted.length]).toEqual([0,9,0,4]);
+        expect(D.doing(D.ALERTS.find(a=>a.ref==='human-x-5'))).toBe(true);
+        const app=fs.readFileSync(path.join(__dirname,'..','..','aihankapps-hub','hub-app.js'),'utf8');
+        expect(app).toContain('D.alertZones(all)');   // 分區看全部開著的，不看頁籤篩過的
+    });
+    test('他回過、已經處理完的：寫得出幾點處理完，24 小時後不再列', async () => {
+        const {D}=await loadPage(), ref='human-commander-escalate-6730';
+        D.inbox={feedback:[],notes:[{ref,state:'done',title:'正在處理中｜補位 2 位',note:'兩個都看過，可以送',ask:null,updatedAt:D.T0-60e3}],
+            acks:[{ref,at:D.T0-160e3,title:'需要你處理：補位 2 位',plan:'Mac去處理',planAt:D.T0-160e3}]};
+        D.computeAlerts(NOW);
+        expect(D.ANSWERED).toEqual([expect.objectContaining({ref,title:'補位 2 位',plan:'Mac去處理',doneAt:D.T0-60e3,note:'兩個都看過，可以送'})]);
+        expect(D.ALERTS.some(a=>a.ref===ref)).toBe(false);
+        D.inbox.notes[0].updatedAt=D.T0-25*3600e3; D.computeAlerts(NOW);
+        expect(D.ANSWERED).toEqual([]);
     });
 
     test('警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖，沒圖的舊警示是空陣列', async () => {
@@ -767,7 +873,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             ['ops-stale', 'warn', null], ['listing-rate', 'warn', 'weesh'], ['chat-pending', 'info', 'weesh'], ['rating-alpha', 'warn', 'alpha']]);
         expect(noisy.D.appState(noisy.D.APP.weesh)).toBe('crit');
         expect(noisy.D.appState(noisy.D.APP.alpha)).toBe('warn');
-        expect(noisy.D.RULES).toHaveLength(30);
+        expect(noisy.D.RULES).toHaveLength(31);
     });
 
     // 2026-12-23 (Hank「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」): from 12/22 the collector left Muses
@@ -888,7 +994,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             page.D.computeAlerts(NOW);
             expect(sm()).toEqual([]);
         }
-        expect(page.D.RULES.slice(-9, -1).map(r => r[3])).toEqual(['crit', 'warn', 'warn', 'warn', 'warn', 'info', 'warn', 'warn']);
+        expect(page.D.RULES.slice(-10, -2).map(r => r[3])).toEqual(['crit', 'warn', 'warn', 'warn', 'warn', 'info', 'warn', 'warn']);
     });
 
     test('拾光 LINE inbox (server 1.0.118 fields): photos waiting over an hour and photos the flow cannot move raise alerts; fresh, missing or older data does not', async () => {
@@ -1068,6 +1174,18 @@ describe('admin hub: the page reads the answer correctly', () => {
         const raised = D.ALERTS.filter(a => /^(space|deploy)-/.test(a.id));
         expect(raised.map(a => [a.id.split('-')[0], a.sev, a.title, a.apps])).toEqual([['space', 'warn', 'Alpha api 的空間用了 86%', ['alpha']], ['deploy', 'crit', 'Alpha api 部署失敗', ['alpha']]]);
         expect(raised[0].detail).toBe('已用 430 MB，上限 500 MB；滿了之後這個服務會寫不進去，要清理資料或在 Railway 加大空間。');
+        // Not running is not always a crash: the title says which, and the reason found on the host is the detail.
+        for (const [status, note, title, detail] of [['CRASHED', '結束碼 1；誰啟動：排程', '主機 api 執行中當掉', '結束碼 1；誰啟動：排程'], ['EXITED', '結束碼 0', '主機 api 停了（不是當掉）', '結束碼 0'],
+            ['MISSING', undefined, '主機 api 不見了，原因不明', '這個服務現在沒有在跑。原因查不到：主機沒有附上說明。']]) {
+            Object.assign(D.infra[0], { project: '主機', deploy: { status, at: NOW - 600000, ...(note ? { note } : {}) } });
+            D.computeAlerts(before);
+            const down = D.ALERTS.find(a => a.id.startsWith('deploy-'));
+            expect([down.sev, down.title, down.detail]).toEqual(['crit', title, detail]);
+            expect(JSON.stringify(down)).not.toContain('Railway');
+        }
+        Object.assign(D.infra[0], { project: 'Alpha', deploy: { status: 'SUCCESS', at: NOW - 600000 } });
+        D.computeAlerts(before);
+        expect(D.ALERTS.filter(a => a.id.startsWith('deploy-'))).toEqual([]);              // running again: the alert goes away
         D.infra[0].volume = { usedMb: 4900, sizeMb: 5000 };
         D.computeAlerts(before);
         expect(D.ALERTS.find(a => a.id.startsWith('space-'))).toMatchObject({ sev: 'crit', title: 'Alpha api 的空間用了 98%' });
@@ -1214,7 +1332,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app).toContain("const read = S.live ? D.liveRead() : 'ok', lost = read === 'lost', failed = read === 'failed';");
             expect(app).toContain("failed ? '伺服器回錯誤，稍後重讀'");
             expect(app).toContain("p.classList.toggle('is-lost', lost || failed);");
-            expect(app).toContain('(D.hubAt || Date.now()) - q.at > QUOTA_STALE');
+            expect(app).toContain('ageMs > QUOTA_STALE');
         });
         test('#301 alerts page defaults to the firing filter, not all, and does not remember the last filter', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
@@ -1226,7 +1344,8 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app).toContain("seg('al-filter', S.alertFilter, [['all', '全部 ' + cnt.all], ['firing', '觸發中 ' + cnt.firing], ['acked', '已確認 ' + cnt.acked]])");
             expect(app).toContain("'al-filter': v => { S.alertFilter = v; render(); }");
             // zero firing shows the existing empty state instead of falling back to all
-            expect(app).toContain("all.length ? '這個分類目前沒有警示。' : '目前沒有任何警示，所有檢查都通過。'");
+            expect(app).toContain('這個分類目前沒有警示。');
+            expect(app).toContain('現在沒有要你回的。');
         });
         test('#301 re-entering the alerts page resets the filter to firing, in-page redraws do not', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
@@ -1240,6 +1359,20 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app.split("S.alertFilter = 'firing'").length - 1).toBe(1);
             const view = app.slice(app.indexOf('function viewAlerts(el) {'), app.indexOf('// ---- 資料來源'));
             expect(view).not.toMatch(/S\.alertFilter = [^=]/);
+        });
+        test('#1282 week panel says when nothing was produced this week and keeps titles readable on phones', () => {
+            const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
+            const css = fs.readFileSync(path.join(pageDir, 'hub.css'), 'utf8');
+            // 近 7 天產出全 0：圖上方一句話講清楚，最近交片日/支數由明細算出不寫死，點它篩到那天
+            expect(app).toContain('近 7 天沒有新交片，最近一次交片 ');
+            expect(app).toContain("const weekProduced = v.daily.reduce((t, d) => t + (d.producedCount || 0), 0);");
+            expect(app).toContain('(!weekProduced && lastProducedDate)');
+            expect(app).toContain('class="vv-no-new" data-act="vv-day" data-v="');
+            expect(app).not.toContain('最近一次交片 12/21');
+            // 手機明細卡片式列：標題整行、表頭隱藏、欄位加標籤，不再 42px 直排
+            expect(css).toContain('.vv-week-tbl thead{display:none}');
+            expect(css).toContain('.vv-week-tbl td.vv-title{display:block');
+            expect(css).toContain(".vv-week-tbl td:nth-child(3)::before{content:'產出者 '");
         });
         test('#70 shared page stop() on 401/403 clears drafts (identity lost, not general actions)', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
@@ -1457,7 +1590,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(page.D.RULES.slice(13).map(r => [r[0], r[3]])).toEqual([['新的問題回饋', 'warn'], ['排程請你處理', 'crit'], ['已略過的類似警告', 'info'], ['拾光帳號空間快滿', 'warn'], ['拾光上傳被伺服器拒收', 'warn'],
             ['拾光 LINE 收件卡住', 'warn'], ['拾光 LINE 收件無法處理', 'warn'], ['拾光 LINE 收件失敗', 'warn'],
             ['浪浪地圖嚴重檢舉', 'crit'], ['浪浪地圖檢舉', 'warn'], ['浪浪地圖照片沒通過審核', 'warn'], ['浪浪地圖照片自動審核卡住', 'warn'], ['浪浪地圖大量張貼', 'warn'], ['浪浪地圖疑似重複標記', 'info'],
-            ['浪浪地圖照片等 Mac 判斷超過一天', 'warn'], ['浪浪地圖 Mac 可能判錯', 'warn'], ['Agent 動態少畫了 Muse', 'warn']]);
+            ['浪浪地圖照片等 Mac 判斷超過一天', 'warn'], ['浪浪地圖 Mac 可能判錯', 'warn'], ['Agent 動態少畫了 Muse', 'warn'], ['主機往外的線路不穩', 'warn']]);
         // once the schedule closes the escalation, it is gone
         // the page lists what needs Hank first, then severe, warning, information
         expect(page.D.byUrgency(page.D.ALERTS).slice(0, 3).map(a => a.ref)).toEqual(['rating-alpha', 'fb-timehut-line-L1', 'human-line-quota']);
@@ -1546,7 +1679,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         // what the alert schedule reads (scripts/aihankapps-hub-alerts.js prints this answer)
         const { routers } = mount({ pool });
         const answer = await routers.alerts.load({ fresh: true });
-        expect(answer.alerts.find(a => a.id === 'human-line-quota').ack).toEqual({ at: at.getTime(), atTaipei: expect.stringContaining('2026-11-09 16:00'), plan: '先不升級，月底再看', planAt: at.getTime() });
+        expect(answer.alerts.find(a => a.id === 'human-line-quota').ack).toEqual({ at: at.getTime(), atTaipei: expect.stringContaining('2026-11-09 16:00'), plan: '先不升級，月底再看', planAt: at.getTime(), ask: null, choice: null });
         expect(answer.alerts.filter(a => a.id !== 'human-line-quota').every(a => a.ack === null)).toBe(true);
         expect(answer.acks.map(k => [k.id, k.active, k.answered, k.plan])).toEqual([
             ['human-line-quota', true, false, '先不升級，月底再看'],        // the schedule's note is older than the countermeasure
@@ -1563,7 +1696,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             { id: 'summit', collected_at: collected, imported_at: collected, detail: { values: 3, facts: 1, notes: [] } }] }) });
         expect(page.D.quota()).toEqual({ plan: null, windows: quota.windows, at: collected.getTime() });
         expect(page.D.sources.imports.collectors.summit.quota).toBeUndefined();
-        expect(page.D.sourceRows().find(r => r.name === 'Claude 用量')).toMatchObject({ freq: '每小時', state: 'ok', note: '由這台 Mac 的 Claude CLI 本機指令讀出，不呼叫模型、不耗 token' });
+        expect(page.D.sourceRows().find(r => r.name === 'Claude 用量')).toMatchObject({ freq: '每小時', state: 'ok', note: '由 Mac 送來，約每小時更新一次' });
         expect((await loadPage()).D.quota()).toBeNull();           // never imported: no battery
     });
 
@@ -1580,7 +1713,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         const rows = D.sourceRows();
         expect(rows.find(r => r.name === '營運數據').state).toBe('crit');
         expect(rows.filter(r => r.state === 'ok').map(r => r.name)).toEqual(['商店報表', '作品集流量', '作品集互動', 'EClaw 帳號', 'EClaw 對話', '夢話夥伴後台', '問題回饋', '問題回饋與排程判斷', 'EClaw 付款', '兒童 App 遊玩量', '後台服務檢查', 'REBOUND 遊戲伺服器']);
-        expect(rows.filter(r => r.state === 'none').map(r => r.name)).toEqual(['活字戰紀伺服器', 'Wishlist.ai 後台', '浪浪地圖通報統計', '浪浪地圖每日違規與通報', 'Wishlist.ai 帳戶明細', 'Wishlist.ai 代問紀錄', 'Railway 後台資源', '時光相簿伺服器', '上架警示板', 'Claude 用量', 'Agent 動態', '拾光 APP 內問題回饋', '拾光 LINE 問題回饋', 'Discord 問題回報', '其他 APP 的使用紀錄', '商店的內購金額']);
+        expect(rows.filter(r => r.state === 'none').map(r => r.name)).toEqual(['活字戰紀伺服器', 'Wishlist.ai 後台', '浪浪地圖通報統計', '浪浪地圖每日違規與通報', 'Wishlist.ai 帳戶明細', 'Wishlist.ai 代問紀錄', '後台資源', '時光相簿伺服器', '上架警示板', 'Claude 用量', 'Agent 動態', '拾光 APP 內問題回饋', '拾光 LINE 問題回饋', 'Discord 問題回報', '其他 APP 的使用紀錄', '商店的內購金額']);
         // the per-account source says how often it runs and, once imported, exactly what it carries (not "counts only")
         expect(rows.find(r => r.name === 'Wishlist.ai 帳戶明細')).toMatchObject({ freq: '每小時', cover: 'Wishlist.ai', note: '還沒有匯入過' });
         expect(rows.find(r => r.name === 'Wishlist.ai 代問紀錄')).toMatchObject({ freq: '每小時', cover: 'Wishlist.ai', note: '還沒有匯入過' });
@@ -1805,7 +1938,7 @@ describe('admin hub: notification IDs and the alert lookup', () => {
     });
     test('the alerts answer waits like the page for a back-end that fails one check', async () => {
         let wishlistUp = false;
-        const fetchImpl = async url => ({ status: url.includes('wishlist-app') && !wishlistUp ? 503 : 200, body: null, json: async () => ({ status: 'ok', ok: true, workers: [], version: 'v9' }) });
+        const fetchImpl = async url => ({ status: url.includes('//wishlist.') && !wishlistUp ? 503 : 200, body: null, json: async () => ({ status: 'ok', ok: true, workers: [], version: 'v9' }) });
         const { routers, state } = mount({ fetchImpl, fetchOps: opsWith([]) });
         const down = async () => (await routers.alerts.load({ fresh: true })).alerts.filter(a => a.type.startsWith('svc-down')).map(a => [a.type, a.since, a.basis.firstFailedAt]);
         const wishlist = () => routers.probes.latest().find(x => x.id === 'wishlist');
@@ -1845,7 +1978,7 @@ describe('admin hub: notification IDs and the alert lookup', () => {
         const run = async rows => {
             const pool = fakePool(), probed = [], asked = [];
             const query = pool.query;
-            pool.query = async (sql, values) => { if (sql.includes('FROM aihankapps_hub_probes WHERE service')) { asked.push(values[0]); return { rows }; } return query(sql, values); };
+            pool.query = async (sql, values) => { if (sql.includes('FROM aihankapps_hub_probes WHERE service')) { if (values[0] === '_line') return { rows: [] }; asked.push(values[0]); return { rows }; } return query(sql, values); };
             const answer = await script.compute({ pool, now: () => NOW, fetchOps: opsWith([]), portfolioDir: portfolioFixture(), services: [sleeper],
                 probe: async service => { probed.push(service.id); return { ok: true, status: 200, ms: 5, at: NOW }; } });
             return { probed, asked, down: answer.alerts.some(a => a.type === 'svc-down-rebound') };
@@ -1886,15 +2019,16 @@ describe('admin hub: how it is wired in', () => {
         const html = fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8');
         expect(html).toContain('<meta name="robots" content="noindex,nofollow">');
         const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-ticks-20261224', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', '../shared/agents-constellation.js', '../shared/agents-universe.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js', 'hub-app.js', 'hub-linkify-all.js']);
+        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-ticks-20261224', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', '../shared/agents-constellation.js', '../shared/agents-universe.js', 'hub-social.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-idle.js', 'hub-gap.js', 'hub-mac.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js', 'hub-railway.js', 'hub-host.js', 'hub-finance-model.js', 'hub-finance.js', 'hub-app.js', 'hub-linkify-all.js']);
         expect(scripts.every(m => m[2] === '')).toBe(true);                               // no inline script: the policy would block it
         expect(html).not.toMatch(/\son[a-z]+\s*=/i);
         expect(html).not.toContain('<style');
         expect([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1])).toEqual([
-            'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap', 'hub.css', 'hub-qa.css', 'hub-eclaw.css', 'hub-wishlist-ops.css', 'hub-stray-map.css', 'hub-stray-map-review.css', '../shared/agents-constellation.css', 'hub-schedules.css', 'hub-tasks.css', 'hub-commander.css', 'hub-photo.css', 'hub-coop-admin.css']);
-        // the page asks only its own API and the public operations API, on this origin
-        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', '../public/AiHankApps/shared/agents-constellation.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
-        expect(pageJs).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
+            'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap', 'hub.css', 'hub-qa.css', 'hub-eclaw.css', 'hub-wishlist-ops.css', 'hub-stray-map.css', 'hub-stray-map-review.css', '../shared/agents-constellation.css', 'hub-schedules.css', 'hub-social.css', 'hub-tasks.css', 'hub-commander.css', 'hub-photo.css', 'hub-coop-admin.css', 'hub-gap.css', 'hub-mac.css', 'hub-host.css', 'hub-finance.css']);
+        // the page asks only its own API and the public operations API, on this origin;
+        // the one outward link allowed is a repo reference (EClaw#6760) to github.com (看板卡 1341)
+        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', '../public/AiHankApps/shared/agents-constellation.js', 'hub-social.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-idle.js', 'hub-gap.js', 'hub-mac.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js', 'hub-railway.js', 'hub-host.js', 'hub-finance-model.js', 'hub-finance.js', 'hub-linkify-all.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
+        expect(pageJs).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg|github\.com\/)/);
         expect(pageJs).not.toMatch(/\beval\(|new Function\(|document\.write\(/);
         expect(hub.CONTENT_SECURITY_POLICY).toContain("script-src 'self'");
         expect(hub.CONTENT_SECURITY_POLICY).toContain("connect-src 'self'");

@@ -78,7 +78,7 @@ describe('gateway identity', () => {
             .send({ operationId: 'op-1', items: [] });
         expect(res.status).toBe(200);
         expect(calls).toHaveLength(1);
-        expect(calls[0].url).toBe('https://wishlist-app-production.up.railway.app/api/source-lead-admin/records/save');
+        expect(calls[0].url).toBe('https://wishlist.eclawbot.com/api/source-lead-admin/records/save');
         expect(calls[0].init.method).toBe('POST');
         expect(calls[0].init.headers['x-admin-key']).toBe(ADMIN_KEY);
         expect(calls[0].init.headers.authorization).toBeUndefined();

@@ -648,7 +648,7 @@ router.post('/blogger/publish', express.json(), async (req, res) => {
         const post = await postRes.json();
         if (post.error) return res.status(postRes.status).json(post);
 
-        console.log(`[Publisher] Blogger post created: ${post.id} "${title}"`);
+        console.log(`[Publisher] Blogger post created: ${post.id} len=${title.length}`);
         res.json({ success: true, platform: 'blogger', postId: post.id, url: post.url, title: post.title });
     } catch (err) {
         console.error('[Publisher] Blogger publish error:', err);
@@ -1008,7 +1008,7 @@ router.post('/devto/publish', express.json(), async (req, res) => {
         if (canonical_url) article.canonical_url = canonical_url;
 
         const data = await devtoRequest('POST', '/articles', { article }, apiKey);
-        console.log(`[Publisher] DEV.to article created: ${data.id} "${title}" (creds: ${source})`);
+        console.log(`[Publisher] DEV.to article created: ${data.id} len=${title.length} (creds: ${source})`);
         res.json({ success: true, platform: 'devto', postId: String(data.id), url: data.url, title: data.title, slug: data.slug });
     } catch (err) {
         console.error('[Publisher] DEV.to publish error:', err);
@@ -1263,12 +1263,12 @@ router.post('/wordpress/publish', express.json(), async (req, res) => {
         if (WP_USE_APP_PASSWORD) {
             const data = await wordpressRequest('POST', '/wp/v2/posts', postBody);
             recordPublish('wordpress');
-            console.log(`[Publisher] WordPress post created (app_password): ${data.id} "${title}"`);
+            console.log(`[Publisher] WordPress post created (app_password): ${data.id} len=${title.length}`);
             res.json({ success: true, platform: 'wordpress', postId: String(data.id), url: data.link, title: data.title?.rendered || title, status: data.status });
         } else {
             const data = await wordpressRequest('POST', `/rest/v1.1/sites/${siteId}/posts/new`, postBody);
             recordPublish('wordpress');
-            console.log(`[Publisher] WordPress post created: ${data.ID} "${title}"`);
+            console.log(`[Publisher] WordPress post created: ${data.ID} len=${title.length}`);
             res.json({ success: true, platform: 'wordpress', postId: String(data.ID), url: data.URL, title: data.title, status: data.status, ...wpExpiryWarning() });
         }
     } catch (err) {
@@ -1422,7 +1422,7 @@ router.post('/telegraph/publish', express.json(), async (req, res) => {
             author_url: author_url || 'https://eclawbot.com',
             return_content: false
         });
-        console.log(`[Publisher] Telegraph page created: "${title}" → ${page.url}`);
+        console.log(`[Publisher] Telegraph page created: len=${title.length} → ${page.url}`);
         res.json({ success: true, platform: 'telegraph', path: page.path, url: page.url, title: page.title });
     } catch (err) {
         console.error('[Publisher] Telegraph publish error:', err);
@@ -1544,7 +1544,7 @@ router.post('/qiita/publish', express.json(), async (req, res) => {
 
         const data = await qiitaRequest('POST', '/items', item, token);
         recordPublish('qiita');
-        console.log(`[Publisher] Qiita article created: ${data.id} "${title}" (creds: ${source})`);
+        console.log(`[Publisher] Qiita article created: ${data.id} len=${title.length} (creds: ${source})`);
         res.json({ success: true, platform: 'qiita', postId: data.id, url: data.url, title: data.title });
     } catch (err) {
         console.error('[Publisher] Qiita publish error:', err);
@@ -1652,24 +1652,29 @@ router.get('/wechat/token', async (req, res) => {
 // POST /api/publisher/wechat/upload-image — Upload cover image (permanent material)
 // deviceId via query param because route forwards raw multipart body to WeChat
 // (no JSON body parsing — would consume the multipart stream).
+// WeChat itself takes an image of up to 10 MB. The request is held in memory, so it has a limit.
+const WECHAT_IMAGE_MAX_MB = 12;
+const readWechatImage = express.raw({ type: 'multipart/form-data', limit: WECHAT_IMAGE_MAX_MB * 1024 * 1024 });
 router.post('/wechat/upload-image', async (req, res) => {
     const deviceId = req.query.deviceId;
     const creds = await resolveWechatCreds(deviceId);
     if (creds.source === 'missing') return res.status(501).json(WECHAT_CREDS_MISSING);
 
     try {
-        const t = await getWechatToken(creds);
         // Expect multipart/form-data with 'media' field
         // Forward the raw request body to WeChat
         const contentType = req.headers['content-type'];
         if (!contentType || !contentType.includes('multipart/form-data')) {
             return res.status(400).json({ error: 'Content-Type must be multipart/form-data with media field' });
         }
+        const refused = await new Promise(done => readWechatImage(req, res, done));
+        if (refused?.type === 'entity.too.large') {
+            return res.status(413).json({ error: `圖片超過上限 ${WECHAT_IMAGE_MAX_MB} MB，請改傳小一點的圖片 (Image too large, max ${WECHAT_IMAGE_MAX_MB} MB)`, code: 'LIMIT_FILE_SIZE' });
+        }
+        if (refused) return res.status(400).json({ error: refused.message });
+        const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
 
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
-        const rawBody = Buffer.concat(chunks);
-
+        const t = await getWechatToken(creds);
         const wxRes = await fetch(
             `${WECHAT_API_BASE}/material/add_material?access_token=${t.token}&type=image`,
             { method: 'POST', headers: { 'Content-Type': contentType }, body: rawBody }
@@ -1715,7 +1720,7 @@ router.post('/wechat/draft', express.json(), async (req, res) => {
         const data = await wxRes.json();
         if (data.errcode) return res.status(400).json({ error: `WeChat: ${data.errcode} ${data.errmsg}` });
 
-        console.log(`[Publisher] WeChat draft created: ${data.media_id} "${title}"`);
+        console.log(`[Publisher] WeChat draft created: ${data.media_id} len=${title.length}`);
         res.json({ success: true, platform: 'wechat', media_id: data.media_id, title });
     } catch (err) {
         console.error('[Publisher] WeChat draft error:', err);

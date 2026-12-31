@@ -5,7 +5,7 @@
 (() => {
     'use strict';
     const API = '/api/aihankapps/stray-map/app';
-    const POLICY_HOST = 'https://api-production-8bc1.up.railway.app';
+    const POLICY_HOST = 'https://straymap.eclawbot.com';
     const DEVICE_KEY = 'stray-map.device-id', HIDDEN_KEY = 'stray-map.hidden', OPEN_KEY = 'stray-map.open-mark';
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     // Flickr allows an application at most 30 of its users' photos on one page: the map shows up to 20 and an open
@@ -654,7 +654,7 @@
         if (single && URGENT.has(lead.condition)) button.append(h('span', { class: 'mark-urgent', 'aria-hidden': 'true', text: '!' }));
         const count = single ? null : h('span', { class: 'mark-count' });
         if (count) button.append(count);
-        const entry = { marker, button, count, group };
+        const entry = { marker, button, count, frame, photo: Boolean(photo), group };
         window.L.DomEvent.disableClickPropagation(button);
         button.addEventListener('click', () => pressMark(entry));
         marker.getElement().append(button);
@@ -665,8 +665,12 @@
         if (group.single) entry.button.setAttribute('aria-label', `${calledText(lead)} · ${statusText(lead)}`);
         else {
             const total = group.total;
-            entry.count.textContent = total > 9999 ? new Intl.NumberFormat(T.locale, { notation: 'compact' }).format(total) : number(total);
-            entry.button.setAttribute('aria-label', T.t('clusterLabel', { count: number(total) }));
+            // Still counting: what has been found so far is not how many there are, so the circle writes no
+            // number at all rather than a handful that reads as "almost none here" (#1208).
+            entry.count.hidden = marksMap.reading;
+            if (!entry.photo) entry.frame.textContent = marksMap.reading ? '🐾' : '';
+            entry.count.textContent = marksMap.reading ? '' : total > 9999 ? new Intl.NumberFormat(T.locale, { notation: 'compact' }).format(total) : number(total);
+            entry.button.setAttribute('aria-label', marksMap.reading ? T.t('gathering') : T.t('clusterLabel', { count: number(total) }));
         }
         entry.marker.setLatLng([group.latitude, group.longitude]);
     }

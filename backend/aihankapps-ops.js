@@ -8,7 +8,7 @@
  * nothing from a request can select a host or path):
  *   - MiniMax worker monitor  https://minimax-monitor.eclawbot.com/api/monitor/public/
  *       status, cpu-history, work-summary, work-history, wishlist-chat-pending
- *   - Wishlist listing report https://wishlist-app-production.up.railway.app/api/public/listing-report
+ *   - Wishlist listing report https://wishlist.eclawbot.com/api/public/listing-report
  *
  * The monitor keeps CPU samples for 24 hours and work counts for 7 days, the
  * listing report 90 days of hourly points, so this module keeps its own copy in
@@ -27,7 +27,7 @@ const { visitorOf } = require('./lib/visitor-address');
 const express = require('express');
 
 const MONITOR_BASE = 'https://minimax-monitor.eclawbot.com/api/monitor/public/';
-const WISHLIST_BASE = 'https://wishlist-app-production.up.railway.app/api/public/';
+const WISHLIST_BASE = 'https://wishlist.eclawbot.com/api/public/';
 // A descriptive UA: the Cloudflare edge in front of eclawbot.com refuses empty or default client UAs (error 1010).
 const OUTBOUND_UA = 'aihankapps-ops-collector/1.0 (+https://eclawbot.com/AiHankApps/ops/)';
 // The monitor answers through a Cloudflare tunnel to a Mac; a day of CPU history (550 KB) took more than 20 s from

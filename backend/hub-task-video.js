@@ -30,8 +30,11 @@ const VIDEO_SCHEMA = imageRule => [
                     ((${imageRule}) OR (mime = '${VIDEO_MIME}' AND size <= ${VIDEO_MAX_BYTES})));
         END IF;
     END $$`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS ${ATTACHMENT_TABLE}_video_once ON ${ATTACHMENT_TABLE} (task_id, sha256)
-        WHERE mime = '${VIDEO_MIME}'`,
+    // One file of a clip per card, counted only while the file is here: a cleared one may be sent again (#990).
+    // The new index is made before the old one (which counted cleared clips too) goes away.
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${ATTACHMENT_TABLE}_video_here ON ${ATTACHMENT_TABLE} (task_id, sha256)
+        WHERE mime = '${VIDEO_MIME}' AND data IS NOT NULL`,
+    `DROP INDEX IF EXISTS ${ATTACHMENT_TABLE}_video_once`,
 ];
 
 const mb = bytes => (bytes / 1024 / 1024).toFixed(1) + ' MB';
@@ -94,10 +97,11 @@ async function findVideo(pool, taskId, id) {
 
 // Phones ask for a clip in ranges. Each piece is its own short query, so a slow viewer holds neither a
 // database connection nor the whole clip in memory. Resolves false when the clip was cleared.
-async function sendVideo(pool, req, res, row) {
+// table: where the clip lives (cards' attachments, or alerts' own clips)
+async function sendVideo(pool, req, res, row, table = ATTACHMENT_TABLE) {
     const size = Number(row.size);
     const piece = async (at, end) => {
-        const got = (await pool.query(`SELECT substring(data FROM $2::int FOR $3::int) AS part FROM ${ATTACHMENT_TABLE} WHERE id = $1`,
+        const got = (await pool.query(`SELECT substring(data FROM $2::int FOR $3::int) AS part FROM ${table} WHERE id = $1`,
             [row.id, at + 1, Math.min(VIDEO_CHUNK_BYTES, end - at + 1)])).rows[0];
         if (!got || !got.part || !got.part.length) return null;
         return Buffer.isBuffer(got.part) ? got.part : Buffer.from(got.part);

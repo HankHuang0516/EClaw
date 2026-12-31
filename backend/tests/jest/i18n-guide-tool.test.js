@@ -222,7 +222,7 @@ describe('whole guide has no hardcoded Chinese', () => {
     });
 
     test('keys added for board #1186 exist in all 15 languages', () => {
-        const keys = ["guide_agentcard_example_cap_logistics", "guide_agentcard_example_cap_orders", "guide_agentcard_example_cap_recommend", "guide_agentcard_example_desc", "guide_agentcard_example_tag_ecommerce", "guide_agentcard_example_tag_support", "guide_bridge_terminal_name", "guide_cc_health_comment_expected", "guide_cc_health_comment_fakechat", "guide_cc_tmux_comment_consent", "guide_cc_tmux_comment_session1", "guide_cc_tmux_comment_sleep", "guide_channel_api_comment_bind", "guide_channel_api_comment_message", "guide_channel_api_comment_register", "guide_channel_api_comment_unregister", "guide_channel_config_entity_comment", "guide_channel_config_name_comment", "guide_channel_config_name_example", "guide_channel_config_url_example", "guide_comment_response", "guide_comment_response_slashes", "guide_crossdevice_example_preinject", "guide_crossdevice_example_reject", "guide_ec_catalog_example", "guide_ec_conv_customer", "guide_envvars_flow", "guide_gk_example_forbidden_ads", "guide_gk_example_forbidden_free", "guide_gk_example_forbidden_scam", "guide_gps_example_restaurant", "guide_hermes_bind_steps", "guide_hermes_comment_deliver", "guide_hermes_comment_env", "guide_hermes_comment_keychain_after", "guide_hermes_comment_or", "guide_hermes_comment_tunnel_names", "guide_hermes_comment_tunnel_output", "guide_hermes_key_placeholder", "guide_hermes_start_steps", "guide_hermes_teardown_steps", "guide_hermes_token_placeholder", "guide_identity_example_boundaries", "guide_identity_example_instructions", "guide_identity_example_role", "guide_identity_example_tone", "guide_kanban_example_comment", "guide_kanban_example_title", "guide_mdone_td_completed_at", "guide_mention_example_ask_bob", "guide_mention_name_designer", "guide_mention_name_engineer", "guide_mention_name_stock", "guide_mg_agent_artist", "guide_mg_agent_commander", "guide_mg_agent_designer", "guide_mg_agent_qa", "guide_mg_sched_daily", "guide_mg_sched_every_10h", "guide_mg_sched_every_19h", "guide_mg_sched_every_2h", "guide_mg_sched_pipeline_check", "guide_mg_sched_qa_playtest", "guide_mg_sched_self_improve", "guide_mg_sched_self_improve_art", "guide_mission_overview_alt", "guide_notes_td_categories", "guide_remote_example_flow", "guide_remote_td_per_binding", "guide_rules_td_enabled", "guide_schedule_alt", "guide_skills_td_url", "guide_soul_td_active", "guide_soul_td_templates", "guide_usecase_rotate_comment_api", "guide_voice_code_comment_reply", "guide_voice_code_comment_send", "guide_voice_code_comment_tts", "guide_voice_example_text", "guide_voice_flow_steps", "guide_channel_config_key_example", "guide_hermes_comment_bearer", "guide_cc_arch_flow", "guide_cc_approval_flow", "guide_hermes_flow", "guide_mg_mermaid_flow", "guide_bridge_mermaid_flow"];
+        const keys = ["guide_agentcard_example_cap_logistics", "guide_agentcard_example_cap_orders", "guide_agentcard_example_cap_recommend", "guide_agentcard_example_desc", "guide_agentcard_example_tag_ecommerce", "guide_agentcard_example_tag_support", "guide_bridge_terminal_name", "guide_cc_health_comment_expected", "guide_cc_health_comment_fakechat", "guide_cc_tmux_comment_consent", "guide_cc_tmux_comment_session1", "guide_cc_tmux_comment_sleep", "guide_channel_api_comment_bind", "guide_channel_api_comment_message", "guide_channel_api_comment_register", "guide_channel_api_comment_unregister", "guide_channel_config_entity_comment", "guide_channel_config_name_comment", "guide_channel_config_name_example", "guide_channel_config_url_example", "guide_comment_response", "guide_comment_response_slashes", "guide_crossdevice_example_preinject", "guide_crossdevice_example_reject", "guide_ec_catalog_example", "guide_ec_conv_customer", "guide_envvars_flow", "guide_gk_example_forbidden_ads", "guide_gk_example_forbidden_free", "guide_gk_example_forbidden_scam", "guide_hermes_bind_steps", "guide_hermes_comment_deliver", "guide_hermes_comment_env", "guide_hermes_comment_keychain_after", "guide_hermes_comment_or", "guide_hermes_comment_tunnel_names", "guide_hermes_comment_tunnel_output", "guide_hermes_key_placeholder", "guide_hermes_start_steps", "guide_hermes_teardown_steps", "guide_hermes_token_placeholder", "guide_identity_example_boundaries", "guide_identity_example_instructions", "guide_identity_example_role", "guide_identity_example_tone", "guide_kanban_example_comment", "guide_kanban_example_title", "guide_mdone_td_completed_at", "guide_mention_example_ask_bob", "guide_mention_name_designer", "guide_mention_name_engineer", "guide_mention_name_stock", "guide_mg_agent_artist", "guide_mg_agent_commander", "guide_mg_agent_designer", "guide_mg_agent_qa", "guide_mg_sched_daily", "guide_mg_sched_every_10h", "guide_mg_sched_every_19h", "guide_mg_sched_every_2h", "guide_mg_sched_pipeline_check", "guide_mg_sched_qa_playtest", "guide_mg_sched_self_improve", "guide_mg_sched_self_improve_art", "guide_mission_overview_alt", "guide_notes_td_categories", "guide_remote_example_flow", "guide_remote_td_per_binding", "guide_rules_td_enabled", "guide_schedule_alt", "guide_skills_td_url", "guide_soul_td_active", "guide_soul_td_templates", "guide_usecase_rotate_comment_api", "guide_voice_code_comment_reply", "guide_voice_code_comment_send", "guide_voice_code_comment_tts", "guide_voice_example_text", "guide_voice_flow_steps", "guide_channel_config_key_example", "guide_hermes_comment_bearer", "guide_cc_arch_flow", "guide_cc_approval_flow", "guide_hermes_flow", "guide_mg_mermaid_flow", "guide_bridge_mermaid_flow"];
         expect(keys.length).toBeGreaterThan(0);
         for (const key of keys) {
             expect(html).toContain(`"${key}"`);
@@ -238,7 +238,7 @@ describe('whole guide has no hardcoded Chinese', () => {
     // sees must match the translation, allowing only intended markup.
     test('applied translations lose no visible text in any language', () => {
         // The keys this board added (same list as the 15-language test above).
-        const listed = ["guide_agentcard_example_cap_logistics", "guide_agentcard_example_cap_orders", "guide_agentcard_example_cap_recommend", "guide_agentcard_example_desc", "guide_agentcard_example_tag_ecommerce", "guide_agentcard_example_tag_support", "guide_bridge_terminal_name", "guide_cc_health_comment_expected", "guide_cc_health_comment_fakechat", "guide_cc_tmux_comment_consent", "guide_cc_tmux_comment_session1", "guide_cc_tmux_comment_sleep", "guide_channel_api_comment_bind", "guide_channel_api_comment_message", "guide_channel_api_comment_register", "guide_channel_api_comment_unregister", "guide_channel_config_entity_comment", "guide_channel_config_name_comment", "guide_channel_config_name_example", "guide_channel_config_url_example", "guide_comment_response", "guide_comment_response_slashes", "guide_crossdevice_example_preinject", "guide_crossdevice_example_reject", "guide_ec_catalog_example", "guide_ec_conv_customer", "guide_envvars_flow", "guide_gk_example_forbidden_ads", "guide_gk_example_forbidden_free", "guide_gk_example_forbidden_scam", "guide_gps_example_restaurant", "guide_hermes_bind_steps", "guide_hermes_comment_deliver", "guide_hermes_comment_env", "guide_hermes_comment_keychain_after", "guide_hermes_comment_or", "guide_hermes_comment_tunnel_names", "guide_hermes_comment_tunnel_output", "guide_hermes_key_placeholder", "guide_hermes_start_steps", "guide_hermes_teardown_steps", "guide_hermes_token_placeholder", "guide_identity_example_boundaries", "guide_identity_example_instructions", "guide_identity_example_role", "guide_identity_example_tone", "guide_kanban_example_comment", "guide_kanban_example_title", "guide_mdone_td_completed_at", "guide_mention_example_ask_bob", "guide_mention_name_designer", "guide_mention_name_engineer", "guide_mention_name_stock", "guide_mg_agent_artist", "guide_mg_agent_commander", "guide_mg_agent_designer", "guide_mg_agent_qa", "guide_mg_sched_daily", "guide_mg_sched_every_10h", "guide_mg_sched_every_19h", "guide_mg_sched_every_2h", "guide_mg_sched_pipeline_check", "guide_mg_sched_qa_playtest", "guide_mg_sched_self_improve", "guide_mg_sched_self_improve_art", "guide_mission_overview_alt", "guide_notes_td_categories", "guide_remote_example_flow", "guide_remote_td_per_binding", "guide_rules_td_enabled", "guide_schedule_alt", "guide_skills_td_url", "guide_soul_td_active", "guide_soul_td_templates", "guide_usecase_rotate_comment_api", "guide_voice_code_comment_reply", "guide_voice_code_comment_send", "guide_voice_code_comment_tts", "guide_voice_example_text", "guide_voice_flow_steps", "guide_channel_config_key_example", "guide_hermes_comment_bearer", "guide_cc_arch_flow", "guide_cc_approval_flow", "guide_hermes_flow", "guide_mg_mermaid_flow", "guide_bridge_mermaid_flow"];
+        const listed = ["guide_agentcard_example_cap_logistics", "guide_agentcard_example_cap_orders", "guide_agentcard_example_cap_recommend", "guide_agentcard_example_desc", "guide_agentcard_example_tag_ecommerce", "guide_agentcard_example_tag_support", "guide_bridge_terminal_name", "guide_cc_health_comment_expected", "guide_cc_health_comment_fakechat", "guide_cc_tmux_comment_consent", "guide_cc_tmux_comment_session1", "guide_cc_tmux_comment_sleep", "guide_channel_api_comment_bind", "guide_channel_api_comment_message", "guide_channel_api_comment_register", "guide_channel_api_comment_unregister", "guide_channel_config_entity_comment", "guide_channel_config_name_comment", "guide_channel_config_name_example", "guide_channel_config_url_example", "guide_comment_response", "guide_comment_response_slashes", "guide_crossdevice_example_preinject", "guide_crossdevice_example_reject", "guide_ec_catalog_example", "guide_ec_conv_customer", "guide_envvars_flow", "guide_gk_example_forbidden_ads", "guide_gk_example_forbidden_free", "guide_gk_example_forbidden_scam", "guide_hermes_bind_steps", "guide_hermes_comment_deliver", "guide_hermes_comment_env", "guide_hermes_comment_keychain_after", "guide_hermes_comment_or", "guide_hermes_comment_tunnel_names", "guide_hermes_comment_tunnel_output", "guide_hermes_key_placeholder", "guide_hermes_start_steps", "guide_hermes_teardown_steps", "guide_hermes_token_placeholder", "guide_identity_example_boundaries", "guide_identity_example_instructions", "guide_identity_example_role", "guide_identity_example_tone", "guide_kanban_example_comment", "guide_kanban_example_title", "guide_mdone_td_completed_at", "guide_mention_example_ask_bob", "guide_mention_name_designer", "guide_mention_name_engineer", "guide_mention_name_stock", "guide_mg_agent_artist", "guide_mg_agent_commander", "guide_mg_agent_designer", "guide_mg_agent_qa", "guide_mg_sched_daily", "guide_mg_sched_every_10h", "guide_mg_sched_every_19h", "guide_mg_sched_every_2h", "guide_mg_sched_pipeline_check", "guide_mg_sched_qa_playtest", "guide_mg_sched_self_improve", "guide_mg_sched_self_improve_art", "guide_mission_overview_alt", "guide_notes_td_categories", "guide_remote_example_flow", "guide_remote_td_per_binding", "guide_rules_td_enabled", "guide_schedule_alt", "guide_skills_td_url", "guide_soul_td_active", "guide_soul_td_templates", "guide_usecase_rotate_comment_api", "guide_voice_code_comment_reply", "guide_voice_code_comment_send", "guide_voice_code_comment_tts", "guide_voice_example_text", "guide_voice_flow_steps", "guide_channel_config_key_example", "guide_hermes_comment_bearer", "guide_cc_arch_flow", "guide_cc_approval_flow", "guide_hermes_flow", "guide_mg_mermaid_flow", "guide_bridge_mermaid_flow"];
         const decode = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>')
             .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
         const visible = t => decode(t.replace(/<[^>]+>/g, ''));
@@ -255,5 +255,109 @@ describe('whole guide has no hardcoded Chinese', () => {
         // The check itself can fail: an unescaped placeholder loses its text.
         expect(visible('<your CF TOKEN>')).not.toBe(expected('<your CF TOKEN>'));
         expect(visible('&lt;your CF TOKEN&gt;')).toBe(expected('&lt;your CF TOKEN&gt;'));
+    });
+});
+
+// ── Nearby recommendations are gone (board #1201) ────────────────────────────
+// The GPS guide page promised instant nearby recommendations, but the API only
+// ever returned mock data with made-up shop names, addresses and distances.
+// Per Hank's rule misleading information is removed, not rewritten: the whole
+// GPS panel, its demo card and nav button are gone, the 60 language keys are
+// gone, and the endpoint answers that there are currently no recommendations.
+// These tests fail on the old version (which still carries the wording and
+// the keys) and pass once the removal is complete.
+describe('nearby recommendations are gone', () => {
+    const loadI18n = require('./helpers/load-i18n');
+    const LANGS = ['en', 'zh', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'fr', 'es', 'de', 'pt', 'ms', 'hi', 'ar'];
+    const html = fs.readFileSync(path.join(__dirname, '../../public/portal/info.html'), 'utf8');
+    const { TRANSLATIONS } = loadI18n();
+
+    // The 60 keys removed with the GPS page, demo card and nav button.
+    const REMOVED_KEYS = [
+        'demo_gps_desc', 'demo_gps_title',
+        'guide_gps_api', 'guide_gps_api_get_title', 'guide_gps_api_msg_example',
+        'guide_gps_api_request_title', 'guide_gps_api_response_title',
+        'guide_gps_cta_api', 'guide_gps_cta_ecommerce', 'guide_gps_cta_proxy', 'guide_gps_cta_title',
+        'guide_gps_example_restaurant',
+        'guide_gps_flow_ask', 'guide_gps_flow_ask_sub', 'guide_gps_flow_rec', 'guide_gps_flow_rec_sub',
+        'guide_gps_flow_report', 'guide_gps_flow_report_sub', 'guide_gps_flow_request', 'guide_gps_flow_request_sub',
+        'guide_gps_gif_label', 'guide_gps_how',
+        'guide_gps_scenario1_desc', 'guide_gps_scenario1_title',
+        'guide_gps_scenario2_desc', 'guide_gps_scenario2_title',
+        'guide_gps_scenario3_desc', 'guide_gps_scenario3_title', 'guide_gps_scenarios',
+        'guide_gps_setup', 'guide_gps_setup_step1', 'guide_gps_setup_step2', 'guide_gps_setup_step3',
+        'guide_gps_setup_step4', 'guide_gps_setup_step5', 'guide_gps_subtitle',
+        'guide_gps_tip1', 'guide_gps_tip1_strong', 'guide_gps_tip2', 'guide_gps_tip2_strong',
+        'guide_gps_tip3', 'guide_gps_tip3_strong', 'guide_gps_tip4', 'guide_gps_tip4_strong',
+        'guide_gps_tip5', 'guide_gps_tip5_strong', 'guide_gps_tips',
+        'guide_gps_title', 'guide_gps_what', 'guide_gps_what_desc',
+        'guide_kanban_demo_card_gps_demo', 'guide_nav_usecase_gps',
+        'guide_features_gps_desc', 'guide_features_gps_list', 'guide_features_gps_scenarios', 'guide_features_gps_title',
+        'demo_tag_food', 'demo_tag_location', 'demo_tag_navigation', 'demo_tag_parking',
+    ];
+
+    test('the guide page has no nearby-recommendation wording', () => {
+        expect(REMOVED_KEYS.length).toBe(60);
+        expect(html).not.toMatch(/附近/);
+        expect(html).not.toMatch(/nearby/i);
+        expect(html).not.toContain('guide-usecase-gps');
+        expect(html).not.toContain('usecase-gps');
+    });
+
+    test('the language file has no nearby-recommendation wording', () => {
+        for (const lang of LANGS) {
+            for (const [key, value] of Object.entries(TRANSLATIONS[lang])) {
+                expect(String(value)).not.toMatch(/附近/);
+                expect(String(value)).not.toMatch(/nearby/i);
+            }
+        }
+    });
+
+    test('the removed GPS keys are gone from every language and the page', () => {
+        for (const key of REMOVED_KEYS) {
+            expect(html).not.toContain(`"${key}"`);
+            for (const lang of LANGS) {
+                expect(TRANSLATIONS[lang][key]).toBeUndefined();
+            }
+        }
+    });
+
+    test('the check itself can fail on the old wording', () => {
+        expect('請分享你的位置以獲取附近推薦').toMatch(/附近/);
+        expect('Instant nearby recommendations').toMatch(/nearby/i);
+        expect('附近美食推薦').toMatch(/附近/);
+    });
+});
+
+// Board #1193: the Mission Control overview reads like plain language, not an
+// engineering document. No tree diagram, none of the old jargon, in the page
+// markup or in the Chinese/English texts readers see.
+describe('mission overview guide page is plain language (board #1193)', () => {
+    const loadI18n = require('./helpers/load-i18n');
+    const html = fs.readFileSync(path.join(__dirname, '../../public/portal/info.html'), 'utf8');
+    const { TRANSLATIONS } = loadI18n();
+    const start = html.indexOf('id="guide-mission-overview"');
+    const section = html.slice(html.lastIndexOf('<div', start), html.indexOf('id="guide-mission-todo"'));
+    const keys = [...new Set([...section.matchAll(/data-i18n(?:-alt)?="(guide_mission_overview_[a-z0-9_]+)"/g)].map(m => m[1]))];
+
+    test('no tree diagram and no jargon in the section markup', () => {
+        expect(section).not.toContain('file-tree');
+        expect(section).not.toContain('├──');
+        for (const word of ['Entity', 'Dashboard', 'AES', 'JIT']) {
+            expect(section).not.toContain(word);
+        }
+    });
+
+    test('all 15 languages exist and carry no jargon', () => {
+        expect(keys.length).toBeGreaterThanOrEqual(15);
+        for (const key of keys) {
+            for (const lang of ['en','zh','zh-CN','ja','ko','th','vi','id','fr','es','de','pt','ms','hi','ar']) {
+                const text = TRANSLATIONS[lang][key];
+                expect(text).toBeDefined();
+                for (const word of ['Entity', 'Dashboard', 'AES', 'JIT', '├──']) {
+                    expect(text).not.toContain(word);
+                }
+            }
+        }
     });
 });

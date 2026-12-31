@@ -968,7 +968,7 @@ module.exports = function(devices, { awardEntityXP: _awardEntityXP, serverLog } 
 
             fireMirror(mindmapMirror.mirrorNoteCreate, [pool, deviceId, entityId, newNote]);
 
-            if (serverLog) serverLog('info', 'mission', `[Mission] Note added: "${newNote.title}" by bot, device ${deviceId}`, { deviceId });
+            if (serverLog) serverLog('info', 'mission', `[Mission] Note added ${newNote.id} by bot, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Note "${newNote.title}" added`, item: newNote, noteId, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -1051,8 +1051,8 @@ module.exports = function(devices, { awardEntityXP: _awardEntityXP, serverLog } 
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Note updated: "${note.title}", device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Note updated: "${note.title}", device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Note updated ${note.id}, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Note updated ${note.id}, device ${deviceId}`, { deviceId });
 
             const mirrorNote = {
                 id: note.id,
@@ -1127,8 +1127,8 @@ module.exports = function(devices, { awardEntityXP: _awardEntityXP, serverLog } 
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Note deleted: "${title}", device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Note deleted: "${title}", device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Note deleted ${deletedNote && deletedNote.id}, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Note deleted ${deletedNote && deletedNote.id}, device ${deviceId}`, { deviceId });
 
             if (deletedNote && deletedNote.id) {
                 fireMirror(mindmapMirror.mirrorNoteDelete, [pool, deviceId, deletedNote.id]);
@@ -1730,7 +1730,7 @@ module.exports = function(devices, { awardEntityXP: _awardEntityXP, serverLog } 
         console.log('[form-submit] content-type:', req.headers['content-type'], '| body keys:', Object.keys(parsedBody || {}));
         const { publicCode, noteId, formData } = parsedBody || {};
         if (!publicCode || !noteId || !formData) {
-            console.log('[form-submit] 400 - missing fields. parsedBody:', JSON.stringify(parsedBody).slice(0, 200));
+            console.log('[form-submit] 400 - missing fields');
             return res.status(400).json({ success: false, error: 'Missing publicCode, noteId, or formData' });
         }
         if (typeof formData !== 'object' || Array.isArray(formData)) {
@@ -2334,8 +2334,8 @@ async function submitPayment() {
             await client.query('COMMIT');
 
             const ruleAction = existing ? 'merged' : 'added';
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Rule ${ruleAction}: "${resultRule.name}" by bot, device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Rule ${ruleAction}: "${resultRule.name}" by bot, device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Rule ${ruleAction}: ${resultRule.id} by bot, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Rule ${ruleAction}: ${resultRule.id} by bot, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Rule "${resultRule.name}" ${ruleAction}`, item: resultRule, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2398,8 +2398,8 @@ async function submitPayment() {
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Rule updated: "${rule.name}", device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Rule updated: "${rule.name}", device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Rule updated: ${rule.id}, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Rule updated: ${rule.id}, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Rule "${rule.name}" updated`, item: rule, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2453,8 +2453,8 @@ async function submitPayment() {
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Rule deleted: "${name}", device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Rule deleted: "${name}", device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Rule deleted: len=${String(name).length}, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Rule deleted: len=${String(name).length}, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Rule "${name}" deleted`, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2525,8 +2525,8 @@ async function submitPayment() {
             await client.query('COMMIT');
 
             const skillAction = existing ? 'merged' : 'added';
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Skill ${skillAction}: "${resultSkill.title}" by bot, device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Skill ${skillAction}: "${resultSkill.title}" by bot, device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Skill ${skillAction} ${resultSkill.id} by bot, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Skill ${skillAction} ${resultSkill.id} by bot, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Skill "${resultSkill.title}" ${skillAction}`, item: resultSkill, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2586,8 +2586,8 @@ async function submitPayment() {
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Skill deleted: "${title}", device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Skill deleted: "${title}", device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Skill deleted | len=${title.length}, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Skill deleted | len=${title.length}, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Skill "${title}" deleted`, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2648,8 +2648,8 @@ async function submitPayment() {
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Skill updated: "${skill.title}", device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Skill updated: "${skill.title}", device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Skill updated ${skill.id}, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Skill updated ${skill.id}, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Skill "${skill.title}" updated`, item: skill, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2731,8 +2731,8 @@ async function submitPayment() {
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Soul added: "${newSoul.name}" by bot, device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Soul added: "${newSoul.name}" by bot, device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Soul added: ${newSoul.id} by bot, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Soul added: ${newSoul.id} by bot, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Soul "${newSoul.name}" added`, item: newSoul, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2795,8 +2795,8 @@ async function submitPayment() {
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Soul updated: "${soul.name}", device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Soul updated: "${soul.name}", device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Soul updated: ${soul.id}, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Soul updated: ${soul.id}, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Soul "${soul.name}" updated`, item: soul, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2850,8 +2850,8 @@ async function submitPayment() {
             );
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Soul deleted: "${name}", device ${deviceId}`);
-            if (serverLog) serverLog('info', 'mission', `[Mission] Soul deleted: "${name}", device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Soul deleted: len=${String(name).length}, device ${deviceId}`);
+            if (serverLog) serverLog('info', 'mission', `[Mission] Soul deleted: len=${String(name).length}, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Soul "${name}" deleted`, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');
@@ -2907,8 +2907,8 @@ async function submitPayment() {
 
             await client.query('COMMIT');
 
-            if (process.env.DEBUG === 'true') console.log(`[Mission] Note deleted by ID: "${id}" (${deletedTitle}), device ${deviceId}`);
-            if (typeof serverLog !== 'undefined' && serverLog) serverLog('info', 'mission', `[Mission] Note deleted by ID: "${id}" (${deletedTitle}), device ${deviceId}`, { deviceId });
+            if (process.env.DEBUG === 'true') console.log(`[Mission] Note deleted by ID: ${id}, device ${deviceId}`);
+            if (typeof serverLog !== 'undefined' && serverLog) serverLog('info', 'mission', `[Mission] Note deleted by ID: ${id}, device ${deviceId}`, { deviceId });
             res.json({ success: true, message: `Note "${deletedTitle}" deleted`, version: updateResult.rows[0].version });
         } catch (error) {
             await client.query('ROLLBACK');

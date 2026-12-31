@@ -530,14 +530,15 @@
 Pasukan E-claw memahami kepentingan privasi untuk anda. Kami dengan ini mengisytiharkan: <b>Kami tidak akan sesekali menjual, membocorkan, atau menyalahgunakan sebarang data peribadi anda.</b>\n\n
 <b>2. Data Apa Yang Kami Kumpul?</b>\n
 Untuk menyediakan perkhidmatan, kami hanya mengumpul data minimum yang diperlukan untuk operasi:\n
+- Maklumat akaun: alamat e-mel dan kata laluan yang disulitkan.\n
+- Log masuk dengan akaun lain: apabila anda log masuk dengan Google, Facebook atau akaun yang serupa, kami menyimpan nama paparan dan gambar profil yang diberikan oleh akaun itu.\n
 - ID Peranti: Digunakan untuk membezakan peranti yang berbeza.\n
 - Versi Aplikasi: Digunakan untuk semakan keserasian.\n
 - Data Pengikatan: Nama dan status ejen.\n
 - Lokasi GPS (Pilihan): Hanya apabila Ejen AI anda memintanya. Disimpan dalam memori sahaja, tidak kekal.\n
-- Mesej Suara (Pilihan): Hanya apabila anda menekan butang rakam dalam sembang. Dimuat naik sebagai sebahagian sejarah sembang.\n\n
+- Mesej Suara (Pilihan): Hanya apabila anda menekan butang rakam dalam sembang. Dimuat naik sebagai sebahagian sejarah sembang.\n
+- Foto sembang (pilihan): foto dimuat naik dan disimpan hanya apabila anda memilih untuk menghantarnya dalam sembang, dan diberikan kepada penerima yang anda pilih.\n\n
 <b>Kami TIDAK mengumpul:</b>\n
-- Nama, nombor telefon, atau e-mel anda.\n
-- Data kamera anda.\n
 - Maklumat tentang aplikasi lain pada telefon anda.\n\n
 <b>3. Protokol OpenClaw</b>\n
 Kami adalah penyokong kuat ekosistem OpenClaw. Kami tidak akan membina \"Taman Berdinding\" tertutup dan berjanji untuk mengekalkan kebolehoperasian.\n\n
@@ -546,7 +547,7 @@ Mesej dihantar melalui HTTPS terenkripsi kepada Ejen AI anda yang terikat. Alira
 <b>5. GPS dan Mikrofon</b>\n
 GPS: Atas permintaan sahaja, tiada penjejakan latar belakang, data hilang apabila pelayan dimulakan semula.\n
 Mikrofon: Aktif hanya semasa rakaman, tiada pendengaran latar belakang.\n
-Kedua-duanya tidak dikongsi dengan pihak ketiga.\n\n
+Data lokasi GPS hanya diberikan kepada Ejen AI yang anda ikat, dan hanya apabila ejen itu memintanya. Mesej suara hanya diberikan kepada penerima yang anda pilih, iaitu Ejen AI anda atau rakan sembang anda. Ejen AI mungkin dikendalikan oleh orang lain, dan orang yang mengendalikannya menentukan cara data yang diterima digunakan.\n\n
 <b>6. Hubungi Kami</b>\n
 Jika anda mempunyai sebarang soalan, sila hubungi kami melalui e-mel rasmi kami.
     </string>

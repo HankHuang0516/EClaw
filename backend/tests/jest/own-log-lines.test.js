@@ -140,9 +140,9 @@ describe('POST /api/transform', () => {
         await new Promise(resolve => app.httpServer.close(resolve));
     });
 
-    it('logs the reply of an entity that is not rented', async () => {
+    it('logs the length of a reply, not its text', async () => {
         expect((await send({ message: 'own reply' })).status).toBe(200);
-        expect(logged()).toEqual(['IDLE: own reply']);
+        expect(logged()).toEqual(['IDLE | len=9']);
     });
 
     it('logs the state only while the entity is rented out, and nothing of it afterwards', async () => {
@@ -151,7 +151,7 @@ describe('POST /api/transform', () => {
         expect((await send({ message: 'reply to the renter' })).status).toBe(200);
         entity.rental_status = null;
         expect((await send({ state: 'BUSY' })).status).toBe(200);
-        expect(logged()[0]).toBe(`IDLE: ${RENTAL_REPLY}`);
+        expect(logged()[0]).toBe(`IDLE | ${RENTAL_REPLY}`);
         expect(everyLine()).not.toContain('reply to the renter');
     });
 
@@ -166,8 +166,9 @@ describe('POST /api/transform', () => {
         entity.rental_status = 'leased_out';
         expect((await sendChannel('reply to the renter')).status).toBe(200);
         entity.rental_status = null;
-        expect(logged()).toEqual(['IDLE: own reply', `IDLE: ${RENTAL_REPLY}`]);
-        expect(everyLine()).toContain('preview=\\"own reply');
+        expect(logged()).toEqual(['IDLE | len=9', `IDLE | ${RENTAL_REPLY}`]);
+        expect(everyLine()).toContain('[CHAT_SAVE');
+        expect(everyLine()).not.toContain('preview=');
         expect(everyLine()).not.toContain('reply to the renter');
     });
 
@@ -203,7 +204,7 @@ describe('POST /api/transform', () => {
             ['org_forward', superior, LONG],
             ['org_forward_fallback', none, LONG],
             ['org_forward_skip', superior, 'ok thanks'],
-        ])('%s names the text of its own reply; a reply to the renter is not forwarded', async (category, chart, message) => {
+        ])('%s gives the length of its own reply; a reply to the renter is not forwarded', async (category, chart, message) => {
             jest.spyOn(orgChart, 'getOrgChart').mockResolvedValue(chart);
             const reply = async text => {
                 const { status } = await request(server).post('/api/channel/message').set('Host', 'localhost')
@@ -212,7 +213,8 @@ describe('POST /api/transform', () => {
                 await new Promise(resolve => setTimeout(resolve, 50));
             };
             await reply(message);
-            expect(forwarded(category)).toEqual([expect.stringContaining(message.slice(0, 40))]);
+            expect(forwarded(category)).toEqual([expect.stringMatching(/ \| len=\d+$/)]);
+            expect(everyLine()).not.toContain(message.slice(0, 40));
             entity.rental_status = 'leased_out';
             await reply(`${message} 2`);
             expect(forwarded(category)).toHaveLength(1);

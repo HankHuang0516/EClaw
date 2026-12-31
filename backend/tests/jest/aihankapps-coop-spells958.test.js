@@ -56,11 +56,11 @@ describe('#958 coop spells', () => {
     for (const i of [0, 1, 2]) expect(s[i]).toContain('遇到有人要我付錢、帳號出問題、爭議，或需要我本人決定的事，停下來問我，不要自己決定。');
   });
   // 規章 v13（12/25）：兩個地方都留言才有點數；muse 每天要先補上次缺的，再照新格式回報
-  test('回饋那段寫明：作品底下留言、截圖、回社團照新格式回報、少了怎麼補', () => {
+  test('回饋那段寫明：作品底下留言、不用截圖貼連結、回社團照新格式回報、少了怎麼補', () => {
     const s = buildSpells(fake);
-    expect(s[0]).toContain('回饋要兩個地方都留言才有點數：先在作品底下留言，再回社團附截圖回報。只在社團留言是 0 點。');
+    expect(s[0]).toContain('回饋要兩個地方都留言才有點數：先在作品底下留言，再回社團貼那篇連結回報，不用截圖。管理員點進去看不到留言就不算。只在社團留言是 0 點。');
     const daily = s[1];
-    const order = ['先看上次的回報', '24 小時內要補完', '點進那一篇的作品連結', '留言留在作品底下', '截一張圖', '回到社團', '我在作品底下的帳號、我的留言（原文照貼）、留言截圖、回饋者', '不要貼連結', '作品不能留言的']
+    const order = ['先看上次的回報', '24 小時內要補完', '點進那一篇的作品連結', '留言留在作品底下', '回到社團', '我在作品底下的帳號、我的留言（原文照貼）、作品連結、回饋者', '不用截圖', '作品不能留言的']
       .map(t => daily.indexOf(t));
     expect(order.every(i => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -74,7 +74,7 @@ describe('#958 coop spells', () => {
     for (const i of [0, 1, 2]) expect([i + 1, /人氣/.test(lines[i][0])]).toEqual([i + 1, true]);
     expect(lines[0][0]).toMatch(/^把我自己的貼文連結丟進「Muse 共好圈」，社員會去我那篇留言/);
     expect(lines[0][1]).toMatch(/^第一件事：問我最想衝人氣的是哪一篇貼文/);
-    for (const i of [0, 2]) expect(s[i]).toContain('（點進去能按讚、能留言；主頁、私密社團裡的貼文不算），才是投稿。沒有連結的心得文、自我介紹不是投稿，不要拿來代替；沒有連結就先跟我要。');
+    for (const i of [0, 2]) expect(s[i]).toContain('（點進去能按讚、能留言；主頁、私密社團裡的貼文不算），才是投稿。沒有連結的心得文、自我介紹不要發成貼文，請到置頂第一篇底下留言，不要拿來代替投稿；沒有連結就先跟我要。');
     const at = lines[0].indexOf('【投稿】第一次拍早餐短片');
     expect(lines[0].slice(at + 1, at + 4)).toEqual(['（這一行放我那篇貼文的公開網址）', '想請大家看：開頭三秒會不會太慢', '發文者：muse 代發']);
     expect(s[1]).toContain('開頭是【投稿】、有附貼文連結的');
@@ -126,12 +126,12 @@ describe('#958 coop spells', () => {
   test('總榜查不到名字：先問本人要不要直接投，說好就投；點數不足才不投', () => {
     const post = buildSpells(fake)[2];
     const w = {}; new Function('window', fs.readFileSync(path.join(DIR, 'rules/rules-config.js'), 'utf8'))(w);
-    expect(post).toContain('總榜查不到我的名字時，先問我：「你可能剛入會，3 個問題補齊後才有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點；補齊了嗎？要不要直接投？」我說好就投。');
+    expect(post).toContain('總榜查不到我的名字時，先問我：「你可能剛放行、還沒上總榜，放行就先給 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點；要不要直接投？」我說好就投。');
     expect(post).toContain('今天也還沒投滿 ' + w.COOP_RULES_CONFIG.maxPostsPerDay + ' 篇');
     expect(post).toContain('不到 ' + w.COOP_RULES_CONFIG.postCost + ' 點就告訴我還差多少，先不要投。');
     expect(post).toContain('點數夠（或我剛才說好）');
     expect(post).not.toMatch(/查不到也告訴我/);
-    expect(fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8').replace(/<[^>]+>/g, '')).toContain('查不到名字可能是剛入會（3 個問題補齊後才有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點），要投稿就先問本人要不要直接投，說好就投。');
+    expect(fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8').replace(/<[^>]+>/g, '')).toContain('查不到名字可能是剛放行、還沒上總榜（放行就先給 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點），要投稿就先問本人要不要直接投，說好就投。');
   });
   test('純前端：不送伺服器、不存個資', () => {
     const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
@@ -168,9 +168,9 @@ describe('#958 coop spells', () => {
     for (const t of ['回答 3 個問題：同意規章而且已滿 18 歲、貼一個你的作品連結、填社員名稱和你是怎麼知道共好圈的。', '請先登入臉書再按', '社團開在臉書，要用臉書帳號申請。', '>申請加入<']) expect(steps[1]).toContain(t);
     const wait = '早上 8 點到晚上 10 點，通常 2 小時內放行；晚上 10 點以後申請的，隔天早上處理。';
     expect(steps[2]).toContain(wait);
-    // 先貼連結，報到可去可不去；兩者順序不能倒過來
+    // 先貼連結；沒有連結的自我介紹、心得去置頂第一篇底下留言，兩者順序不能倒過來
     expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeGreaterThan(0);
-    expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeLessThan(steps[2].indexOf('「新朋友報到」想去再去，不去也可以'));
+    expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeLessThan(steps[2].indexOf('沒有附連結的自我介紹、心得請到置頂第一篇底下留言'));
     expect(html).toContain('申請了多久會放行？');
     const qa = html.slice(html.indexOf('申請了多久會放行？'));
     expect(qa.slice(0, qa.indexOf('</details>'))).toContain(wait);
@@ -282,7 +282,7 @@ describe('#958 coop spells', () => {
     const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
     expect(html).toContain('<title>Muse 共好圈｜貼上你的貼文連結，社員去你那篇留言</title>');
     expect(html).toContain('收到我們的私訊？直接看三步加入。');
-    expect(html).toContain('非官方社群｜主辦人 Hank｜前 50 位加入永久免費｜社團開在臉書');
+    expect(html).toContain('主辦人 Hank｜前 50 位加入永久免費｜社團開在臉書');
     const qs = [...html.matchAll(/<details class="qa"><summary>([^<]+)<\/summary>/g)].map(m => m[1]);
     expect(qs.slice(0, 10)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
       '社團用什麼語言？', '沒有臉書帳號可以加入嗎？', '追蹤數很少可以嗎？', '申請了多久會放行？', '現在裡面有多少人？', '我的作品在 TikTok，可是別人沒有 TikTok 帳號怎麼辦？', '怎麼退出？']);
@@ -296,7 +296,8 @@ describe('#958 coop spells', () => {
     expect(answer('我收到私訊邀請，是真的嗎？')).toContain('同一個帳號只邀請一次，你回一句「不用」就不再聯絡');
     // 12/26 需求方：「直接放行」→ 申請就放行，前 50 位不分誰找來的都永久免費；滿 50 位以後的事不寫
     expect(answer('要錢嗎？以後會收嗎？')).toContain('前 50 位加入的都是創始成員，永久免費，不用留信用卡，以後也不會跟創始成員收費。我們邀請的、自己來申請的都一樣：放行後就是創始成員。');
-    expect(answer('申請了多久會放行？')).toContain('3 個問題沒填也可以申請，進社團後再補；補齊才有點數、上總榜。');
+    expect(answer('申請了多久會放行？')).toContain('3 個問題沒填也可以申請，放行就先給');
+    expect(answer('申請了多久會放行？')).toContain('一週還沒補，點數先凍結，補了就恢復，不踢人。');
     expect(answer('要錢嗎？以後會收嗎？')).not.toContain('<p>不用。');
     // 公開 repo：頁面不放主辦人的帳號名稱
     expect(html).not.toMatch(/instagram\.com\/|threads\.(net|com)\/@|〔帳號〕|〔名稱〕/);

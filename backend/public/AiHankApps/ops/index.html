@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8">
+<meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light"><title>營運數據｜我的 APP 作品集</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AiHankApps">
@@ -89,7 +90,7 @@
     </section>
 
     <details class="panel sources" id="definitions"><summary>技術細節與資料定義</summary>
-      <div><b>成功上架</b>：一件商品第一次被公開到 Wishlist.AI 就算一件；之後重新公開（例如重查後再上架）另計，不重複算。日界為台北時間 00:00。來源：<code>wishlist-app-production.up.railway.app/api/public/listing-report</code>（公開、不需金鑰）。</div>
+      <div><b>成功上架</b>：一件商品第一次被公開到 Wishlist.AI 就算一件；之後重新公開（例如重查後再上架）另計，不重複算。日界為台北時間 00:00。來源：<code>wishlist.eclawbot.com/api/public/listing-report</code>（公開、不需金鑰）。</div>
       <div><b>原價寫入</b>（Wishlist.AI 那張圖）：當天查到並寫進網站的新品原價件數，不分是誰查的。同一件商品同一天只算一次，隔天再查到會再算；查不到或規格不足的不算。每天一個數字，看「日」或「月」才有。來源和成功上架相同。</div>
       <div><b>CP 評估，以及「AI 工作量」裡的原價數字</b>：Mac 這台的 worker <code>wishlist-retail</code> 回報的完成件數，雲端 AI 代理做的不在裡面。<b>AI 工作量</b>只在監控整小時都在看的時段才有確切數字，其他時段留空，不估計。</div>
       <div><b>Worker CPU</b>：worker 程序樹在兩次 5 秒取樣之間用掉的 CPU 時間換算成百分比，是下限（兩次取樣間開始又結束的子程序量不到）。「整機」版本是除以核心數。來源：<code>minimax-monitor.eclawbot.com/api/monitor/public/*</code>。</div>

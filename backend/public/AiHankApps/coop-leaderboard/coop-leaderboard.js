@@ -62,7 +62,7 @@
         matchCount += 1;
         if (!firstMatched) firstMatched = li;
       }
-      for (const [cls, text] of [['rank', r.rank], ['name', r.displayName],
+      for (const [cls, text] of [['rank', r.rank], ['name', r.frozen ? r.displayName + t('（點數凍結）') : r.displayName],
         ['feedback', r.feedbackPoints], ['monthly', r.monthlyFeedbackCount], ['balance', r.balance]]) {
         const span = document.createElement('span');
         span.className = 'cell ' + cls;
