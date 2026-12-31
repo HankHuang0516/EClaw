@@ -12,7 +12,7 @@ const { setAiHankAppsCacheHeaders } = require('../../aihankapps-cache-policy');
 
 const PUBLIC = path.resolve(__dirname, '../../public/AiHankApps');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const MEDIA = 'https://api-production-8bc1.up.railway.app';
+const MEDIA = 'https://straymap.eclawbot.com';
 const FLICKR = 'https://live.staticflickr.com';
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#9fbf9a"/><circle cx="200" cy="150" r="70" fill="#5f8f6a"/></svg>';

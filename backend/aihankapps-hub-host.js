@@ -24,11 +24,13 @@ const IMAGE_FIELDS = ['updatedAt', 'imagesBytes', 'imagesReclaimableBytes', 'vol
 const EVENT_FIELDS = ['at', 'service', 'text'];
 const POINT_FIELDS = ['at', 'cpu', 'cpuPeak', 'load1', 'memAvailPct', 'swapPct', 'diskPct', 'inodePct',
   'diskReadBps', 'diskWriteBps', 'diskBusyPct', 'netRxBps', 'netTxBps',
-  'pressureCpuPct', 'pressureMemPct', 'pressureIoPct', 'failedUnits', 'oom'];
+  'pressureCpuPct', 'pressureMemPct', 'pressureIoPct', 'failedUnits', 'oom',
+  'lineLossCht', 'lineLossCloudflare', 'lineLossGoogle'];
 const APPROVED_ERROR_KEYS = new Set(['monitor',
   ...HOST_FIELDS.map(f => 'host.' + f), ...SERVICE_FIELDS.map(f => 'services.' + f),
   'services', 'services.net24h', 'services.otherMemBytes', 'host.failedUnits',
-  'checks', 'images', 'events', 'history']);
+  'checks', 'images', 'events', 'history', 'host.line',
+  ...['cht','cloudflare','google'].flatMap(k=>['host.line.lossPct.'+k,'host.line.avgMs.'+k,'host.line.badSince.'+k])]);
 const ERROR_REASONS = ['第一次跑，還沒有上一分鐘', '讀不到', '還沒有資料', '逾時'];
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -90,6 +92,21 @@ function cleanEvents(events, known) {
                  service: e.service, text: e.text }));
 }
 const numOrNull = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+const LINE_KEYS = ['cht', 'cloudflare', 'google'];
+function cleanLine(line) {
+  if (!isObj(line)) return null;
+  const group = (g, max) => {
+    const out = {};
+    for (const k of LINE_KEYS) {
+      const v = isObj(g) ? g[k] : null;
+      out[k] = (typeof v === 'number' && Number.isFinite(v) && v >= 0 && (max == null || v <= max)) ? v : null;
+    }
+    return out;
+  };
+  return { updatedAt: numOrNull(line.updatedAt),
+           lossPct: group(line.lossPct, 100), avgMs: group(line.avgMs, null),
+           badSince: group(line.badSince, null) };
+}
 function cleanNow(d) {
   const items = pickRows(d.services && d.services.items, SERVICE_FIELDS);
   const backups = pickRows((Array.isArray(d.checks && d.checks.backups) ? d.checks.backups : []).map(b => isObj(b)
@@ -100,7 +117,7 @@ function cleanNow(d) {
     ? d.checks.missing.filter(n => known.has(n)) : null;
   return {
     at: d.at,
-    host: pick(d.host, HOST_FIELDS),
+    host: { ...pick(d.host, HOST_FIELDS), line: cleanLine(d.host && d.host.line) },
     services: { updatedAt: numOrNull(d.services && d.services.updatedAt), items,
                 otherMemBytes: numOrNull(d.services && d.services.otherMemBytes) },
     checks: { ...pick(d.checks, CHECK_FIELDS), missing,

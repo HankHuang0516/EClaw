@@ -175,7 +175,7 @@
     ["https://localhost/post", null],
     ["https://printer.local/post", null],
     ["https://eclawbot.com/AiHankApps/stray-map/", null],
-    ["https://api-production-8bc1.up.railway.app/a/37f23c60-ae2c-4db6-9139-e841713f3273", null],
+    ["https://straymap.eclawbot.com/a/37f23c60-ae2c-4db6-9139-e841713f3273", null],
     ["", null],
     [null, null],
     [12, null]

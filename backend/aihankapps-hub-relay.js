@@ -82,7 +82,9 @@ const EMAIL = /[A-Za-z0-9._%+-]{1,64}[@＠][A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1
 const KEYS = /\b(?:sk|pk|rk|ghp|gho|github_pat|xox[abp]|wmcp)[-_][A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9._~+/-]{12,}/gi;
 const LONG = /[A-Za-z0-9_+/=-]{40,}/g;
 const LINK = /https?:\/\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]+/gi;
-const words = text => PHONES.reduce((out, pattern) => out.replace(pattern, MASK.phone), text.replace(EMAIL, MASK.email).replace(KEYS, MASK.token).replace(LONG, MASK.token));
+const { collapseRuns } = require('./aihankapps-hub-inbox');
+const maskLong = run => (collapseRuns(run).length < 40 ? run : MASK.token);   // 分隔線不是金鑰
+const words = text => PHONES.reduce((out, pattern) => out.replace(pattern, MASK.phone), text.replace(EMAIL, MASK.email).replace(KEYS, MASK.token).replace(LONG, maskLong));
 // A link keeps its host and path, which say what is being asked about. Its sign-in part, query string and fragment can
 // carry a token, and so can one long path segment.
 function link(raw) {

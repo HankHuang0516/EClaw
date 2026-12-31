@@ -296,3 +296,34 @@ describe('Mac 對帳三欄位（主機原檔欄位名）', () => {
     expect(rows[8].summary).toBeNull();
   });
 });
+
+describe('看板卡 1440 對外線路欄位', () => {
+  test('points 三欄與 host.line 現在值放行，空值保留 null，未知鍵不送', () => {
+    const dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1,
+      line: { updatedAt: NOW / 1000, hostAddress: 'x',
+        lossPct: { cht: 100, cloudflare: null, google: 20, other: 1 },
+        avgMs: { cht: null, cloudflare: 30, google: 90 },
+        badSince: { cht: NOW / 1000 - 600, cloudflare: null, google: null } } },
+      errors: { 'host.line.lossPct.cloudflare': '讀不到', 'host.line.unknown': '讀不到' } });
+    write(dir, 'history.json', { at: NOW / 1000,
+      points5m: [{ at: 1, lineLossCht: 100, lineLossCloudflare: null, lineLossGoogle: 20, hostAddress: 'x' }],
+      points1h: [{ at: 1, lineLossCht: 80, lineLossCloudflare: 0, lineLossGoogle: null }] });
+    const p = hubHost.hostPayload(dir, NOW), s = JSON.stringify(p);
+    expect(p.history.points5m[0]).toEqual({ at: 1, lineLossCht: 100, lineLossCloudflare: null, lineLossGoogle: 20 });
+    expect(p.history.points1h[0].lineLossCht).toBe(80);
+    expect(p.now.host.line.lossPct).toEqual({ cht: 100, cloudflare: null, google: 20 });
+    expect(p.now.host.line.avgMs.cht).toBeNull();
+    expect(p.now.host.line.badSince.cht).toBe(NOW / 1000 - 600);
+    expect(s).not.toContain('hostAddress');
+    expect(Object.keys(p.now.errors)).toEqual(['host.line.lossPct.cloudflare']);
+  });
+  test('掉包超出 0～100 或非數字回 null，不假裝 0', () => {
+    const dir = tmpDir();
+    write(dir, 'now.json', { at: NOW / 1000, host: { cpuPct: 1,
+      line: { lossPct: { cht: 150, cloudflare: 'x', google: -1 } } } });
+    write(dir, 'history.json', { at: NOW / 1000, points5m: [], points1h: [] });
+    expect(hubHost.hostPayload(dir, NOW).now.host.line.lossPct)
+      .toEqual({ cht: null, cloudflare: null, google: null });
+  });
+});

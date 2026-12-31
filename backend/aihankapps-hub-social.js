@@ -6,10 +6,14 @@ const crypto = require('crypto');
 const invariantWiring = require('./aihankapps-invariant-wiring'); // 看板卡 1347：社團人數更新時跑 I3
 
 const EVENT_TABLE = 'aihankapps_hub_task_events';
-const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77 });
+const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77, groupPatrol: 1402, kids: 727 });
 const PLATFORMS = Object.freeze(['Threads', 'IG', '臉書', 'YouTube', 'TikTok']);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR, TZ = 8 * HOUR;
-const WINDOW = 2 * DAY, ROWS_MAX = 600, NOTE_MAX = 20000;
+const WINDOW = 2 * DAY, NOTE_MAX = 20000;
+// 看板卡 1485：讀取上限是每張卡 600 則、隨查的卡數放大（7 張＝4200），不是全部卡合計 600。
+// 合計上限會把較舊但仍在彙總範圍內的登記擠掉且靜默少算；放大後仍超限時 load() 記 readWarning。
+const ROWS_PER_CARD = 600;
+const rowsMaxFor = cardCount => ROWS_PER_CARD * Math.max(1, cardCount || 0);
 // 15 分鐘接力從這一棒開始，之前沒有這種紀錄，不能算漏棒
 const RELAY = Object.freeze({ since: Date.parse('2026-12-27T13:30:00+08:00'), from: '08:00', to: '22:00', every: 15,
     crew: Object.freeze({ 0: 'muse-7', 15: 'muse-1', 30: 'muse-7', 45: 'muse-1' }) });
@@ -73,6 +77,43 @@ function relayLine(line, event) {
         out.seen[key[0]] = /^[－—–-]/.test(rest) || !rest ? { n: null } : n ? { n: +n[1], ...(clean(rest.replace(n[0], '')) ? { note: clean(rest.replace(n[0], '')) } : {}) } : { n: null, note: clean(rest) };
     }
     return out;
+}
+
+// 看板卡 1480：格外已登記的海巡／私訊／留言彙進該棒接力格。來源不只看板卡 971：
+// 971 私訊／海巡交件（含標題沒寫已送、內文寫送出的，與 Threads 海巡一行式）、
+// 1402 FB 社團海巡（本輪則數）、727 Threads 留言。核對、失敗、未送、跳過不算；
+// 同卡同平台同類同序號去重。送出時間取標題／內文的 HH:MM，沒有就用留言時間。
+const REG_KINDS = [['patrol', '海巡'], ['dm', '私訊'], ['comment', '留言']];
+function registrationOf(line, note, event) {
+    if (/核對|失敗|未送|還沒送|跳過/.test(line)) return null;
+    const sentAt = text => { const m = /(\d{1,2}:\d{2})\s*（台北）\s*送出/.exec(text) || /(\d{1,2}:\d{2})[^\n]{0,12}送出/.exec(text); return (m && clockOf(m[1], event.at)) || null; };
+    const make = (platform, kind, at, ordinal, n = 1) => ({ platform, kind, at: at || event.at, n,
+        key: ordinal ? event.card + ':' + platform + ':' + kind + ':' + ordinal + ':' + dayStart(at || event.at) : 'event:' + event.id });
+    if (event.card === CARDS.groupPatrol) {
+        const m = /^【FB社團海巡第(\d+)輪｜[^】]*?(\d{1,2}:\d{2})[^】]*已做】/.exec(line);
+        if (!m) return null;
+        const per = /本輪[^）)]*?(\d+)\s*則/.exec(note);
+        return make('臉書', 'patrol', clockOf(m[2], event.at), m[1], per ? +per[1] : 1);
+    }
+    if (event.card === CARDS.kids) {
+        const m = /^【muse-\d+[^】]*第(\d+)則[^】]*?(\d{1,2}:\d{2})】已送出/.exec(line);
+        if (m) return make('Threads', 'comment', clockOf(m[2], event.at), m[1]);
+        // 查核登記：「補 HH:MM 第N則查核 …」＋內文查核結果其實已送出；送出時間取補的時間，
+        // 序號去重（核對人複述同序號不重計）；查核結果未送出不算。
+        const c = /補\s*(\d{1,2}:\d{2})\s*第(\d+)則查核/.exec(line);
+        if (c && (/其實已送出|確認已送出/.test(note) || (/已送出/.test(note) && !/未送出|沒有送出|未曾送出/.test(note)))) {
+            return make('Threads', 'comment', clockOf(c[1], event.at), c[2]);
+        }
+        return null;
+    }
+    const threads = /^Threads海巡\S*\s+(\d{1,2}:\d{2})已(?:按愛心)?回覆/.exec(line);
+    if (threads) return make('Threads', 'patrol', clockOf(threads[1], event.at), 't' + threads[1]);
+    if (!/^【muse-\d+/.test(line) || (!/已送/.test(line) && !sentAt(note))) return null;
+    const platform = platformOf(line);
+    const kind = (REG_KINDS.find(([, label]) => line.includes(label)) || [])[0];
+    if (!platform || !kind) return null;
+    const ordinal = (/第\s*(\d+)\s*[/／]/.exec(line) || [])[1] || null;
+    return make(platform, kind, sentAt(note), ordinal);
 }
 
 // ---- 有人在等 --------------------------------------------------------------------------------------------
@@ -178,7 +219,7 @@ function groupLine(line, event) {
 
 // events：舊到新，{ id, card, actor, note, at }
 function read(events, now) {
-    const today = dayStart(now), relay = new Map(), people = new Map(), done = {}, caps = {}, posts = {};
+    const today = dayStart(now), relay = new Map(), people = new Map(), done = {}, caps = {}, posts = {}, registrations = new Map();
     let heart = null, lastId = 0, group = null;
     const cleared = { join: 0, post: 0 };
     for (const event of events) {
@@ -194,6 +235,7 @@ function read(events, now) {
                     ? { ...group, invariantCheck: split.invariantCheck } : split;
                 continue;
             }
+            if ([CARDS.outreach, CARDS.groupPatrol, CARDS.kids].includes(event.card)) { const reg = registrationOf(line, note, event); if (reg && !registrations.has(reg.key)) registrations.set(reg.key, reg); }
             if (line[0] !== '【' || line.length < 6) { if (event.card === CARDS.outreach) counts(line, event, event.at >= today ? done : caps); continue; }
             const baton = event.card === CARDS.relay ? relayLine(line, event) : null;
             if (baton) {
@@ -238,6 +280,25 @@ function read(events, now) {
         }
     }
     const batons = [...relay.values()].sort((a, z) => a.slot - z.slot);
+    // 看板卡 1480：已登記次數彙進送出時間所在的那一格；寫的人填的數字較大時不倒退，填 0 但有登記以登記為準。
+    // 其他類別沒填仍是未填，警示照舊（relayNotices 不變、平台＋小時去重不變）。
+    const regCounts = new Map();
+    for (const reg of registrations.values()) {
+        // 接力棒在格結束後寫（16:29 做的事記進 16:30 那一棒），所以往上歸到下一個格界，整點整分歸本格。
+        const slot = dayStart(reg.at) + Math.ceil((reg.at - dayStart(reg.at)) / (15 * MIN)) * 15 * MIN;
+        const key = slot + ':' + reg.platform + ':' + reg.kind;
+        regCounts.set(key, (regCounts.get(key) || 0) + (reg.n || 1));
+    }
+    for (const b of batons) {
+        for (const [key, n] of regCounts) {
+            const [slot, platform, kind] = key.split(':');
+            if (+slot !== b.slot) continue;
+            const row = b.done[platform] || (b.done[platform] = { patrol: null, dm: null, comment: null, reply: null, unchecked: false });
+            if (row.unchecked) continue;
+            row[kind] = Math.max(row[kind] || 0, n);
+            row.fromRegistry = true;
+        }
+    }
     // 海巡：卡上最後一次寫的總數，加上那之後每一棒寫的則數
     const base = done['patrol:Threads'], extra = batons.filter(b => !base || b.at > base.at).reduce((sum, b) => sum + ((b.seen.patrol || {}).n || 0), 0);
     if (extra || (!base && batons.some(b => b.seen.patrol && b.seen.patrol.n !== null))) done['patrol:Threads'] = { ...(base || {}), n: (base ? base.n : 0) + extra, cap: base ? base.cap : (caps['patrol:Threads'] || {}).cap ?? null, at: batons[batons.length - 1].at, card: CARDS.relay };
@@ -319,10 +380,17 @@ async function load(pool, now, listing = async () => null) {
     const last = Number((await pool.query(`SELECT COALESCE(MAX(id), 0) AS last FROM ${EVENT_TABLE} WHERE task_id = ANY($1)`, [cards])).rows[0].last);
     let facts = hit && hit.last === last && hit.day === day ? hit.facts : null;
     if (!facts) {
-        const rows = (await pool.query(`SELECT id, task_id, actor, note, at FROM (
-            SELECT id, task_id, actor, note, at FROM ${EVENT_TABLE} WHERE task_id = ANY($1) AND at >= $2 AND note IS NOT NULL ORDER BY id DESC LIMIT ${ROWS_MAX}) recent ORDER BY id`,
+        const rowsMax = rowsMaxFor(cards.length);
+        // 多讀 1 則偵測超限：超過放大後上限不靜默少算，記一筆可見警告（readWarning）。
+        const picked = (await pool.query(`SELECT id, task_id, actor, note, at FROM (
+            SELECT id, task_id, actor, note, at FROM ${EVENT_TABLE} WHERE task_id = ANY($1) AND at >= $2 AND note IS NOT NULL ORDER BY id DESC LIMIT ${rowsMax + 1}) recent ORDER BY id`,
         [cards, new Date(Math.min(day, now - WINDOW))])).rows;
+        const truncated = picked.length > rowsMax;
+        const rows = truncated ? picked.slice(picked.length - rowsMax) : picked;
         facts = read(rows.map(r => ({ id: Number(r.id), card: Number(r.task_id), actor: r.actor, note: r.note, at: new Date(r.at).getTime() })), now);
+        facts.readWarning = truncated
+            ? { truncated: true, limit: rowsMax, cards: cards.length, message: '留言超過讀取上限（每卡 ' + ROWS_PER_CARD + ' 則 × ' + cards.length + ' 張卡＝' + rowsMax + ' 則），較舊留言未讀入，合計可能偏少' }
+            : null;
         cache.set(pool, { last, day, facts });
     }
     const pace = await listing();
@@ -330,4 +398,4 @@ async function load(pool, now, listing = async () => null) {
     return { body, tag: '"' + crypto.createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"' };
 }
 
-module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices };
+module.exports = { CARDS, PLATFORMS, RELAY, ROWS_PER_CARD, rowsMaxFor, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices, registrationOf };

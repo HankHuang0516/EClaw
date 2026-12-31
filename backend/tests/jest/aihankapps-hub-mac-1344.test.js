@@ -123,3 +123,74 @@ describe('看板卡 1344 page', () => {
         expect(page.textContent).toContain('預計完成：明天 11:44');
     });
 });
+
+describe('看板卡 1479 GitHub 正在錄的', () => {
+    const run = (name, status) => ({ name, path: '.github/workflows/x.yml', run_started_at: '2026-12-31T17:50:00+08:00', html_url: 'https://github.com/o/r/actions/runs/1' });
+    test('only recording runs listed, source state kept', async () => {
+        const fetchImpl = async url => ({ ok: true, json: async () => ({ workflow_runs: url.includes('queued')
+            ? [run('錄音佇列')] : [run('老師錄音'), run('backend ci')] }) });
+        const out = await ops.githubRecording({ now: () => NOW + 61000, fetchImpl, env: { HUB_GITHUB_RECORDING_REPOS: 'o/r' } });
+        expect(out.status).toBe('ok');
+        expect(out.items.map(i => i.name)).toEqual(['老師錄音', '錄音佇列']);
+        expect(out.items.map(i => i.state)).toEqual(['正在做', '排隊中']);
+    });
+    test('none is ok with empty items; failure is failed, not zero', async () => {
+        const empty = await ops.githubRecording({ now: () => NOW + 122000, fetchImpl: async () => ({ ok: true, json: async () => ({ workflow_runs: [] }) }), env: { GITHUB_REPO: 'o/r' } });
+        expect(empty).toMatchObject({ status: 'ok', items: [] });
+        const bad = await ops.githubRecording({ now: () => NOW + 183000, fetchImpl: async () => ({ ok: false, status: 500 }), env: { GITHUB_REPO: 'o/r' } });
+        expect(bad.status).toBe('failed');
+        const none = await ops.githubRecording({ now: () => NOW + 244000, fetchImpl: async () => ({ ok: true, json: async () => ({}) }), env: {} });
+        expect(none.status).toBe('failed');
+    });
+    test('default includes chinesewords-web rec-trial (old code missed it); near misses excluded; 60s cache', async () => {
+        // 假資料：未設 HUB_GITHUB_RECORDING_REPOS、只有 GITHUB_REPO，rec-trial 在 chinesewords-web 正在跑。
+        // 舊版只看 GITHUB_REPO 且 regex 不含 rec-trial，會回 ok 空清單誤寫無；新版必須列出。
+        const urls = [];
+        const wf = (name, p) => ({ name, path: p, run_started_at: '2026-12-31T17:50:00+08:00', html_url: 'https://github.com/o/r/actions/runs/1' });
+        const fetchImpl = async url => { urls.push(url);
+            if (url.includes('/contents/rec/lines.jsonl')) return { ok: true, text: async () => '{"a":1}\n{"b":2}\n' };
+            const runs = url.includes('/chinesewords-web/') && url.includes('in_progress')
+                ? [wf('rec-trial', '.github/workflows/rec-trial.yml')]
+                : url.includes('queued') ? [] : [wf('backend ci', '.github/workflows/ci.yml'), wf('rec-trialx', '.github/workflows/rec-trialx.yml'), wf('notes', '.github/workflows/rec-trial-notes.yml')];
+            return { ok: true, json: async () => ({ workflow_runs: runs }) }; };
+        const env = { GITHUB_REPO: 'o/EClaw' };
+        const out = await ops.githubRecording({ now: () => NOW + 305000, fetchImpl, env });
+        expect(out.status).toBe('ok');
+        expect(out.items.map(i => i.name)).toEqual(['rec-trial']);
+        expect(out.items[0]).toMatchObject({ repo: 'chinesewords-web', state: '正在做', progress: '讀不到', totalLines: 2 });
+        expect(urls.some(u => u.includes('/repos/o/chinesewords-web/actions/runs'))).toBe(true);
+        const calls = urls.length;
+        await ops.githubRecording({ now: () => NOW + 305000 + 30000, fetchImpl, env });
+        expect(urls.length).toBe(calls); // 60 秒快取內不重讀 GitHub
+        await ops.githubRecording({ now: () => NOW + 305000 + 61000, fetchImpl, env });
+        expect(urls.length).toBeGreaterThan(calls);
+    });
+    test('HUB_GITHUB_RECORDING_REPOS overrides the default repo list', async () => {
+        const urls = [];
+        const fetchImpl = async url => { urls.push(url); return { ok: true, json: async () => ({ workflow_runs: [] }) }; };
+        const out = await ops.githubRecording({ now: () => NOW + 427000, fetchImpl,
+            env: { GITHUB_REPO: 'o/EClaw', HUB_GITHUB_RECORDING_REPOS: 'o/only, o/extra' } });
+        expect(out).toMatchObject({ status: 'ok', items: [] });
+        expect(urls.every(u => u.includes('/repos/o/only/') || u.includes('/repos/o/extra/'))).toBe(true);
+        expect(urls.some(u => u.includes('chinesewords-web'))).toBe(false);
+    });
+    test('page shows Mac and GitHub separately, none and failed wording', async () => {
+        const tab = openTab({ ids: ['view'], now: () => NOW,
+            fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, mac: { ...DATA, ingestedAt: NOW - 60000 },
+                githubRecording: { status: 'ok', items: [{ name: 'rec-trial', repo: 'chinesewords-web', state: '正在做', startedAt: '2026-12-31T16:50:00+08:00', progress: '讀不到', totalLines: 2 }] } }) }),
+            globals: { MutationObserver: class { observe() {} } } }).load(read('hub-mac.js'));
+        tab.window.location.hash = '#mac';
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        const page = tab.document.body.querySelector('.mac-page') || tab.get('view').parentElement.querySelector('.mac-page');
+        expect(page.textContent).toContain('正在做（Mac） 1 件');
+        expect(page.textContent).toContain('GitHub：正在做 1 件');
+        expect(page.textContent).toContain('rec-trial');
+        expect(page.textContent).toContain('清單共 2 句');
+        expect(page.textContent).toContain('錄到第幾句：讀不到');
+        expect(tab.window.HubMac.githubLine()).toContain('正在做 1 件');
+        tab.window.HubMac.set({ ...DATA, ingestedAt: NOW - 60000 }, { status: 'ok', items: [] });
+        expect(tab.window.HubMac.githubLine()).toContain('無正在錄的');
+        tab.window.HubMac.set({ ...DATA, ingestedAt: NOW - 60000 }, { status: 'failed', items: [] });
+        expect(tab.window.HubMac.githubLine()).toContain('讀取失敗');
+    });
+});

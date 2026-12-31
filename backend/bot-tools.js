@@ -192,7 +192,7 @@ router.get('/web-search', authBot, async (req, res) => {
         searchCache.set(cacheKey, { ts: Date.now(), data });
         evictCache(searchCache, SEARCH_CACHE_TTL);
 
-        console.log(`[BotTools] web-search: "${query}" → ${results.length} results (device: ${deviceId})`);
+        console.log(`[BotTools] web-search: len=${query.length} → ${results.length} results (device: ${deviceId})`);
         res.json(data);
 
     } catch (err) {
@@ -422,7 +422,7 @@ router.post('/github-issue', authBotPost, async (req, res) => {
         }
 
         const data = await ghRes.json();
-        console.log(`[BotTools] GitHub issue #${data.number} created by device ${deviceId.slice(0, 8)}…: ${title.trim()}`);
+        console.log(`[BotTools] GitHub issue #${data.number} created by device ${deviceId.slice(0, 8)}…`);
         res.json({
             success: true,
             issue: {
@@ -625,7 +625,7 @@ router.get('/web-image-search', authBot, async (req, res) => {
         searchCache.set(cacheKey, { data: result, ts: Date.now() });
 
         res.json(result);
-        console.log(`[BotTools] image-search: q="${q.trim()}", results=${images.length} (device: ${deviceId.slice(0, 8)}…)`);
+        console.log(`[BotTools] image-search: len=${q.trim().length}, results=${images.length} (device: ${deviceId.slice(0, 8)}…)`);
     } catch (err) {
         if (err.name === 'AbortError') {
             return res.status(504).json({ error: 'Image search timed out' });

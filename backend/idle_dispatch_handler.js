@@ -175,7 +175,7 @@ async function drainBotQueue(deviceId, botEntityId) {
 async function sendBotNotification(deviceId, botEntityId, card) {
     try {
         // This would integrate with the EClaw A2A messaging system
-        console.log(`Notification sent to bot ${botEntityId} for card ${card.id}: ${card.title}`);
+        console.log(`Notification sent to bot ${botEntityId} for card ${card.id}`);
 
         // Could call speakTo API here to notify the bot directly
         // await speakToBot(botEntityId, `新任務已派發：${card.title}`);
@@ -202,7 +202,7 @@ async function cleanupStuckQueue(deviceId) {
         `, [deviceId]);
 
         for (const card of stuckCards.rows) {
-            console.log(`Found stuck queued card: ${card.id} (${card.title})`);
+            console.log(`Found stuck queued card: ${card.id}`);
 
             // Force dispatch stuck cards
             await pool.query(`

@@ -818,6 +818,12 @@ th[data-tip]{cursor:help}
 .q-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;font-size:13px}
 .q-list li em{grid-column:1/-1;font-style:normal;font-size:12px;color:var(--ink-3)}
 @media (max-width:380px){.quota{padding:0 7px;gap:4px}}
+/* 看板卡 1484：電池多顯示「N 小時前」時，360 頂列先收品牌副標，
+   搜尋和警示鈴鐺不被擠小（電池、搜尋、鈴鐺都不縮） */
+@media (max-width:560px){
+  .top:has(.quota.is-stale) .brand-sub{display:none}
+  .quota,.top-r{flex:none}
+}
 
 /* #292 全站連結：長連結換行不塞空格、點擊範圍足夠、複製鈕不互擋 */
 .hub-link-all{overflow-wrap:anywhere;word-break:break-all;padding:.12em .05em;border-radius:.25em}

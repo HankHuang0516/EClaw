@@ -397,6 +397,7 @@
     }
     const onOverlayKey = event => {
       if (!event || event.key !== 'Escape') return;
+      if (typeof smartClose === 'function' && !smartFloat.hidden) { smartClose(true); return; }
       if (typeof closeExpand === 'function' && expandOpen()) closeExpand();
       else if (!chatSheetWrap.hidden) closeSheet();
       else if (!adminBox.hidden) closeAdmin();
@@ -617,7 +618,32 @@
     const hourlyHead = node('div', 'commander-hourly-head');
     hourlyHead.append(hourlyTitle, hourlyToggle);
     hourly.append(hourlyHead, hourlyMeta, hourlyBody);
-    chatBox.append(hourly, chatFilters, chatList, chatReceipt, chatNewBtn, chatResize, chatNote, chatComposer, chatSheetWrap, chatExpand);
+    // 看板卡 1423 智慧卡浮窗（照 Hank 確認原型）：只連 smartCards.items 明確
+    // reference 的關鍵字；一般數字不猜、舊報告無卡照舊純文字。
+    const smartFloat = node('div', 'commander-smart-float');
+    smartFloat.hidden = true;
+    smartFloat.setAttribute('role', 'dialog');
+    smartFloat.setAttribute('aria-label', '智慧卡詳細資訊');
+    const smartMode = node('span', 'commander-smart-mode', '◉ 即時預覽');
+    const smartPinBtn = node('button', 'commander-smart-pin', '📌 固定');
+    smartPinBtn.type = 'button'; smartPinBtn.setAttribute('aria-label', '固定浮窗');
+    const smartCloseBtn = node('button', 'commander-smart-close', '✕');
+    smartCloseBtn.type = 'button'; smartCloseBtn.setAttribute('aria-label', '關閉浮窗');
+    const smartActions = node('div', 'commander-smart-actions');
+    smartActions.append(smartPinBtn, smartCloseBtn);
+    const smartTop = node('div', 'commander-smart-top');
+    smartTop.append(smartMode, smartActions);
+    const smartTitle = node('div', 'commander-smart-title');
+    const smartSource = node('div', 'commander-smart-source');
+    const smartStatus = node('span', 'commander-smart-status');
+    const smartHead = node('div', 'commander-smart-head');
+    smartHead.append(smartTop, smartTitle, smartSource, smartStatus);
+    const smartBody = node('div', 'commander-smart-body');
+    smartBody.tabIndex = 0;
+    smartBody.setAttribute('aria-label', '智慧卡明細，可捲動');
+    const smartFoot = node('div', 'commander-smart-foot');
+    smartFloat.append(smartHead, smartBody, smartFoot);
+    chatBox.append(hourly, smartFloat, chatFilters, chatList, chatReceipt, chatNewBtn, chatResize, chatNote, chatComposer, chatSheetWrap, chatExpand);
     seatBox.append(heading, status, stale, chatResetSize);
     queueBox.append(list, more);
     historyBox.append(history);
@@ -946,40 +972,482 @@
       return item;
     }
 
+    // ---- 看板卡 1423 智慧卡浮窗 ----
+    const SMART_TYPE = { voice: '語音卡', video: '影片卡', post: '貼文卡', task: '任務卡',
+      decision: '待裁決卡', metric: '指標卡', app: '應用卡', alert: '警示卡',
+      document: '文件卡', chart: '圖表卡' };
+    let smartActive = null; let smartCard = null; let smartPinned = false;
+    let smartOpenTimer = null; let smartCloseTimer = null;
+    let smartSavedScroll = null; let lastHourlySig = null;
+    let lastHourlyStructureSig = null;
+    // 最新一輪輪詢的權威卡片（key→card）：關鍵字按鈕與已顯示浮窗都讀這份，
+    // 同份回報狀態變更時不重建回報區也能同步（Dot 必修）。
+    let smartCardsByKey = new Map();
+    const smartCardKey = card => String((card && (card.cardId || card.matterId))
+      || ((card && card.reference ? card.reference.start + '-' + card.reference.end : '')
+        + ':' + ((card && card.keyword) || '')));
+    const smartClearTimers = () => { window.clearTimeout && window.clearTimeout(smartOpenTimer); window.clearTimeout && window.clearTimeout(smartCloseTimer);
+      smartOpenTimer = null; smartCloseTimer = null; };
+    function smartPlace() {
+      if (!smartActive || smartFloat.hidden || !smartActive.getBoundingClientRect) return;
+      if ((window.innerWidth || 0) <= 540) return; // 窄窗底部抽屜由 CSS 定位
+      const r = smartActive.getBoundingClientRect();
+      const w = smartFloat.offsetWidth || 390, h = smartFloat.offsetHeight || 200;
+      const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+      let x = r.right + 12;
+      if (x + w > vw - 8) x = r.left - w - 12;
+      let y = r.top - 8;
+      if (x < 8) { // 左右都放不下：放關鍵字下方，太低改上方
+        x = Math.max(8, Math.min(r.left, vw - w - 8));
+        y = r.bottom + 12;
+        if (y + h > vh - 8) y = r.top - h - 12;
+      }
+      if (y + h > vh - 8) y = vh - h - 8;
+      smartFloat.style.left = Math.max(8, x) + 'px';
+      smartFloat.style.top = Math.max(8, y) + 'px';
+    }
+    // 正式格式守門（看板卡 1423 補修）：judgement 是物件、evidence 是
+    // kind/id 物件；任何欄位都不得 String(物件) 印出 [object Object]。
+    // 只取認得的文字欄位，不認得的不顯示、絕不印物件原文。
+    const smartText = value => {
+      if (typeof value === 'string') return value.trim() ? value : null;
+      if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+      if (typeof value === 'boolean') return value ? '是' : '否';
+      if (Array.isArray(value)) {
+        const items = value.map(smartText).filter(Boolean);
+        return items.length ? items.join('、') : null;
+      }
+      if (value && typeof value === 'object') {
+        for (const key of ['reason', 'text', 'label', 'name', 'value']) {
+          const text = smartText(value[key]);
+          if (text) return text;
+        }
+      }
+      return null;
+    };
+    const smartField = (label, value) => {
+      const text = smartText(value);
+      if (!text) return null;
+      const row = node('div', 'commander-smart-field');
+      row.append(node('span', '', label), node('span', '', text));
+      return row;
+    };
+    const smartDetail = (label, value) => {
+      const text = smartText(value);
+      if (!text) return null;
+      const wrap = node('div', 'commander-smart-detail');
+      wrap.append(node('b', '', label), node('p', '', text));
+      return wrap;
+    };
+    // judgement 物件：reason 為主文，其餘認得欄位中文標籤列出。
+    const SMART_JUDGEMENT_LABELS = [
+      ['verdict', '判定'], ['conclusion', '結論'],
+      ['unexplained', '未解釋'], ['unexplainedCount', '未解釋'],
+      ['negativeCases', '反例'], ['counterexamples', '反例'],
+      ['basis', '依據'], ['evidence', '實證'], ['checkedBy', '核對'],
+    ];
+    const smartJudgement = value => {
+      if (!value || typeof value !== 'object' || Array.isArray(value))
+        return smartDetail('判定原因／實證', value);
+      const lines = [];
+      const reason = smartText(value.reason);
+      if (reason) lines.push(reason);
+      for (const [key, label] of SMART_JUDGEMENT_LABELS) {
+        const text = smartText(value[key]);
+        if (text) lines.push(label + '：' + text);
+      }
+      return lines.length ? smartDetail('判定原因／實證', lines.join('\n')) : null;
+    };
+    // 證據：顯示「看板卡 N」／「附件 N」並可點開，不只印數字。
+    const smartEvidenceItem = (ev, card) => {
+      const li = node('li');
+      const entity = (card && card.entity) || {};
+      const payload = (card && card.payload) || {};
+      if (!ev || typeof ev !== 'object') {
+        const text = smartText(ev);
+        li.textContent = text && /^\d+$/.test(text) ? '證據 ' + text : (text || '證據');
+        return li;
+      }
+      const id = Number(ev.id);
+      const hasId = Number.isSafeInteger(id) && id > 0;
+      if ((ev.kind === 'board-task' || ev.kind === 'task') && hasId) {
+        const btn = node('button', 'commander-smart-link', '看板卡 ' + id);
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          if (window.HubTasks && window.HubTasks.openTask) window.HubTasks.openTask(id, btn);
+        });
+        li.append(btn);
+      } else if (ev.kind === 'attachment' && hasId) {
+        const taskId = Number(ev.taskId || payload.taskId
+          || (entity.kind === 'board-task' ? entity.sourceId : entity.taskId));
+        if (Number.isSafeInteger(taskId) && taskId > 0) {
+          const link = node('a', 'commander-smart-link', '附件 ' + id);
+          link.href = endpoint + '/tasks/' + encodeURIComponent(taskId)
+            + '/attachments/' + encodeURIComponent(id);
+          link.target = '_blank'; link.rel = 'noopener';
+          li.append(link);
+        } else li.textContent = '附件 ' + id;
+      } else {
+        const text = smartText(ev.label || ev.name || ev.text);
+        const kindLabel = { decision: '裁決', alert: '警示', note: '紀錄' }[ev.kind];
+        li.textContent = text || (kindLabel && hasId ? kindLabel + ' ' + id : '證據');
+      }
+      return li;
+    };
+    function smartAttachmentUrl(card) {
+      const payload = card.payload || {}, entity = card.entity || {};
+      const taskId = payload.taskId || entity.taskId
+        || (entity.kind === 'board-task' ? entity.sourceId : null);
+      const attId = payload.attachmentId;
+      if (!taskId || !attId) return null;
+      return endpoint + '/tasks/' + encodeURIComponent(taskId)
+        + '/attachments/' + encodeURIComponent(attId);
+    }
+    function smartStatusText(card) {
+      const payload = card.payload || {};
+      const perm = card.permission || {};
+      const noPerm = perm.state === 'no-permission';
+      const noData = perm.state === 'no-data' || card.state === 'no-data';
+      const cur = card.currentState || null;
+      const timedOut = !noPerm && !noData && cur
+        && (cur.status === 'unknown' || cur.fetchedAt == null);
+      const liveStatus = cur && cur.status && cur.status !== 'unknown'
+        ? (TASK_STATUS[cur.status] || cur.status) : null;
+      return noPerm ? '無權限'
+        : noData ? '尚無資料'
+        : timedOut ? '即時狀態無法確認（逾時）'
+        : (liveStatus || payload.status || '回報當時快照');
+    }
+    function smartRender() {
+      const card = smartCard || {};
+      const payload = card.payload || {};
+      const perm = card.permission || {};
+      const noPerm = perm.state === 'no-permission';
+      const noData = perm.state === 'no-data' || card.state === 'no-data';
+      const cur = card.currentState || null;
+      const timedOut = !noPerm && !noData && cur
+        && (cur.status === 'unknown' || cur.fetchedAt == null);
+      smartMode.textContent = smartPinned ? '📌 已固定' : '◉ 即時預覽';
+      smartPinBtn.textContent = smartPinned ? '取消固定' : '📌 固定';
+      smartTitle.textContent = noPerm ? '無權限查看' : (smartText(payload.title) || smartText(card.keyword) || '智慧卡');
+      smartSource.textContent = (SMART_TYPE[card.type] || '智慧卡')
+        + (card.snapshot && card.snapshot.at ? ' · 快照 ' + stamp(
+          typeof card.snapshot.at === 'number' ? card.snapshot.at : Date.parse(card.snapshot.at)) : '')
+        + (card.snapshot && smartText(card.snapshot.version) ? ' · 版本 ' + smartText(card.snapshot.version) : '');
+      smartStatus.textContent = smartStatusText(card);
+      const parts = [];
+      if (noPerm) {
+        parts.push(node('p', 'commander-smart-state', '無權限查看這張智慧卡的內容。'));
+      } else if (noData) {
+        parts.push(node('p', 'commander-smart-state', '尚無資料：這張卡的成品尚未提供，不以示意代替。'));
+      } else {
+        if (timedOut) parts.push(node('p', 'commander-smart-state is-timeout',
+          '即時狀態讀取逾時／無法確認，以下是回報當時的快照，不是最新狀態。'));
+        // 型別成品：有附件就直接播／看，沒有就明示尚未提供，不假裝可播。
+        const url = smartAttachmentUrl(card);
+        if (card.type === 'voice') {
+          if (url) { const a = node('audio', 'commander-smart-media'); a.controls = true;
+            a.preload = 'metadata'; a.src = url; parts.push(a); }
+          else parts.push(node('p', 'commander-smart-state', '音檔尚未提供。'));
+          if (payload.durationSec != null) parts.push(smartField('時長', payload.durationSec + ' 秒'));
+          parts.push(smartField('實聽', payload.listened ? '已實聽' : '未實聽'));
+          parts.push(smartDetail('逐字稿', payload.transcript));
+        } else if (card.type === 'video') {
+          if (url) { const v = node('video', 'commander-smart-media'); v.controls = true;
+            v.preload = 'metadata'; v.playsInline = true; v.src = url; parts.push(v); }
+          else parts.push(node('p', 'commander-smart-state', '影片尚未提供。'));
+          if (payload.durationSec != null) parts.push(smartField('時長', payload.durationSec + ' 秒'));
+          parts.push(smartField('版本', payload.version));
+        } else if (card.type === 'post') {
+          const demo = node('div', 'commander-smart-post');
+          demo.append(node('div', 'commander-smart-post-platform',
+            (smartText(payload.platform) || '貼文') + ' · ' + (smartText(payload.status) || '') + '（預覽，不會發文）'));
+          if (url) { const img = node('img', 'commander-smart-media'); img.src = url;
+            img.alt = '貼文素材預覽'; img.setAttribute('loading', 'lazy'); demo.append(img); }
+          demo.append(node('p', '', smartText(payload.copy) || ''));
+          parts.push(demo);
+          parts.push(smartField('版本', payload.version));
+        } else if (card.type === 'decision' || card.type === 'alert') {
+          parts.push(smartDetail('問題', payload.question));
+          const options = Array.isArray(payload.options) ? payload.options : [];
+          if (options.length) {
+            const list = node('ul', 'commander-smart-options');
+            list.append(...options.map(o => node('li', '', smartText(o) || '')));
+            parts.push(list);
+          }
+          parts.push(node('p', 'commander-smart-note',
+            '作答走原本的裁決入口；滑過／固定／看選項都不會送出答案。'));
+        } else if (card.type === 'metric') {
+          parts.push(smartField('數值', payload.value != null
+            ? payload.value + (payload.unit ? ' ' + payload.unit : '') : null));
+          parts.push(smartField('來源', payload.source));
+        } else if (card.type === 'app') {
+          parts.push(smartField('應用', payload.name));
+          parts.push(smartField('版本', payload.version));
+          parts.push(smartField('狀態', payload.status));
+        } else if ((card.type === 'document' || card.type === 'chart') && url) {
+          if (card.type === 'chart') { const img = node('img', 'commander-smart-media');
+            img.src = url; img.alt = '圖表預覽'; img.setAttribute('loading', 'lazy'); parts.push(img); }
+          const link = node('a', 'commander-smart-link', '開啟附件 ↗');
+          link.href = url; link.target = '_blank'; link.rel = 'noopener';
+          parts.push(link);
+          parts.push(smartField('版本', payload.version));
+        }
+        parts.push(smartField('負責', card.owner ? person(card.owner) : null));
+        parts.push(smartField('核對', card.reviewer ? person(card.reviewer) : null));
+        parts.push(smartDetail('這一小時完成了什麼', card.doneThisHour));
+        parts.push(smartJudgement(card.judgement));
+        if (card.negativeCases != null)
+          parts.push(smartDetail('反例', card.negativeCases));
+        parts.push(smartDetail('剩餘問題', card.remaining));
+        parts.push(smartDetail('下一步', card.nextStep));
+        if (card.needsHankDecision) parts.push(node('p', 'commander-smart-state', '需要 Hank 裁決。'));
+        const evidence = Array.isArray(card.evidence) ? card.evidence : [];
+        if (evidence.length) {
+          const list = node('ul', 'commander-smart-evidence');
+          list.append(...evidence.map(ev => smartEvidenceItem(ev, card)));
+          const wrap = node('div', 'commander-smart-detail');
+          wrap.append(node('b', '', '證據與紀錄'), list);
+          parts.push(wrap);
+        }
+        if (!smartPinned) parts.push(node('p', 'commander-smart-note',
+          '點擊關鍵字固定，閱讀完整明細。'));
+      }
+      smartBody.replaceChildren(...parts.filter(Boolean));
+      // 頁尾：任務卡可開完整任務；其餘只提示關閉方式，不造假連結。
+      smartFoot.replaceChildren();
+      const entity = card.entity || {};
+      if (!noPerm && entity.kind === 'board-task' && Number.isSafeInteger(Number(entity.sourceId))) {
+        const open = node('button', 'commander-smart-open', '開啟完整任務 ↗');
+        open.type = 'button';
+        open.addEventListener('click', () => {
+          if (window.HubTasks && window.HubTasks.openTask) {
+            window.HubTasks.openTask(Number(entity.sourceId), open);
+          }
+        });
+        smartFoot.append(open);
+      }
+      smartFoot.append(node('small', '', 'Esc 關閉'));
+      (document.querySelectorAll ? document.querySelectorAll('.commander-smart-kw') : []).forEach(k => {
+        const on = k === smartActive;
+        k.classList.toggle('is-selected', on);
+        k.setAttribute('aria-expanded', String(on && !smartFloat.hidden));
+      });
+    }
+    function smartShow(btn, card, pin) {
+      smartClearTimers();
+      if (!smartActive) smartSavedScroll = { body: hourlyBody.scrollTop,
+        page: window.scrollY || 0 };
+      smartActive = btn; smartCard = card; smartPinned = !!pin;
+      smartFloat.hidden = false;
+      smartRender();
+      smartBody.scrollTop = 0;
+      smartPlace();
+    }
+    function smartClose(refocus) {
+      smartClearTimers();
+      const old = smartActive;
+      const media = smartBody.querySelectorAll ? smartBody.querySelectorAll('audio,video') : [];
+      media.forEach(m => { if (m.pause) m.pause(); }); // 關閉停止播放
+      smartActive = null; smartCard = null; smartPinned = false;
+      smartFloat.hidden = true;
+      // 已顯示內容一併移除：失權/卡片消失/失權清除後，舊內容不留在 DOM。
+      smartTitle.textContent = ''; smartSource.textContent = '';
+      smartStatus.textContent = '';
+      smartBody.replaceChildren(); smartFoot.replaceChildren();
+      (document.querySelectorAll ? document.querySelectorAll('.commander-smart-kw') : []).forEach(k => {
+        k.classList.remove('is-selected'); k.setAttribute('aria-expanded', 'false');
+      });
+      if (smartSavedScroll) { // 回原捲動位置，不跳頁
+        hourlyBody.scrollTop = smartSavedScroll.body;
+        smartSavedScroll = null;
+      }
+      if (refocus && old && old.focus) { old.focus(); smartClearTimers(); }
+    }
+    // 同份回報輪詢同步（Dot 必修）：正文/報告ID/卡數沒變不代表卡片沒變。
+    // 已顯示的卡換成最新權威版本，維持固定與浮窗/回報捲動；卡片消失立即
+    // 關閉並移除內容；失權由新版卡的 no-permission 呈現立即剝除原內容。
+    function smartSync(cards) {
+      smartCardsByKey = new Map(cards.map(c => [smartCardKey(c), c]));
+      if (!smartActive || smartFloat.hidden || !smartCard) return;
+      const fresh = smartCardsByKey.get(smartCardKey(smartCard));
+      if (!fresh) { smartClose(false); return; }
+      if (JSON.stringify(fresh) === JSON.stringify(smartCard)) return;
+      const stripState = c => {
+        const copy = { ...c }; delete copy.currentState; return JSON.stringify(copy);
+      };
+      const onlyStateChanged = stripState(fresh) === stripState(smartCard);
+      smartCard = fresh;
+      if (onlyStateChanged) {
+        // 只換狀態行：浮窗內容、媒體與捲動位置原地不動。
+        smartStatus.textContent = smartStatusText(fresh);
+        return;
+      }
+      const bodyScroll = smartBody.scrollTop;
+      const hourlyScroll = hourlyBody.scrollTop;
+      smartRender();
+      smartBody.scrollTop = bodyScroll;
+      hourlyBody.scrollTop = hourlyScroll;
+      smartPlace();
+    }
+    const smartLater = () => { window.clearTimeout && window.clearTimeout(smartOpenTimer);
+      if (!smartPinned) { window.clearTimeout && window.clearTimeout(smartCloseTimer);
+        smartCloseTimer = window.setTimeout(() => smartClose(false), 350); } };
+    smartFloat.addEventListener('mouseenter', smartClearTimers);
+    smartFloat.addEventListener('mouseleave', smartLater);
+    smartFloat.addEventListener('focusin', smartClearTimers);
+    smartFloat.addEventListener('focusout', event => {
+      if (!smartFloat.contains(event.relatedTarget)) smartLater();
+    });
+    // 滾輪只捲浮窗：到底／到頂也不把捲動傳給原回報或主頁。
+    smartFloat.addEventListener('wheel', event => {
+      const b = smartBody, dy = event.deltaY || 0;
+      const atTop = b.scrollTop <= 0;
+      const atBottom = b.scrollTop + b.clientHeight >= b.scrollHeight - 1;
+      if (b.scrollHeight <= b.clientHeight || (dy < 0 && atTop) || (dy > 0 && atBottom)) {
+        if (event.preventDefault) event.preventDefault();
+      }
+      if (event.stopPropagation) event.stopPropagation();
+    }, { passive: false });
+    smartPinBtn.addEventListener('click', () => {
+      if (!smartActive) return;
+      smartPinned = !smartPinned;
+      smartRender(); smartPlace();
+      if (!smartPinned) smartLater();
+    });
+    smartCloseBtn.addEventListener('click', () => smartClose(true));
+    const smartOnResize = () => smartPlace();
+    const smartOnScroll = event => {
+      if (event && event.target && smartFloat.contains(event.target)) return;
+      smartPlace();
+    };
+    if (window.addEventListener) {
+      window.addEventListener('resize', smartOnResize);
+      window.addEventListener('scroll', smartOnScroll, true);
+    }
+    function smartKeyword(text, card) {
+      const btn = node('button', 'commander-smart-kw', text);
+      btn.type = 'button';
+      btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-haspopup', 'dialog');
+      btn.title = '滑過預覽，點擊固定看明細';
+      // 開啟時讀最新一輪輪詢的權威卡，不用建按鈕當下捕捉的舊版本。
+      const latest = () => smartCardsByKey.get(smartCardKey(card)) || card;
+      btn.addEventListener('mouseenter', () => {
+        smartClearTimers();
+        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, latest(), false), 150);
+      });
+      btn.addEventListener('mouseleave', smartLater);
+      btn.addEventListener('focus', () => {
+        smartClearTimers();
+        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, latest(), false), 150);
+      });
+      btn.addEventListener('blur', smartLater);
+      btn.addEventListener('click', () => {
+        // 點同一詞取消固定、點其他詞替換並固定；手機點擊直接固定。
+        if (smartActive === btn && smartPinned) { smartPinned = false; smartRender(); smartLater(); }
+        else smartShow(btn, latest(), true);
+      });
+      return btn;
+    }
+    // 只依 smartCards.items 的 reference 切字；對不上正文的一律不連（不猜）。
+    function smartRich(itemText, body, cards, cursor) {
+      const at = body.indexOf(itemText, cursor.at);
+      if (at < 0) return [node('span', '', itemText)];
+      cursor.at = at + itemText.length;
+      const inside = cards.filter(c => c && c.reference
+        && c.reference.start >= at && c.reference.end <= at + itemText.length
+        && body.slice(c.reference.start, c.reference.end) === c.keyword
+        && itemText.slice(c.reference.start - at, c.reference.end - at) === c.keyword)
+        .sort((a, b) => a.reference.start - b.reference.start);
+      if (!inside.length) return [node('span', '', itemText)];
+      const parts = []; let pos = at;
+      for (const card of inside) {
+        if (card.reference.start < pos) continue;
+        if (card.reference.start > pos) parts.push(node('span', '', body.slice(pos, card.reference.start)));
+        parts.push(smartKeyword(card.keyword, card));
+        pos = card.reference.end;
+      }
+      if (pos < at + itemText.length) parts.push(node('span', '', body.slice(pos, at + itemText.length)));
+      return parts;
+    }
+
     function renderHourly() {
       if (hourlyError) {
-        hourlyMeta.textContent = '每小時回報讀取失敗（' + hourlyError + '），請重新整理；不是尚無回報';
-        hourlyBody.replaceChildren();
+        if (lastHourlySig !== 'error:' + hourlyError) {
+          lastHourlySig = 'error:' + hourlyError;
+          smartClose(false);
+          hourlyMeta.textContent = '每小時回報讀取失敗（' + hourlyError + '），請重新整理；不是尚無回報';
+          hourlyBody.replaceChildren();
+        }
         return;
       }
       const report = hourlyReport(hourlyMessage ? [hourlyMessage] : [], Date.now());
       if (!report) {
-        hourlyMeta.textContent = hourlyLoaded ? '尚無每小時回報' : '正在讀取每小時回報…';
-        hourlyBody.replaceChildren();
+        const sig = 'none:' + hourlyLoaded;
+        if (lastHourlySig !== sig) { lastHourlySig = sig; smartClose(false);
+          hourlyMeta.textContent = hourlyLoaded ? '尚無每小時回報' : '正在讀取每小時回報…';
+          hourlyBody.replaceChildren(); }
         return;
       }
       if (!report.valid) {
-        hourlyMeta.textContent = '最新一則每小時回報格式不正確（兩段順序須先 Hank 交代事項、後要問 Hank）';
-        hourlyBody.replaceChildren();
+        if (lastHourlySig !== 'invalid') { lastHourlySig = 'invalid'; smartClose(false);
+          hourlyMeta.textContent = '最新一則每小時回報格式不正確（兩段順序須先 Hank 交代事項、後要問 Hank）';
+          hourlyBody.replaceChildren(); }
         return;
       }
       hourlyTitle.textContent = '▤ 每小時回報 ' + clockOrDay(report.at);
       hourlyMeta.textContent = '回報時間：' + stamp(report.at) + '｜在職總指揮：' + report.holder +
         '｜字數 ' + report.length + '/500' +
         (report.stale ? '｜上次回報 ' + stamp(report.at) + '，已超過 1 小時未更新' : '');
+      // 同一份回報重複輪詢不重建：關鍵字、固定浮窗與捲動位置都不丟。
+      // 但不得只憑正文/卡數/報告ID認定未變（Dot 必修）：簽名含整份卡片，
+      // 結構（正文/報告/關鍵字位置）相同而卡片權威狀態變了，只同步浮窗。
+      const smart = hourlyMessage && hourlyMessage.smartCards;
+      const body = (hourlyMessage && hourlyMessage.body) || '';
+      const cards = smart && Array.isArray(smart.items) ? smart.items : [];
+      const structureSig = JSON.stringify([body, smart && smart.reportId,
+        smart && smart.state,
+        cards.map(c => [smartCardKey(c), c && c.keyword,
+          c && c.reference && c.reference.start, c && c.reference && c.reference.end])]);
+      const sig = JSON.stringify([structureSig, cards]);
+      if (sig === lastHourlySig && hourlyBody.children && hourlyBody.children.length) return;
+      if (structureSig === lastHourlyStructureSig
+        && hourlyBody.children && hourlyBody.children.length) {
+        lastHourlySig = sig;
+        smartSync(cards);
+        return;
+      }
+      lastHourlySig = sig;
+      lastHourlyStructureSig = structureSig;
+      smartCardsByKey = new Map(cards.map(c => [smartCardKey(c), c]));
+      smartClose(false);
+      const cursor = { at: 0 };
       const sectionList = (label, items) => {
         const wrap = node('div', 'commander-hourly-section');
         wrap.append(node('p', 'commander-hourly-label', label + (items.length ? '：' : '：無')));
         if (items.length) {
           const ul = node('ul', 'commander-hourly-list');
-          ul.append(...items.map(item => node('li', '', item)));
+          ul.append(...items.map(item => {
+            const li = node('li', '');
+            li.append(...smartRich(item, body, cards, cursor));
+            return li;
+          }));
           wrap.append(ul);
         }
         return wrap;
       };
-      hourlyBody.replaceChildren(
-        sectionList('Hank 交代事項', report.tasks),
-        sectionList('要問 Hank', report.questions));
+      const prevScroll = hourlyBody.scrollTop;
+      const sections = [sectionList('Hank 交代事項', report.tasks),
+        sectionList('要問 Hank', report.questions)];
+      if (smart && smart.state === 'missing') {
+        sections.push(node('p', 'commander-smart-note', '這份回報沒有智慧卡，關鍵字不連動。'));
+      } else if (smart && smart.state === 'unverified') {
+        sections.push(node('p', 'commander-smart-note is-timeout',
+          '智慧卡未驗證／讀取逾時，內容不顯示為最新，關鍵字不連動。'));
+      }
+      hourlyBody.replaceChildren(...sections);
+      hourlyBody.scrollTop = prevScroll;
     }
     function renderChat(force, opts) {
       // #83 任務卡視窗開著時不重建對話列表：開啟按鈕、捲動位置與焦點都不丟，
@@ -1059,6 +1527,8 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
+      smartClose(false); lastHourlySig = null; lastHourlyStructureSig = null;
+      smartCardsByKey = new Map();
       const tasks = window.HubTasks || {}, close = (chatOnly && tasks.closeChatTask) || tasks.closeTask;
       if (close) close();
       renderChat(true);
@@ -1179,7 +1649,7 @@
     autoGrowChatInput();
     let disposed = false;
     const thisChat = {
-      holding: () => editingId !== null || !!pendingQuote
+      holding: () => editingId !== null || !!pendingQuote || smartPinned
         || chatPhoto.processing() || chatPhoto.ready().length > 0 || chatPhoto.failed().length > 0,
       text: () => !!chatInput.value.trim(),
     };
@@ -1309,6 +1779,11 @@
       window.clearInterval(chatTimer);
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('keydown', onOverlayKey);
+      if (window.removeEventListener) {
+        window.removeEventListener('resize', smartOnResize);
+        window.removeEventListener('scroll', smartOnScroll, true);
+      }
+      smartClose(false);
       section.remove();
     };
   }

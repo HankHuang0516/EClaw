@@ -9,13 +9,13 @@ const seg = SRC.slice(SRC.indexOf('const QUOTA_STALE'), SRC.indexOf('function sy
 const NOW = Date.UTC(2026, 11, 30, 15, 5); // 台北 12/30 23:05
 const RESET = Date.UTC(2026, 11, 30, 14, 0); // 台北 12/30 22:00
 
-function run({ windows, at = NOW - 3600000 }) {
+function run({ windows, at = NOW - 3600000, noQuota = false }) {
   const els = {
     '#quota': { hidden: true, className: '', title: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } },
     '#quota-fill': { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } },
     '#quota-text': { textContent: '' },
   };
-  const D = { quota: () => ({ plan: null, windows, at }), hubAt: NOW };
+  const D = { quota: () => (noQuota ? null : { plan: null, windows, at }), hubAt: NOW };
   const $ = s => els[s];
   const esc = s => String(s);
   const fns = new Function('D', '$', 'esc', seg + '\nreturn { quotaView, syncQuota, quotaPopHtml };')(D, $, esc);
@@ -62,7 +62,7 @@ describe('看板卡 1431 額度重設', () => {
     const { els, pop } = run({ windows: [week(94, RESET)], at: NOW - 4 * 3600000 });
     expect(els['#quota-text'].textContent).toBe('已重設');
     expect(els['#quota'].className).toContain('is-stale');
-    expect(pop).toContain('已經超過 3 小時沒更新');
+    expect(pop).toContain('已經 4 小時沒更新');
     expect(pop).not.toContain('已用 94%');
   });
 
@@ -76,5 +76,65 @@ describe('看板卡 1431 額度重設', () => {
     expect(els['#quota-text'].textContent).toBe('98%');
     expect(pop).not.toContain('已用 80%');
     expect(pop).toContain('已用 2%');
+  });
+});
+
+// 看板卡 1484：讀數過期要看得出來，說明文字要寫對。
+describe('看板卡 1484 讀數過期', () => {
+  const fresh = [week(26, NOW + 86400000)]; // 還剩 74%
+
+  test('剛更新（1 小時前）：只顯示百分比，不標小時前', () => {
+    const { els, pop } = run({ windows: fresh, at: NOW - 3600000 });
+    expect(els['#quota'].hidden).toBe(false);
+    expect(els['#quota-text'].textContent).toBe('74%');
+    expect(pop).toContain('由 Mac 送來，約每小時更新一次');
+    expect(pop).not.toContain('Claude CLI 本機指令');
+  });
+
+  test('剛好 2 小時：還不算超過，不標小時前', () => {
+    const { els } = run({ windows: fresh, at: NOW - 2 * 3600000 });
+    expect(els['#quota-text'].textContent).toBe('74%');
+  });
+
+  test('3 小時前：電池旁直接顯示 N 小時前', () => {
+    const { els, pop } = run({ windows: fresh, at: NOW - 3 * 3600000 });
+    expect(els['#quota-text'].textContent).toContain('74%');
+    expect(els['#quota-text'].textContent).toContain('3 小時前');
+    expect(els['#quota'].className).toContain('is-stale');
+    expect(els['#quota'].attrs['aria-label']).toContain('3 小時前');
+    expect(pop).toContain('已經 3 小時沒更新');
+    expect(pop).toContain('由 Mac 送來，約每小時更新一次');
+  });
+
+  test('剛好 24 小時：還顯示百分比＋24 小時前', () => {
+    const { els } = run({ windows: fresh, at: NOW - 24 * 3600000 });
+    expect(els['#quota-text'].textContent).toContain('74%');
+    expect(els['#quota-text'].textContent).toContain('24 小時前');
+  });
+
+  test('26 小時前：不顯示百分比，改顯示讀數太舊', () => {
+    const { els, pop } = run({ windows: fresh, at: NOW - 26 * 3600000 });
+    expect(els['#quota-text'].textContent).toBe('讀數太舊');
+    expect(els['#quota-text'].textContent).not.toContain('%');
+    expect(els['#quota-fill'].attrs.width).toBe('0');
+    expect(els['#quota'].attrs['aria-label']).toContain('讀數太舊');
+    expect(els['#quota'].attrs['aria-label']).toContain('26 小時前');
+    expect(els['#quota'].attrs['aria-label']).not.toContain('74%');
+    expect(pop).toContain('讀數太舊');
+    expect(pop).not.toContain('還剩 <b>74%</b>');
+    expect(pop).not.toContain('已用 26%');
+  });
+
+  test('沒有讀數：電池藏起來，不寫 0，說明寫還沒有讀數', () => {
+    const { els, pop } = run({ windows: fresh, noQuota: true });
+    expect(els['#quota'].hidden).toBe(true);
+    expect(els['#quota-text'].textContent).not.toContain('0');
+    expect(pop).toContain('還沒有讀數');
+  });
+
+  test('有數字但沒有更新時間：不假裝新鮮，顯示讀數太舊', () => {
+    const { els, pop } = run({ windows: fresh, at: null });
+    expect(els['#quota-text'].textContent).toBe('讀數太舊');
+    expect(pop).not.toContain('還剩 <b>74%</b>');
   });
 });

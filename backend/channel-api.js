@@ -1199,7 +1199,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 level: entity.level || 1
             });
 
-            serverLog('info', 'transform', `${state || entity.state}: ${rentedOut ? RENTAL_REPLY : (message || '').slice(0, 100)}`, { deviceId, entityId: eId, metadata: { state: state || entity.state, via: 'channel' } });
+            serverLog('info', 'transform', `${state || entity.state} | ${rentedOut ? RENTAL_REPLY : `len=${(message || '').length}`}`, { deviceId, entityId: eId, metadata: { state: state || entity.state, via: 'channel' } });
 
             // Auto-move kanban child cards to done (same as /api/transform).
             // START/progress heartbeats must use BUSY/PROCESSING/WORKING without closing cards.

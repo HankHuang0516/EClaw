@@ -22,7 +22,7 @@ Hank 的要求（2026-11-13）：「確保排程可以自主處理判斷所有�
 | `note <通知ID> --state auto --note "…"` | 排程處理中，或會自己恢復：寫明怎麼恢復、大約什麼時候 |
 | `note <通知ID> --state done --note "…"` | 不需要任何人再處理：寫明原因 |
 | `note <通知ID> --state human --title "…" --ask "…" --note "…"` | 只有 Hank 能處理：`--ask` 寫明要他做什麼 |
-| `raise <slug> --title "…" --ask "…" --note "…" [--app <id>]` | 你發現了一個沒有規則會顯示的問題；slug 用小寫英數與連字號 |
+| `raise <slug> --title "…" --ask "…" --note "…" [--app <id>]` | 你發現了一個沒有規則會顯示的問題；slug 用小寫英數與連字號。Hank 回過的代號要問新問題會被退（`ALREADY_ANSWERED`，附他的回答），請換新代號；只更新說明、問題不變照舊可以。自動監看加 `--recur`，會自己換成 -v2、-v3 |
 | `resolve <通知ID> --note "…"` | 結案自己先前寫的判斷，例如問題已經消失 |
 | `notes` | 看排程寫過的判斷：未結案，加上最近 7 天結案的（`--all` 全部、`--full` 連同每次修改紀錄、`--refs` 只列全部編號和狀態） |
 | `acks` | 看 Hank 近期在中樞按過「確認」的警示，以及他寫的對策 |

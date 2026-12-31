@@ -75,7 +75,7 @@ async function report(pool, mismatch, { serverLog }) {
     if (existing) {
         existing.count++;
         serverLog('warn', 'chat_integrity',
-            `[${platform}] ${layer}:${checkType} repeat #${existing.count} — ${description || ''}`,
+            `[${platform}] ${layer}:${checkType} repeat #${existing.count}`,
             { deviceId, metadata: { fingerprint, count: existing.count } }
         );
         return { logged: true, githubIssue: null, suppressed: true };
@@ -86,7 +86,7 @@ async function report(pool, mismatch, { serverLog }) {
 
     // Always log
     serverLog('warn', 'chat_integrity',
-        `[${platform}] ${layer}:${checkType} — ${description || JSON.stringify({ expected, actual })}`,
+        `[${platform}] ${layer}:${checkType}`,
         { deviceId, metadata: { fingerprint, checkType, layer, platform, affectedIds, appVersion } }
     );
 

@@ -995,6 +995,22 @@ describe('V2 priority and same-status notes', () => {
             .send({ note: '非同源登入' }).expect(401);
     });
 
+    test('a mailbox or phone number in a note or evidence is refused with what to write instead, never echoed', async () => {
+        const { client, pool, log } = await setup();
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        const before = pool.data.events.length;
+        for (const [value, kind] of [['店家信箱 fake.shop@mail-host.tw 已回', 'email'], ['電話 0900-000-000', 'phone']]) {
+            const r = await note(client, 1, 'commander', { note: value }).expect(400);
+            expect(r.body).toMatchObject({ error: 'TASK_CONTACT', detail: { kind, fix: expect.stringContaining('代號') } });
+            const m = await move(client, 1, OWN, 'awaiting_acceptance', { evidence: value }).expect(400);
+            expect(m.body).toMatchObject({ error: 'TASK_CONTACT', detail: { field: 'evidence' } });
+            expect(JSON.stringify([r.body, m.body, log.error.mock.calls])).not.toMatch(/fake\.shop|0900-000/);
+        }
+        expect(pool.data.events).toHaveLength(before);
+        await note(client, 1, 'commander', { note: '收到 registration@facebookmail.com 的確認信；商家A的信箱在原信' }).expect(200);
+    });
+
     test('secret-like notes are not stored, returned or logged, and length is measured in UTF-8 bytes', async () => {
         const { client, pool, log } = await setup();
         await create(client).expect(201);
@@ -1774,6 +1790,26 @@ describe('#62 muse coder / muse reviewer roles', () => {
         expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // card 1 counts again
     });
 
+    test('new names written only in the card text are reported as not swapped (12/31 escalate-8870)', async () => {
+        const { client } = await setup({ holder: 'muse-10' });
+        const edit = body => client.patch(API + '/1').set(auth('muse-10')).send(body);
+        await create(client, 'commander', { ...BODY, requirements: '寫：muse-3｜驗：muse-4\n新增測試' }).expect(201);
+        await claim(client, 1, 'muse-3').expect(200);
+        const text = (await edit({ requirements: '寫：muse-5｜驗：muse-4\n新增測試，改派', reason: '改派' }).expect(200)).body.task;
+        expect(text).toMatchObject({ coder: 'muse-3', claimedBy: 'muse-3', reviewer: 'muse-4' });
+        expect(text.roleNotice).toMatchObject({ reason: 'roles_not_changed', send: { coder: 'muse-5' } });
+        expect(text.roleNotice.hint).toContain('寫 muse-5（目前是 muse-3）');
+        expect(text.roleNotice.hint).not.toContain('驗 muse-4');
+        const events = (await detail(client, 1).expect(200)).body, last = (events.events || events.task.events).filter(e => /改卡面/.test(e.note || '')).pop();
+        expect(last.note.indexOf('【還沒換人】')).toBeGreaterThan(0);
+        expect(last.note.indexOf('【還沒換人】')).toBeLessThan(last.note.indexOf('以下是改之前的內容'));
+        // The body it suggests really swaps the writer, and the same text is then silent.
+        const swapped = (await edit({ ...text.roleNotice.send, reason: '改派' }).expect(200)).body.task;
+        expect(swapped).toMatchObject({ coder: 'muse-5', claimedBy: 'muse-5', waitingFor: 'muse-5' });
+        expect((await edit({ requirements: '寫：muse-5｜驗：muse-4\n再改一次', reason: '補字' }).expect(200)).body.task.roleNotice).toBeUndefined();
+        expect((await edit({ title: '只改標題', reason: '補字' }).expect(200)).body.task.roleNotice).toBeUndefined();
+    });
+
     test('the seat can correct a card whose dates or rules changed; old text stays in history (12/24 急件 4520)', async () => {
         const { client } = await setup({ holder: 'muse-10' });
         const edit = (id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
@@ -1787,6 +1823,7 @@ describe('#62 muse coder / muse reviewer roles', () => {
         expect((await edit(1, 'muse-10', { requirements: ' ', reason: '改' }).expect(400)).body.error).toBe('TASK_SHAPE');
         const done = (await edit(1, 'muse-10', { title: '每日運行（已開放）', requirements: '執行：muse-9｜核對：muse-8\n已開放，muse-1 看過就刊出', reason: '需求方 12/24 作廢舊日期' }).expect(200)).body.task;
         // 改字不換人：前幾行的名字照欄位寫回
+        expect(done.roleNotice.send).toEqual({ assignee: 'muse-9', reviewer: 'muse-8' });
         expect(done).toMatchObject({ title: '每日運行（已開放）', status: 'claimed', claimedBy: 'muse-1', reviewer: 'muse-24', acceptance: BODY.acceptance });
         expect(done.requirements).toBe('執行：muse-1｜核對：muse-24\n已開放，muse-1 看過就刊出');
         const full = (await detail(client, 1).expect(200)).body, log = (full.events || full.task.events).filter(e => /改卡面/.test(e.note || ''));

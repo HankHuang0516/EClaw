@@ -31,7 +31,8 @@
     sources: ['more', '資料來源', 'sources'], 'coop-admin': ['apps-zone', '社群總表', 'kpi'],
     kids: ['apps-zone', '兒童產品資料', 'report'], videos: ['apps-zone', '影片資料', 'report'],
     accounts: ['apps-zone', '帳號註冊人數', 'report'], gap: ['monitor', '每日回歸／缺口掃描', 'report'],
-    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac']
+    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac'], finance: ['apps-zone', '收支總覽', 'report'],
+    devices: ['more', '我的裝置', 'lock']
   };
   // 總覽「卡住／待驗收」的任務清單快取（/api/aihankapps/hub/tasks，5 分鐘內不重讀）。
   // 讀不到時 tasksCache.error 為真，總覽寫「讀不到」不顯示 0。
@@ -88,7 +89,7 @@
   if (!LIVE_WIN[S.win]) S.win = '24h';
   const CH = {};          // 有名字的圖表（複製 CSV 用）
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
-  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {};
+  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {}, disposeFinance = () => {};
   const openFolds = new Set(['al-fyi']);   // 「讓你知道」預設展開：收起來就等於沒告訴他
   document.addEventListener('hub-host-rerender', () => paintHost());
   document.addEventListener('toggle', event => {
@@ -264,8 +265,11 @@
   }
   // ---- Claude 週用量（右上角的電池）---------------------------------------------
   // Hank 2026-11-13「右上角用類似電池量來顯示claude剩餘周用量 用不消耗token的更新方式」：
-  // 收集工具每小時在 Mac 上用 Claude CLI 的本機指令讀一次（不呼叫模型），匯入後這裡畫成電池：滿＝還沒用
-  const QUOTA_STALE = 3 * 3600000;
+  // 讀數由 Mac 送來，約每小時更新一次，匯入後這裡畫成電池：滿＝還沒用
+  // 看板卡 1484：超過 2 小時電池旁直接顯示「N 小時前」；超過 24 小時（或沒有更新時間）
+  // 不顯示百分比，改顯示「讀數太舊」，不要只變淡讓人以為是現在的數字
+  const QUOTA_STALE = 2 * 3600000;
+  const QUOTA_TOO_OLD = 24 * 3600000;
   // 看板卡 1431：resetsAt 已過（剛好等於也算）就不能再顯示重設前的舊 %，新讀數進來才恢復
   const quotaReset = (w, now) => !!(w && w.resetsAt && w.resetsAt <= now);
   const quotaResetAt = ts => {
@@ -280,7 +284,9 @@
     const w = q.windows.find(x => x.id === 'week') || q.windows[0];
     const left = Math.max(0, Math.min(100, Math.round(100 - w.usedPct)));
     const reset = quotaReset(w, now);
-    return { q: q, w: w, now: now, reset: reset, left: left, lvl: reset ? 'reset' : left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: !q.at || (D.hubAt || Date.now()) - q.at > QUOTA_STALE };
+    const ageMs = q.at ? now - q.at : null;
+    const tooOld = ageMs === null || ageMs > QUOTA_TOO_OLD;
+    return { q: q, w: w, now: now, reset: reset, left: left, ageMs: ageMs, ageHours: ageMs === null ? null : Math.floor(ageMs / 3600000), tooOld: tooOld, lvl: reset || tooOld ? 'reset' : left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: ageMs === null || ageMs > QUOTA_STALE };
   }
   function syncQuota() {
     const b = $('#quota'), v = quotaView();
@@ -295,10 +301,19 @@
       $('#quota-text').textContent = '已重設';
       return;
     }
-    b.setAttribute('aria-label', 'Claude 本週用量還剩 ' + v.left + '%，已用 ' + Math.round(v.w.usedPct) + '%');
-    b.title = 'Claude 本週用量：還剩 ' + v.left + '%';
+    if (v.tooOld) {
+      const age = v.ageHours === null ? '讀不到更新時間' : '讀數是 ' + v.ageHours + ' 小時前的';
+      b.setAttribute('aria-label', 'Claude 本週用量讀數太舊，' + age + '，等下一次讀數');
+      b.title = 'Claude 本週用量：讀數太舊（' + age + '）';
+      $('#quota-fill').setAttribute('width', '0');
+      $('#quota-text').textContent = '讀數太舊';
+      return;
+    }
+    const ageNote = v.stale ? '，讀數是 ' + v.ageHours + ' 小時前的' : '';
+    b.setAttribute('aria-label', 'Claude 本週用量還剩 ' + v.left + '%，已用 ' + Math.round(v.w.usedPct) + '%' + ageNote);
+    b.title = 'Claude 本週用量：還剩 ' + v.left + '%' + (v.stale ? '（' + v.ageHours + ' 小時前）' : '');
     $('#quota-fill').setAttribute('width', (v.left / 100 * 19).toFixed(1));
-    $('#quota-text').textContent = v.left + '%';
+    $('#quota-text').textContent = v.left + '%' + (v.stale ? '・' + v.ageHours + ' 小時前' : '');
   }
   function quotaPopHtml() {
     const v = quotaView();
@@ -312,10 +327,12 @@
     };
     const head = v.reset
       ? '<p>額度 ' + quotaResetAt(v.w.resetsAt) + ' 已重設，等下一次讀數。</p>'
-      : '<p>本週還剩 <b>' + v.left + '%</b>，已用 ' + Math.round(v.w.usedPct) + '%。用完之後所有 Claude 排程會停到重置為止。</p>';
+      : v.tooOld
+        ? '<p>讀數太舊' + (v.ageHours === null ? '（讀不到更新時間）' : '（' + v.ageHours + ' 小時前）') + '，不顯示百分比，等下一次讀數。</p>'
+        : '<p>本週還剩 <b>' + v.left + '%</b>，已用 ' + Math.round(v.w.usedPct) + '%。' + (v.stale ? '這是 ' + v.ageHours + ' 小時前的讀數。' : '') + '用完之後所有 Claude 排程會停到重置為止。</p>';
     return '<div class="menu q-menu"><h3>Claude 用量' + (v.q.plan ? '・' + esc(v.q.plan) + ' 方案' : '') + '</h3>' + head + '<ul class="q-list">' +
-      v.q.windows.map(w => '<li><span>' + esc(w.label) + '</span><b>' + (quotaReset(w, v.now) ? '已重設' : '已用 ' + Math.round(w.usedPct) + '%') + '</b><em>' + when(w) + '</em></li>').join('') + '</ul><p class="muted">' +
-      (v.q.at ? '讀數更新於 <span data-ago="' + v.q.at + '"></span>' + (v.stale ? '，已經超過 3 小時沒更新' : '') + '。' : '') + '每小時由這台 Mac 的 Claude CLI 本機指令讀一次，不呼叫模型、不耗 token。</p></div>';
+      v.q.windows.map(w => '<li><span>' + esc(w.label) + '</span><b>' + (quotaReset(w, v.now) ? '已重設' : v.tooOld ? '讀數太舊' : '已用 ' + Math.round(w.usedPct) + '%') + '</b><em>' + when(w) + '</em></li>').join('') + '</ul><p class="muted">' +
+      (v.q.at ? '讀數更新於 <span data-ago="' + v.q.at + '"></span>' + (v.stale ? '，已經 ' + v.ageHours + ' 小時沒更新' : '') + '。' : '') + '由 Mac 送來，約每小時更新一次。</p></div>';
   }
   function syncLiveUi() {
     const p = $('#live-pill');
@@ -1006,7 +1023,8 @@
     'apps-zone': [
       ['應用管理', [
         ['APP 清單', '搜尋、收藏、依安裝數排序', 'apps', '#apps', null],
-        ['績效指標', '版本、期間、走勢與排名', 'kpi', '#kpi', null]
+        ['績效指標', '版本、期間、走勢與排名', 'kpi', '#kpi', null],
+        ['收支總覽', '本月收支、各 App 與共用費用', 'report', '#finance', null]
       ]],
       ['產品資料', [
         ['社群總表', '社群營運資訊', 'kpi', '#coop-admin', null],
@@ -1019,6 +1037,7 @@
       ['帳號與顯示', [
         ['身分', '點開看權限', 'lock', 'act:admin-info', 'identity'],
         ['登出', '登出目前帳號', 'logout', 'act:logout', 'logout'],
+        ['我的裝置', '記住裝置清單、登出單台或全部', 'lock', '#devices', null],
         ['深淺色', '淺色／深色切換（快速鍵 t）', 'moon', 'act:theme', null],
         ['快速鍵說明', '全部鍵盤快速鍵（?）', 'key', 'act:help', null],
         ['即時更新', '自動更新／暫停（快速鍵 p）', 'live', 'act:live-toggle', 'live']
@@ -1780,7 +1799,228 @@
     if (window.HubTasks) disposeTasks = window.HubTasks.mount(el, location.hash === '#tasks-' + S.task ? S.task : null); // 關掉後網址已回 #tasks：重畫不再打開
     else el.innerHTML = '<section class="card"><p class="muted">目前無法顯示任務看板。</p></section>';
   }
-  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {} };
+
+  // 看板卡 1420：我的裝置（記住裝置清單／登出單台／登出全部）。
+  // 接 B 段 API：GET/POST /api/aihankapps/hub/app/devices、
+  // DELETE /api/aihankapps/hub/app/devices/<id>、POST .../app/devices/revoke-all。
+  // 寫在既有 hub-app.js 裡，index.html 不新增 script（private page files 守門）；
+  // 清單只顯示標籤與時間，伺服器不回憑證或雜湊，這裡也不碰 cookie。
+  let devicesSeq = 0;
+  function deviceRowHtml(d) {
+    return '<div class="zrow" style="cursor:default"><span class="z-ic">' + ico('lock') + '</span>' +
+      '<span class="z-t"><b>' + esc(d.label || '裝置') + (d.current ? '（這台）' : '') + '</b>' +
+      '<small>最後使用 <span data-ago="' + esc(d.lastSeenAt) + '"></span>・記住於 ' + esc(V.fTime(d.createdAt)) +
+      '・到期 ' + esc(V.fTime(d.expiresAt)) + '</small></span>' +
+      '<button type="button" class="btn-ghost" data-act="device-revoke" data-v="' + esc(d.id) +
+      '" data-label="' + esc(d.label || '裝置') + '">登出這台</button></div>';
+  }
+  async function loadDevices(el, seq) {
+    const box = el.querySelector('#devices-box');
+    if (!box) return;
+    try {
+      const r = await fetch('/api/aihankapps/hub/app/devices', { credentials: 'same-origin' });
+      const body = await r.json().catch(() => null);
+      if (seq !== devicesSeq || S.view !== 'devices' || !document.contains(box)) return;
+      if (!r.ok || !body || !Array.isArray(body.devices)) {
+        box.innerHTML = '<p class="empty">裝置清單讀不到（' + r.status + '），請重新整理再試；讀不到不代表沒有裝置。</p>';
+        return;
+      }
+      const list = body.devices;
+      const hasCurrent = list.some(d => d.current);
+      box.innerHTML =
+        (list.length ? '<div class="panel">' + list.map(deviceRowHtml).join('') + '</div>'
+          : '<p class="empty">還沒有記住的裝置。按下面「記住這台裝置」後，下次打開不用重新登入。</p>') +
+        '<p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
+        (hasCurrent ? '' : '<button type="button" class="btn is-primary" data-act="device-remember">記住這台裝置</button>') +
+        (list.length ? '<button type="button" class="btn-ghost" data-act="device-revoke-all">登出全部裝置</button>' : '') +
+        '</p><p class="muted">登出後那台裝置下次打開要重新登入；換通行碼也會讓全部裝置失效。</p>';
+      tickAgo();
+    } catch (_) {
+      if (seq === devicesSeq && document.contains(box)) box.innerHTML = '<p class="empty">裝置清單讀不到，請確認網路後重新整理；讀不到不代表沒有裝置。</p>';
+    }
+  }
+  function viewDevices(el) {
+    const seq = ++devicesSeq;
+    el.innerHTML = head('我的裝置', '記住的裝置不用每次重新登入（每次打開自動延長，單次上限約 400 天）。可以在這裡登出單台或全部。') +
+      '<section class="card" id="devices-box" aria-busy="true"><p class="muted">正在讀取裝置清單…</p></section>';
+    loadDevices(el, seq);
+  }
+  async function deviceAction(el, run, okMsg) {
+    el.disabled = true;
+    try {
+      const r = await run();
+      if (!r.ok) throw new Error(String(r.status));
+      const body = await r.clone().json().catch(() => null);
+      if (body && body.badgeClear) clearBadgeLocal(); else syncBadge();
+      toast(okMsg);
+      if (S.view === 'devices') render();
+    } catch (_) { el.disabled = false; toast('沒有成功，請再試一次'); }
+  }
+
+  // 看板卡 1420 Dot 必修 3 + 三項2：角標同一登入後計數同步（PWA/原生共用），
+  // 以當前已驗證登入世代（generation，/app/me 核實後建立）為準：舊世代更新
+  // （登出後在途、換帳號前、撤銷後延遲）一律不套用；同世代依 generatedAt
+  // 防晚到覆蓋；401/403（登出/撤銷/失權）清角標與世代，讀不到保留最後確認值。
+  // Dot event47352-2：網頁角標單一權威——頁面不直寫角標，只 postMessage 給
+  // service worker（worker 為唯一顯示權威，內同一世代判斷、私人狀態存
+  // IndexedDB）；Android 原生 bridge 保留（只收件數/世代，不收憑證）。
+  // Dot 剩兩項2：世代建立/清除同一權威狀態（worker 序列化佇列+伺服器核實
+  // 為權威，本頁 retired 擋同分頁舊回覆、清除帶世代供 worker/原生核實，
+  // 舊分頁清除/建立不動新登入世代）。
+  const badgeSync = { count: null, generatedAt: null, identity: null, generation: null, seq: 0, retired: [] };
+  function retireBadgeLocal(identity, generation) {
+    if (!identity || !generation) return;
+    badgeSync.retired = badgeSync.retired.filter(r => !(r.identity === identity && r.generation === generation));
+    badgeSync.retired.push({ identity, generation });
+    if (badgeSync.retired.length > 8) badgeSync.retired = badgeSync.retired.slice(-8);
+  }
+  // 頁面→worker 訊息一律排隊依序投遞（建立/套用/清除不交錯、不被後訊息超車）。
+  // 無 controller（首載/更新中）時經 serviceWorker.ready 取得 registration，
+  // 投遞給 active/waiting/installing；暫時無可用 worker 就留在佇列，
+  // controllerchange 或下次投遞時再送——不回退頁面直寫角標（雙寫會與
+  // worker 權威狀態打架，舊分頁延遲直寫能蓋掉新世代顯示）。
+  const badgeWorkerQueue = [];
+  let badgeWorkerDraining = false;
+  async function drainBadgeWorkerQueue() {
+    if (badgeWorkerDraining) return;
+    badgeWorkerDraining = true;
+    try {
+      while (badgeWorkerQueue.length) {
+        const sw = navigator.serviceWorker;
+        if (!sw) break; // 無 worker 環境（原生外殼走 bridge）：訊息留佇列，不直寫
+        let target = sw.controller || null;
+        if (!target && sw.ready) {
+          try {
+            const registration = await sw.ready;
+            target = registration && (registration.active || registration.waiting || registration.installing);
+          } catch (_) { target = null; }
+          if (sw.controller) target = sw.controller; // 等待期間已接管，改投新 controller
+        }
+        if (!target) break; // 尚無可用 worker：排隊等 controllerchange/下次投遞
+        try { target.postMessage(badgeWorkerQueue[0]); } catch (_) { break; }
+        badgeWorkerQueue.shift();
+      }
+    } catch (_) { /* 投遞失敗留佇列，下次再試；不直寫角標 */ }
+    badgeWorkerDraining = false;
+  }
+  function postBadgeWorker(msg) {
+    badgeWorkerQueue.push(msg);
+    drainBadgeWorkerQueue();
+  }
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+      navigator.serviceWorker.addEventListener('controllerchange', drainBadgeWorkerQueue);
+    }
+  } catch (_) {}
+  // 建立已驗證登入世代：世代/身分變更重置基準並清舊顯示，等新世代計數同步。
+  function establishBadgeLocal(identity, generation) {
+    if (!identity || !generation) return false;
+    if (badgeSync.identity === identity && badgeSync.generation === generation) return true;
+    retireBadgeLocal(badgeSync.identity, badgeSync.generation);
+    badgeSync.retired = badgeSync.retired.filter(r => !(r.identity === identity && r.generation === generation));
+    badgeSync.count = null; badgeSync.generatedAt = null;
+    badgeSync.identity = identity; badgeSync.generation = generation;
+    badgeSync.seq++; // 作廢舊世代在途 syncBadge 回應
+    // 清舊顯示由 worker 建立新世代時做（單一權威），頁面不直寫。
+    postBadgeWorker({ type: 'hub-badge-establish', identity, generation });
+    try {
+      if (window.HubNativeBadge && window.HubNativeBadge.establish) {
+        window.HubNativeBadge.establish(identity, generation);
+      }
+    } catch (_) {}
+    return true;
+  }
+  function applyBadgeLocal(count, generatedAt, identity, generation) {
+    if (!badgeSync.generation || generation !== badgeSync.generation || identity !== badgeSync.identity) return false;
+    if (!Number.isFinite(count) || count < 0) return false;
+    if (badgeSync.generatedAt !== null && generatedAt != null && generatedAt < badgeSync.generatedAt) return false;
+    badgeSync.count = count;
+    if (generatedAt != null) badgeSync.generatedAt = generatedAt;
+    // 顯示只由 worker 套用（單一權威），頁面不直寫。
+    postBadgeWorker({ type: 'hub-badge-establish', identity, generation });
+    postBadgeWorker({ type: 'hub-badge-apply', count, generatedAt, identity, generation });
+    try {
+      if (window.HubNativeBadge && window.HubNativeBadge.establish) {
+        window.HubNativeBadge.establish(identity, generation);
+      }
+      if (window.HubNativeBadge && window.HubNativeBadge.apply) {
+        window.HubNativeBadge.apply(count, generatedAt == null ? 0 : generatedAt, identity || '', generation || '');
+      }
+    } catch (_) {}
+    return true;
+  }
+  function clearBadgeLocal() {
+    badgeSync.seq++; // 作廢登出前在途的 syncBadge，晚到回應不得重新套用
+    const identity = badgeSync.identity, generation = badgeSync.generation;
+    retireBadgeLocal(identity, generation);
+    badgeSync.count = 0; badgeSync.generatedAt = null; badgeSync.identity = null; badgeSync.generation = null;
+    // 清除帶世代：worker/原生只清該世代，新登入世代已建立時舊清除不套用；
+    // 顯示清除由 worker 做（單一權威），頁面不直寫。
+    postBadgeWorker({ type: 'hub-badge-clear', identity, generation });
+    try {
+      if (window.HubNativeBadge && window.HubNativeBadge.clear) {
+        window.HubNativeBadge.clear(identity || '', generation || '');
+      }
+    } catch (_) {}
+  }
+  async function syncBadge() {
+    const seq = ++badgeSync.seq;
+    try {
+      const r = await fetch('/api/aihankapps/hub/app/badge-count', { credentials: 'same-origin', cache: 'no-store' });
+      if (seq !== badgeSync.seq) return; // 已登出/換世代：在途舊回應不套用
+      if (r.status === 401 || r.status === 403) { clearBadgeLocal(); return; } // 失權/登出清除
+      if (!r.ok) return; // 讀不到保留最後確認值
+      const body = await r.json().catch(() => null);
+      if (seq !== badgeSync.seq) return;
+      if (!body || !Number.isFinite(body.count)) return; // 未知保留
+      if (body.generation !== badgeSync.generation || body.identity !== badgeSync.identity) {
+        // 世代變更（重新登入/記住裝置/換帳號）：這份回應是伺服器當下核實的
+        // 登入世代，且 seq 未被登出/新世代建立作廢，才建立新世代後套用。
+        if (!establishBadgeLocal(body.identity, body.generation)) { clearBadgeLocal(); return; }
+        badgeSync.seq = seq;
+      }
+      applyBadgeLocal(body.count, body.generatedAt, body.identity, body.generation);
+    } catch (_) { /* 斷線保留最後確認值，不跳 0 */ }
+  }
+  // PWA 推播註冊：通知權限已給才訂閱（不主動跳權限框），沿用既有 VAPID 公開金鑰端點，
+  // 訂閱綁目前登入身分+裝置送 /app/push-registrations；登出/撤銷時伺服器同步刪註冊。
+  async function registerWebPush() {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+      if (window.Notification.permission !== 'granted') return;
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const kr = await fetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
+        const kb = await kr.json().catch(() => null);
+        const key = kb && (kb.publicKey || kb.key || kb.vapidPublicKey);
+        if (!kr.ok || !key) return;
+        const raw = window.atob(String(key).replace(/-/g, '+').replace(/_/g, '/'));
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+      }
+      const json = sub.toJSON();
+      await fetch('/api/aihankapps/hub/app/push-registrations', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: 'web', endpoint: json.endpoint, keys: json.keys }) });
+    } catch (_) { /* 推播註冊失敗不擋中樞使用，角標同步照走 */ }
+  }
+  async function hubLogout() {
+    clearBadgeLocal(); // 先清世代：登出後在途角標更新一律不套用
+    // 撤銷寫入失敗伺服器回 503：不假裝登出成功，留在頁面提示重試。
+    try {
+      const r = await fetch('/api/aihankapps/hub/app/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!r.ok) { toast('登出撤銷沒有成功，請再試一次'); return; }
+    } catch (_) { toast('登出撤銷沒有成功，請再試一次'); return; }
+    try {
+      const r = await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!r.ok) { toast('登出沒有成功，請再試一次'); return; }
+    } catch (_) { toast('登出沒有成功，請再試一次'); return; }
+    location.href = '/AiHankApps/hub/login';
+  }
+
+  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices, finance: el => { if (window.HubFinance) { const k = viewKey(); disposeFinance = window.HubFinance.mount(el, { month:S.financeMonth, app:S.financeApp, restore:() => { if (viewKey()===k && pendingViewScroll!==null) settleViewScroll(viewScroll[k]||0); } }); } } };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
@@ -1812,6 +2052,7 @@
       disposeAgents = () => {};
       disposeTasks();
       disposeTasks = () => {};
+      disposeFinance(); disposeFinance = () => {};
       disposeStrayReview();
       disposeStrayReview = () => {};
       V.destroyAll();
@@ -1821,7 +2062,7 @@
       syncChrome();
       el.classList.remove('is-stale');
       // 看板卡 1359 Mac 15 點：總覽與四分區頁內容置中、寬約 860（資料密集的子頁不縮，照舊撐滿）。
-      el.classList.toggle('view-narrow', ['overview', 'work', 'monitor', 'apps-zone', 'more'].includes(S.view));
+      el.classList.toggle('view-narrow', ['overview', 'work', 'monitor', 'apps-zone', 'more', 'devices'].includes(S.view));
       // 看板卡 1359：子頁頂部插返回箭頭＋路徑（分區頁與總覽不插，單一 APP 頁沿用自己的）
       keepFilms(el, () => { VIEW[S.view](el); const c = crumbHtml(); if (c) el.insertAdjacentHTML('afterbegin', c); });
       tickAgo();
@@ -1889,13 +2130,28 @@
   if (inPane) document.body.classList.add('hub-in-pane');
   const paneWindow = () => { const p = $('#hub-split-pane'); return p && p.contentWindow; };
   function sendPaneLive() { const w = paneWindow(); if (w) w.postMessage({ hubPane: 'live', on: S.live }, location.origin); }
+  // 看板卡 1453：右格自己選的頁要存起來。以前建右格用左格當下的 hash，
+  // 重新整理（或收起再展開）右格就跳回左格那頁／默認畫面。右格每次換頁
+  // 回報父頁存進瀏覽器儲存；建右格優先還原存的頁。只收形狀合法的 hash，
+  // 不合法就不用（退回左格頁）；頁面已不存在時 parseHash 本來就退總覽。
+  // 自動更新只重畫資料、不重建右格，所以不會重置選頁。
+  const PANE_HASH_KEY = 'hub.splitPaneHash';
+  const validPaneHash = h => (typeof h === 'string' && /^#[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(h) ? h : '');
+  function storedPaneHash() { try { return validPaneHash(localStorage.getItem(PANE_HASH_KEY)); } catch (e) { return ''; } }
+  function rememberPaneHash(h) { const v = validPaneHash(h); if (!v) return; try { localStorage.setItem(PANE_HASH_KEY, v); } catch (e) { /* 存不了就不存 */ } }
+  const reportPaneHash = () => { if (inPane) window.parent.postMessage({ hubPane: 'hash', hash: location.hash }, location.origin); };
+  // 註冊在捲動還原的 hashchange 之後（見下方）：右格換頁時先記捲動位置、再回報頁面。
   window.addEventListener('message', e => {
     if (e.origin !== location.origin || !e.data) return;
     if (inPane && e.source === window.parent && e.data.hubPane === 'live' && typeof e.data.on === 'boolean' && e.data.on !== S.live) {
       S.live = e.data.on; syncLiveUi(); if (S.live) refreshLive();
     }
     if (!inPane && e.source === paneWindow() && e.data.hubPane === 'live-toggle') toggleLive();
+    if (!inPane && e.source === paneWindow() && e.data.hubPane === 'hash') rememberPaneHash(e.data.hash);
   });
+  // 切完右格頁馬上重新整理也不能丟：離開前再直接讀一次右格當下的頁記下來。
+  const rememberPaneNow = () => { const w = paneWindow(); try { if (w) rememberPaneHash(w.location.hash); } catch (e) { /* 右格還沒載入好 */ } };
+  if (!inPane) { window.addEventListener('beforeunload', rememberPaneNow); window.addEventListener('pagehide', rememberPaneNow); }
   let splitWanted = false;
   try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
   const splitEligible = () => !splitEmbedded && window.innerWidth >= 1200;
@@ -1914,8 +2170,11 @@
     if (on && !pane) {
       pane = document.createElement('iframe');
       pane.id = 'hub-split-pane'; pane.className = 'hub-split-pane'; pane.title = '管理中樞第二頁';
-      pane.src = location.pathname + '?hubPane=split' + location.hash;
-      pane.addEventListener('load', () => { if (!S.live) sendPaneLive(); });   // 已經暫停時才開雙頁：右格也要停
+      pane.src = location.pathname + '?hubPane=split' + (storedPaneHash() || location.hash);
+      pane.addEventListener('load', () => {
+        if (!S.live) sendPaneLive();   // 已經暫停時才開雙頁：右格也要停
+        try { rememberPaneHash(pane.contentWindow.location.hash); } catch (e) { /* 右格還沒載入好就等它自己回報 */ }
+      });
       $('.shell').after(pane);
     }
     if (!on && pane) pane.remove();
@@ -1938,7 +2197,7 @@
   // 看板 #498：離開一個 view 前記住它的捲動位置，返回（瀏覽器返回或點導覽）時
   // 還原到原來的位置，不再一律跳回頂部。APP 頁以 app id 區分；沒去過的 view 從頂部開始。
   const viewScroll = {};
-  const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view;
+  const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view === 'finance' ? 'finance-'+S.financeMonth+'-'+(S.financeApp||'') : S.view;
   // 返回還原後，總覽外掛區塊（每日回歸報告／Mac 小卡）藏/露會被瀏覽器捲動
   // 錨定在下一幀推走一塊高（1280 實測 Mac 小卡 250+16=266，600 返回變 866）。
   // 一秒內多次拉回目標值；使用者自己捲（wheel/touch/鍵盤）就取消，不跟使用者搶。
@@ -1963,7 +2222,9 @@
     // 看板卡 1359 Mac 15 點：Agent 動態深連結，停在任務流／接力／排程那一段（不用跟星圖同一個位置）。
     const AGENT_JUMP = { 'agents-flow': 'flow', 'agents-relay': 'relay', 'agents-sched': 'sched' };
     S.agentsJump = AGENT_JUMP[h] || null;
-    if (S.agentsJump) { S.view = 'agents'; S.app = null; }
+    const fin = /^finance(?:\/(20\d{2}-(?:0[1-9]|1[0-2]))(?:\/([a-z0-9-]+))?)?$/.exec(h);
+    if (fin && window.HubFinanceModel) { S.view='finance'; S.app=null; S.financeMonth=window.HubFinanceModel.clampMonth(fin[1]); S.financeApp=Object.hasOwn(window.HubFinanceModel.APPS,fin[2])?fin[2]:null; if(fin[1]&&fin[1]!==S.financeMonth) window.history.replaceState(null,'','#finance/'+S.financeMonth+(S.financeApp?'/'+S.financeApp:'')); }
+    else if (S.agentsJump) { S.view = 'agents'; S.app = null; }
     else if (card || S.jump) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
     // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
     // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
@@ -2016,12 +2277,12 @@
       ['排程／接力', '工作', 'clock', 'agents-relay'], ['Mac 排隊', '工作', 'mac', 'mac'],
       ['即時監控', '監控', 'live', 'live'], ['Agent 星圖與總覽', '監控', 'agents', 'agents'],
       ['每日回歸／缺口掃描', '監控', 'report', 'gap'], ['警示詳細', '監控', 'alerts', 'alerts'],
-      ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'],
+      ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'], ['收支總覽', '應用', 'report', 'finance'],
       ['社群總表', '應用', 'kpi', 'coop-admin'], ['影片資料', '應用', 'report', 'videos'],
       ['兒童產品資料', '應用', 'report', 'kids'], ['帳號註冊人數', '應用', 'report', 'accounts'],
       ['資料來源', '更多', 'sources', 'sources'], ['席位／交班', '更多', 'work', 'commander'],
       ['指令佇列管理', '更多', 'tasks', 'commander'],
-      ['身分', '更多', 'lock', 'more'], ['登出', '更多', 'logout', 'more'], ['設定／額度', '更多', 'gear', 'more']
+      ['身分', '更多', 'lock', 'more'], ['登出', '更多', 'logout', 'more'], ['我的裝置', '更多', 'lock', 'devices'], ['設定／額度', '更多', 'gear', 'more']
     ];
     subs.forEach(s => { if (s[0] === '登出') { const out = $('#passcode-logout'); if (!out || out.hidden) return; } items.push({ g: '前往', t: s[0], k: s[0] + ' ' + s[1], ic: s[2], hint: s[1], run: () => go(s[3]) }); });
     D.APPS.forEach(a => items.push({ g: 'APP', t: a.name, k: a.id + ' ' + a.short + ' ' + a.aliases + ' ' + a.cat, app: a, hint: a.cat, run: () => go('app-' + a.id) }));
@@ -2123,7 +2384,10 @@
     'palette': openPalette, 'help': openHelp, 'theme': toggleTheme, 'split-toggle': toggleSplit, 'live-toggle': toggleLive, 'overlay-close': closeOverlay, 'pop-close': closePop, 'retry': () => boot(),
     // 看板卡 1359：分組收合（更多｜帳號與顯示的登出沿用頂列登出鈕同一支 POST）
     'zone-fold': v => { if (zoneOpen.has(v)) zoneOpen.delete(v); else zoneOpen.add(v); render(); },
-    'logout': async () => { try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ } location.href = '/AiHankApps/hub/login'; },
+    'logout': () => hubLogout(), // 同步撤銷記住裝置+清角標（Dot 必修 2）
+    'device-remember': (v, el) => deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: (navigator.platform || '這台裝置').slice(0, 60) }) }), '已記住這台裝置，下次打開不用重新登入'),
+    'device-revoke': (v, el) => { if (!window.confirm('登出「' + (el.dataset.label || '這台裝置') + '」？那台下次打開要重新登入。')) return; deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices/' + encodeURIComponent(v), { method: 'DELETE', credentials: 'same-origin' }), '已登出那台裝置'); },
+    'device-revoke-all': (v, el) => { if (!window.confirm('登出全部裝置？每一台下次打開都要重新登入。')) return; deviceAction(el, () => fetch('/api/aihankapps/hub/app/devices/revoke-all', { method: 'POST', credentials: 'same-origin' }), '已登出全部裝置'); },
     'admin-info': (v, el) => openPop(el, '<div class="menu"><h3>只有管理者看得到</h3><p>這一頁和它讀的數字，都要用 EClaw 的管理者帳號登入才打得開；公開的作品集上，沒登入的人看不到入口。</p><p class="muted">數字是每次開啟時從後台讀出來的，不會存成檔案。</p><div class="menu-foot"><a class="btn-ghost" href="/AiHankApps/">回到作品集</a><a class="btn-ghost" href="/portal/dashboard.html">EClaw 控制台</a></div></div>'),
     'pop-range': (v, el) => openPop(el, '<div class="menu" role="listbox" aria-label="時間範圍">' + RANGES.map((r, i) => '<button type="button" class="menu-row" role="option" aria-selected="' + (!S.custom && S.range === r[0]) + '" data-act="set-range" data-v="' + r[0] + '">' + ico('check', 'ck') + '<span>' + r[2] + '</span><em><kbd>' + (i + 1) + '</kbd></em></button>').join('') + '<div class="menu-foot">自訂範圍：在任何一張走勢圖上拖曳選取</div></div>'),
     'pop-apps': (v, el) => openPop(el, '<div class="menu"><label class="field"><span class="sr-only">搜尋 APP</span>' + ico('search') + '<input type="search" id="f-apps-q" data-bind="apps-q" placeholder="搜尋 APP" autocomplete="off"></label><div class="menu-cats">' + D.CATS.map(c => '<button type="button" data-act="cat-pick" data-v="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div><div class="menu-list">' +
@@ -2265,6 +2529,8 @@
     // 改捲到任務流／接力／排程那一段；後面的 settle 蓋掉上面那個，不跟使用者搶；arrive() 也會重試。
     if (aj) { const ay = () => agentsJumpYFor(aj); window.scrollTo(0, ay()); settleViewScroll(ay); }
   });
+  // 看板卡 1453：右格換頁回報父頁存起來（定義在分割畫面那段），載入時也先回報一次。
+  if (inPane) { window.addEventListener('hashchange', reportPaneHash); reportPaneHash(); }
   // 看板標題要等清單掛上去才有位置，所以給函式，還原時再算
   const jumpY = () => {
     const head = S.jump === 'board' ? document.querySelector('.task-board-summary') : null;
@@ -2375,6 +2641,7 @@
   // 有些情況不會有 visibilitychange，所以每 30 秒的計時也檢查一次。
   const COPY_MAX = { ops: 90000, hub: 6 * 60000 };
   function catchUp() {
+    if (!document.hidden) syncBadge();
     if (document.hidden || !started || !S.live) return;
     const t = Date.now();
     if (t - D.hubAt > COPY_MAX.hub) refreshData(false, true);
@@ -2399,19 +2666,18 @@
     render();
   }
   // 看板 #121: show who is signed in when it is a passcode session (identity only, never the passcode).
-  fetch('/api/aihankapps/hub/passcode/me', { credentials: 'same-origin' })
+  fetch('/api/aihankapps/hub/app/me', { credentials: 'same-origin' })
     .then(r => (r.ok ? r.json() : null))
     .then(me => {
-      if (!me || !me.identity) return;
+      if (!me || !me.identity) { syncBadge(); return; } // 未登入/失權時 syncBadge 會清角標
+      establishBadgeLocal(me.identity, me.generation); // 以已驗證登入世代為準
       const chip = $('#admin-chip span'); if (chip) chip.textContent = me.identity;
       const out = $('#passcode-logout');
       if (out) {
         out.hidden = false;
-        out.addEventListener('click', async () => {
-          try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ }
-          location.href = '/AiHankApps/hub/login';
-        });
+        out.addEventListener('click', () => hubLogout());
       }
+      syncBadge(); registerWebPush(); // 登入後同一計數同步流程（PWA/原生）
       // 看板卡 1359：身分／登出列在「更多」區，通行碼讀完要重畫才看得到
       if (S.view === 'more') render();
     })
@@ -2427,4 +2693,13 @@
 (function () {
   var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hub-ux293.css'; document.head.appendChild(l);
   var s = document.createElement('script'); s.src = 'hub-ux293.js'; document.body.appendChild(s);
+})();
+
+
+/* 看板卡 1420：註冊中樞 service worker，scope 僅 /AiHankApps/hub/（sw.js 所在目錄）。
+   寫在既有檔裡，index.html script 清單不新增（private page files 守門）。 */
+(function () {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js', { scope: '/AiHankApps/hub/' }).catch(function () {});
+  }
 })();

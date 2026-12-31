@@ -1332,7 +1332,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app).toContain("const read = S.live ? D.liveRead() : 'ok', lost = read === 'lost', failed = read === 'failed';");
             expect(app).toContain("failed ? '伺服器回錯誤，稍後重讀'");
             expect(app).toContain("p.classList.toggle('is-lost', lost || failed);");
-            expect(app).toContain('(D.hubAt || Date.now()) - q.at > QUOTA_STALE');
+            expect(app).toContain('ageMs > QUOTA_STALE');
         });
         test('#301 alerts page defaults to the firing filter, not all, and does not remember the last filter', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
@@ -1696,7 +1696,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             { id: 'summit', collected_at: collected, imported_at: collected, detail: { values: 3, facts: 1, notes: [] } }] }) });
         expect(page.D.quota()).toEqual({ plan: null, windows: quota.windows, at: collected.getTime() });
         expect(page.D.sources.imports.collectors.summit.quota).toBeUndefined();
-        expect(page.D.sourceRows().find(r => r.name === 'Claude 用量')).toMatchObject({ freq: '每小時', state: 'ok', note: '由這台 Mac 的 Claude CLI 本機指令讀出，不呼叫模型、不耗 token' });
+        expect(page.D.sourceRows().find(r => r.name === 'Claude 用量')).toMatchObject({ freq: '每小時', state: 'ok', note: '由 Mac 送來，約每小時更新一次' });
         expect((await loadPage()).D.quota()).toBeNull();           // never imported: no battery
     });
 
@@ -2019,15 +2019,15 @@ describe('admin hub: how it is wired in', () => {
         const html = fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8');
         expect(html).toContain('<meta name="robots" content="noindex,nofollow">');
         const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-ticks-20261224', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', '../shared/agents-constellation.js', '../shared/agents-universe.js', 'hub-social.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-idle.js', 'hub-gap.js', 'hub-mac.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js', 'hub-railway.js', 'hub-host.js', 'hub-app.js', 'hub-linkify-all.js']);
+        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-ticks-20261224', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', '../shared/agents-constellation.js', '../shared/agents-universe.js', 'hub-social.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-idle.js', 'hub-gap.js', 'hub-mac.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js', 'hub-railway.js', 'hub-host.js', 'hub-finance-model.js', 'hub-finance.js', 'hub-app.js', 'hub-linkify-all.js']);
         expect(scripts.every(m => m[2] === '')).toBe(true);                               // no inline script: the policy would block it
         expect(html).not.toMatch(/\son[a-z]+\s*=/i);
         expect(html).not.toContain('<style');
         expect([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1])).toEqual([
-            'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap', 'hub.css', 'hub-qa.css', 'hub-eclaw.css', 'hub-wishlist-ops.css', 'hub-stray-map.css', 'hub-stray-map-review.css', '../shared/agents-constellation.css', 'hub-schedules.css', 'hub-social.css', 'hub-tasks.css', 'hub-commander.css', 'hub-photo.css', 'hub-coop-admin.css', 'hub-gap.css', 'hub-mac.css', 'hub-host.css']);
+            'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap', 'hub.css', 'hub-qa.css', 'hub-eclaw.css', 'hub-wishlist-ops.css', 'hub-stray-map.css', 'hub-stray-map-review.css', '../shared/agents-constellation.css', 'hub-schedules.css', 'hub-social.css', 'hub-tasks.css', 'hub-commander.css', 'hub-photo.css', 'hub-coop-admin.css', 'hub-gap.css', 'hub-mac.css', 'hub-host.css', 'hub-finance.css']);
         // the page asks only its own API and the public operations API, on this origin;
         // the one outward link allowed is a repo reference (EClaw#6760) to github.com (看板卡 1341)
-        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', '../public/AiHankApps/shared/agents-constellation.js', 'hub-social.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-idle.js', 'hub-gap.js', 'hub-mac.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js', 'hub-railway.js', 'hub-host.js', 'hub-linkify-all.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
+        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', '../public/AiHankApps/shared/agents-constellation.js', 'hub-social.js', 'hub-schedules.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-idle.js', 'hub-gap.js', 'hub-mac.js', 'hub-tasks.js', 'hub-commander.js', 'hub-coop-admin.js', 'hub-railway.js', 'hub-host.js', 'hub-finance-model.js', 'hub-finance.js', 'hub-linkify-all.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
         expect(pageJs).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg|github\.com\/)/);
         expect(pageJs).not.toMatch(/\beval\(|new Function\(|document\.write\(/);
         expect(hub.CONTENT_SECURITY_POLICY).toContain("script-src 'self'");

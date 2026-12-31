@@ -5,7 +5,7 @@
 (() => {
     'use strict';
     const API = '/api/aihankapps/stray-map/app';
-    const POLICY_HOST = 'https://api-production-8bc1.up.railway.app';
+    const POLICY_HOST = 'https://straymap.eclawbot.com';
     const DEVICE_KEY = 'stray-map.device-id', HIDDEN_KEY = 'stray-map.hidden', OPEN_KEY = 'stray-map.open-mark';
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     // Flickr allows an application at most 30 of its users' photos on one page: the map shows up to 20 and an open

@@ -1046,6 +1046,35 @@ describe('companion-api: Phase 6 store-on-create avatar derive', () => {
     });
 });
 
+describe('companion-api: POST /petdex-recover auto-upload switch (card 1486)', () => {
+    const originalEnv = process.env.PETDEX_AUTO_UPLOAD_SPRITES;
+    const originalFetch = global.fetch;
+    beforeEach(() => __mockQuery.mockReset());
+    afterEach(() => {
+        global.fetch = originalFetch;
+        if (originalEnv == null) delete process.env.PETDEX_AUTO_UPLOAD_SPRITES;
+        else process.env.PETDEX_AUTO_UPLOAD_SPRITES = originalEnv;
+    });
+
+    test('switch off: clear reason, zero DB queries, zero upstream fetches, zero R2 writes', async () => {
+        delete process.env.PETDEX_AUTO_UPLOAD_SPRITES;
+        const send = jest.fn(async () => ({}));
+        __setS3Send(send);
+        global.fetch = jest.fn(async () => ({ ok: true, arrayBuffer: async () => Buffer.from('x') }));
+        const res = await request(makeApp())
+            .post('/api/companion/petdex-recover')
+            .query({ deviceId: DEVICE, deviceSecret: DEVICE_SECRET })
+            .send({ limit: 50 });
+        expect(res.status).toBe(403);
+        expect(res.body.success).toBe(false);
+        expect(res.body.error).toBe('petdex_auto_upload_off');
+        expect(res.body.detail).toMatch(/PETDEX_AUTO_UPLOAD_SPRITES/);
+        expect(__mockQuery).not.toHaveBeenCalled();
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+    });
+});
+
 describe('companion-api: GET /pending', () => {
     beforeEach(() => __mockQuery.mockReset());
 

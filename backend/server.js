@@ -344,7 +344,7 @@ app.post('/api/transform', (req, res) => {
 
     entity.lastUpdated = Date.now();
 
-    console.log(`[Transform] Entity ${eId}: ${state || entity.state} - "${message || entity.message}"`);
+    console.log(`[Transform] Entity ${eId}: ${state || entity.state} | len=${(message || entity.message || '').length}`);
 
     res.json({
         success: true,
@@ -429,7 +429,7 @@ app.post('/api/entity/:from/speak-to/:to', (req, res) => {
         read: false
     });
 
-    console.log(`[Msg] Entity ${fromId} -> Entity ${toId}: "${text}"`);
+    console.log(`[Msg] Entity ${fromId} -> Entity ${toId}: len=${String(text).length}`);
 
     res.json({ success: true, message: "Message sent" });
 });
@@ -471,7 +471,7 @@ app.post('/api/entity/broadcast', (req, res) => {
         }
     }
 
-    console.log(`[Broadcast] Entity ${fromId} -> ${sentCount} entities: "${text}"`);
+    console.log(`[Broadcast] Entity ${fromId} -> ${sentCount} entities: len=${String(text).length}`);
 
     res.json({ success: true, message: `Broadcast to ${sentCount} entities` });
 });
@@ -523,7 +523,7 @@ app.post('/api/client/speak', (req, res) => {
         read: false
     });
 
-    console.log(`[Client] -> Entity ${eId}: "${text}"`);
+    console.log(`[Client] -> Entity ${eId}: len=${String(text).length}`);
     res.json({ success: true, message: "Received" });
 });
 

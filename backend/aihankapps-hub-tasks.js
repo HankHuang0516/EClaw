@@ -2,6 +2,7 @@
 
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
+const { findContact } = require('./aihankapps-hub-contact-check');
 
 const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
@@ -141,7 +142,7 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const taskErrors = new Map(Object.entries({
     TASK_UNAUTHORIZED: 401, TASK_FORBIDDEN: 403, TASK_NOT_FOUND: 404, TASK_METHOD: 405,
     TASK_TAKEN: 409, TASK_LIMIT: 409, CODER_BUSY: 409, TASK_TRANSITION: 409, TASK_ASSIGNEE: 409,
-    TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
+    TASK_SHAPE: 400, TASK_SECRET: 400, TASK_CONTACT: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
     TASK_ATTACHMENT_TYPE: 400, TASK_ATTACHMENT_SIZE: 413, TASK_ATTACHMENT_LIMIT: 409,
     TASK_ATTACHMENT_EXPIRED: 410, TASK_ATTACHMENT_UNAVAILABLE: 502,
     TASK_VIDEO_ROUTINE_ONLY: 409, TASK_VIDEO_DUPLICATE: 409, TASK_ATTACHMENT_BUSY: 503,
@@ -192,6 +193,16 @@ function safeText(value, { required = false, max = TEXT_MAX, field = null } = {}
     const trimmed = value.trim();
     if (required && !trimmed) fail('TASK_SHAPE', { reason: 'missing_field', field, example: { [field || 'text']: '…' } });
     return trimmed || null;
+}
+// Comments and evidence stay on the card for good: a mailbox or phone number is sent back with what to write instead.
+function safeNote(value, options = {}) {
+    const text = safeText(value, options), kind = text && findContact(text);
+    if (kind) {
+        const name = kind === 'email' ? '信箱' : '電話';
+        fail('TASK_CONTACT', { reason: 'contact_in_text', field: options.field || 'note', kind,
+            fix: `內文有${name}，留言存了就不能改，所以沒有寫入。請改寫代號再送，例如「商家A的${name}」「申請人K003的${name}」；真的要用時到原信或原頁面看。系統寄件地址（noreply 這類）可以寫` });
+    }
+    return text;
 }
 function safePrUrl(value) {
     const url = safeText(value, { max: 500 });
@@ -337,7 +348,7 @@ function transitionInput(body) {
             allowedTransitions: [...STATUSES, 'reopened'],
             example: { to: 'awaiting_acceptance', evidence: '…' } });
     }
-    const note = safeText(body.note, { field: 'note' }), evidence = safeText(body.evidence, { field: 'evidence' }),
+    const note = safeNote(body.note, { field: 'note' }), evidence = safeNote(body.evidence, { field: 'evidence' }),
         prUrl = safePrUrl(body.prUrl);
     const mergeSha = body.mergeSha == null ? null : body.mergeSha;
     if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) {
@@ -1350,6 +1361,19 @@ const TEXT_FIELDS = { title: '標題', requirements: '需求', acceptance: '完�
 // marked failed although the work was done. PATCH edits the card itself; say where a report goes.
 const patchForbidden = id => fail('TASK_FORBIDDEN', { reason: 'patch_is_seat_only',
     hint: '改卡面、換人只限值班席位現任、總指揮、console 和管理者。要回報或補紀錄用留言：POST /tasks/' + id + '/note 帶 { note }，不要重送 PATCH' });
+// 12/31 escalate-8870: a reassignment was written as new card text only. The names were put back to the current people
+// without a word, so the new writer's transition got 409 for eight minutes. Say that nobody was swapped, and how to do it.
+function roleNotice(task, text) {
+    if (text === undefined || task.status === 'open') return null;
+    const named = parseRoles(text), executor = namedExecutor(text), wrong = [], patch = {};
+    const check = (label, field, want, have) => { if (isMuse(want) && want !== have) { wrong.push(label + ' ' + want + '（目前是 ' + (have || '無') + '）'); patch[field] = want; } };
+    if (task.kind === 'code') check('寫', 'coder', named.coder || executor, task.coder);
+    else check('做', 'assignee', executor, task.claimed_by);
+    check('驗', 'reviewer', named.reviewer, withNamedRoles(task).reviewer);
+    if (!wrong.length) return null;
+    return { reason: 'roles_not_changed', send: patch,
+        hint: '改卡面不會換人：你寫' + wrong.join('、') + '，卡上的人沒有變，新的人現在還不能轉狀態。要換人請再送 PATCH /tasks/' + task.id + '，內容 ' + JSON.stringify({ ...patch, reason: '改派原因' }) };
+}
 async function updateText(pool, id, actor, body, now, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) patchForbidden(id);
     shape(body, [...Object.keys(TEXT_FIELDS), 'reason', 'assignAnyway']);
@@ -1369,7 +1393,9 @@ async function updateText(pool, id, actor, body, now, holder = null) {
             { coder: task.coder, reviewer: task.reviewer, executor: namedExecutor(task.requirements) });
         const after = { title, requirements, acceptance };
         const changed = Object.keys(TEXT_FIELDS).filter(field => after[field] !== task[field]);
-        if (!changed.length) return present(task, now(), holder);
+        const people = roleNotice(task, next.requirements);
+        const told = view => (people ? { ...view, roleNotice: people } : view);
+        if (!changed.length) return told(present(task, now(), holder));
         // New wording can name someone on a card that named nobody (an existing name is written back above).
         const putOn = designated({ ...task, ...after });
         // Naming the same Muse as reviewer afterwards is refused too; checkAssignee says so.
@@ -1378,10 +1404,10 @@ async function updateText(pool, id, actor, body, now, holder = null) {
             ? await checkAssignee(client, { ...task, ...after }, putOn, { actor, holder, now, anyway }) : null;
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET title = $2, requirements = $3, acceptance = $4, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, title, requirements, acceptance])).rows[0];
-        const note = '改卡面（' + changed.map(field => TEXT_FIELDS[field]).join('、') + '） 原因：' + reason + '\n以下是改之前的內容，已作廢：' +
+        const note = '改卡面（' + changed.map(field => TEXT_FIELDS[field]).join('、') + '） 原因：' + reason + (people ? '\n【還沒換人】' + people.hint : '') + '\n以下是改之前的內容，已作廢：' +
             changed.map(field => '\n【改前' + TEXT_FIELDS[field] + '】\n' + task[field]).join('') + (assigned ? '\n' + assigned.note : '');
         updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
-        return withNotice(present(updated, now(), holder), assigned);
+        return told(withNotice(present(updated, now(), holder), assigned));
     });
 }
 
@@ -1477,7 +1503,7 @@ async function addNote(pool, id, actor, body, now, holder = null, desk = null) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
         shape(body, ['note']);
-        const note = safeText(body.note, { required: true });
+        const note = safeNote(body.note, { required: true });
         // 12/22 (commander #3849): a reply that broke off was retried and #816 got the same note three times in one
         // second; every copy is relayed to the people on the card. Same rule as create above: the same actor's latest
         // entry on this card, same text, same status, under 10 minutes old, is the note the server already saved.

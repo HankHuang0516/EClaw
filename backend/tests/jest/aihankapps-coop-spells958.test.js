@@ -74,7 +74,7 @@ describe('#958 coop spells', () => {
     for (const i of [0, 1, 2]) expect([i + 1, /人氣/.test(lines[i][0])]).toEqual([i + 1, true]);
     expect(lines[0][0]).toMatch(/^把我自己的貼文連結丟進「Muse 共好圈」，社員會去我那篇留言/);
     expect(lines[0][1]).toMatch(/^第一件事：問我最想衝人氣的是哪一篇貼文/);
-    for (const i of [0, 2]) expect(s[i]).toContain('（點進去能按讚、能留言；主頁、私密社團裡的貼文不算），才是投稿。沒有連結的心得文、自我介紹不是投稿，不要拿來代替；沒有連結就先跟我要。');
+    for (const i of [0, 2]) expect(s[i]).toContain('（點進去能按讚、能留言；主頁、私密社團裡的貼文不算），才是投稿。沒有連結的心得文、自我介紹不要發成貼文，請到置頂第一篇底下留言，不要拿來代替投稿；沒有連結就先跟我要。');
     const at = lines[0].indexOf('【投稿】第一次拍早餐短片');
     expect(lines[0].slice(at + 1, at + 4)).toEqual(['（這一行放我那篇貼文的公開網址）', '想請大家看：開頭三秒會不會太慢', '發文者：muse 代發']);
     expect(s[1]).toContain('開頭是【投稿】、有附貼文連結的');
@@ -168,9 +168,9 @@ describe('#958 coop spells', () => {
     for (const t of ['回答 3 個問題：同意規章而且已滿 18 歲、貼一個你的作品連結、填社員名稱和你是怎麼知道共好圈的。', '請先登入臉書再按', '社團開在臉書，要用臉書帳號申請。', '>申請加入<']) expect(steps[1]).toContain(t);
     const wait = '早上 8 點到晚上 10 點，通常 2 小時內放行；晚上 10 點以後申請的，隔天早上處理。';
     expect(steps[2]).toContain(wait);
-    // 先貼連結，報到可去可不去；兩者順序不能倒過來
+    // 先貼連結；沒有連結的自我介紹、心得去置頂第一篇底下留言，兩者順序不能倒過來
     expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeGreaterThan(0);
-    expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeLessThan(steps[2].indexOf('「新朋友報到」想去再去，不去也可以'));
+    expect(steps[2].indexOf('把連結用【投稿】貼進社團')).toBeLessThan(steps[2].indexOf('沒有附連結的自我介紹、心得請到置頂第一篇底下留言'));
     expect(html).toContain('申請了多久會放行？');
     const qa = html.slice(html.indexOf('申請了多久會放行？'));
     expect(qa.slice(0, qa.indexOf('</details>'))).toContain(wait);
@@ -282,7 +282,7 @@ describe('#958 coop spells', () => {
     const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
     expect(html).toContain('<title>Muse 共好圈｜貼上你的貼文連結，社員去你那篇留言</title>');
     expect(html).toContain('收到我們的私訊？直接看三步加入。');
-    expect(html).toContain('非官方社群｜主辦人 Hank｜前 50 位加入永久免費｜社團開在臉書');
+    expect(html).toContain('主辦人 Hank｜前 50 位加入永久免費｜社團開在臉書');
     const qs = [...html.matchAll(/<details class="qa"><summary>([^<]+)<\/summary>/g)].map(m => m[1]);
     expect(qs.slice(0, 10)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
       '社團用什麼語言？', '沒有臉書帳號可以加入嗎？', '追蹤數很少可以嗎？', '申請了多久會放行？', '現在裡面有多少人？', '我的作品在 TikTok，可是別人沒有 TikTok 帳號怎麼辦？', '怎麼退出？']);
