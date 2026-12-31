@@ -1056,15 +1056,7 @@ function createRouters(options) {
     // 看板卡 1420：先解析裝置身分（有 cookie 才查），之後所有既有 API 授權統一認裝置身分。
     api.use(async (req, res, next) => {
         // Set-Cookie 一律合併不覆蓋（裝置 cookie 清除/延長與登入 session cookie 同回應送出）。
-        const origSet = res.set.bind(res);
-        res.set = (field, value) => {
-            if (String(field).toLowerCase() === 'set-cookie') {
-                const prev = res.get('Set-Cookie');
-                const list = prev ? (Array.isArray(prev) ? prev : [prev]) : [];
-                return origSet(field, [...list, ...(Array.isArray(value) ? value : [value])]);
-            }
-            return origSet(field, value);
-        };
+        hubApp1420.mergeSetCookie(res);
         await resolveDevice(req, res).catch(() => null);
         next();
     });

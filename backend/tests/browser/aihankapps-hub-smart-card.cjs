@@ -1,0 +1,395 @@
+'use strict';
+/* 看板卡 1423 智慧卡浮窗隔離 E2E：假回報＋假 smartCards，不連正式站。
+ *   node tests/browser/aihankapps-hub-smart-card.cjs [截圖輸出資料夾]
+ * 驗：滑過約150ms預覽→移入浮窗不消失→點固定→滾輪只捲浮窗背景不動→
+ * 切另一卡→無資料/無權限/逾時三態→Esc關閉回焦點→鍵盤 focus/Enter；
+ * 360/390/1280＋分割寬度＋大字型；一般數字不誤連；console/pageerror 0。
+ */
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { chromium } = require('playwright');
+
+const HUB_DIR = path.join(__dirname, '..', '..', 'aihankapps-hub');
+const OUT = process.argv[2] ? path.resolve(process.argv[2]) : null;
+if (OUT) fs.mkdirSync(OUT, { recursive: true });
+
+const BODY = [
+  '【每小時回報】14:52｜在職總指揮：muse-11',
+  'Hank 交代事項：',
+  '- 示範任務甲（看板卡 9001）已完成，共 123 件，一般數字 456 不連動，長文明細可捲動。',
+  '- 語音示範乙 尚未提供成品。',
+  '- 私密示範丙 內容不顯示。',
+  '- 逾時示範丁 即時狀態讀不到。',
+  '要問 Hank：',
+  '- 招募文示範 可以發嗎？',
+].join('\n');
+const longDetail = Array.from({ length: 24 }, (_, i) =>
+  `明細第 ${i + 1} 行：這是隔離假回報的長文，用來驗證固定後滾輪只捲浮窗、背景不動。`).join('\n');
+function card(keyword, type, extra) {
+  const start = BODY.indexOf(keyword);
+  return {
+    cardId: 'fake-' + keyword, matterId: 'm-' + keyword, type, keyword,
+    reference: { keyword, occurrence: 1, start, end: start + keyword.length },
+    entity: { kind: 'board-task', sourceId: 9001, verified: true },
+    snapshot: { at: Date.now(), version: 'fake-v1' },
+    owner: 'muse-40', reviewer: 'muse-12',
+    doneThisHour: '假回報完成事項', judgement: '假回報判定原因',
+    remaining: '假回報剩餘問題', nextStep: '假回報下一步',
+    needsHankDecision: false, evidence: [{ label: '假證據 DEMO-1' }],
+    permission: { scope: 'hub', state: 'ok' },
+    payload: { title: keyword + '（假資料）', status: '驗證中' },
+    currentState: { fetchedAt: Date.now(), status: 'verifying', source: 'fake' },
+    ...extra,
+  };
+}
+const REPORT = {
+  id: null, author: 'muse-11', body: BODY,
+  createdAt: Date.now(), updatedAt: Date.now(), source: 'field',
+  reportId: 'fake-hourly-1423',
+  smartCards: {
+    schema: 'hourly-report-smart-cards/v1', reportId: 'fake-hourly-1423',
+    body: BODY, matters: [],
+    items: [
+      card('看板卡 9001', 'task', { doneThisHour: longDetail }),
+      card('語音示範乙', 'voice', {
+        permission: { scope: 'hub', state: 'no-data' },
+        payload: { title: '語音示範乙（假資料）' },
+      }),
+      card('私密示範丙', 'task', {
+        permission: { scope: 'hank-only', state: 'no-permission' },
+        payload: {}, doneThisHour: '', judgement: '', remaining: '', nextStep: '',
+        evidence: [], currentState: null,
+      }),
+      card('逾時示範丁', 'task', {
+        currentState: { fetchedAt: null, status: 'unknown', source: null, reason: 'timeout' },
+      }),
+      card('招募文示範', 'decision', {
+        needsHankDecision: true,
+        payload: { title: '招募文示範（假資料）', question: '招募文示範可以發嗎？',
+          options: ['A 可以發', 'B 先不要'] },
+      }),
+    ],
+  },
+};
+
+function serve() {
+  const harness = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/hub-commander.css">
+<style>body{margin:0;font-family:-apple-system,"Microsoft JhengHei",sans-serif;background:#f2efe9}
+#app{max-width:900px;margin:0 auto} .commander-after{height:100dvh !important}</style></head>
+<body><div id="app"></div><script>
+window.HubDrafts={bind(){},get(){return ''},set(){},clear(){},forbidden(){},onClear(){return null}};
+window.HubPhoto={create(){const el=document.createElement('div');return{el,bindPaste(){},
+  ready(){return[]},failed(){return[]},processing(){return false}};}};
+const REPORT=${JSON.stringify(REPORT)};
+window.__nextReport=null;
+window.fetch=async url=>{
+  const u=String(url); let data={success:true};
+  if(u.includes('/commander/hourly')) data={success:true,report:window.__nextReport||REPORT,me:'hank',holder:'muse-11'};
+  else if(u.includes('/commander/chat')) data={success:true,messages:[],me:'hank',holder:'muse-11',seq:0};
+  else if(u.endsWith('/seat')) data={success:true,seat:{holder:'muse-11',since:Date.now(),by:'muse-11',history:[],commandsEnabled:true}};
+  else if(u.includes('/commands')) data={success:true,commands:[]};
+  return {ok:true,status:200,json:async()=>data};
+};
+</script><script src="/hub-commander.js"></script>
+<script>window.HubCommander.mount(document.getElementById('app'));</script>
+</body></html>`;
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(harness); return; }
+    const file = path.join(HUB_DIR, p.slice(1));
+    if (!file.startsWith(HUB_DIR + path.sep)) { res.writeHead(404); res.end(); return; }
+    try {
+      const b = fs.readFileSync(file);
+      res.writeHead(200, { 'content-type': p.endsWith('.css') ? 'text/css' : 'text/javascript' });
+      res.end(b);
+    } catch { res.writeHead(404); res.end(); }
+  });
+  return new Promise(r => server.listen(0, '127.0.0.1', () => r(server)));
+}
+
+const checks = [];
+function check(name, ok, detail) {
+  checks.push({ name, ok: !!ok, detail: detail || '' });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+}
+async function shot(page, name) {
+  if (OUT) await page.screenshot({ path: path.join(OUT, name + '.png') });
+}
+
+async function openPage(browser, base, viewport, opts) {
+  const context = await browser.newContext({
+    viewport, locale: 'zh-TW', timezoneId: 'Asia/Taipei',
+    isMobile: viewport.width <= 540, hasTouch: viewport.width <= 540,
+  });
+  const page = await context.newPage();
+  if (opts && opts.clock) await page.clock.install({ time: Date.now() });
+  const errors = [];
+  page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  await page.goto(base, { waitUntil: 'load' });
+  await page.waitForSelector('.commander-hourly-toggle');
+  await page.click('.commander-hourly-toggle');
+  await page.waitForSelector('.commander-smart-kw');
+  if (opts && opts.largeFont) {
+    await page.addStyleTag({ content: '.commander-hourly{font-size:20px;line-height:1.9}' });
+  }
+  return { context, page, errors };
+}
+
+async function main() {
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+  const browser = await chromium.launch(executablePath ? { executablePath } : {});
+  try {
+    // ---- 1280 全流程 ----
+    {
+      const { context, page, errors } = await openPage(browser, base, { width: 1280, height: 800 });
+      const kws = page.locator('.commander-smart-kw');
+      check('1280 關鍵字數=5（一般數字 123/456 不誤連）', await kws.count() === 5,
+        'count=' + await kws.count());
+      const first = kws.first();
+      await first.hover();
+      await page.waitForTimeout(80);
+      check('1280 滑入 80ms 尚未顯示（約150ms才預覽）',
+        await page.locator('.commander-smart-float').isHidden());
+      await page.waitForTimeout(220);
+      check('1280 滑過預覽顯示', await page.locator('.commander-smart-float').isVisible());
+      check('1280 預覽模式字樣',
+        (await page.locator('.commander-smart-mode').innerText()).includes('即時預覽'));
+      await shot(page, '1423-1280-hover');
+      // 移入浮窗不消失
+      const box = await page.locator('.commander-smart-float').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + 30);
+      await page.waitForTimeout(600);
+      check('1280 游標移入浮窗不消失', await page.locator('.commander-smart-float').isVisible());
+      // 點固定 + 滾輪只捲浮窗
+      await first.click();
+      check('1280 點固定顯示 📌 已固定',
+        (await page.locator('.commander-smart-mode').innerText()).includes('📌 已固定'));
+      const before = await page.evaluate(() => ({
+        body: document.querySelector('.commander-smart-body').scrollTop,
+        hourly: document.querySelector('.commander-hourly-body').scrollTop,
+        page: window.scrollY,
+      }));
+      const fbox = await page.locator('.commander-smart-float').boundingBox();
+      await page.mouse.move(fbox.x + fbox.width / 2, fbox.y + fbox.height / 2);
+      await page.mouse.wheel(0, 600);
+      await page.waitForTimeout(250);
+      const after = await page.evaluate(() => ({
+        body: document.querySelector('.commander-smart-body').scrollTop,
+        hourly: document.querySelector('.commander-hourly-body').scrollTop,
+        page: window.scrollY,
+      }));
+      check('1280 滾輪捲浮窗長文', after.body > before.body, JSON.stringify({ before, after }));
+      check('1280 滾輪背景不動（回報區/主頁捲動不變）',
+        after.hourly === before.hourly && after.page === before.page,
+        JSON.stringify({ before, after }));
+      await shot(page, '1423-1280-pinned');
+      // 切另一卡：無資料
+      await kws.nth(1).click();
+      check('1280 切換到語音卡且無資料明示',
+        (await page.locator('.commander-smart-body').innerText()).includes('尚無資料'));
+      await shot(page, '1423-1280-no-data');
+      // 無權限
+      await kws.nth(2).click();
+      const permText = await page.locator('.commander-smart-float').innerText();
+      check('1280 無權限明示且不露內容',
+        permText.includes('無權限') && !permText.includes('假回報完成事項'));
+      await shot(page, '1423-1280-no-permission');
+      // 逾時
+      await kws.nth(3).click();
+      check('1280 逾時明示快照非最新',
+        (await page.locator('.commander-smart-float').innerText()).includes('不是最新狀態'));
+      await shot(page, '1423-1280-timeout');
+      // 待裁決只顯示不送出
+      await kws.nth(4).click();
+      const decisionText = await page.locator('.commander-smart-float').innerText();
+      check('1280 待裁決顯示問題與選項、不代送',
+        decisionText.includes('A 可以發') && decisionText.includes('不會送出答案'));
+      // 點同一詞取消固定後離開關閉
+      await kws.nth(4).click();
+      await page.mouse.move(10, 780);
+      await page.waitForTimeout(600);
+      check('1280 點同一詞取消固定、離開後關閉',
+        await page.locator('.commander-smart-float').isHidden());
+      // 鍵盤 focus 預覽、Enter 固定、Esc 關閉回焦點
+      await first.focus();
+      await page.waitForTimeout(300);
+      check('1280 鍵盤 focus 預覽', await page.locator('.commander-smart-float').isVisible());
+      await page.keyboard.press('Enter');
+      check('1280 鍵盤 Enter 固定',
+        (await page.locator('.commander-smart-mode').innerText()).includes('📌 已固定'));
+      await shot(page, '1423-1280-keyboard');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(100);
+      const focusBack = await page.evaluate(() =>
+        document.activeElement && document.activeElement.classList.contains('commander-smart-kw'));
+      check('1280 Esc 關閉且焦點回關鍵字',
+        await page.locator('.commander-smart-float').isHidden() && focusBack);
+      const over = await page.evaluate(() =>
+        document.documentElement.scrollWidth - window.innerWidth);
+      check('1280 無橫向溢出', over <= 1, 'over=' + over);
+      check('1280 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    // ---- 390 / 360 窄窗底部抽屜、點擊直接固定 ----
+    for (const width of [390, 360]) {
+      const { context, page, errors } = await openPage(browser, base, { width, height: 844 });
+      await page.locator('.commander-smart-kw').first().click();
+      await page.waitForTimeout(200);
+      const geo = await page.evaluate(() => {
+        const f = document.querySelector('.commander-smart-float');
+        const r = f.getBoundingClientRect();
+        return { left: r.left, right: r.right, bottom: window.innerHeight - r.bottom,
+          height: r.height, vh: window.innerHeight,
+          over: document.documentElement.scrollWidth - window.innerWidth,
+          mode: document.querySelector('.commander-smart-mode').textContent };
+      });
+      check(`${width} 點擊直接固定`, geo.mode.includes('📌 已固定'), geo.mode);
+      check(`${width} 底部抽屜貼齊左右下、高度≤45vh`,
+        geo.left <= 9 && windowWidthGap(geo, width) && geo.bottom <= 9 && geo.height <= geo.vh * 0.46,
+        JSON.stringify(geo));
+      check(`${width} 無橫向溢出`, geo.over <= 1, 'over=' + geo.over);
+      await shot(page, `1423-${width}-drawer`);
+      await page.locator('.commander-smart-close').click();
+      check(`${width} X 關閉抽屜`, await page.locator('.commander-smart-float').isHidden());
+      check(`${width} console/pageerror 0`, errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    function windowWidthGap(geo, width) { return width - geo.right <= 9; }
+    // ---- 分割視窗寬度 640 + 大字型 390 ----
+    {
+      const { context, page, errors } = await openPage(browser, base, { width: 640, height: 800 });
+      await page.locator('.commander-smart-kw').first().click();
+      await page.waitForTimeout(200);
+      const geo = await page.evaluate(() => {
+        const r = document.querySelector('.commander-smart-float').getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+          over: document.documentElement.scrollWidth - window.innerWidth };
+      });
+      check('分割640 浮窗在視窗內自動換邊',
+        geo.left >= 0 && geo.right <= 640 && geo.top >= 0 && geo.bottom <= 800 && geo.over <= 1,
+        JSON.stringify(geo));
+      await shot(page, '1423-split640');
+      check('分割640 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    {
+      const { context, page, errors } = await openPage(browser, base,
+        { width: 390, height: 844 }, { largeFont: true });
+      await page.locator('.commander-smart-kw').first().click();
+      await page.waitForTimeout(200);
+      const geo = await page.evaluate(() => {
+        const r = document.querySelector('.commander-smart-float').getBoundingClientRect();
+        return { left: r.left, right: r.right, over: document.documentElement.scrollWidth - window.innerWidth };
+      });
+      check('大字型390 浮窗不溢出', geo.left >= 0 && geo.right <= 390 && geo.over <= 1,
+        JSON.stringify(geo));
+      await shot(page, '1423-390-largefont');
+      check('大字型390 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    // ---- 同份回報即時狀態同步（Dot 必修）：狀態變更/失權/恢復 ----
+    {
+      const { context, page, errors } = await openPage(browser, base,
+        { width: 1280, height: 800 }, { clock: true });
+      const advancePoll = async () => {
+        await page.clock.runFor(61000);
+        await new Promise(r => setTimeout(r, 400));
+      };
+      await page.locator('.commander-smart-kw').first().click();
+      check('同步 固定後原狀態驗證中',
+        (await page.locator('.commander-smart-status').innerText()).includes('驗證中'));
+      await page.evaluate(() => {
+        document.querySelector('.commander-smart-body').scrollTop = 300;
+      });
+      const scrollBefore = await page.evaluate(() => ({
+        body: document.querySelector('.commander-smart-body').scrollTop,
+        hourly: document.querySelector('.commander-hourly-body').scrollTop,
+      }));
+      // 同正文/同報告ID/同卡數，只改權威狀態與下一步
+      await page.evaluate(async () => {
+        const res = await window.fetch('/commander/hourly');
+        const data = await res.json();
+        const clone = JSON.parse(JSON.stringify(data.report));
+        clone.smartCards.items[0].currentState =
+          { fetchedAt: Date.now(), status: 'accepted', source: 'fake' };
+        clone.smartCards.items[0].nextStep = '同步後下一步';
+        window.__nextReport = clone;
+      });
+      await advancePoll();
+      const afterChange = await page.evaluate(() => ({
+        visible: !document.querySelector('.commander-smart-float').hidden,
+        mode: document.querySelector('.commander-smart-mode').textContent,
+        status: document.querySelector('.commander-smart-status').textContent,
+        text: document.querySelector('.commander-smart-float').innerText,
+        body: document.querySelector('.commander-smart-body').scrollTop,
+        hourly: document.querySelector('.commander-hourly-body').scrollTop,
+      }));
+      check('同步 同份回報狀態變更反映到固定浮窗（已結案）',
+        afterChange.visible && afterChange.status.includes('已結案')
+          && afterChange.text.includes('同步後下一步'),
+        JSON.stringify({ status: afterChange.status }));
+      check('同步 狀態變更維持固定與捲動位置',
+        afterChange.mode.includes('📌 已固定')
+          && Math.abs(afterChange.body - scrollBefore.body) <= 2
+          && afterChange.hourly === scrollBefore.hourly,
+        JSON.stringify({ scrollBefore, afterChange }));
+      // 失權：伺服器改回 no-permission 並剝除內容，浮窗立即移除原內容
+      await page.evaluate(() => {
+        const clone = JSON.parse(JSON.stringify(window.__nextReport));
+        const c = clone.smartCards.items[0];
+        c.permission = { scope: 'hank-only', state: 'no-permission' };
+        c.payload = {}; c.currentState = null;
+        c.doneThisHour = ''; c.judgement = ''; c.remaining = ''; c.nextStep = '';
+        c.evidence = [];
+        window.__nextReport = clone;
+      });
+      await advancePoll();
+      const afterRevoke = await page.evaluate(() => ({
+        status: document.querySelector('.commander-smart-status').textContent,
+        text: document.querySelector('.commander-smart-float').innerText,
+      }));
+      check('同步 失權立即移除已顯示內容',
+        afterRevoke.status.includes('無權限')
+          && !afterRevoke.text.includes('明細第 1 行')
+          && !afterRevoke.text.includes('同步後下一步'),
+        JSON.stringify({ status: afterRevoke.status }));
+      // 恢復：權限與狀態回來，浮窗同步顯示恢復後內容
+      await page.evaluate(async () => {
+        window.__nextReport = null;
+        const res = await window.fetch('/commander/hourly');
+        const data = await res.json();
+        const clone = JSON.parse(JSON.stringify(data.report));
+        clone.smartCards.items[0].currentState =
+          { fetchedAt: Date.now(), status: 'verifying', source: 'fake' };
+        window.__nextReport = clone;
+      });
+      await advancePoll();
+      const afterRestore = await page.evaluate(() => ({
+        visible: !document.querySelector('.commander-smart-float').hidden,
+        mode: document.querySelector('.commander-smart-mode').textContent,
+        status: document.querySelector('.commander-smart-status').textContent,
+        text: document.querySelector('.commander-smart-float').innerText,
+      }));
+      check('同步 恢復後浮窗顯示權威狀態與內容',
+        afterRestore.visible && afterRestore.mode.includes('📌 已固定')
+          && afterRestore.status.includes('驗證中')
+          && afterRestore.text.includes('明細第 1 行'),
+        JSON.stringify({ status: afterRestore.status, mode: afterRestore.mode }));
+      check('同步 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  const failed = checks.filter(c => !c.ok);
+  console.log(`smart-card E2E: ${checks.length - failed.length}/${checks.length} PASS`);
+  if (failed.length) process.exit(1);
+}
+main().catch(e => { console.error(e); process.exit(1); });

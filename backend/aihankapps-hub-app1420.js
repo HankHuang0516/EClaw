@@ -482,5 +482,26 @@ function create({ getPool, now = Date.now, epochOf = () => mailbox.versionOf(), 
     }
     return { mountApi, deviceOf, touch, revokeCurrent, revokeIfMismatch, clearDeviceCookie, generationFor, MANIFEST };
 }
-module.exports = { create, MANIFEST, needsHank, countNeedsHank, hashToken, cleanLabel, DEVICE_COOKIE,
+// Set-Cookie 合併不覆蓋。res.set 有兩種用法：set(名稱, 值) 與 set({一整組})；
+// 物件寫法要逐項設定，不能帶著 undefined 往下傳，否則 Express 會把物件當標頭名稱而丟錯
+//（警示圖片、影片、任務附件都用物件寫法）。
+function mergeSetCookie(res) {
+    const origSet = res.set.bind(res);
+    res.set = function setMerged(field, value) {
+        if (field && typeof field === 'object') {
+            for (const key of Object.keys(field)) res.set(key, field[key]);
+            return res;
+        }
+        if (String(field).toLowerCase() === 'set-cookie') {
+            const prev = res.get('Set-Cookie');
+            const list = prev ? (Array.isArray(prev) ? prev : [prev]) : [];
+            return origSet(field, [...list, ...(Array.isArray(value) ? value : [value])]);
+        }
+        return origSet(field, value);
+    };
+    return res;
+}
+
+module.exports = {
+    mergeSetCookie, create, MANIFEST, needsHank, countNeedsHank, hashToken, cleanLabel, DEVICE_COOKIE,
     DEVICE_COOKIE_PATH, LEGACY_COOKIE_PATH, MAX_AGE_MS, SCHEMA, prepare, isAdminIdentity, badgeEligible, sameIdentity };
