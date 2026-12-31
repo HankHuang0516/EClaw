@@ -196,12 +196,15 @@ function fieldsOnly(value, key = '') {
     return value;
 }
 
+// `Note not found: "…"`: what an error quotes is what was sent.
+const QUOTED = /"[\s\S]*"|"[\s\S]*$/;
+
 /** An answer keeps its error, and its message when the call failed: both are the server's own words. */
 function answerFields(output) {
     if (!output || typeof output !== 'object') return null;
     const failed = output.success === false || output.status >= 400;
     return Object.fromEntries(Object.entries(output).map(([k, v]) =>
-        [k, typeof v === 'string' && (k === 'error' || (k === 'message' && failed)) ? v : fieldsOnly(v, k)]));
+        [k, typeof v === 'string' && (k === 'error' || (k === 'message' && failed)) ? v.replace(QUOTED, '"…"') : fieldsOnly(v, k)]));
 }
 
 /** The parts of an entry as they may be stored. */

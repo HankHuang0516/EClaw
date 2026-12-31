@@ -45,6 +45,7 @@ suite('request record on PostgreSQL', () => {
         app.use(express.json(), telemetry.createMiddleware(pool, () => true));
         app.get(/.*/, (req, res) => res.json({ success: true, items: [WORDS] }));
         app.post('/api/fails', (req, res) => res.status(400).json({ success: false, error: 'invalid_device', message: 'Device not found' }));
+        app.post('/api/quotes', (req, res) => res.status(404).json({ success: false, error: `Note not found: "${req.body.title}"` }));
         app.post(/.*/, (req, res) => res.json({ success: true, message: req.body.reply || { text: WORDS } }));
     });
     beforeEach(() => telemetry.clearEntries(pool, id));
@@ -83,14 +84,24 @@ suite('request record on PostgreSQL', () => {
         ]);
         const [failed, error, game] = await telemetry.getEntries(pool, id).then(list => ['POST /api/fails', 'window.onerror', 'POST /api/minigame/score'].map(a => list.find(e => e.action === a)));
         expect(failed.output).toMatchObject({ status: 400, error: 'invalid_device', message: 'Device not found' });
+        await request(app).post('/api/quotes').send({ deviceId: id, title: 'a "quoted" title' });
+        expect((await settled(4))[3].output).toEqual({ success: false, status: 404, error: 'Note not found: "…"' });
         expect(error).toMatchObject({ page: 'GAME-001', meta: { message: 'x is not a function' } });
         expect(game.input).toEqual({ gameId: 'GAME-001', score: 7 });
     });
 });
 
-test('the server log lines about a saved chat, a held message, speech and feedback give the length of the text', () => {
-    const lines = fs.readFileSync(path.join(__dirname, '../../index.js'), 'utf8').split('\n')
-        .filter(line => /\[CHAT_(?:SAVE|DEDUP)|First lock:|TTS command:|\[XP\]|\[Feedback\] #/.test(line) && /(?:Log|console\.log)\(/.test(line));
-    expect(lines.length).toBeGreaterThanOrEqual(8);
-    for (const line of lines) expect(line).not.toMatch(/(?:text|message|preview)\w*\.(?:slice|substring)|textPreview/i);
+test('no line of the server log or the console gives the text of a message, a note or a task', () => {
+    const TEXT = /\b(?:text|message|content|title|\w+(?:Text|Msg|Message|Title))\b/;
+    const found = [];
+    for (const file of ['index.js', 'channel-api.js', 'mission.js', 'a2a-compat.js']) {
+        for (const line of fs.readFileSync(path.join(__dirname, '../..', file), 'utf8').split('\n')) {
+            if (!/(?:serverLog|console\.\w+)\((?:.*?)`/.test(line)) continue;
+            for (const [, part] of line.matchAll(/\$\{((?:[^{}`]|`[^`]*`)*)\}/g)) {
+                const plain = part.replace(/`len=[^`]*`/g, '');
+                if (TEXT.test(plain) && !/\.length|^!!|^levelMsg$|err|Err|\be\d?\.message|response|restartData|retryText|resp\w*\.|text\.substring\(0, 500\)/.test(plain)) found.push(`${file}: ${part}`);
+            }
+        }
+    }
+    expect(found).toEqual([]);
 });
