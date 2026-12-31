@@ -88,3 +88,36 @@ describe('看板卡 1480 續做：其他卡登記也彙入', () => {
         expect(by[at('10:30')].done.Threads.comment).toBe(1);
     });
 });
+
+describe('看板卡 1485 讀取上限隨卡數放大', () => {
+    // 假 pool 照 SQL 的 LIMIT 截斷，模擬資料庫一次最多讀幾則。
+    const poolOf = rows => ({ async query(sql, params) {
+        if (/MAX\(id\)/.test(sql)) return { rows: [{ last: Math.max(...rows.map(r => r.id)) }] };
+        const lim = +(/LIMIT (\d+)/.exec(sql) || [])[1];
+        const since = params[1].getTime();
+        return { rows: rows.filter(r => params[0].includes(r.task_id) && r.at.getTime() >= since)
+            .sort((a, b) => b.id - a.id).slice(0, lim).sort((a, b) => a.id - b.id) };
+    } });
+    const seed = fillers => {
+        const cards = Object.values(social.CARDS);
+        const rows = [
+            { id: 1, task_id: 950, actor: 'muse-1', at: new Date(at('10:03')), note: '【接力 10:00 muse-1】Threads 0｜IG 0｜海巡 0｜交給下一棒：無' },
+            { id: 2, task_id: 971, actor: 'muse-1', at: new Date(at('10:04')), note: '【muse-1 12/31 IG 海巡第 1/3 則｜已送】\n2026-12-31 09:59（台北）送出' },
+        ];
+        for (let i = 0; i < fillers; i++) rows.push({ id: 100 + i, task_id: cards[i % cards.length], actor: 'muse-1', at: new Date(at('11:00') + i * 1000), note: '一般留言 ' + i });
+        return rows;
+    };
+    test('7 張卡合計超過 600 則不漏讀較舊登記', async () => {
+        expect(Object.values(social.CARDS)).toHaveLength(7);
+        expect(social.rowsMaxFor(7)).toBe(4200);
+        const { body } = await social.load(poolOf(seed(650)), at('18:00'));
+        expect(body.relay.batons).toHaveLength(1);
+        expect(body.relay.batons[0].done.IG.patrol).toBe(1);
+        expect(body.readWarning).toBeNull();
+    });
+    test('超過放大後上限記 readWarning，不靜默少算', async () => {
+        const { body } = await social.load(poolOf(seed(4300)), at('18:00'));
+        expect(body.readWarning).toMatchObject({ truncated: true, limit: 4200, cards: 7 });
+        expect(body.readWarning.message).toContain('合計可能偏少');
+    });
+});

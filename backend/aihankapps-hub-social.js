@@ -9,7 +9,11 @@ const EVENT_TABLE = 'aihankapps_hub_task_events';
 const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77, groupPatrol: 1402, kids: 727 });
 const PLATFORMS = Object.freeze(['Threads', 'IG', '臉書', 'YouTube', 'TikTok']);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR, TZ = 8 * HOUR;
-const WINDOW = 2 * DAY, ROWS_MAX = 600, NOTE_MAX = 20000;
+const WINDOW = 2 * DAY, NOTE_MAX = 20000;
+// 看板卡 1485：讀取上限是每張卡 600 則、隨查的卡數放大（7 張＝4200），不是全部卡合計 600。
+// 合計上限會把較舊但仍在彙總範圍內的登記擠掉且靜默少算；放大後仍超限時 load() 記 readWarning。
+const ROWS_PER_CARD = 600;
+const rowsMaxFor = cardCount => ROWS_PER_CARD * Math.max(1, cardCount || 0);
 // 15 分鐘接力從這一棒開始，之前沒有這種紀錄，不能算漏棒
 const RELAY = Object.freeze({ since: Date.parse('2026-12-27T13:30:00+08:00'), from: '08:00', to: '22:00', every: 15,
     crew: Object.freeze({ 0: 'muse-7', 15: 'muse-1', 30: 'muse-7', 45: 'muse-1' }) });
@@ -376,10 +380,17 @@ async function load(pool, now, listing = async () => null) {
     const last = Number((await pool.query(`SELECT COALESCE(MAX(id), 0) AS last FROM ${EVENT_TABLE} WHERE task_id = ANY($1)`, [cards])).rows[0].last);
     let facts = hit && hit.last === last && hit.day === day ? hit.facts : null;
     if (!facts) {
-        const rows = (await pool.query(`SELECT id, task_id, actor, note, at FROM (
-            SELECT id, task_id, actor, note, at FROM ${EVENT_TABLE} WHERE task_id = ANY($1) AND at >= $2 AND note IS NOT NULL ORDER BY id DESC LIMIT ${ROWS_MAX}) recent ORDER BY id`,
+        const rowsMax = rowsMaxFor(cards.length);
+        // 多讀 1 則偵測超限：超過放大後上限不靜默少算，記一筆可見警告（readWarning）。
+        const picked = (await pool.query(`SELECT id, task_id, actor, note, at FROM (
+            SELECT id, task_id, actor, note, at FROM ${EVENT_TABLE} WHERE task_id = ANY($1) AND at >= $2 AND note IS NOT NULL ORDER BY id DESC LIMIT ${rowsMax + 1}) recent ORDER BY id`,
         [cards, new Date(Math.min(day, now - WINDOW))])).rows;
+        const truncated = picked.length > rowsMax;
+        const rows = truncated ? picked.slice(picked.length - rowsMax) : picked;
         facts = read(rows.map(r => ({ id: Number(r.id), card: Number(r.task_id), actor: r.actor, note: r.note, at: new Date(r.at).getTime() })), now);
+        facts.readWarning = truncated
+            ? { truncated: true, limit: rowsMax, cards: cards.length, message: '留言超過讀取上限（每卡 ' + ROWS_PER_CARD + ' 則 × ' + cards.length + ' 張卡＝' + rowsMax + ' 則），較舊留言未讀入，合計可能偏少' }
+            : null;
         cache.set(pool, { last, day, facts });
     }
     const pace = await listing();
@@ -387,4 +398,4 @@ async function load(pool, now, listing = async () => null) {
     return { body, tag: '"' + crypto.createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"' };
 }
 
-module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices, registrationOf };
+module.exports = { CARDS, PLATFORMS, RELAY, ROWS_PER_CARD, rowsMaxFor, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices, registrationOf };
