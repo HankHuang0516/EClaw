@@ -45,6 +45,8 @@ Not connected, and shown as such on the page's 資料來源 view:
 
 `aihankapps-hub-store.js` lists the watched back-ends (`SERVICES`) with fixed public health URLs; nothing in a request can choose a host or path. Once a minute (`node-cron`, started from `index.js` on the deployed server only, unless `AIHANKAPPS_HUB_COLLECTOR=0`) this server asks each one, with a 10 s timeout and no redirects, and judges the answer by the service's own health body where it has one. Results are added to `aihankapps_hub_probes`: five-minute buckets kept 14 days, hourly buckets kept 400 days, pruned daily at 04:23. A bucket without a check is unknown (this server was not running), never "down". The game servers that sleep when nobody plays (Railway App Sleeping, 2026-12-04: REBOUND, the summit battle server and the leaderboard) are asked only every six hours (ten minutes after a failed check), with a 60 s timeout so a sleeping one can wake; a check every minute kept them awake. After this server starts it takes their last good answer from `aihankapps_hub_probes` instead of asking again, because it restarts with every release (2026-12-25). Their five-minute row is mostly empty for that reason, and the page says so under their names.
 
+When a back-end gives no answer at all (not an error status), the server asks two well-known sites on each of two networks at the same moment (2026-12-31). If neither site on a network answers, the line out of this machine is broken: those back-ends become one `host-line` warning instead of a severe `svc-down-*` each, and the five-minute record keeps a `_line` row. Back-ends marked `sameHost`, back-ends that answer with an error, and back-ends already down before the line broke stay severe.
+
 拾光 (時光相簿) is asked at two addresses: `timehut` is the service's own address, `timehut-public` the public address the website and newer Apps use, which passes through the CDN first. Both must answer 200 with the service's own healthy body. Only `timehut-public` failing means the trouble is between the public name and the service (DNS, the CDN, its certificate), not in the service; `TRIAGE.md` tells the alert schedule what to ask for in that case.
 
 ### Railway service resources
@@ -90,6 +92,8 @@ The collector's `attention` source carries that summary to the hub as one fact o
 Hank asked on 2026-11-13 for every app's problem reports to show up as hub alerts, for a schedule to judge every alert by itself, and for anything that needs him to become an alert that says exactly how he can help, because he only watches the hub ("我全程只盯管理中樞 不會盯排程的每次結果 所以不要pending在排程的每個session中").
 
 **Reports** (`aihankapps-hub-inbox.js`, section `inbox` of the data answer, last 30 days, at most 60 per source): EClawbot's own `feedback` table; its automatic `[passive-health]` reports (an entity still unhealthy after self-repair) are folded into one alert per entity and Taipei day (`fb-eclaw-health-e<N>@<YYYYMMDD>`); 詐騙帝國's `fraud_app_feedback_reports`; the portfolio's `app_portfolio_beta_feedback` rows with a comment or a rating of 3 or less; and 拾光AI雲端相簿's App and LINE reports, which its server keeps and the schedule imports into the hub's own `aihankapps_hub_feedback` (sources `timehut-app`, `timehut-line`; receipts in `aihankapps_hub_sources` as `feedback-timehut-*`, so a stopped import shows as stale like any collector). This is the one place the hub reads message text. The data answer stays admin-only and private/no-store. Device ids, device secrets, log snapshots and device state are never selected. Each report is an alert (rule 新的問題回饋, notification ID `fb-<source>-<id>`) with `quote` = the report's words, until the schedule closes it.
+
+**讓你知道 alerts** (2026-12-29, board #1337): a `human` note whose title starts with `已補上：` or `讓你知道：` reports work that is already done. It is titled as written, level info, listed under its own 讓你知道，不用回 fold, never counted as waiting on Hank (no red dot), skipped by the triage schedule, and disappears 24 hours after its last update. If its `ask` really asks something (請選, 要不要, a question mark outside a link) it stays a normal 需要你處理 alert. When Hank writes something on it, it moves to the in-progress fold and stays until someone closes it.
 
 **Notes** (`aihankapps_hub_notes`): what the schedule decided about one notification ID. `auto` = being handled or clears by itself (shown under the alert); `done` = closed (a closed report disappears; a computed alert still shows while its condition holds); `human` = only Hank can clear it: the alert becomes severe, titled 需要你處理：…, with `ask` saying what to do. A note can stand alone (`human-<slug>`, rule 排程請你處理) for a problem no rule shows. Notes are written only by `backend/scripts/aihankapps-hub-note.js` over `railway ssh`; there is no HTTP write API. Notes refuse anything that looks like a key or a phone number, and a `human` note must say what to do.
 
@@ -275,7 +279,7 @@ call, adding the admin key from this server's own environment. The key never lea
 Gateway route, mounted with the mailbox before `sameOriginApi` and `adminOnly`:
 
 - `ANY /api/aihankapps/hub/gateway/wishlist/<wishlist path>` forwards to `WISHLIST_API_BASE` (default
-  `https://wishlist-app-production.up.railway.app`) plus `<wishlist path>`, query string untouched — so in P2 a kit
+  `https://wishlist.eclawbot.com`) plus `<wishlist path>`, query string untouched — so in P2 a kit
   tool only swaps its origin. Identity is the mailbox passcode, `muse-1`…`muse-50` and `dot` only; `duet-ro`,
   `console`, `commander` and the administrator session cannot use it (`403 GATEWAY_IDENTITY_FORBIDDEN`; a missing
   or wrong passcode is `401 GATEWAY_UNAUTHORIZED`).
@@ -342,7 +346,8 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 
 - `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；`priority` 可填 `P0`／`P1`／`P2`／`P3`（預設 `P2`，舊任務同樣補 `P2`）；新任務是 `open`。`code` 卡可指定寫的人 `coder`（`dot` 或 `muse-N`）與審的人 `reviewer`（`muse-M`，不可與 coder 相同；coder 是 muse 時必須指定 reviewer，伺服器擋自審），或在 `requirements` 第一行寫「寫：muse-N｜審：muse-M」由伺服器解析（欄位優先）；沒指定時維持舊行為（coder 是 Dot、審是接手的 Muse）。非 code 卡（`verify`／`ops`／`other`）也可指定驗的人 `reviewer`（看板 #141），或第一行寫「執行：muse-N｜核對：muse-M」由伺服器解析 reviewer；核對者可在卡上留言、附附件、核對轉移（`verifying`→`awaiting_acceptance` 附 evidence、證據不足帶缺項 note 退回 `verifying`，沿用 #138），執行者交核對走 `claimed`→`verifying`（不需 mergeSha）、核對退回走 `verifying`→`claimed` 附原因；reviewer 不可 claim 自己核對的卡、不可與 coder／已接手的執行者相同，PATCH 改派 reviewer 同樣適用。`hub-task create <任務.json>` 讀同格式的 JSON 檔建卡。
 - `GET /tasks?status=&mine=1`：兩個篩選都可省略；`mine=1` 只回自己建立、接手、寫程式或審查的任務。列表先以 `P0` 到 `P3` 排序，同優先順序再依最後更新時間由新到舊。`GET /tasks/:id` 回任務和事件；卡住的任務另帶原步驟與卡住原因。
-- `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。
+- `POST /commander/hourly`（只有值班席位）：更新每小時回報。「要問 Hank」每一題要寫警示代號；那則已經回答、結案或在處理就回 `400 COMMANDER_SHAPE`、`reason: hourly_asks`，`questions` 列出哪題和他回了什麼。沒代號先退一次，30 分鐘內同一份再送會放行，回應帶 `asksNote`。
+- `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。待接的卡只能這樣接；改用轉狀態轉 `claimed`／`coding` 會回 409，`hint` 寫明該用的路徑和誰能接。
 - `POST /tasks/:id/transition`：傳 `to`，按流程附 `note`、`prUrl`、`mergeSha` 或 `evidence`。`claimed` 可帶 `prUrl` 直接轉 `reviewing`（看板 #167，限 coder、接手者或值班席位現任，Dot 追蹤卡指定接手者 claim 後掛 PR 用；無 `prUrl` 回 `409` 並在 `detail` 寫明缺欄與下一步，PR repo 須與卡上 `repo` 相符，驗的人與非參與者不能代轉）。非 code 卡（`ops`／`verify`／`other`）在 `claimed`／`coding` 帶 `evidence` 可由執行者、核對者（reviewer）或值班直接轉 `awaiting_acceptance`，轉 `verifying` 不要求 `mergeSha`（看板 #173；無 evidence、非參與者、已結案仍回 `409`，code 卡防自轉規則不變）。
 - `POST /tasks/:id/pr-url`：傳 `{ prUrl }`，審查中換了新 PR、或驗證中／等驗收才到的第二支 PR 補掛（看板 #135／#143，多 PR 卡）。只限寫的人（coder）、值班席位現任、總指揮與網站管理者，其他身分回 `403 TASK_FORBIDDEN`；只在 `reviewing`／`verifying`／`awaiting_acceptance` 可掛，其他狀態（含已結案／取消）回 `409 TASK_TRANSITION` 並在 `detail.reason` 說明（`pr_url_attach_requires_reviewing_or_later` 附 `allowedStatuses`，已結案為 `terminal_task`）。只接受 `https://github.com/<owner>/<repo>/pull/<number>`，格式不符回 `400 TASK_SHAPE`（`detail.reason: invalid_pr_url`）；卡有 `repo` 時 PR 的 repo 必須相符，不符回 `400 TASK_SHAPE`（`detail.reason: pr_repo_mismatch`，附 `expectedRepo`），卡無 `repo` 時不比對、任何 repo 都收。補掛只更新 `prUrls` 並留一則事件（「補掛現行 PR：…」），不改狀態、`waitingFor`、coder／reviewer、`mergeSha` 或名額，也不放寬轉狀態與 PATCH coder/reviewer 的權限。連結去重（尾斜線視為同一筆）：新連結 append、已掛過的舊連結補掛時移到最後成為現行，現行連結重送冪等不重複留事件；舊連結保留可追溯，`prUrls` 最後一筆是現行 PR，任務物件另帶 `currentPrUrl` 指同一筆，卡面把最後一個連結標「（現行）」。指令：`hub-task pr-url <任務編號> <GitHub PR 網址>`。
 - `PATCH /tasks/:id` 帶 `title`／`requirements`／`acceptance`（至少一個）加 `reason`：改卡面（12/24 急件 4520：規則或日期改了，卡上不能還寫舊的）。只限值班席位現任、總指揮、console 與網站管理者，其他身分 `403 TASK_FORBIDDEN`；沒寫 `reason`、夾帶 `coder`／`reviewer`／`assignee`／`routine` 回 `400 TASK_SHAPE`；已結案或取消回 `409 TASK_TRANSITION`。不改狀態、角色和名額：需求前三行的寫／驗／指定照欄位寫回。改前全文留在事件「改卡面（…） 原因：…」，內容沒變就不留事件。指令：`hub-task edit <卡號> --file x.md --note "原因"`。
@@ -354,12 +359,17 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
   - 一定要那個人做：同一個請求加 `assignAnyway: "原因"`，原因留在事件裡。網站管理者（Hank 本人）指定的不擋，只提醒。
   - 指定的人就是核對人：`400 TASK_SHAPE`（`assignee_is_reviewer`），寫原因也一樣擋，因為核對人本來就不能 claim。
   - 名單由工作總站每輪巡檢送 `POST /tasks/availability`（`{ unavailable: [{ who, reason: "frozen"|"quota", why }] }`，每次整份換掉；限 console、總指揮、網站管理者），`GET` 同一支可以看現在的名單。超過 30 分鐘沒更新就只提醒、不擋：任務物件帶 `assignNotice`。
+- 看板自己擋下的請求（409）會記一筆：誰、哪張卡、什麼動作、錯誤代碼、原因代碼、從哪個狀態到哪個狀態。不記內容、留言、卡名，只留 7 天。`GET /tasks/refusals?hours=24` 可以看（限 console、總指揮、現任值班、網站管理者）。要算「被擋幾次」看這裡，不要從留言文字猜。
   - 標題括號裡寫「載體」的附件載體卡（例如【#181載體】）不查。`GET /tasks/slots` 的每個人帶 `unavailable`，`alternatives` 不列接不了的人。
 - `POST /tasks/:id/note`：只接受 `{ note }`。任一已驗證身分的 muse 與 Dot 可對未結案卡留言（看板 #165，跨卡協調者通知參與者用，不需是 coder／reviewer／claimedBy），總指揮、值班席位現任與網站管理者亦可；console 只限其 sim.run 指令指定的卡，duet-ro（唯讀）回 `403 TASK_FORBIDDEN`，未驗證回 `401`。只放寬留言：claim／transition／PATCH／附件等寫入權限不變。已結案或取消回 `409 TASK_TRANSITION`。留言只追加事件（前後狀態相同），不推進流程、不寄信；和其他文字一樣受 8 KB 與金鑰檢查限制。
 - `POST /tasks/:id/attachments?filename=<檔名>`：直接送圖片原始位元組，`Content-Type` 用 `image/png`／`image/jpeg`／`image/webp`（不要用 base64 JSON——正式站全域 `express.json()` 上限 100 kb 會先擋下），只收 png／jpg／webp，單張 ≤2 MB、每張卡最多 150 張、共 40 MB（只算還在資料庫裡的；滿 3 天搬走後空出來）；接手的 Muse、寫程式者（Dot 或 muse）、審查者、總指揮、網站管理者與值班席位現任可上傳，其他身分回 `403 TASK_FORBIDDEN`，已結案或取消回 `409 TASK_TRANSITION`。伺服器以 magic bytes 驗證真的是宣告的圖片（偽裝成圖片的 HTML 回 `400 TASK_ATTACHMENT_TYPE`），過大回 `413 TASK_ATTACHMENT_SIZE`，超過張數回 `409 TASK_ATTACHMENT_LIMIT`。附件存在中樞自己的資料庫，不用新的金鑰。`GET /tasks/:id/attachments` 列明細（不含圖片內容），`GET /tasks/:id/attachments/:attachmentId` 回圖片本體，限已登入／持有通行碼、看得到這張卡的人；回應 Content-Type 固定為驗證過的圖片類型並帶 `X-Content-Type-Options: nosniff`，不會被當成 HTML 執行。卡片明細（`GET /tasks/:id`）另帶 `attachments` 明細，中樞頁面顯示縮圖、點開看大圖，也可直接上傳。
 - `POST /tasks/:id/attachments/:attachmentId/replace?filename=<檔名>&reason=<原因>`（2026-12-26）：把卡上的一張圖換成新圖，編號和網址不變，貼過的連結打開就是新圖。本文、`Content-Type` 和檢查方式同上傳（png／jpg／webp、轉 WebP 後單張 ≤2 MB）。能換的人：當初上傳的人、值班席位現任、總指揮、console 與網站管理者，其他身分 `403 TASK_FORBIDDEN`（`not_the_uploader`）。已結案或取消的卡也可以換。`reason` 必填（500 位元組內，過金鑰檢查），沒寫回 `400 TASK_SHAPE`；影片不能換也不能拿來換（`400 TASK_ATTACHMENT_TYPE`，`video_not_replaceable`）；超過保存期限的回 `410 TASK_ATTACHMENT_EXPIRED`。卡上多一筆事件「附件 #N 換成遮好的圖（原因）」，不寫檔名，卡片其他欄位不動；同一張圖重送回 `unchanged: true`，不重複記。舊圖內容當場蓋掉、換不回來。
   - 已經搬到 Flickr 的圖也可以換：清掉舊連結，新圖先放資料庫，下一輪照常搬走。這台伺服器只能上傳、不能刪，舊的那份編號記在 `replaced_archive_ids`，由 Mac 每天的到期清理核對後刪除。
   - 要遮名字、頭像就用這支，不要另外上傳一張（舊的那張還看得到）。指令：`hub-task replace-image <卡號> <附件編號> 圖.jpg --why "原因"`；沒有這個指令的環境用 `curl -sS -X POST "https://eclawbot.com/api/aihankapps/hub/tasks/<卡號>/attachments/<附件編號>/replace?filename=shot.jpg&reason=<網址編碼的原因>" -H "Authorization: Bearer $HUB_PASS" -H "Content-Type: image/jpeg" --data-binary @shot.jpg`（中文原因要先做網址編碼：`python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "原因"`）。
+- 交件暫存 `/drops`（2026-12-28，`aihankapps-hub-drops.js`）：agent 交照片給 Mac 用，不佔卡片附件，原檔不壓縮。
+  - `POST /drops/<批次>?filename=<檔名>`：送圖片原始位元組（同卡片附件的格式檢查）。批次用小寫英數和 `-`。同一個人同檔名重送會蓋掉舊的。只有 `SENDERS` 名單上的 agent 能傳。
+  - `GET /drops/<批次>` 列檔、`GET /drops/<批次>/<編號>` 取原檔、`DELETE /drops/<批次>` 帶 `{ "files": [{ "id", "sha256" }] }` 刪掉收好的檔（列檔後才到或重傳的對不上，會留著）：只有總指揮和 console 兩個 Mac 身分；其他人（含傳的人和網頁登入）都是 `403` 或 `401`。
+  - 上限：單檔 8 MB（超過回 `413 TASK_ATTACHMENT_SIZE`）、一批 150 個檔且 80 MB、全部合計 300 MB，超過回 `409 DROP_LIMIT`（`detail.reason` 說是哪一種）。同時很多個上傳會排隊，一次收一個；排太多回 `503 DROP_BUSY`，照 `Retry-After` 再送。輪到後 60 秒內要傳完，超過會直接斷線，重送即可。沒收走的滿 24 小時就讀不到，啟動後一分鐘清一次、之後每小時清一次。
 - 例行卡收影片（2026-12-24）：同一個上傳網址，只有標成例行（`routine`）的卡收 `Content-Type: video/mp4`、檔名 `.mp4`。伺服器檢查檔頭（`ftyp`）和檔案完整（有 `moov`、沒有被截斷），單檔 ≤6 MB；一張卡上還在的影片最多 300 支、共 900 MB，和圖片的 150 張／40 MB 分開算。上傳：`curl -sS -X POST "https://eclawbot.com/api/aihankapps/hub/tasks/<卡號>/attachments?filename=clip.mp4" -H "Authorization: Bearer $HUB_PASS" -H "Content-Type: video/mp4" --data-binary @clip.mp4`（一定要 `--data-binary`，`-d` 會弄壞檔案）。錯誤都帶 `detail.hint` 寫怎麼修：不是例行卡 `409 TASK_VIDEO_ROUTINE_ONLY`、同一張卡交過同一支 `409 TASK_VIDEO_DUPLICATE`（附 `attachmentId`）、不是 mp4 或不完整 `400 TASK_ATTACHMENT_TYPE`、太大 `413 TASK_ATTACHMENT_SIZE`、滿了 `409 TASK_ATTACHMENT_LIMIT`、同時上傳太多 `503 TASK_ATTACHMENT_BUSY`（一次處理 3 支，其餘排隊最多 60 秒）。
 - 影片保存期限：滿 3 天清掉內容、不搬 Flickr，列留著當交件紀錄；讀取回 `410 TASK_ATTACHMENT_EXPIRED`。卡片明細只列還在的影片，另給 `clearedVideos` 支數；`GET /tasks/:id/attachments` 列全部，清掉的帶 `removedAt`。清理掛在搬圖那支每 10 分鐘的排程，`HUB_ATTACHMENT_ARCHIVE=off` 只停搬圖，影片照清。`GET /tasks/:id/attachments/:attachmentId` 支援 `Range`（手機播放需要），權限和圖片相同。卡片頁面可直接播；封面用同一人上傳的同名圖片（`clip.mp4`＋`clip.jpg`），沒有就用提到這支影片的那則留言裡第一張圖（留言寫 `附件 #編號`）。程式在 `hub-task-video.js`。
 - 圖片保存期限（2026-12-23）：資料庫只留 3 天，之後自動移到 Flickr（私人、不進相簿；WebP 會轉成 JPEG，逐格比對不符就改傳無損 PNG），下載回來檔案指紋一致才清掉資料庫那份；移到 Flickr 滿 90 天就移除。讀圖網址不變，超過期限回 410 `TASK_ATTACHMENT_EXPIRED`，Flickr 暫時讀不到回 502 `TASK_ATTACHMENT_UNAVAILABLE`。需要長期留的圖不要只放這裡。程式在 `hub-attachment-archive.js`；`HUB_ATTACHMENT_ARCHIVE=off` 可暫停搬移。
@@ -379,11 +389,12 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 已接 `claimed` | `verifying`（交核對，#141） | 只限非 code 且有 reviewer；執行者（接任務的 Muse）或總指揮，不需 mergeSha | 通知 reviewer 核對 |
 | 驗證中 `verifying` | `claimed`（核對退回，#141） | 只限非 code；reviewer 或總指揮，附原因 | 通知執行者 |
 | 驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 驗的人（reviewer）附 E2E 證據；舊做法 coder 是 muse 時由 coder、coder 是 Dot 時由接任務的 Muse 也可以 | 請總指揮驗收 |
-| 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者 | 通知接任務的 Muse |
+| 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者。每日回歸自動開的卡（需求帶【回歸項：…】，#1338）結案當下要有「原因：」「修在哪：」「怎麼不再發生：」三行，寫在留言、證據或這次的 `note` 都算；缺了回 `409`（`reason: regression_lines_missing`，`missingFields` 寫缺哪幾行） | 通知接任務的 Muse |
 | 等驗收 `awaiting_acceptance` | `verifying`（證據不足退回驗證中補證據，#138） | 值班席位現任（holder）或驗的人（reviewer）；必填 `note` 寫缺哪幾項證據（無 note 回 400，非 holder／reviewer 含 coder 本人回 403）。`waitingFor` 改 reviewer、名額照驗證線，不改 coder／prUrls／mergeSha／附件；補齊後 reviewer 附逐條對驗收的 evidence 再轉 `awaiting_acceptance`。已結案（`accepted`）不可退 | 通知驗的人補證據（驗的人自己退回時通知值班） |
 | 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮或管理者；附退回原因 | 通知接任務的 Muse |
-| 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人（Dot 或 muse）標記；附原因 | — |
+| 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人（Dot 或 muse）標記；附原因。緩辦的要寫 14 天內哪天再看（「緩辦，MM/DD HH:MM 再看」）或在等哪張看板卡，沒寫回 `409`（`missing_fields`，12/31 #1209） | — |
 | 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者；`waitingOn` 是 `mac` 時，接手、寫、驗的人也可以（12/27 急件 5938：Mac 做完不用等值班解開） | — |
+| 卡住 `blocked` | `verifying`（驗證中，12/29 急件 6878） | 附 `mergeSha`；限值班席位現任、總指揮、管理者和 console，在等 Mac 的卡接手、寫、驗的人也可以。用在 Mac 合併時卡片還是卡住。沒人接過的卡（例：Mac 自己寫的）只要有寫驗的人，前四種身分可以直接轉，卡會改由驗的人接手；沒寫驗的人就先指派 | 通知驗的人 |
 | 卡住 `blocked` | `awaiting_acceptance`（等驗收，12/26 急件 5795） | 只限值班席位現任、總指揮和 console；附 `evidence`（上線說明）或 `mergeSha`，缺了回 `409`。用在 Mac 接手的卡已經上線、驗的人也看過。需求寫到截圖的卡照樣要有附件；沒人接過的卡不行 | 通知接任務的 Muse；console 轉的請值班驗收 |
 | 任一狀態 | `cancelled`（已取消） | 總指揮或管理者 | — |
 
@@ -548,6 +559,40 @@ Hank 2026-12-24：「把 value 放到我的 Railway 後台存成 key 然後測�
 - 讀不到別的：名稱先比對格式才看環境變數，`JWT_SECRET`、資料庫位址等其他變數怎麼問都是 `400 SECRETS_NAME`。沒設或空值回 `404 SECRETS_NOT_SET`。
 - 防護：`AIHANKAPPS_HUB_SECRETS_DISABLED=1` 整條關掉（`503 SECRETS_DISABLED`）；每個身分每分鐘 30 次（`429 SECRETS_RATE`）；回應一律 `Cache-Control: no-store`；每次讀取留一行日誌（身分、方法、名稱、狀態碼、時間），不記值。
 - 讀到的值不要貼進對話、看板、信箱或日誌。
+
+## 警示裡直接播影片（看板 #1333，2026-12-29）
+
+Hank：「把警示介面優化到能直接撥放示範影片我再逐一看+給評論」。一則警示一支影片：影片、貼文文字、選項、評論框由上往下。程式：`aihankapps-hub-alert-videos.js`；誰能掛、誰能看跟警示直接掛圖一樣，沒有登入或通行碼一律 401。
+
+- 掛影片：`POST /api/aihankapps/hub/alert-videos/<警示 ID>?filename=&width=&height=&seconds=`（`video/mp4`，6 MB 內，換新版加 `replace=1`），封面 `POST …/<影片編號>/poster`。Mac 用 `alert-video.mjs`，會自己量、做封面、讀回來比。
+- 看影片：`GET …/<影片編號>`，支援分段讀取（iPhone 需要）。沒按播放前頁面只抓封面。
+- 警示說明寫成「說明一兩句，換行『貼文文字：』，換行接貼文」，貼文會放進自己的框、保留換行。
+- 送出的內容進 `/acks` 的 `plan`：「B，評論全文」；只寫評論沒選，就只有評論。
+- 保留：警示開著就留；結案滿 7 天清掉。全部合計 200 MB，滿了先清結案最久的，還是放不下就拒收，不會清掉他還沒看完的。
+- 播放中頁面不重畫；暫停後才重畫，播放器搬回原位、停在原來的秒數。守門：`tests/browser/aihankapps-hub-alert-film.cjs`（CI：`hub-alert-film-ci.yml`）。
+
+## 副指揮試行（2026-12-28）
+
+值班總指揮（席位現任）之外，最多 3 位副指揮可以一起派工、催、驗收；合併、部署、給 Mac 的急件、發警示、換值班、改規則仍只有總指揮。名單有到期時間，看伺服器時間；清空或到期就立刻回到只有一位，不用部署。名單讀不到也當作沒開。程式：`aihankapps-hub-deputy.js`（名單、鎖、紀錄）、`aihankapps-hub-desk-checks.js`（程式確認）、`aihankapps-hub-desk-review.js`（時間線、數字）。
+
+- `POST /seat/deputies`（Mac 總指揮、網站管理者）：`{ muses, until 或 days, community, communityBackup, shift, note }`；`muses: []` 清空。副指揮加社群副指揮最多 3 位。要讀過目前手冊、不能是現任或停用的人、最長 14 天。`GET /seat/deputies` 看現在的名單。
+- 副指揮能做：`POST /tasks`、`PATCH /tasks/:id`（改派）、對等驗收的卡 `transition` 到 `accepted`／`reopened`／`coding`／`claimed`／`verifying`、`POST /commands` 的 `muse.send`。自己做過或核對過的卡不行。每個動作都要一句理由（開卡、改派用 `reason`，驗收、退回用 `note`，傳話用 `reason`），沒寫回 `400 DESK_REASON`；總指揮沒寫照過，記成「沒寫理由」。
+- `muse.send` 可以多帶 `card`、`reason`、`seenEvent`、`basis`（跟 `verb` 同一層，不放進 `args`）。副指揮一定要有卡號（`card`，或內容寫「看板 #N」）。上限：副指揮每人一小時 40 則、合計 60 則，不佔總指揮的 80 則。
+- 一張卡同時只有一位：第一個動作自動佔住，別人回 `409 DESK_BUSY`（`detail` 寫誰、到幾點）。10 分鐘沒動作自動放開。Mac 總指揮和管理者不受限制，但一樣留紀錄。
+- 看的是舊的就不執行：讀過卡之後別人又加了紀錄，回 `409 DESK_STALE`，`detail.newEvents` 是新的紀錄。也可以自己帶 `seenEvent`。
+- 驗收前程式先確認：有證據、需要的截圖在、附件連結在、我們自己網站的連結打得開、有合併紀錄；合併版本是人填的就直接問 GitHub 合併了沒、檢查綠不綠。沒過回 `409 DESK_CHECKS`；查不到的副指揮不能驗，總指揮可以。真的不用合併就在理由或證據寫「免合併：原因」。
+- `POST /desk/next`：拿一張等最久、沒人在處理的卡（附前一位的決定和程式確認結果）；`POST /desk/cards/:id/pass { choice: "skip"|"help", reason }` 跳過或幫忙補一部分；`/take` 續 10 分鐘；`/release` 放開；`GET /desk/queue` 看還有哪些。每週用量剩 20% 以下不再拿到新的。
+- `GET /desk/cards/:id/timeline`：這張卡從頭到尾誰做了什麼、看到什麼、依據什麼、下一步是誰，並標出可疑的步驟。`GET /desk/stats?from=&to=` 算等驗收、卡住、重複、互相矛盾。`GET /desk/refusals?from=&to=` 列出每一次被擋的動作：哪一種、哪一格、什麼時候（不含寫了什麼）。`GET /desk/daily?day=&baseFrom=&baseTo=` 跟試行前比，碰到任何一項停止條件回 `suggestStop: true`：重複或矛盾一天 3 次以上、誤放行超過 10%、卡住的中位數沒有比試行前短、等驗收的中位數超過 10 分鐘。抽查或解開的卡住少於 5 張，那一項不判斷，寫在 `notJudged`。
+- **轉等驗收就配給一位副指揮**（12/29）：值勤時間（預設 08:00–22:00）內，伺服器當場挑一位不在卡上、用量夠、手上沒有別張的，輪流配，保留 5 分鐘，看板那張卡的 `handling` 會寫 `{ by, until, offered: true }`，「請驗收」的信也改寄給他。他留言、拿卡或動手就算接了（換成一般的 10 分鐘）；跳過或 5 分鐘沒動手，就照原本由總指揮驗。沒有合適的人、夜間、總指揮剛退回還在看的，直接給總指揮。開卡和改派時，副指揮不能全部排在同一張卡上（`409 TASK_ASSIGNEE`、`no_deputy_left`），一定要就加 `assignAnyway` 寫原因。
+- **到哪天再看**：`POST /desk/snooze { cards: [..], until, reason }` 一次填好幾張（`until: null` 收回；`GET /desk/snooze` 看有哪些），跳過時也可以帶 `until`。那天以前誰都不會再拿到，除非卡的狀態變了，或指揮以外的人在卡上寫了東西。沒寫日期的跳過，同一人 24 小時內不再拿到同一張。
+- **社群副指揮**：名單的 `community`（替補 `communityBackup`）只能碰社群的卡（看標題，程式卡不算；規則在 `aihankapps-hub-desk-social.js`），只能核對、驗收、退回；派工、開卡、改派、傳話都會被擋。`POST /desk/next` 一次給一張（先點數、再對外回覆；會員人數是社群副指揮自己數的，只給替補或總指揮核對），只在自己的臉書時段給（muse-1 每小時 :10～:29、muse-7 :30～:09，剩不到 5 分鐘就等下一段），`POST /desk/cards/:id/check { passed, reason }` 寫結果，會在卡上留一筆（`reason` 要寫成看得懂的一句話，只有數字會被退回）；對不上會通知總指揮。一天最多 3 張；手上有 2 件以上沒做完的事就不給。每週用量用完而且額外額度不到 10 億就停，改由替補核對，總指揮再看一次。替補平常只核對會員人數和社群副指揮做的卡，不能派工也不能驗收。自己做的、標題寫到自己名字的不能核對。
+- **起算**：名單用 `days` 開的，從副指揮第一次真的動手（驗收、退回、改派、傳話、開卡、核對；標題有【測試】的不算）起算滿那麼多天。在那之前 `GET /desk/daily` 回 `counted: false`、「副手沒動，這天不算」。`helpers` 每位一筆：做了幾件，0 件的 `reason` 寫原因；`day.firstTo` 把先配給副指揮、直接給總指揮、夜間的等驗收時間分開算；`day.refusedBy` 是每個人被擋的次數。
+- 完成條件寫到附圖、截圖或輸出，而這次交件沒有新附件：總指揮和副指揮驗收時要在 `note` 寫「缺：哪一點」，沒寫回 `409 DESK_CHECKS`（`say_what_is_missing`）。Mac 不擋。
+- 抽查：`GET /desk/audits`（總指揮每天 10 張副指揮驗過的卡；從開始看到驗收不到 2 分鐘的一定列入，不佔這 10 張）、`POST /desk/cards/:id/audit { passed, reason }`。
+- **Hank 的卡**（12/29，手冊 board-sop 3b；`aihankapps-hub-desk-flow.js`）：卡片多一個 `fromHank`（標題有 Hank，或需求照抄他帶編號或日期的原話；Dot 自修不算）。轉狀態的回答可能多 `reminders`，只是提醒，狀態已經轉好：Hank 的程式卡送審時卡上沒有寫的人的「做完長這樣」（純修錯可用「重現」加截圖）就寫缺哪幾項；程式卡還沒有 PR 就轉「等 Mac」，又不是登入、通行碼、權限、金鑰、付款（錄音、模擬器、商店也不提醒），就提醒由 muse 寫。算不出來就不提醒，不影響轉狀態。`GET /desk/daily` 的 `flow` 是當天結案的四個數字（Hank 卡的時間中位數、被退哪幾張和原因、等 Mac 多久、Dot 自修張數）、當天提醒過的卡號，和 12/28～12/29 的基準。
+- `GET /commands/formats`：每一種中樞指令的必填、選填、字數上限和可以照抄的範例。忘了格式就讀這個，不要送空的指令來問；退回時的 `detail.fix` 也會用一句話寫要改哪裡。
+- 寫法（12/30，`aihankapps-hub-friendly.js`）：只有一種意思的寫法直接收。指令：多包一層 `command`、args 寫在最外層、args 是 JSON 字串、收件人寫成 who／muse／target。看板：讀回來的 `fromHank`、`waitingFor`、`waitingLabel`、`blockedReason` 照抄回去不擋，略過的列在回答的 `ignoredFields`；轉卡住時 `waitingFor` 是 mac 或 hank 當成 `waitingOn`；開卡可帶 `assignee`（非程式卡寫進「指定：」，程式卡是寫的人）和 `routine`（只限總指揮）。其他照退，每一種都有 `reason`、`field`、`fix` 和照抄能用的範例。`GET /seat` 的 `commandFormats` 是每一種指令一行寫法。被退紀錄多 `sent`（只有欄位名）和 `currentStatus`、`targetStatus`、`missingFields`。
+- 每個動作（含被擋的、鎖到期）都在 `aihankapps_hub_commander_desk_actions` 自動留一筆，只能新增。
 
 ## 公開版 Agent 動態（2026-12-15；2026-12-18 看板 #197 更正 #131）
 

@@ -328,39 +328,30 @@
     <string name="microphone_permission_denied">Quyền microphone bị từ chối</string>
     <string name="my_rentals_title">Cho thuê của tôi</string>
     <string name="privacy_policy_content">
-
-<b>1. Cam kết bảo mật quyền riêng tư</b>
-
-Đội ngũ E-claw hiểu rõ tầm quan trọng của quyền riêng tư đối với bạn. Chúng tôi nghiêm túc tuyên bố：<b>Chúng tôi sẽ không bao giờ bán, tiết lộ hoặc lạm dụng bất kỳ dữ liệu cá nhân nào của bạn.</b>
-
-<b>2. Chúng tôi thu thập dữ liệu gì？</b>
-
-Để cung cấp dịch vụ, chúng tôi chỉ thu thập dữ liệu tối thiểu cần thiết cho hoạt động：
-- ID thiết bị：Dùng để phân biệt các thiết bị khác nhau
-- Phiên bản ứng dụng：Dùng để kiểm tra tính tương thích
-- Dữ liệu liên kết：Tên và trạng thái của tác nhân
-- Vị trí GPS（tùy chọn）：Chỉ lấy khi tác nhân AI chủ động yêu cầu. Chỉ lưu trong bộ nhớ, không lưu trữ vĩnh viễn
-- Tin nhắn thoại（tùy chọn）：Chỉ khi bạn nhấn nút ghi âm trong trò chuyện. Được tải lên như một phần của lịch sử trò chuyện
-
-<b>Chúng tôi KHÔNG thu thập：</b>
-- Tên, số điện thoại hoặc email của bạn
-- Dữ liệu camera của bạn
-- Thông tin về các ứng dụng khác trên điện thoại của bạn
-
-<b>3. Giao thức OpenClaw</b>
-Chúng tôi là người ủng hộ kiên định của hệ sinh thái OpenClaw. Chúng tôi sẽ không xây dựng "vườn có tường bao" đóng kín và cam kết duy trì khả năng tương tác
-
-<b>4. Quyền riêng tư trò chuyện AI</b>
-Tin nhắn được gửi qua HTTPS được mã hóa đến tác nhân AI được liên kết. Luồng dữ liệu do bạn kiểm soát
-
-<b>5. GPS và Microphone</b>
-GPS：Chỉ theo yêu cầu, không theo dõi nền, dữ liệu biến mất khi khởi động lại máy chủ
-Microphone：Chỉ kích hoạt khi ghi âm, không nghe lén nền
-Cả hai đều không được chia sẻ với bên thứ ba
-
-<b>6. Liên hệ với chúng tôi</b>
+<b>1. Cam kết bảo mật quyền riêng tư</b>\n
+Đội ngũ E-claw hiểu rõ tầm quan trọng của quyền riêng tư đối với bạn. Chúng tôi nghiêm túc tuyên bố：<b>Chúng tôi sẽ không bao giờ bán, tiết lộ hoặc lạm dụng bất kỳ dữ liệu cá nhân nào của bạn.</b>\n\n
+<b>2. Chúng tôi thu thập dữ liệu gì？</b>\n
+Để cung cấp dịch vụ, chúng tôi chỉ thu thập dữ liệu tối thiểu cần thiết cho hoạt động：\n
+- Thông tin tài khoản：địa chỉ email và mật khẩu được mã hóa.\n
+- Đăng nhập bằng tài khoản khác：khi bạn đăng nhập bằng Google, Facebook hoặc tài khoản tương tự, chúng tôi lưu tên hiển thị và ảnh đại diện mà tài khoản đó cung cấp.\n
+- ID thiết bị：Dùng để phân biệt các thiết bị khác nhau\n
+- Phiên bản ứng dụng：Dùng để kiểm tra tính tương thích\n
+- Dữ liệu liên kết：Tên và trạng thái của tác nhân\n
+- Vị trí GPS（tùy chọn）：Chỉ lấy khi tác nhân AI chủ động yêu cầu. Chỉ lưu trong bộ nhớ, không lưu trữ vĩnh viễn\n
+- Tin nhắn thoại（tùy chọn）：Chỉ khi bạn nhấn nút ghi âm trong trò chuyện. Được tải lên như một phần của lịch sử trò chuyện\n
+- Ảnh trong trò chuyện (tùy chọn)：ảnh chỉ được tải lên và lưu lại khi bạn chọn gửi ảnh trong cuộc trò chuyện, và được chuyển đến người nhận mà bạn chọn.\n\n
+<b>Chúng tôi KHÔNG thu thập：</b>\n
+- Thông tin về các ứng dụng khác trên điện thoại của bạn\n\n
+<b>3. Giao thức OpenClaw</b>\n
+Chúng tôi là người ủng hộ kiên định của hệ sinh thái OpenClaw. Chúng tôi sẽ không xây dựng "vườn có tường bao" đóng kín và cam kết duy trì khả năng tương tác\n\n
+<b>4. Quyền riêng tư trò chuyện AI</b>\n
+Tin nhắn được gửi qua HTTPS được mã hóa đến tác nhân AI được liên kết. Luồng dữ liệu do bạn kiểm soát\n\n
+<b>5. GPS và Microphone</b>\n
+GPS：Chỉ theo yêu cầu, không theo dõi nền, dữ liệu biến mất khi khởi động lại máy chủ\n
+Microphone：Chỉ kích hoạt khi ghi âm, không nghe lén nền\n
+Dữ liệu vị trí GPS chỉ được cung cấp cho AI Agent mà bạn đã liên kết, và chỉ khi AI Agent đó yêu cầu. Tin nhắn thoại chỉ được chuyển đến người nhận mà bạn chọn, tức là AI Agent của bạn hoặc người bạn đang trò chuyện. AI Agent có thể do người khác vận hành, và người vận hành quyết định cách sử dụng dữ liệu mà nó nhận được.\n\n
+<b>6. Liên hệ với chúng tôi</b>\n
 Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua email chính thức
-    
     </string>
     <string name="recording">Đang ghi âm…</string>
     <string name="schedule">Lịch trình</string>

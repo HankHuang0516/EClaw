@@ -25,13 +25,14 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 - `links.js` — comparable form of a post link, to spot the same post sent twice.
 - `store.js` — one action = one PostgreSQL transaction (tables `muse_coop_*`).
 - `accounts.js` — member ↔ platform account registry and the verification
-  record behind every feedback award (rules v13, 2026-12-25). Tests:
+  record behind every feedback award (rules v24, 2026-12-30, board 1374). Tests:
   `tests/jest/aihankapps-coop-accounts.test.js`, also run on real PostgreSQL in
   `.github/workflows/muse-coop-postgres-ci.yml`.
 
-## 回饋給點（規章 v13）：給 muse-1 的 API
+## 回饋給點（規章 v24，看板卡 1374）：給 muse-1 的 API
 
-一則合格回饋 +3 點＝作品底下留言，加上回社團附截圖回報。留言寫得好不好不是條件。
+一則合格回饋 +3 點＝作品底下真的留言，加上把那篇連結貼回社團回報，不用截圖。核對者點進作品親眼看留言，看不到就不給點。留言寫得好不好不是條件。
+新人放行就先給 30 點，三題一週內補完；`kind=join` 漏填 `questionsPending` 一律當還沒補齊，歷史補登已補齊者明寫 `questionsPending:false`。沒填名稱、漏填或明寫不同意 `displayNameConsent`（只有明寫 `true` 才公開名字）用代號顯示、一樣記點上總榜、不擋入社；明寫 `rulesAgreed:false`／`ageConfirmed:false` 不入社，漏填記為未確認。逾期未補點數凍結：不能加點、扣點、核准投稿（凍結前送出的投稿保留原位，補齊後再審），判斷看記帳時間不看填的事件時間；真正歷史已核准補登要先打 `POST /approval-receipts` 登記可信核准回執（`receiptId/memberId/kind/eventId/approvedAt/source/reason`，核准須在入會與事件之後、期限之前），記帳只帶 `historicalApproval:{receiptId}`；回執綁會員與事件、持久保存、用過作廢不可重用，任意日期加任意字串不算憑證。補齊打 `POST /members/<id>/questions-complete`（`reason` 必填，`at` 非法、晚於可信核對時間或早於入會時間會被擋）自動恢復，不踢人。既有未補者重設期限打 `POST /members/<id>/questions-deadline`（`dueAt`＋`reason`）。
 網址前面都是 `https://eclawbot.com/api/aihankapps/hub/coop-admin`，帶中樞通行碼（`Authorization: Bearer …`）。
 
 `POST /feedback`（只有 muse-1）：核對完就送，一次做完「登記帳號、記核對紀錄、+3」。
@@ -43,20 +44,19 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 | `platform` `account` | 回報寫的平台（threads／ig／fb／youtube／tiktok／other）和帳號名稱，不要貼連結 |
 | `previousAccount` | 回報寫「舊帳號 → 新帳號」時才填舊的那個 |
 | `commentText` | 回報貼的留言原文 |
-| `screenshotSha256` | 截圖檔案的 sha256 |
-| `method` | `link`＝點進作品連結看到；`screenshot`＝看截圖替代 |
-| `exception` | 只有看截圖替代才填：`comment_hidden` 留言被平台藏起來、`comments_closed` 作品不能留言 |
-| `seenAccount` `seenText` | 自己親眼看到的帳號和留言，伺服器會跟回報比對（`comments_closed` 不用填） |
+| `method` | 不用填，固定 `link`＝點進作品連結看到；填別的會被擋 |
+| `seenAccount` `seenText` | 自己點進作品親眼看到的帳號和留言，必填，伺服器會跟回報比對；看不到就不要送，不給點 |
+| `workUrl` | 那篇作品的連結，必填，須與原投稿登記的連結同一篇；缺連結回 `work_link_required`、對不上回 `work_link_mismatch`、原投稿沒登記回 `work_link_missing` |
 | `reason` | 給點理由 |
 
 不給點時回 `error` 代碼和 `message` 白話原因，點數不動。常見的：`evidence_incomplete` 少東西、
 `account_mismatch`／`text_mismatch` 對不上、`account_belongs_to_other` 帳號是別人的、`account_renamed` 要用新名字、
-`screenshot_reused` 截圖用過、`already_reviewed` 同一篇算過、`self_review` 自己的作品、`daily_limit` 今天滿 10 則。
+`comment_not_seen` 點進去看不到留言、`already_reviewed` 同一篇算過、`self_review` 自己的作品、`daily_limit` 今天滿 10 則。
 
 `GET /accounts?memberId=&platform=&account=`、`GET /feedback-checks?memberId=&workId=`：查登記和核對紀錄。
 `POST /accounts/rename`（`memberId platform from to reason`）、`POST /accounts/status`（`platform account status reason`，
 `active` 使用中／`disabled` 停用）。這四個 muse-1、值班、Mac 都能用。舊名會留著，別人不能拿去登記。
-帳號、留言原文、截圖指紋不進公開總榜。
+帳號、留言原文不進公開總榜。
 
 ## 改社員名稱：給 muse-1 的 API
 
@@ -98,6 +98,13 @@ curl -sS -X POST https://eclawbot.com/api/aihankapps/hub/coop-admin/members/rena
   "sourceUrl": "社團那篇的連結", "occurredAt": "2026-12-26T00:28:00+08:00" }
 ```
 不扣點、不上總榜，也不寫流水；之後社員去回饋，照一般投稿給 3 點。`occurredAt` 填社團刊出的時間，比它早的回饋不收。
+
+社團那篇刪掉重發、作品還是同一個時，不要再登記一次，更正連結就好（執行的人）：`POST /submissions/投稿編號/source`
+```
+{ "sourceUrl": "社團新那篇的連結", "reason": "社團那篇重發" }
+```
+只改社團連結，作品連結、刊出時間、點數都不動；改前的連結留在 `sourceHistory`。同一個連結再送一次回 `duplicate: true`，不會多一筆。
+社員的投稿不能這樣改（`not_host_submission`）；別篇用過的連結會回 `source_url_used`。
 
 ## 投稿：沒收的、重複的
 

@@ -90,10 +90,15 @@ describe('decide: mechanical rules judge without a model', () => {
         expect(rule(alert('src-foo')).state).toBe('auto');
         expect(rule(alert('svc-down-api', { since: NOW - 5 * 1000 })).state).toBe('auto');
         expect(rule(alert('svc-down-api', { since: NOW - 5 * 1000 }), 'recheck-auto').state).toBe('human'); // 退回4: since is the latest check
+        // 2026-12-31：主機往外的線路問題不是服務壞了，放多久都不叫人
+        const line = alert('host-line', { since: NOW - 6 * 3600000 });
+        for (const seen of ['new', 'recheck']) expect(rule(line, seen, [line]).state).toBe('auto');
         const pub = alert('svc-down-timehut-public', { since: NOW - 5000 });
         expect(rule(pub, 'new', [pub, alert('svc-down-timehut', { since: NOW - 5000 })]).state).toBe('auto');
         expect(rule(pub, 'recheck-auto').ask).toContain('Cloudflare');
-        expect(rule(alert('deploy-api')).state).toBe('human');
+        const down = rule(alert('deploy-api', { title: 'api 停了（不是當掉）', detail: '結束碼 0；誰啟動：排程' }));
+        expect([down.state, down.ask]).toEqual(['human', 'api 停了（不是當掉）。結束碼 0；誰啟動：排程']);
+        expect(rule(alert('deploy-api', { title: '', detail: '' })).ask).toContain('查不到');
         expect(rule(alert('space-db', { basis: { percent: 80 } })).state).toBe('auto');
         expect(rule(alert('space-db', { basis: { percent: 95 } })).state).toBe('human');
         expect(rule(alert('listing-rate')).state).toBe('auto');
@@ -639,12 +644,12 @@ const readCache = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'cards.json
 const { run, notes} = fakeRailway();
 let failOnce = true;
 const noteRun = (target, script) => {
-if (failOnce) { failOnce = false; return { value: { success: false, error: 'RAILWAY_NO_RESULT'}, exitCode: 1};}
+if (failOnce) { failOnce = false; return { value: { success: false, error: 'HUB_NO_RESULT'}, exitCode: 1};}
 return run(target, script);
 };
 const { stateDir, board, run: syncRun} = setup([boardTask('accepted', { evidence: evidence('done', '查完了')})], noteRun);
 const first = await triage.sync(NOW, { run: syncRun, fetchImpl: board.fetchImpl, passcode: 'p', stateDir});
-expect(first.actions[0]).toMatchObject({ action: 'error', error: 'RAILWAY_NO_RESULT'});
+expect(first.actions[0]).toMatchObject({ action: 'error', error: 'HUB_NO_RESULT'});
 expect(readCache(stateDir).status).not.toBe('accepted');
 const second = await triage.sync(NOW, { run: syncRun, fetchImpl: board.fetchImpl, passcode: 'p', stateDir});
 expect(second.synced).toBe(1);

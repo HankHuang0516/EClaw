@@ -38,7 +38,7 @@ const supportMail = require('./aihankapps-hub-support-mail');
 const { mask } = require('./aihankapps-hub-feedback-mask');
 
 const READERS = ['muse-15', 'muse-24', 'commander'];
-const DEFAULT_BASE = 'https://wishlist-app-production.up.railway.app';
+const DEFAULT_BASE = 'https://wishlist.eclawbot.com';
 const DAY = 86400000, TAIPEI_OFFSET_MS = 8 * 3600000;
 const DAYS_MAX = inbox.FEEDBACK_DAYS;
 const INBOX_TEXT_MAX = 1200;                              // readInbox cuts a longer report here

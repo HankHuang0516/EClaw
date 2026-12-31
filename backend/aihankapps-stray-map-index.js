@@ -12,6 +12,11 @@
 //   - a tile already read is not read again for rereadMs. New animals, sightings and moves come from one small read a
 //     minute at most: the animals seen since the last one. An animal deleted in the App leaves when its tile is read
 //     again; one deleted on the web page leaves at once.
+// The last complete reading can be kept outside this process (store, aihankapps-stray-map-snapshot.js): after a
+// restart it is loaded back before the first answer, so the map shows the numbers it had while tiles older than
+// rereadMs are read again in the background, instead of the few animals of one world read. A snapshot is written
+// at most once per snapshotSaveMs and only once the whole world has been read, so a partial reading never
+// replaces a complete one.
 // Until every tile of an area has been read, view() answers null and the caller does what it did before this existed.
 // Every record is kept as the page may show it (aihankapps-stray-map-text.js): without house numbers, its place to about
 // 100 metres, and with the day the animal was lost where its words name one. An answer keeps what is at most 90 days
@@ -55,7 +60,8 @@ const holds = (box, item) => item.latitude >= box.south && item.latitude <= box.
 
 // read(box, { seenWithinMinutes }) answers the App API's list for a box, or throws.
 function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, freshMs = 60000, rereadMs = 3 * 3600000, idleMs = 120000,
-    pauseMs = 1000, waitMs = 1500, readsPerMinute = 40, readsAtOnce = 20, readsPerDay = 3000, maxAnimals = 60000 }) {
+    pauseMs = 1000, waitMs = 1500, readsPerMinute = 40, readsAtOnce = 20, readsPerDay = 3000, maxAnimals = 60000,
+    store = null, snapshotSaveMs = 600000, snapshotMaxBytes = 48 * 1024 * 1024 }) {
     const animals = new Map();      // id -> the App API's record with what drawing needs worked out once
     const tiles = new Map();        // "depth/x/y" -> { at, split, whole, over }
     const above = new Set();        // the tiles that hold a tile already read
@@ -63,6 +69,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
     const wanted = new Map();       // the areas visitors looked at lately, the latest last
     const take = allowance(readsPerMinute, readsAtOnce, now);
     let askedAt = -Infinity, freshAt = null, due = false, running = false, refreshing = null, lane = Promise.resolve(), day = null, readToday = 0, failed = false;
+    let loadingSnapshot = null, snapshotLoaded = false, restored = false, refreshedSinceRestore = false, dirty = false, lastSavedAt = 0, saving = null;
     const sleep = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); if (timer.unref) timer.unref(); });
 
     function allowed() {
@@ -82,6 +89,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         const sine = Math.sin(Math.max(-85.05, Math.min(85.05, raw.latitude)) * Math.PI / 180);
         animals.set(raw.id, { raw, at, time, latitude: raw.latitude, longitude: raw.longitude, kind: kindOf(raw.type), region: regionOf(raw), seen: time === null ? 0 : time,
             x: (raw.longitude + 180) / 360, y: 0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI) });
+        dirty = true;
     }
     // The tiles of an area that have not been read, no larger than `start`. serving: a tile that was whole once still
     // counts while the four it has since been cut into are being read.
@@ -108,7 +116,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         if (full && depth < MAX_DEPTH) { tiles.set(key, { at, split: true, whole: Boolean(before && before.whole), over: false }); return; }
         // This is all of the tile: what was in it and is not listed any more is gone.
         const listed = new Set(list.map(raw => raw && raw.id));
-        for (const [id, item] of animals) if (item.at <= at && !listed.has(id) && holds(box, item)) animals.delete(id);
+        for (const [id, item] of animals) if (item.at <= at && !listed.has(id) && holds(box, item)) { animals.delete(id); dirty = true; }
         tiles.set(key, { at, split: false, whole: true, over: full });
         for (let d = depth - 1, px = x >> 1, py = y >> 1; d >= 0; d--, px >>= 1, py >>= 1) above.add(`${d}/${px}/${py}`);
     }
@@ -120,7 +128,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
             const list = await read(WORLD, { seenWithinMinutes: Math.min(525600, Math.ceil((at - freshAt) / 60000) + 10) });
             for (const raw of list) put(raw, at);
             if (list.length >= listLimit) for (const tile of tiles.values()) tile.at = -Infinity;   // more than one read holds: read the tiles again
-            freshAt = at; due = false;
+            freshAt = at; due = false; refreshedSinceRestore = true; saveSnapshot();
         }).finally(() => { refreshing = null; });
         return refreshing;
     }
@@ -143,11 +151,56 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
             if (!next) return;
             if (!next.hurry) await sleep(pauseMs);
             if (!allowed()) { if (readToday >= readsPerDay) return; await sleep(waitMs); continue; }
-            try { await inTurn(() => load(next.tile)); failures = 0; failed = false; }
+            try { await inTurn(() => load(next.tile)); failures = 0; failed = false; saveSnapshot(); }
             catch (_) { failed = true; if (++failures >= 3) return; await sleep(waitMs * 2 * failures); }
         }
     }
     function wake() { if (running) return; running = true; run().catch(() => {}).finally(() => { running = false; }); }
+
+    // What was read last time, back in memory. Anything that does not look like a snapshot this code wrote is
+    // ignored rather than trusted; a store that cannot be reached is asked again on the next question.
+    function restore(snapshot) {
+        if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.animals) || !Array.isArray(snapshot.tiles)
+            || snapshot.animals.length > maxAnimals || snapshot.tiles.length > 20000) return false;
+        for (const entry of snapshot.tiles) {
+            if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !/^\d+\/\d+\/\d+$/.test(entry[0]) || !entry[1]
+                || !Number.isFinite(entry[1].at)) continue;
+            tiles.set(entry[0], { at: entry[1].at, split: entry[1].split === true, whole: entry[1].whole === true, over: entry[1].over === true });
+            const [depth, x, y] = entry[0].split('/').map(Number);
+            for (let d = depth - 1, px = x >> 1, py = y >> 1; d >= 0; d--, px >>= 1, py >>= 1) above.add(`${d}/${px}/${py}`);
+        }
+        if (!tiles.size) return false;
+        if (Array.isArray(snapshot.gone)) for (const entry of snapshot.gone.slice(-500))
+            if (Array.isArray(entry) && typeof entry[0] === 'string' && Number.isFinite(entry[1])) gone.set(entry[0], entry[1]);
+        for (const entry of snapshot.animals)
+            if (Array.isArray(entry) && entry[0] && Number.isFinite(entry[1])) put(entry[0], entry[1]);
+        freshAt = Number.isFinite(snapshot.freshAt) ? snapshot.freshAt : (Number.isFinite(snapshot.savedAt) ? snapshot.savedAt : null);
+        restored = true; dirty = false;
+        return true;
+    }
+    function loadSnapshot() {
+        if (!store || snapshotLoaded) return Promise.resolve();
+        if (!loadingSnapshot) loadingSnapshot = (async () => {
+            try { restore(await store.load()); snapshotLoaded = true; }
+            catch (_) { /* not ready yet, or unreachable: the next question asks again */ }
+            finally { loadingSnapshot = null; }
+        })();
+        return loadingSnapshot;
+    }
+    // Written only once the whole world has been read, and at most once per snapshotSaveMs however much changed:
+    // one row of a few megabytes, not a write per tile. A failed write is tried again after the same pause.
+    function saveSnapshot() {
+        if (!store || saving || !dirty || !complete([WORLD]) || now() - lastSavedAt < snapshotSaveMs) return;
+        const snapshot = { version: 1, savedAt: now(), freshAt,
+            tiles: [...tiles].map(([key, tile]) => [key, { ...tile }]),
+            animals: [...animals.values()].map(item => [item.raw, item.at]),
+            gone: [...gone] };
+        if (JSON.stringify(snapshot).length > snapshotMaxBytes) return;
+        lastSavedAt = now();
+        saving = Promise.resolve().then(() => store.save(snapshot))
+            .then(() => { dirty = false; }, () => {})
+            .finally(() => { saving = null; });
+    }
 
     const near = value => Math.round(value * 1000) / 1000;
     const newestFirst = (a, b) => b.seen - a.seen || (a.raw.id < b.raw.id ? -1 : 1);
@@ -199,6 +252,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
 
     // Asks for what an area still misses. True when all of it has been read and is fresh enough to answer from.
     async function ready(parts, span) {
+        await loadSnapshot();
         askedAt = now();
         const start = Math.max(WORLD_DEPTH, Math.min(VIEW_DEPTH, Math.ceil(Math.log2(360 / span))));
         const key = parts.map(part => [part.west, part.south, part.east, part.north].map(value => Math.round(value)).join(',')).join(';');
@@ -210,7 +264,9 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         if (due || age >= freshMs) {
             // Nobody waits for the regular one. After a visitor's own change, or when nobody has looked for a while, the
             // answer waits for it, and is left to the caller when it does not come.
-            const wait = due || age >= 5 * freshMs, turn = allowed() ? refresh() : wait ? Promise.reject(new Error('busy')) : Promise.resolve();
+            // After a restart the kept numbers answer while what is new is read behind them.
+            const wait = due || (age >= 5 * freshMs && !(restored && !refreshedSinceRestore)),
+                turn = allowed() ? refresh() : wait ? Promise.reject(new Error('busy')) : Promise.resolve();
             if (wait) { try { await turn; } catch (_) { return false; } } else turn.catch(() => {});
         }
         return true;
@@ -251,7 +307,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         view, list, inTurn,
         learn(records, at = now()) { for (const record of records) put(record, at); },   // read for something else, and as true
         changed() { due = freshAt !== null; },          // a visitor marked, saw or deleted an animal: look before the next answer
-        remove(id) { animals.delete(id); gone.set(id, now()); if (gone.size > 500) gone.delete(gone.keys().next().value); },
+        remove(id) { animals.delete(id); dirty = true; gone.set(id, now()); if (gone.size > 500) gone.delete(gone.keys().next().value); },
         warming: () => running && !failed,
         size: () => animals.size,
     };

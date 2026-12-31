@@ -1,0 +1,68 @@
+'use strict';
+// What Hank's answer on an alert means (2026-12-29). He answered「B」; only the letter was passed on, the seat could not see
+// the options and guessed「其餘停用」when B said「全部留著」. Whoever passes his answer on now gets the question as he saw it
+// (ask) and the option's own words (choice): 「Hank 選 B＝全部留著」. An answer that cannot be matched says so instead.
+const NO_MATCH = '選項對不上，不要猜，問 Mac';
+const half = s => String(s || '').replace(/[Ａ-Ｚａ-ｚ０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+// Quoted words are examples of what to type (回「1A 2A」), not options.
+const unquoted = s => half(s).replace(/「[^「」]*」/g, m => ' '.repeat(m.length));
+
+const tidy = s => {
+    let t = s.trim().replace(/^[)）.、:：\s]+/, '').replace(/^[（(]建議[)）]\s*[:：、]?\s*/, '');
+    t = t.replace(/[\s／/|｜、，,；;。]+$/, '').replace(/(?:還是|或者|或是|或)$/, '').replace(/[\s／/、，,；;。]+$/, '').trim();
+    const only = /^[（(]([^（()）]+)[)）]$/.exec(t);
+    return only ? only[1].trim() : t;
+};
+// [labels in order] found in one question. A run counts only when every option says something, so「請選 A 或 B。」is skipped.
+function options(text, labels) {
+    const src = half(text), seen = unquoted(text), marks = [];
+    const re = new RegExp(`(^|[\\s，,、。；;：:／/|｜（(是選])([${labels}])(?![A-Za-z0-9～~月日號%])`, 'g');
+    for (let m; (m = re.exec(seen));) { marks.push({ label: m[2], from: m.index + m[1].length, to: m.index + m[0].length }); re.lastIndex = m.index + m[0].length; }
+    let best = {};
+    marks.forEach((first, i) => {
+        if (first.label !== labels[0]) return;
+        const run = [first];
+        for (let j = i + 1; j < marks.length && run.length < labels.length; j++) {
+            if (marks[j].label === labels[0]) break;
+            if (marks[j].label === labels[run.length]) run.push(marks[j]);
+        }
+        const found = {};
+        run.forEach((mark, k) => {
+            let words = src.slice(mark.to, k + 1 < run.length ? run[k + 1].from : src.length);
+            if (k + 1 === run.length) words = words.replace(/^([)）.、:：\s]*)/, '').split(/[。？?\n]/)[0];
+            words = tidy(words);
+            if (/[\p{L}\p{N}]/u.test(words)) found[mark.label] = words;
+        });
+        if (run.length >= 2 && Object.keys(found).length === run.length && run.length >= Object.keys(best).length) best = found;
+    });
+    return best;
+}
+// 「1. …A…／B…。2. …A…／B…」 → { 1: {A,B}, 2: {A,B} }; one question → null
+function questions(text) {
+    const seen = unquoted(text), at = [];
+    for (const m of seen.matchAll(/(?:^|[\s。；;：:])([1-9])\s*[.、)）]/g)) if (Number(m[1]) === at.length + 1) at.push({ from: m.index, to: m.index + m[0].length });
+    if (at.length < 2) return null;
+    const out = {};
+    at.forEach((q, i) => { out[i + 1] = options(half(text).slice(q.to, i + 1 < at.length ? at[i + 1].from : undefined), 'ABCDEFGH'); });
+    return Object.values(out).some(o => Object.keys(o).length) ? out : null;
+}
+
+// → null (he wrote words of his own) | 「Hank 選 B＝全部留著」 | NO_MATCH
+function choiceOf(ask, plan) {
+    const said = half(plan).trim().toUpperCase().replace(/^(?:我\s*)?(?:選|要|回)\s*/, '').replace(/[。.!！\s]+$/, '');
+    const pairs = [...said.matchAll(/([1-9])\s*[.、:：]?\s*([A-H])(?![A-Z0-9])/g)];
+    if (pairs.length && !said.replace(/([1-9])\s*[.、:：]?\s*([A-H])(?![A-Z0-9])/g, '').replace(/[\s，,、；;/／。]/g, '')) {
+        const all = questions(ask) || {}, hit = pairs.map(p => [p[1] + p[2], (all[p[1]] || {})[p[2]]]);
+        if (hit.some(h => !h[1])) return NO_MATCH;
+        const left = Object.keys(all).filter(n => Object.keys(all[n]).length && !pairs.some(p => p[1] === n));
+        return 'Hank 選 ' + hit.map(h => h.join('＝')).join('；') + (left.length ? `（第 ${left.join('、')} 題沒回，不要猜，問 Mac）` : '');
+    }
+    const whole = /^(?:[A-H]|[1-9])(?:[\s，,、/／和跟+＋]*(?:[A-H]|[1-9]))*$/.test(said);
+    const lead = whole ? null : /^([A-H]|[1-9])(?=[\s，,。；;：:、（(])/.exec(said);
+    if (!whole && !lead) return null;
+    const picks = whole ? said.match(/[A-H]|[1-9]/g) : [lead[1]];
+    const list = questions(ask) ? {} : options(ask, /[A-H]/.test(picks[0]) ? 'ABCDEFGH' : '123456789');
+    if (picks.some(p => !list[p])) return lead && /\d/.test(lead[1]) ? null : NO_MATCH;   // 「3 天後再說」is his own words
+    return 'Hank 選 ' + picks.map(p => p + '＝' + list[p]).join('；') + (lead ? '（後面還有他寫的話，一起看）' : '');
+}
+module.exports = { choiceOf, options, questions, NO_MATCH };

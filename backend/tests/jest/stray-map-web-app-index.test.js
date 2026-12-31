@@ -228,6 +228,69 @@ describe('the counties of Taiwan', () => {
     });
 });
 
+describe('the last complete reading, kept across a restart (#1208)', () => {
+    function kept() {
+        const store = { snapshot: null, saves: 0, down: false,
+            load: async () => { if (store.down) throw new Error('down'); return store.snapshot && JSON.parse(JSON.stringify(store.snapshot)); },
+            save: async snapshot => { if (store.down) throw new Error('down'); store.saves += 1; store.snapshot = JSON.parse(JSON.stringify(snapshot)); } };
+        return store;
+    }
+    test('a restart answers with the numbers it had, without reading the world again', async () => {
+        const source = sourceOf(everyAnimal()), store = kept();
+        const first = createIndex({ ...FAST, read: source.read, now: () => source.clock, store, snapshotSaveMs: 0 });
+        await until(async () => { const answer = await first.view(ALL); return answer && answer.world !== null && answer; });
+        await until(() => store.snapshot);
+        expect(store.snapshot.animals).toHaveLength(305);
+        // Restart an hour later, the source now unreachable: the kept reading still answers at once.
+        source.clock += 3600000; source.down = true;
+        const reads = source.reads.length;
+        const again = createIndex({ ...FAST, read: source.read, now: () => source.clock, store, snapshotSaveMs: 0 });
+        const taiwan = await again.view(TAIWAN);
+        expect(taiwan).toMatchObject({ complete: true, total: 210, world: 305 });
+        expect(sum(taiwan)).toBe(210);
+        // The world was not read again to answer that; only what is new is asked for, behind the answer.
+        expect(source.reads.length).toBe(reads + 1);
+        expect(source.reads.at(-1).seenWithinMinutes).toBeGreaterThan(0);
+        const page = await again.list({ box: { west: 118, south: 21, east: 123, north: 26 }, limit: 5 });
+        expect(page).toMatchObject({ complete: true, total: 210 });
+    });
+    test('a partial reading never replaces the kept one, and writes are throttled', async () => {
+        const source = sourceOf(everyAnimal()), store = kept();
+        const index = createIndex({ ...FAST, read: source.read, now: () => source.clock, store, snapshotSaveMs: 600000 });
+        await index.view(TAIWAN);
+        for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+        expect(store.saves).toBeLessThanOrEqual(1);   // nothing, or the one complete reading: never one per tile
+        await until(async () => { const answer = await index.view(ALL); return answer && answer.world !== null; });
+        await until(() => store.snapshot);
+        const saves = store.saves;
+        source.clock += 61000; await index.view(TAIWAN);
+        await until(() => source.busy === 0);
+        expect(store.saves).toBe(saves);   // a minute later is inside the throttle
+    });
+    test('a store that cannot be reached, or holds nonsense, leaves the counting as it was', async () => {
+        const source = sourceOf(everyAnimal()), store = kept(); store.down = true;
+        const index = createIndex({ ...FAST, read: source.read, now: () => source.clock, store, snapshotSaveMs: 0 });
+        expect(await index.view(TAIWAN)).toBeNull();
+        expect((await until(() => index.view(TAIWAN))).total).toBe(210);
+        store.down = false; store.snapshot = { version: 99, animals: 'many', tiles: [] };
+        const other = createIndex({ ...FAST, read: source.read, now: () => source.clock, store, snapshotSaveMs: 0 });
+        expect(await other.view(TAIWAN)).toBeNull();
+        expect((await until(() => other.view(TAIWAN))).total).toBe(210);
+    });
+    test('the snapshot store keeps one row in Postgres and refuses before the pool is ready', async () => {
+        const { createSnapshotStore } = require('../../aihankapps-stray-map-snapshot');
+        const queries = []; let ready = false;
+        const pool = { query: async (sql, values) => { queries.push([sql, values]); return { rows: sql.startsWith('SELECT') ? [{ snapshot: { version: 1 } }] : [] }; } };
+        const store = createSnapshotStore({ getPool: () => pool, isReady: () => ready });
+        await expect(store.load()).rejects.toThrow('not ready');
+        ready = true;
+        await store.save({ version: 1, animals: [] });
+        expect(await store.load()).toEqual({ version: 1 });
+        expect(queries.filter(([sql]) => sql.includes('CREATE TABLE'))).toHaveLength(1);
+        expect(queries.some(([sql]) => sql.includes('ON CONFLICT (id) DO UPDATE'))).toBe(true);
+    });
+});
+
 describe('what the page is answered', () => {
     async function setup(options = {}) {
         const source = sourceOf(everyAnimal()), calls = [];

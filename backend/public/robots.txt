@@ -55,6 +55,9 @@ Disallow: /portal/bot/
 # Supplementary promo/demo pages
 Disallow: /promo-chat-avatar.html
 
+# Internal hub (login required)
+Disallow: /AiHankApps/hub/
+
 # API endpoints
 Disallow: /api/
 
@@ -70,3 +73,4 @@ Sitemap: https://eclawbot.com/sitemap.xml
 Sitemap: https://eclawbot.com/community/sitemap.xml
 Sitemap: https://eclawbot.com/AiHankApps/chinesewords/sitemap.xml
 Sitemap: https://eclawbot.com/AiHankApps/bpmf/sitemap.xml
+Sitemap: https://eclawbot.com/AiHankApps/stray-map/sitemap.xml

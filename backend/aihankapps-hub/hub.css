@@ -3,7 +3,7 @@
   /* 色彩：沿用作品集的紙色、墨色、葉綠；圖表用另一組驗證過的數列色 */
   --bg:#f2efe9; --panel:#fdfcf9; --panel-2:#f6f3ec; --hover:#efebe3; --line:#e3ded4; --line-2:#cdc7ba;
   --ink:#142b31; --ink-2:#465a5f; --ink-3:#5e6e72;
-  --accent:#1f6350; --accent-ink:#ffffff; --accent-soft:#e2eeea;
+  --accent:#1f6350; --accent-ink:#ffffff; --accent-soft:#e2eeea; --grouphead-bg:#e7ebe3;
   --ok:#0ca30c; --warn:#fab219; --serious:#ec835a; --crit:#d03b3b; --on-crit:#ffffff;
   --ok-ink:#006300; --warn-ink:#7a5200; --crit-ink:#b02a2a;
   --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300; --s7:#6250d6; --s8:#e34948;
@@ -22,7 +22,7 @@
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0c1518; --panel:#131f23; --panel-2:#18272c; --hover:#1d2f35; --line:#24363b; --line-2:#35494f;
   --ink:#e9efec; --ink-2:#b4c1bf; --ink-3:#93a3a3;
-  --accent:#7fc8a9; --accent-ink:#0c1518; --accent-soft:#1a3a31;
+  --accent:#7fc8a9; --accent-ink:#0c1518; --accent-soft:#1a3a31; --grouphead-bg:#1f2d28;
   --ok:#0ca30c; --warn:#fab219; --serious:#ec835a; --crit:#d03b3b; --on-crit:#ffffff;
   --ok-ink:#35c435; --warn-ink:#fab219; --crit-ink:#f07b7b;
   --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#008300; --s7:#9085e9; --s8:#e66767;
@@ -38,7 +38,7 @@
 :root[data-theme="dark"]{
   --bg:#0c1518; --panel:#131f23; --panel-2:#18272c; --hover:#1d2f35; --line:#24363b; --line-2:#35494f;
   --ink:#e9efec; --ink-2:#b4c1bf; --ink-3:#93a3a3;
-  --accent:#7fc8a9; --accent-ink:#0c1518; --accent-soft:#1a3a31;
+  --accent:#7fc8a9; --accent-ink:#0c1518; --accent-soft:#1a3a31; --grouphead-bg:#1f2d28;
   --ok:#0ca30c; --warn:#fab219; --serious:#ec835a; --crit:#d03b3b; --on-crit:#ffffff;
   --ok-ink:#35c435; --warn-ink:#fab219; --crit-ink:#f07b7b;
   --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#008300; --s7:#9085e9; --s8:#e66767;
@@ -73,10 +73,12 @@ kbd{font:11px/1.4 var(--mono);padding:1px 5px;border:1px solid var(--line-2);bor
 
 /* ---- 頂部 ---- */
 .top{position:sticky;top:env(safe-area-inset-top,0px);z-index:40;display:flex;align-items:center;gap:12px;height:52px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));background:var(--panel);border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
-.brand-mark{font:700 26px/1 var(--display);color:var(--accent)}
-.brand-name{font:600 13px/1 var(--display);color:var(--ink-2)}
-.brand-sub{font:700 16px/1 var(--display);padding-left:10px;border-left:1px solid var(--line-2)}
+.brand{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.brand-ico{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--accent);color:var(--accent-ink)}
+.brand-ico .ico{width:16px;height:16px;fill:currentColor;stroke:none}
+.brand-tx{display:flex;flex-direction:column;line-height:1.2}
+.brand-name{font:700 14px/1.2 var(--font);color:var(--ink)}
+.brand-sub{font:600 10px/1.2 var(--font);letter-spacing:.08em;color:var(--ink-3)}
 .badge-demo{flex:none;height:22px;padding:0 8px;border-radius:5px;border:1px dashed var(--line-2);font-size:11px;line-height:20px;font-weight:700;color:var(--ink-2);white-space:nowrap}
 .badge-demo:hover{border-color:var(--ink-3);color:var(--ink)}
 .search-btn{display:flex;align-items:center;gap:8px;flex:0 1 300px;min-width:0;height:32px;margin-left:8px;padding:0 8px 0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);color:var(--ink-3);font-size:12px}
@@ -99,18 +101,21 @@ body.hub-embedded #split-btn{display:none}
 body.hub-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
 body.hub-split .top{grid-column:1/-1}
 body.hub-split .shell{display:block;max-width:none;margin:0;min-width:0}
-body.hub-split .side{position:static;max-height:none;overflow:visible;padding:8px 0 0}
-body.hub-split .nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-body.hub-split .nav::-webkit-scrollbar{display:none}
+body.hub-split .side{position:static;max-height:none;min-height:0;overflow:visible;padding:8px 0 0;background:transparent;border-right:0}
+/* 看板 #1331：半格放不下 9 顆標籤就換行，不藏到看不見的捲動裡（滑鼠捲不到） */
+body.hub-split .nav{display:flex;flex-wrap:wrap;gap:4px;padding-bottom:6px}
 body.hub-split .nav-i{flex:none;height:32px}
 body.hub-split .nav-c{margin-left:0}
 body.hub-split .side-apps{display:none}
-.hub-split-pane{position:sticky;top:calc(env(safe-area-inset-top,0px) + 52px);width:100%;height:calc(100dvh - 52px - env(safe-area-inset-top,0px));border:0;border-left:1px solid var(--line);background:var(--bg)}
+/* 看板 #1331：右格共用外面那一條頂部列，自己的不顯示；黏在頂部的東西也跟著往上貼 */
+body.hub-in-pane{--top-h:0px}
+body.hub-in-pane .top{display:none}
+.hub-split-pane{position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--top-h,52px));width:100%;height:calc(100dvh - var(--top-h,52px) - env(safe-area-inset-top,0px));border:0;border-left:1px solid var(--line);background:var(--bg)}
 .admin{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px 0 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:500;white-space:nowrap}
 
 /* ---- 骨架 ---- */
 .shell{display:grid;grid-template-columns:208px minmax(0,1fr);gap:20px;max-width:1600px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-.side{position:sticky;top:calc(env(safe-area-inset-top,0px) + 52px);align-self:start;max-height:calc(100dvh - 52px - env(safe-area-inset-top,0px));overflow-y:auto;padding:14px 0 20px;scrollbar-width:thin}
+.side{position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--top-h,52px));align-self:start;max-height:calc(100dvh - var(--top-h,52px) - env(safe-area-inset-top,0px));min-height:calc(100dvh - var(--top-h,52px) - env(safe-area-inset-top,0px));overflow-y:auto;padding:14px 0 20px;scrollbar-width:thin;background:var(--panel);border-right:1px solid var(--line)}
 .nav{display:grid;gap:2px}
 .nav-i{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:8px;color:var(--ink-2);font-weight:500;white-space:nowrap}
 .nav-i:hover{background:var(--hover);color:var(--ink)}
@@ -135,7 +140,7 @@ body.hub-split .side-apps{display:none}
 .sd-live{background:transparent;box-shadow:inset 0 0 0 2px var(--ink-3)}
 .sd-dev{background:transparent;box-shadow:inset 0 0 0 2px var(--line-2)}
 .main{min-width:0}
-.filters{position:sticky;top:calc(env(safe-area-inset-top,0px) + 52px);z-index:30;display:flex;align-items:center;gap:8px;min-height:52px;padding:10px 0;background:var(--bg);overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+.filters{position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--top-h,52px));z-index:30;display:flex;align-items:center;gap:8px;min-height:52px;padding:10px 0;background:var(--bg);overflow-x:auto;scrollbar-width:none;white-space:nowrap}
 .filters::-webkit-scrollbar{display:none}
 .fbtn{flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 9px 0 10px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel);font-weight:500}
 .fbtn:hover{border-color:var(--ink-3)}
@@ -155,8 +160,8 @@ body.hub-split .side-apps{display:none}
 .foot{padding:14px 0 28px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3)}
 
 /* ---- 通用元件 ---- */
-.vh{display:flex;align-items:flex-end;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
-.vh h1{font:700 22px/1.3 var(--display);text-wrap:balance}
+.vh{display:flex;align-items:flex-end;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;padding-top:12px}
+.vh h1{font:700 22px/1.3 var(--font);text-wrap:balance}
 .vh p{margin-top:2px;color:var(--ink-3)}
 .vh-tools,.sum{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .card{min-width:0;display:flex;flex-direction:column;gap:10px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
@@ -464,6 +469,22 @@ td.att em{font-variant-numeric:tabular-nums}
 .al-t h3{font:700 14px/1.4 var(--font);overflow-wrap:anywhere}
 .al-t p{font-size:12px;color:var(--ink-3);overflow-wrap:anywhere}
 .al-q{margin:4px 0 0;padding:6px 10px;border-left:3px solid var(--line);background:var(--panel-2);border-radius:0 6px 6px 0;font-size:12px;line-height:1.55;color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
+/* 警示分兩區（12/29）：要你回的（大、最上面）／Mac 在處理（收起來） */
+.al-yours{border-top:4px solid var(--line)}
+.al-yours.has{border-top-color:var(--crit)}
+.al-zh{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.al-zh h2{font:700 20px/1.3 var(--font)}
+.al-zn{min-width:34px;padding:2px 10px;border-radius:99px;background:var(--panel-2);font:700 20px/1.4 var(--font);text-align:center}
+.al-yours.has .al-zn{background:var(--crit);color:var(--on-crit)}
+.al-yours .al-t h3{font-size:16px}
+.al-yours .al-t .al-ask{font-size:15px;color:var(--ink)}
+.hub-fold[data-hub-fold^="al-"]{margin-top:12px}
+.hub-fold[data-hub-fold^="al-"]>summary{min-height:56px}
+.al-dn{margin:0;padding:0;list-style:none;display:grid}
+.al-dn li{display:grid;gap:3px;padding:12px 2px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.55;color:var(--ink-2);overflow-wrap:anywhere}
+.al-dn li:last-child{border-bottom:0}
+.al-dn b{font-size:14px;color:var(--ink)}
+.al-dn .al-dt{font-weight:700;color:var(--ok-ink)}
 /* 警示直接掛圖（12/21 Hank #350）：縮圖格，點開看原圖 */
 .al-imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;margin:8px 0 2px}
 .al-img{display:flex;flex-direction:column;gap:4px;min-width:0;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);color:var(--ink-2);text-decoration:none}
@@ -473,6 +494,8 @@ td.att em{font-variant-numeric:tabular-nums}
 @media (min-width:720px){.al-imgs{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.al-img img{height:150px}}
 .al-ask{margin-top:4px;font-size:13px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
 .al-ask b{display:block;font-size:11px;color:var(--crit-ink);letter-spacing:.02em}
+.al-ask.is-none b{color:var(--ok-ink)}
+.al-ask,.al-tr span{white-space:pre-line}
 .al-tr{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin-top:4px;font-size:12px;line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}
 .al-tr b{flex:none;font-size:11px;padding:1px 7px;border-radius:999px;background:var(--panel-2);color:var(--ink-2)}
 .al-tr span{min-width:0}
@@ -497,6 +520,7 @@ td.att em{font-variant-numeric:tabular-nums}
 .al-id-l{flex:none}
 .al-id-v{min-width:0;overflow-wrap:anywhere;word-break:break-all;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink-2);background:var(--panel-2);padding:1px 6px;border-radius:6px;user-select:all}
 .al-id-b{flex:none;padding:2px 8px;font-size:11px;min-height:28px}
+.al-id-b.al-undo{margin-left:auto;min-height:44px;font-size:12px}.al-a:empty{display:none}
 .al-a{display:flex;gap:8px;flex-wrap:wrap}
 .acc-list{display:grid}
 .acc-r{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,3fr);gap:4px 16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -566,29 +590,22 @@ td.att em{font-variant-numeric:tabular-nums}
 }
 @media (max-width:900px){
   .shell{display:block}
-  .side{position:static;max-height:none;overflow:visible;padding:8px 0 0}
-  .nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-  .nav::-webkit-scrollbar{display:none}
-  .nav-i{flex:none;height:32px}
-  .nav-c{margin-left:0}
-  .side-apps{display:none}
-  .brand-name,.f-r,#help-btn{display:none}
+  /* 看板卡 1359：左欄改手機底部固定五入口，頂部不再放橫向導覽 */
+  .side{display:none}
+  .f-r{display:none}
   .search-btn{flex:0 0 auto;margin-left:auto;padding:0 9px}
   .search-btn span,.search-btn kbd{display:none}
-  .admin span{display:inline} /* 看板 #121: identity stays visible on phones */
-  .admin{font-size:11px;padding:0 8px}
   .top-r{margin-left:0}
-  .admin{padding:0 9px}
+  /* 看板卡 1359：即時更新手機放「更多」，頂列只在 ≥901px 顯示 */
+  #live-pill{display:none}
+  /* 底部導覽不蓋住內容 */
+  .main{padding-bottom:calc(58px + env(safe-area-inset-bottom,0px))}
 }
 @media (max-width:560px){
   .top{gap:6px;padding-left:10px;padding-right:10px}
-  /* 看板 #121: identity + logout must fit 360/390; drop secondary header items first */
-  .brand-sub,#quota,#theme-btn{display:none}
+  /* 看板卡 1359：手機頂列留 logo＋電池＋搜尋＋警示，電池不藏、品牌副標縮小但不藏 */
   .top-r{gap:4px;min-width:0}
-  .admin{flex:none;white-space:nowrap}
-  .brand-sub{font-size:15px;padding-left:8px}
-  .live-pill span{display:none}
-  .live-pill{padding:0 9px}
+  .brand-ico{width:26px;height:26px}
   .card{padding:12px}
   .now{padding:12px}
   .now-g{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -750,9 +767,41 @@ th[data-tip]{cursor:help}
 .al-pv span{min-width:0;white-space:pre-wrap}
 .al-pv .muted{flex-basis:100%;font-size:12px}
 @media (max-width:560px){.al-ack{flex-basis:100%;flex-wrap:wrap}.al-plan{flex-basis:100%}.al-plan input{height:40px;font-size:16px}}
+/* 警示直接播影片（看板 #1333）。框的下緣多留 --bar 給播放鍵和進度條，不蓋住影片底部 */
+.has-film .al-m{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:start}
+.has-film .al-t{gap:12px;width:100%}
+.al-film{--bar:84px;margin:0;display:grid;gap:6px;justify-items:center;max-width:720px}
+.al-film{container-type:inline-size;width:100%}
+.al-film video{--w:min(100cqw,calc(min(72vh,680px) * var(--fw) / var(--fh)));display:block;width:var(--w);height:calc(var(--w) * var(--fh) / var(--fw) + var(--bar));background:#000;border-radius:12px;object-fit:contain;object-position:top}
+.al-film video:fullscreen{width:100%;height:100%;border-radius:0;object-position:center}
+.al-film video:-webkit-full-screen{width:100%;height:100%;border-radius:0;object-position:center}
+.al-film-box{position:relative;display:block}
+.al-list .al-film-go{position:absolute;inset:0;display:grid;grid-template-rows:1fr var(--bar);place-items:center;color:#fff;font:inherit;font-size:16px;width:100%;padding:0;border:0;background:none;cursor:pointer}
+.al-film-go i{display:grid;place-items:center;width:84px;height:84px;border-radius:50%;background:rgba(0,0,0,.66)}
+.al-film-go i::before{content:'';margin-left:8px;border-style:solid;border-width:18px 0 18px 30px;border-color:transparent transparent transparent #fff}
+.al-film-go:hover i{background:rgba(0,0,0,.82)}.al-film-go:focus-visible{outline:3px solid var(--accent);outline-offset:-3px;border-radius:12px}
+.al-film.is-on .al-film-go{display:none}
+.al-film-err{font-size:14px;color:var(--crit-ink)}.al-film-err:empty{display:none}
+.al-t .al-film-about{font-size:14px;line-height:1.6;color:var(--ink-2);white-space:pre-line}
+.al-post{max-width:720px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2)}
+.al-post b{font-size:13px;color:var(--ink-2)}
+.al-t .al-post p{margin-top:4px;font-size:16px;line-height:1.75;color:var(--ink);white-space:pre-line}
+.al-film-ack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;flex:1 1 100%;max-width:720px;align-items:stretch}
+.al-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}
+.al-opts .al-opt{display:flex;align-items:center;justify-content:flex-start;gap:10px;height:auto;padding:10px 14px;text-align:left;white-space:normal;font-size:15px;line-height:1.45}
+.al-opt b{flex:none;font-size:18px}
+.al-opt span{min-width:0;overflow-wrap:anywhere}
+.al-opts .al-opt[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+.al-film-ack .al-plan{display:grid;gap:4px}
+.al-plan-l{font-size:14px;color:var(--ink-2)}
+.al-plan textarea{width:100%;min-height:88px;padding:10px 12px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:16px;line-height:1.6;resize:vertical}
+.al-plan textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.al-film-ack>.btn{width:100%;font-size:16px;justify-content:center;text-align:center}
+.al.has-film{scroll-margin-top:72px}.has-film .al-id{order:1}.has-film .al-w{align-self:start}
 /* ---- Claude 週用量的電池（右上角）---- */
 .quota{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px 0 8px;border-radius:99px;border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .quota[hidden]{display:none}
+#quota{margin-left:auto}
 .quota:hover{border-color:var(--line-2)}
 .q-ico{width:28px;height:14px;flex:none}
 .q-b{fill:none;stroke:currentColor;stroke-width:1.5}
@@ -762,6 +811,8 @@ th[data-tip]{cursor:help}
 .quota.is-crit .q-f{fill:var(--crit)}
 .quota.is-crit{color:var(--crit-ink);border-color:var(--crit)}
 .quota.is-stale{opacity:.6}
+.quota.is-reset{color:var(--ink-3)}
+.quota.is-reset .q-f{fill:var(--ink-3)}
 .q-menu{max-width:320px}
 .q-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
 .q-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;font-size:13px}
@@ -770,6 +821,10 @@ th[data-tip]{cursor:help}
 
 /* #292 全站連結：長連結換行不塞空格、點擊範圍足夠、複製鈕不互擋 */
 .hub-link-all{overflow-wrap:anywhere;word-break:break-all;padding:.12em .05em;border-radius:.25em}
+/* 看板卡 1341：看板卡連結可點範圍 44 高但不撐高整行，文字照原樣 */
+.hub-link-all.hub-board-ref{position:relative;padding:.12em .15em}
+.hub-link-all.hub-board-ref::after{content:'';position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
+.hub-link-all.hub-board-plain{padding-inline:0;white-space:nowrap;word-break:normal;text-decoration:underline;text-underline-offset:2px}
 .hub-link-all:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .hub-link-copy{margin-left:.35em;padding:.28em .6em;min-height:2rem;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:.82em;cursor:pointer;vertical-align:baseline}
 .hub-link-copy:focus-visible{outline:2px solid currentColor;outline-offset:2px}
@@ -856,4 +911,171 @@ th[data-tip]{cursor:help}
   .vv-tbl th:nth-child(1),.vv-tbl td:nth-child(1){width:50px}
   .vv-tbl th:nth-child(3),.vv-tbl td:nth-child(3){width:60px}
   .vv-tbl th:nth-child(4),.vv-tbl td:nth-child(4){width:64px}
+}
+
+/* #1282 近 7 天新增明細＋產出趨勢圖 */
+.vv-week-btn{text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:56px}
+.vv-week-btn:hover{border-color:var(--accent)}
+.vv-week-panel{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel-2)}
+.vv-week-panel h4{margin:0 0 6px;font-size:15px}
+.vv-trend-legend{margin:0 0 8px;font-size:13px}
+.vv-produced{color:#d97706;font-weight:700}
+.vv-uploaded{color:#2563eb;font-weight:700}
+.vv-trend{display:flex;gap:8px;align-items:stretch}
+.vv-trend-day{flex:1;min-width:0;min-height:56px;background:none;border:0;padding:4px 2px;font:inherit;cursor:pointer;text-align:center;border-radius:8px}
+.vv-trend-v{display:block;font-size:12px;white-space:nowrap}
+.vv-trend-track{display:flex;align-items:flex-end;justify-content:center;gap:3px;height:84px;margin-top:6px;padding:2px}
+.vv-trend-track i{display:block;width:min(18px,42%);border-radius:4px 4px 0 0}
+.vv-trend-produced{background:#f59e0b}
+.vv-trend-uploaded{background:#3b82f6}
+.vv-trend-day.is-sel .vv-trend-track{outline:3px solid #f59e0b;outline-offset:2px;border-radius:6px}
+.vv-trend-d{display:block;margin-top:8px;font-size:12px;color:var(--ink-3)}
+.vv-trend-day.is-sel .vv-trend-d{font-weight:700;color:var(--ink)}
+.vv-no-new{display:block;width:100%;min-height:56px;margin:0 0 10px;padding:10px 14px;border:1px solid #f59e0b;border-radius:10px;background:rgba(245,158,11,.12);color:inherit;font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer}
+.vv-week-filter{display:flex;align-items:center;gap:10px;margin:10px 0 4px;flex-wrap:wrap}
+.vv-chip{min-height:56px;padding:0 16px}
+.tbl.vv-roster{table-layout:auto;margin-top:12px}
+.tbl.vv-roster th,.tbl.vv-roster td{white-space:normal;vertical-align:top;line-height:1.5}
+.tbl.vv-roster:not(.is-up) td:first-child,.tbl.vv-roster td:last-child:not(.is-long),.tbl.vv-roster.is-up td:nth-child(2),.tbl.vv-roster.is-up th{white-space:nowrap}
+.tbl.vv-roster.is-up td:first-child{overflow-wrap:anywhere}
+.tbl.vv-roster:not(.is-up) td:nth-child(2){min-width:64px}
+@media (max-width:719px){.tbl.vv-roster{font-size:13px}.tbl.vv-roster th,.tbl.vv-roster td{padding:8px 4px}.tbl.vv-roster.is-up td:last-child{white-space:normal;min-width:34px}}
+.vv-chip[aria-pressed="true"]{background:var(--ink);color:var(--panel);font-weight:700}
+.vv-trend-v.is-two{font-size:11px;line-height:1.35}
+.vv-trend-v.is-two span{display:block}
+.vv-week-tbl th:nth-child(3),.vv-week-tbl td:nth-child(3){width:84px;white-space:nowrap}
+.vv-week-tbl th:nth-child(4),.vv-week-tbl td:nth-child(4){width:64px;white-space:nowrap}
+.vv-week-tbl th:nth-child(5),.vv-week-tbl td:nth-child(5){width:84px}
+@media (max-width:560px){
+  .vv-trend{gap:4px}
+  .vv-trend-track{height:64px}
+  /* #1282 退回修 2：手機明細改卡片式列，影片標題整行橫讀不直排 */
+  .vv-week-tbl thead{display:none}
+  .vv-week-tbl,.vv-week-tbl tbody,.vv-week-tbl tr{display:block}
+  .vv-week-tbl tr{padding:8px 2px;border-bottom:1px solid var(--line)}
+  .vv-week-tbl td{display:block;width:auto;border:0;padding:2px 4px}
+  .vv-week-tbl td.vv-code{display:inline-block;padding-right:8px}
+  .vv-week-tbl td.vv-title{display:block;font-size:15px;line-height:1.45}
+  .vv-week-tbl td:nth-child(3),.vv-week-tbl td:nth-child(4),.vv-week-tbl td:nth-child(5){display:inline-block;width:auto;white-space:nowrap;margin-right:14px;font-size:13px}
+  .vv-week-tbl td:nth-child(3)::before{content:'產出者 ';color:var(--ink-3)}
+  .vv-week-tbl td:nth-child(4)::before{content:'交片日 ';color:var(--ink-3)}
+  .vv-week-tbl td:nth-child(5)::before{content:'近7天新增 ';color:var(--ink-3)}
+}
+/* #1284 A 補驗: 警示頁按鈕最小 56px (分頁/確認/複製) */
+#alerts button,.alert-card button,.alerts-card button{min-height:56px}
+.al-list button,[data-act="al-filter"]{min-height:56px}
+
+/* #1285 Hank #609 折線趨勢圖 */
+.vv-trend-title{text-align:center;margin:10px 0 2px;font-size:16px}
+.vv-trend-chart .vv-trend-legend{text-align:center;margin:0 0 2px}
+.vv-trend-note{margin:0 0 6px;font-size:12px;text-align:center}
+.vv-line-chart{display:block;width:100%;height:auto}
+.vv-line-chart .vv-grid{stroke:var(--line);stroke-width:1}
+.vv-line-chart .vv-base{stroke:var(--ink-3);stroke-width:1.5}
+.vv-line-chart .vv-axis{fill:var(--ink-3);font-size:12px}
+.vv-line-chart .vv-line{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.vv-line-chart .vv-line.is-produced{stroke:#f59e0b}
+.vv-line-chart .vv-line.is-uploaded{stroke:#3b82f6}
+.vv-line-chart .vv-dot.is-produced{fill:#f59e0b}
+.vv-line-chart .vv-dot.is-uploaded{fill:#3b82f6}
+.vv-line-chart .vv-pt{font-size:12px;font-weight:700;paint-order:stroke;stroke:var(--panel);stroke-width:3px;stroke-linejoin:round}
+.vv-line-chart .vv-pt.is-produced{fill:#d97706}
+.vv-line-chart .vv-pt.is-uploaded{fill:#2563eb}
+.vv-line-chart .vv-sel{stroke:#f59e0b;stroke-width:2;stroke-dasharray:4 3}
+
+/* ---- 看板卡 1359：中樞全站導覽五分區 ------------------------------------------ */
+/* 頂列收納：身分／登出／深淺色／快速鍵進「更多｜帳號與顯示」，不在頂列（元素留著，JS 不壞） */
+#theme-btn,#help-btn,#admin-chip,#passcode-logout{display:none}
+/* 左欄只剩五個分區入口，APP 快捷清單改走「應用｜應用管理 → APP 清單」 */
+.side-apps{display:none}
+/* 看板卡 1359 Mac 15 點：總覽與四分區頁內容置中、寬約 860（1280 實測），不撐滿 */
+.view.view-narrow{max-width:860px;margin-left:auto;margin-right:auto}
+/* 頂列警示鈴鐺：點進警示頁；紅點是真的要 Hank 回的件數 */
+.alert-btn{position:relative}
+.alert-dot{position:absolute;top:1px;right:0;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--crit);color:var(--on-crit);font:700 10px/16px var(--font);text-align:center;font-variant-numeric:tabular-nums}
+.alert-dot[hidden]{display:none}
+/* 手機底部固定五入口（≤900px 才出現；桌面用左欄） */
+.bottom-nav{display:none}
+/* 看板卡 1359：五分區底部導覽取代舊的 #hub293-nav（手機導覽，對話／看板／警示／動態／搜尋），
+   兩條都固定在底部會疊住、新的五顆點不到。舊導覽的功能都已進五分區
+   （對話／看板在工作、警示在監控、動態是總覽、搜尋在頂列、收件匣在工作），故整個不顯示。
+   hub-ux293.css 在 ≤760px 把它設成 display:flex 且後載入，用 !important 蓋過。 */
+#hub293-nav{display:none !important}
+@media (max-width:900px){
+  .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .bn-i{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 0 6px;color:var(--ink-2);font-size:11px;font-weight:500}
+  .bn-i .ico{width:20px;height:20px}
+  .bn-i.is-on{margin:4px 6px;border-radius:12px;background:var(--accent-soft);color:var(--accent);font-weight:700}
+}
+/* 子頁頂部：返回箭頭＋路徑 */
+.crumb{display:flex;align-items:center;gap:6px;margin-bottom:12px;color:var(--ink-2);font-size:13px}
+.crumb a{display:inline-flex;align-items:center;gap:4px;padding:4px 8px 4px 4px;border:1px solid var(--line);border-radius:99px;background:var(--panel)}
+.crumb a:hover{border-color:var(--line-2);color:var(--ink)}
+.crumb b{color:var(--ink);font-weight:700}
+/* 分區頁：分組標題單條淺綠底、圓角 10，右邊數量＋箭頭；展開時標題下緣不圓、內容上緣無邊框 */
+.group{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-bottom:12px}
+.grouphead{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:12px 14px;background:var(--grouphead-bg);border-radius:10px;font-weight:700;text-align:left}
+.grouphead span{flex:1}
+.grouphead em{font-style:normal;color:var(--ink-2);font-weight:500}
+.grouphead .gh-chev{transition:transform .15s}
+.grouphead.open{border-radius:10px 10px 0 0}
+.grouphead.open .gh-chev{transform:rotate(180deg)}
+.group .panel{border-top:1px solid var(--line);border-radius:0 0 10px 10px}
+.zrow{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:12px 14px;text-align:left}
+.zrow + .zrow{border-top:1px solid var(--line)}
+.zrow:hover{background:var(--hover)}
+.z-ic{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:var(--accent-soft);color:var(--accent)}
+.z-ic .ico{width:18px;height:18px}
+.z-t{flex:1;min-width:0}
+.z-t b{display:block;font-size:14px}
+.z-t small{display:block;color:var(--ink-3);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.z-badge{flex:none;min-width:22px;height:20px;padding:0 7px;border-radius:99px;background:var(--panel-2);color:var(--ink-2);font:600 12px/20px var(--font);text-align:center;font-variant-numeric:tabular-nums}
+.z-badge.is-red{background:var(--crit);color:var(--on-crit);font-weight:700}
+.z-go{flex:none;color:var(--ink-3)}
+/* 總覽：現在需要處理什麼 */
+.ov-sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.ov-cell{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 8px;text-align:center}
+.ov-cell + .ov-cell{border-left:1px solid var(--line)}
+.ov-cell span{color:var(--ink-2);font-weight:500}
+.ov-cell b{font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}
+.ov-n-unread{color:var(--ink-3);font-size:14px;font-weight:600}
+.ov-sec{margin-bottom:12px}
+.ov-sec-t{display:flex;align-items:baseline;justify-content:space-between;font-size:18px;font-weight:700}
+.ov-sec-t span{color:var(--ink-3);font-size:13px;font-weight:500}
+.ov-empty{color:var(--ink-3);padding:6px 2px}
+.ov-rows{display:grid}
+.ov-row{display:flex;align-items:center;gap:12px;min-width:0;min-height:52px;padding:10px 2px;text-align:left}
+.ov-row + .ov-row{border-top:1px solid var(--line)}
+.ov-row:hover .ov-t b{text-decoration:underline}
+.ov-ic{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--accent-soft);color:var(--accent)}
+.ov-ic .ico{width:18px;height:18px}
+.ov-ic.is-crit{background:color-mix(in srgb, var(--crit) 12%, transparent);color:var(--crit-ink)}
+.ov-t{flex:1;min-width:0}
+.ov-t b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px}
+.ov-t small{display:block;color:var(--ink-3);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-meta{flex:none;max-width:150px;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3);font-size:12px;white-space:nowrap}
+.ov-go{flex:none;color:var(--ink-3)}
+.ov-more{display:inline-block;margin-top:8px;color:var(--accent);font-weight:600}
+.ov-short{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.ov-short-i{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:16px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-weight:600;text-align:left}
+.ov-short-i:hover{background:var(--hover)}
+.ov-short-i .ico{width:22px;height:22px;color:var(--accent)}
+.ov-short-i span{font-size:15px}
+.ov-short-i small{display:block;color:var(--ink-3);font-size:12px;font-weight:400;line-height:1.4}
+@media (max-width:560px){
+  .ov-sum{gap:8px}
+  .ov-cell{padding:12px}
+  .ov-cell b{font-size:22px}
+  .ov-short{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
+
+/* 看板卡 1375：電腦版收尾，只改 ≥901px，390／360 手機不變。
+   左欄貼齊左邊、白底一路到底（拿掉骨架左內距，左欄左右各留 8px 讓導覽選中底色不貼邊，照核准圖）；
+   電池靠右跟搜尋、警示同列（品牌把其餘推到右邊，電池讀不到藏起來時搜尋警示仍靠右）。 */
+@media (min-width:901px){
+  body:not(.hub-split) .shell{padding-left:0}
+  body:not(.hub-split) .side{padding-left:8px;padding-right:8px}
+  .brand{margin-right:auto}
+  #quota{margin-left:0}
+  .top-r{margin-left:0}
 }

@@ -659,6 +659,33 @@ describe('delivery to the games', () => {
     expect(result.value).not.toHaveProperty('deliver');
     expect(typeforge.interpret(result.value, campaign).issues).toEqual(['deployed_mail_tool_changed']);
   });
+  test('an answer longer than 1 MiB comes back whole, on every route', () => {
+    const big = 1536 * 1024;
+    const result = transport.runLocal(`node -e "console.log('GIFT_RESULT ' + JSON.stringify({ success: true, text: 'x'.repeat(${big}) }))"`);
+    expect(result.problem).toBeNull();
+    expect(result.value.text).toHaveLength(big);
+    const spawn = jest.fn(() => ({ status: 0, stdout: 'GIFT_RESULT {"success":true}', stderr: '' }));
+    transport.runRailway({ projectId: 'p', environment: 'e', service: 's' }, 'true', { spawn, hostsFile: '/nonexistent/hosts.json' });
+    expect(spawn.mock.calls[0][2].maxBuffer).toBe(transport.MAX_OUTPUT_BYTES);
+  });
+
+  test('a cut-off answer says it was too long, and the reason is not pushed out by the half-printed answer', () => {
+    const half = 'GIFT_RESULT {"notes":[' + 'y'.repeat(5000);
+    const cut = transport.finish({ status: null, stdout: half, stderr: '', error: Object.assign(new Error('spawnSync ssh ENOBUFS'), { code: 'ENOBUFS' }) });
+    expect(cut).toMatchObject({ value: null, problem: 'OUTPUT_TOO_LONG' });
+    expect(cut.detail.startsWith('spawnSync ssh ENOBUFS')).toBe(true);
+    const line = transport.finish({ status: 255, stdout: '', stderr: 'ssh: connect to host x port 22: No route to host' });
+    expect(line).toMatchObject({ value: null, problem: 'NO_RESULT' });
+    expect(line.detail).toContain('No route to host');
+  });
+
+  test('the hub triage tool names the two failures apart', async () => {
+    const triage = require('../../../tools/aihankapps-hub/triage');
+    const alertsWith = problem => triage.main(['acks'], { run: () => ({ value: null, problem, detail: 'why' }) });
+    await expect(alertsWith('OUTPUT_TOO_LONG')).rejects.toMatchObject({ code: 'OUTPUT_TOO_LONG', detail: 'why' });
+    await expect(alertsWith('NO_RESULT')).rejects.toMatchObject({ code: 'HUB_NO_RESULT', detail: 'why' });
+  });
+
   test('the transport sends an encoded script to the right Railway service and reads one result line', () => {
     const script = "echo 'quotes \" and $vars survive'";
     expect(Buffer.from(transport.encode(script).split(' ')[1], 'base64').toString('utf8')).toBe(script);
@@ -673,6 +700,28 @@ describe('delivery to the games', () => {
     const silent = transport.finish({ status: 1, stdout: 'Project not found', stderr: '' });
     expect(silent.value).toBeNull();
     expect(silent.detail).toContain('Project not found');
+  });
+
+  test('a back-end that moved is reached over SSH with the script on standard input; every other one stays on Railway', () => {
+    const { project: _p, wakeUrl: _w, ...target } = reboundGame.delivery.railway;
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hosts-')), 'hosts.json');
+    const spawn = jest.fn(() => ({ status: 0, stdout: 'GIFT_RESULT {"ok":true}\n', stderr: '' }));
+    transport.runRailway(target, 'true', { spawn, hostsFile: file });
+    fs.writeFileSync(file, JSON.stringify({ ssh: ['-F', '/x/config', 'new-host'], services: { [`${target.projectId}/another-service`]: 'another' } }));
+    transport.runRailway(target, 'true', { spawn, hostsFile: file });
+    expect(spawn.mock.calls.map(call => call[0])).toEqual(['railway', 'railway']);
+    fs.writeFileSync(file, JSON.stringify({ ssh: ['-F', '/x/config', 'new-host'], services: { [`${target.projectId}/${target.service}`]: 'rebound' } }));
+    expect(transport.runRailway({ ...target, wakeUrl: 'https://x.test/health' }, 'the script', { spawn, hostsFile: file }).value).toEqual({ ok: true });
+    expect(spawn).toHaveBeenCalledTimes(3);
+    expect(spawn.mock.calls[2][0]).toBe('ssh');
+    expect(spawn.mock.calls[2][1].slice(-4)).toEqual(['-F', '/x/config', 'new-host', 'rebound']);
+    expect(spawn.mock.calls[2][2]).toEqual(expect.objectContaining({ input: 'the script' }));
+    // A broken file must not quietly send the work to the old place.
+    fs.writeFileSync(file, '{');
+    expect(() => transport.runRailway(target, 'true', { spawn, hostsFile: file })).toThrow();
+    fs.writeFileSync(file, JSON.stringify({ ssh: ['h'], services: { [`${target.projectId}/${target.service}`]: 'a; id' } }));
+    expect(() => transport.runRailway(target, 'true', { spawn, hostsFile: file })).toThrow('invalid_hosts_file');
+    expect(spawn).toHaveBeenCalledTimes(3);
   });
 
   // 2026-12-04 the game servers were set to sleep when idle; from then on every `railway ssh` into them failed with
@@ -761,6 +810,12 @@ describe('command line', () => {
     expect(run('deliver', 'christmas-2099', 'rebound', '--target', 'local', ...scratch).stderr).toContain('deliver_requires_--commit');
     expect(run('deliver', 'christmas-2099', 'anthill', '--commit', '--target', 'local', ...scratch).stderr).toContain('game_not_in_campaign:anthill');
     expect(run('deliver', 'christmas-2099', 'rebound', '--commit', '--record', 'first', '--target', 'test').stderr).toContain('unknown_campaign:christmas-2099');
+    // No game has a test back-end: asking for one stops there and never reaches production.
+    for (const game of ['rebound', 'typeforge-twin-cities']) {
+      const none = run('status', 'christmas-2099', game, ...scratch, '--target', 'test');
+      expect([none.status, none.stdout, none.stderr]).toEqual([1, '', `no_test_environment:${game}\n`]);
+    }
+    expect(run('status', 'christmas-2099', 'rebound', ...scratch, '--target').stderr).toContain('invalid_target:undefined');
     // A sample directory can never be built into the published files.
     expect(run('build', ...scratch).stderr).toContain('custom_campaign_dir_requires_--public-dir_and_--promo-dir');
 

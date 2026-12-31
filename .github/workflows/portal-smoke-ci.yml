@@ -36,6 +36,7 @@ jobs:
   smoke:
     name: Critical portal pages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         id: checkout

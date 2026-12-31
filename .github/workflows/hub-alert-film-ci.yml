@@ -1,0 +1,71 @@
+name: Hub alert film CI
+
+# 看板 #1333：警示裡直接看影片、寫評論。影片放在真的 PostgreSQL、用真的瀏覽器走一遍
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/aihankapps-hub/**'
+      - 'backend/aihankapps-hub-alert-videos.js'
+      - 'backend/aihankapps-hub-inbox.js'
+      - 'backend/aihankapps-hub-answer.js'
+      - 'backend/hub-task-video.js'
+      - 'backend/tests/jest/aihankapps-hub-alert-videos.test.js'
+      - 'backend/tests/browser/aihankapps-hub-alert-film.cjs'
+      - 'backend/tests/fixtures/hub/**'
+      - '.github/workflows/hub-alert-film-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/aihankapps-hub/**'
+      - 'backend/aihankapps-hub-alert-videos.js'
+      - 'backend/aihankapps-hub-inbox.js'
+      - 'backend/aihankapps-hub-answer.js'
+      - 'backend/hub-task-video.js'
+      - 'backend/tests/jest/aihankapps-hub-alert-videos.test.js'
+      - 'backend/tests/browser/aihankapps-hub-alert-film.cjs'
+      - 'backend/tests/fixtures/hub/**'
+      - '.github/workflows/hub-alert-film-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  film:
+    name: Hub alert film
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: hub_film_test_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      HUB_FILM_TEST_DATABASE_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/hub_film_test_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Storage, passcode, ranges, limits, clean-up
+        run: npx jest --runInBand tests/jest/aihankapps-hub-alert-videos.test.js
+        working-directory: backend
+      - name: Watch, pause, drag, comment, send, in a real browser
+        run: node tests/browser/aihankapps-hub-alert-film.cjs
+        working-directory: backend

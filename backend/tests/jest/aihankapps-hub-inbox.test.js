@@ -60,7 +60,7 @@ describe('alert notes: what the schedule may write', () => {
         const pool = recordingPool({ 'RETURNING ref, state, updated_at': [{ ref: ok.ref, state: 'auto', updated_at: new Date(NOW) }] });
         expect(await inbox.setNote(pool, ok, { appIds: APPS })).toEqual({ ref: ok.ref, state: 'auto', updatedAt: NOW });
         await inbox.setNote(pool, { ...ok, state: 'done', note: '已恢復' }, { appIds: APPS });
-        const creates = pool.direct.filter(q => /^CREATE/.test(q.sql.trim()));
+        const creates = pool.direct.filter(q => /^(CREATE|ALTER)/.test(q.sql.trim()));
         expect(creates).toHaveLength(inbox.SCHEMA.length);           // prepared once per pool
         const upserts = pool.direct.filter(q => q.sql.includes('INSERT INTO aihankapps_hub_notes'));
         expect(upserts).toHaveLength(2);
@@ -85,6 +85,24 @@ describe('the note script (railway ssh)', () => {
         expect(pool.direct.filter(q => q.sql.includes('SELECT ref, app_id')).pop().sql).not.toMatch(/WHERE/);
         await expect(noteScript.run(pool, { action: 'delete', ref: 'x' }, { appIds: APPS })).rejects.toMatchObject({ code: 'NOTE_ACTION' });
         await expect(noteScript.run(pool, [], { appIds: APPS })).rejects.toMatchObject({ code: 'NOTE_SHAPE' });
+    });
+
+    test('the list stays small: history only when asked for, IDs alone for "used before?", and it says when it was cut', async () => {
+        const history = Array.from({ length: 20 }, (_, i) => ({ at: 'T' + i, by: 'x', state: 'human', note: `看板 #${i} ` + '長'.repeat(900) }));
+        const row = i => ({ ref: 'human-commander-escalate-' + i, app_id: null, state: 'done', title: 't', note: 'n', ask: null, standalone: true, by_who: 'x', created_at: new Date(NOW), updated_at: new Date(NOW), history });
+        const pool = recordingPool({ 'FROM aihankapps_hub_notes': Array.from({ length: 500 }, (_, i) => row(i)) });
+        const run = more => noteScript.run(pool, { action: 'list', ...more }, { appIds: APPS });
+        const small = await run();
+        expect(small.truncated).toBe(false);
+        expect(Buffer.byteLength(JSON.stringify(small))).toBeLessThan(600 * 1024);
+        expect(small.notes[0].history).toHaveLength(1);
+        expect(small.notes[0].history[0].note).toMatch(/^看板 #0 長+…$/);
+        expect((await run({ full: true })).notes[0].history).toEqual(history);
+        const refs = await run({ refs: true });
+        expect(refs.notes[0]).toEqual({ ref: 'human-commander-escalate-0', state: 'done', updatedAt: NOW });
+        expect(pool.direct.at(-1).sql).not.toMatch(/WHERE|history/);
+        const many = recordingPool({ 'FROM aihankapps_hub_notes': Array.from({ length: 2000 }, (_, i) => row(i)) });
+        expect((await noteScript.run(many, { action: 'list' }, { appIds: APPS })).truncated).toBe(true);
     });
 });
 
@@ -205,9 +223,9 @@ describe('confirmations and countermeasures (確認，我知道了／確認，�
     });
     test('confirming upserts one row per notification ID; taking it back deletes it; both only touch the hub\'s own table', async () => {
         const pool = recordingPool({ 'RETURNING acked_at, plan_at': [{ acked_at: new Date(NOW - 5000), plan_at: new Date(NOW) }] });
-        expect(await inbox.setAck(pool, { ref: 'r@1', title: 'T', plan: '先觀察' })).toEqual({ ref: 'r@1', title: 'T', plan: '先觀察', at: NOW - 5000, planAt: NOW });
+        expect(await inbox.setAck(pool, { ref: 'r@1', title: 'T', plan: '先觀察' })).toEqual({ ref: 'r@1', title: 'T', plan: '先觀察', at: NOW - 5000, planAt: NOW, closed: null });
         const insert = pool.direct.find(q => q.sql.includes('INSERT INTO aihankapps_hub_acks'));
-        expect(insert.values).toEqual(['r@1', 'T', '先觀察']);
+        expect(insert.values).toEqual(['r@1', 'T', '先觀察', null]);
         expect(insert.sql).toMatch(/ON CONFLICT \(ref\) DO UPDATE/);
         // the countermeasure's time moves only when its words change: that is what tells the schedule there is something new to answer
         expect(insert.sql).toMatch(/EXCLUDED\.plan IS DISTINCT FROM aihankapps_hub_acks\.plan THEN NOW\(\) ELSE aihankapps_hub_acks\.plan_at/);
@@ -222,7 +240,7 @@ describe('confirmations and countermeasures (確認，我知道了／確認，�
             'FROM aihankapps_hub_acks': [{ ref: 'r@1', title: 'T', plan: '先觀察', acked_at: new Date(NOW - 1000), plan_at: new Date(NOW - 500) }, { ref: 'r@2', title: null, plan: null, acked_at: new Date(NOW - 2000), plan_at: null }] });
         const client = await pool.connect();
         const read = await inbox.readInbox((sql, values) => client.query(sql, values), { now: NOW, appIds: APPS });
-        expect(read.acks).toEqual([{ ref: 'r@1', title: 'T', plan: '先觀察', at: NOW - 1000, planAt: NOW - 500 }, { ref: 'r@2', title: null, plan: null, at: NOW - 2000, planAt: null }]);
+        expect(read.acks).toEqual([{ ref: 'r@1', title: 'T', plan: '先觀察', at: NOW - 1000, planAt: NOW - 500, ask: null, choice: null }, { ref: 'r@2', title: null, plan: null, at: NOW - 2000, planAt: null }]);
         expect(pool.tx.find(q => q.sql.includes('FROM aihankapps_hub_acks')).values).toEqual([new Date(NOW - inbox.ACK_DAYS * 86400000)]);
     });
 });
@@ -289,5 +307,17 @@ describe('parent feedback alert severity (#765)', () => {
     });
     test('parent-web feedback cannot be muted away', () => {
         expect(() => inbox.validateMute({ type: 'feedback-parent-web', label: 'x' })).toThrow(/^MUTE_/);
+    });
+});
+
+// 2026-12-27: ten reports closed on 12/20 came back as new ones, one every two minutes, once 500 newer notes existed.
+describe('closed notes: the ones that hide a report are never crowded out', () => {
+    test('open notes, notes on reports and alerts, and answered countermeasures are read before closed standalone ones', async () => {
+        const pool = recordingPool({ to_regclass: [{ t: null }],
+            'FROM aihankapps_hub_acks': [{ ref: 'human-a', title: 't', plan: '照做', acked_at: new Date(NOW), plan_at: new Date(NOW) }, { ref: 'human-b', title: 't', plan: null, acked_at: new Date(NOW), plan_at: null }] });
+        await inbox.readInbox((sql, values) => pool.query(sql, values), { now: NOW, appIds: APPS });
+        const { sql, values } = pool.direct.find(q => /FROM aihankapps_hub_notes/.test(q.sql));
+        expect(sql).toMatch(/ORDER BY \(state = 'done' AND standalone IS TRUE AND NOT \(ref = ANY\(\$2::text\[\]\)\)\),\s+updated_at DESC LIMIT 500/);
+        expect(values[1]).toEqual(['human-a']);
     });
 });

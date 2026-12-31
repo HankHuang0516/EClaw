@@ -28,6 +28,9 @@
 const crypto = require('crypto');
 const { visitorOf } = require('./lib/visitor-address');
 const express = require('express');
+// #1381: hub passcode verification for the src-stats read-back, reused as-is
+// from the hub (no passcode list is stored here, no passcode is ever logged).
+const hubMailbox = require('./aihankapps-hub-mailbox');
 
 const ORIGINS = new Set([
     'https://eclawbot.com',
@@ -185,9 +188,34 @@ function readKeyMatches(req, key) {
     return crypto.timingSafeEqual(digest(match[1]), digest(key));
 }
 
+// #1381: the hub identity a Bearer <redacted> belongs to, or null. Reuses the
+// hub's own verification (aihankapps-hub-mailbox.identify): the token is a
+// passcode derived from the hub secret (JWT_SECRET) for one hub identity
+// (muse-1..muse-30, dot, commander, console, duet-ro). A token derived from
+// any other secret — including the kids-events read key — identifies nobody.
+function hubPasscodeIdentity(req, hubSecret) {
+    if (typeof hubSecret !== 'string' || !hubSecret) return null;
+    const header = req.get('authorization');
+    const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
+    if (!match) return null;
+    return hubMailbox.identify(hubSecret, match[1]);
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function validDate(value) {
+    if (typeof value !== 'string' || !DATE_RE.test(value)) return false;
+    const [y, m, d] = value.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 function createRouter(getPool, options = {}) {
     const router = express.Router();
     const key = readKey(options.readKey || process.env.AIHANKAPPS_KIDS_EVENTS_READ_KEY);
+    // #1381: the hub secret is the same one the hub mounts receive
+    // (JWT_SECRET); tests pass it explicitly as hubSecret. Unset = no
+    // src-stats access at all (fail closed, like the read key above).
+    const hubSecret = options.hubSecret || process.env.JWT_SECRET || null;
     router.use((req, res, next) => {
         const origin = req.get('origin');
         if (ORIGINS.has(origin) || (req.method === 'GET' && origin === 'null')) {
@@ -233,6 +261,60 @@ function createRouter(getPool, options = {}) {
             });
         } catch (error) {
             console.error('[KidsEvents] read failed:', error.message);
+            res.status(503).json({ success: false, error: 'Statistics temporarily unavailable' });
+        }
+    });
+
+    // #1381 src-stats read-back: four columns only (day, src, event, count),
+    // aggregated across app/grade/bucket/plan so the measurement side can
+    // count missing (day, src, event) cells. Auth is the HUB passcode only
+    // (see hubPasscodeIdentity); the kids-events read key reads a wider scope
+    // and is not a credential here. The old GET read-back above keeps its
+    // own read key. No device codes or personal data exist in this table.
+    router.get('/src-stats', async (req, res) => {
+        if (!hubPasscodeIdentity(req, hubSecret)) return res.status(401).json({ success: false });
+        const day = typeof req.query.day === 'string' ? req.query.day : undefined;
+        const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+        const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+        let where = '';
+        let params = [];
+        if (day !== undefined) {
+            if (!validDate(day) || from !== undefined || to !== undefined) {
+                return res.status(400).json({ success: false, error: 'bad_date_range' });
+            }
+            where = 'WHERE day = $1::date';
+            params = [day];
+        } else if (from !== undefined || to !== undefined) {
+            if (!validDate(from) || !validDate(to) || from > to) {
+                return res.status(400).json({ success: false, error: 'bad_date_range' });
+            }
+            where = 'WHERE day BETWEEN $1::date AND $2::date';
+            params = [from, to];
+        }
+        try {
+            const pool = getPool();
+            await prepare(pool);
+            const result = await pool.query(`
+                SELECT day::text AS day, src, event, SUM(count)::text AS count
+                FROM kids_event_daily
+                ${where}
+                GROUP BY day, src, event
+                ORDER BY day DESC, src, event
+                LIMIT 5000
+            `, params);
+            const clock = await pool.query(`SELECT
+                TO_CHAR(NOW() AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD') AS day,
+                (SELECT MIN(day)::text FROM kids_event_daily) AS "startedAt"`);
+            res.json({
+                success: true, schemaVersion: 1, timeZone: 'Asia/Taipei',
+                ...clock.rows[0],
+                rows: result.rows.map(row => ({
+                    day: row.day, src: row.src, event: row.event,
+                    count: Number(row.count),
+                })),
+            });
+        } catch (error) {
+            console.error('[KidsEvents] src-stats read failed:', error.message);
             res.status(503).json({ success: false, error: 'Statistics temporarily unavailable' });
         }
     });

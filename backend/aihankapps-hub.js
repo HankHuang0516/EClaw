@@ -60,16 +60,21 @@ const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
 const hubAlertImages = require('./aihankapps-hub-alert-images');
+const hubAlertVideos = require('./aihankapps-hub-alert-videos');
+const hubDrops = require('./aihankapps-hub-drops');
 const hubPrefs = require('./aihankapps-hub-prefs');
 const coopAdmin949 = require('./aihankapps-coop-admin949');
 const hubVideoViews = require('./aihankapps-hub-video-views');
 const publicAgents = require('./aihankapps-public-agents');
 const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
+const hubDeputy = require('./aihankapps-hub-deputy');
 const hubRelay = require('./aihankapps-hub-relay');
+const hubMcp = require('./aihankapps-hub-mcp');
 const hubFeedbackInbox = require('./aihankapps-hub-feedback-inbox');
 const hubSupportMail = require('./aihankapps-hub-support-mail');
 const hubSecrets = require('./aihankapps-hub-secrets');
+const hubHost = require('./aihankapps-hub-host');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 const { TAPPAY_FORMAL_SQL, TOPUP_FORMAL_SQL } = require('./payment-formality');
@@ -109,6 +114,11 @@ const PAGE_FILES = {
     'hub-eclaw.js': 'text/javascript; charset=utf-8',
     'hub-eclaw-i18n.js': 'text/javascript; charset=utf-8',
     'hub-eclaw.css': 'text/css; charset=utf-8',
+    'hub-idle.js': 'text/javascript; charset=utf-8',
+    'hub-gap.js': 'text/javascript; charset=utf-8',
+    'hub-gap.css': 'text/css; charset=utf-8',
+    'hub-mac.js': 'text/javascript; charset=utf-8',
+    'hub-mac.css': 'text/css; charset=utf-8',
     'hub-drafts.js': 'text/javascript; charset=utf-8',
     'hub-tasks.js': 'text/javascript; charset=utf-8',
     'hub-tasks.css': 'text/css; charset=utf-8',
@@ -512,8 +522,8 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
         // 表還沒建 (還沒第一筆) 是空狀態，不是錯誤，不補假 0。
         await section('videoViews', () => readOnly(getPool(), async query => {
             const since = isoDay(dayIndex(today) - 13);
-            const { rows, meta } = await hubVideoViews.readRows(query, since);
-            videoViews = hubVideoViews.buildVideoViews({ rows, meta, today, generatedAt });
+            const { rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile, kinds } = await hubVideoViews.readRows(query, since);
+            videoViews = hubVideoViews.buildVideoViews({ rows, meta, producers, deliveries, olderTotals, videoQuota, reconcile, kinds, today, generatedAt });
             return { generatedAt, latestDate: videoViews.latestDate };
         }));
 
@@ -554,7 +564,7 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
             });
             // 12/21 Hank #350：警示自己的圖也要帶出去（漏帶的話警示頁、alert.list 都看不到圖）
             inbox = { feedback: read.feedback, notes: read.notes, mutes: read.mutes, acks: read.acks || [], days: read.days,
-                decisions: read.decisions || [], alertImages: read.alertImages || {} };
+                decisions: read.decisions || [], alertImages: read.alertImages || {}, alertVideos: read.alertVideos || {} };
             return { partial: read.partial };
         });
 
@@ -669,9 +679,10 @@ function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now
                 // What the alert schedule decided (null = not looked at yet); a problem report's own words; what Hank is asked to do.
                 triage: a.triage || null, quote: a.quote || null, ask: a.ask || null,
                 // Hank pressed 確認 on the page (null = he has not): when, and the countermeasure he wrote with it, if any.
-                ack: a.ack ? { at: a.ack.at, atTaipei: taipeiTime(a.ack.at), plan: a.ack.plan || null, planAt: a.ack.planAt || null } : null,
+                ack: a.ack ? { at: a.ack.at, atTaipei: taipeiTime(a.ack.at), plan: a.ack.plan || null, planAt: a.ack.planAt || null, ask: a.ack.ask || null, choice: a.ack.choice || null } : null,
                 // 警示直接掛圖 (12/21 Hank #350): the images on this alert, each fetchable as the original at its url.
-                images: (a.images || []).map(i => ({ id: i.id, filename: i.filename, size: i.size, url: i.url })) };
+                images: (a.images || []).map(i => ({ id: i.id, filename: i.filename, size: i.size, url: i.url })),
+                videos: (a.videos || []).map(v => ({ id: v.id, filename: v.filename, size: v.size, seconds: v.seconds, url: v.url })) };
         });
         // Every recent confirmation, including those whose alert has cleared since: a countermeasure is an instruction to
         // the schedule, and it is `answered` once the schedule has written a note on that ID after it.
@@ -679,7 +690,7 @@ function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now
         (inbox.notes || []).forEach(n => { if (n && n.ref) noteOf[n.ref] = n; });
         const acks = (inbox.acks || []).map(k => {
             const n = noteOf[k.ref];
-            return { id: k.ref, title: k.title || null, at: k.at, atTaipei: taipeiTime(k.at), plan: k.plan || null, planAt: k.planAt || null, active: active.has(k.ref),
+            return { id: k.ref, title: k.title || null, at: k.at, atTaipei: taipeiTime(k.at), plan: k.plan || null, planAt: k.planAt || null, ask: k.ask || null, choice: k.choice || null, active: active.has(k.ref),
                 answered: !!(k.plan && n && n.updatedAt >= k.planAt), triage: n ? { state: n.state, note: n.note, at: n.updatedAt } : null };
         });
         return { computedAt: at, computedAtTaipei: taipeiTime(at), alerts, acks };
@@ -948,6 +959,7 @@ function createRouters(options) {
     // 中樞代寫 Wishlist (派工 #28 P1): a muse's hub passcode forwards whitelisted Wishlist admin calls, the admin
     // key added from this server's environment only; see aihankapps-hub-gateway.js. Mounted with the mailbox,
     // before sameOriginApi and adminOnly — the passcode is the only credential.
+    hubMcp.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret, now: options.now });
     hubGateway.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
     // 原價查價共用（看板 #51）：領件鎖、查價記憶、寫入紀錄歷史；同通行碼，見 aihankapps-hub-retail.js。
@@ -965,15 +977,26 @@ function createRouters(options) {
     // 營運摘要 (看板 #50, G2): usage for every muse plus console-ingested pace/verifier/Dot/schedules;
     // administrator, commander, console and the current seat holder read, console alone writes.
     hubOps.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now });
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now,
+        onVideoLine: () => { data.invalidate(); alerts.invalidate(); } });
     // 任務看板 (派工 #29): agent passcode or the same-origin administrator session. The seat holder
     // additionally holds the commander's board powers (create/assign/accept/reopen/cancel/note).
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
-        now: options.now });
+        getDesk: holder => hubDeputy.current(getPool(), holder, options.now, hubCommander.usageOf), now: options.now });
+    // 副指揮試行 (2026-12-28): deputies for the seat, one lock per card, the work list and the per-card timeline.
+    hubDeputy.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
+        handbook: hubCommander.unreadHandbook, usageOf: hubCommander.usageOf, now: options.now });
     // 警示直接掛圖 (12/21 Hank #350): agents attach before/after images to the alert itself; same login as the board.
     hubAlertImages.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
+    // 警示直接播影片（看板 #1333）：一則一支，登入規則跟警示圖一樣。
+    hubAlertVideos.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), onChange: () => { data.invalidate(); alerts.invalidate(); } });
+    // 交件暫存 (2026-12-28): pictures an agent hands to the Mac side; listed agents send, the Mac identities read and
+    // remove, 24 hours at most. The passcode is the only credential; see aihankapps-hub-drops.js.
+    hubDrops.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret });
     // 待 Hank 裁決警示 (看板 #119, Hank #94): passcode creates, admin (Hank) alone replies.
     hubDecisions.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin });
@@ -1067,6 +1090,8 @@ function createRouters(options) {
     strayMapReview.mount(api, { limited, secret: options.strayMapSigningSecret, fetchImpl: options.fetchStrayMapReview });
     // The last answer of each back-end's health check, from memory: cheap enough to ask every minute.
     api.get('/services', (_req, res) => res.json({ success: true, checkedAt: (options.now || Date.now)(), services: probes.latest() }));
+    // 看板卡 1398: 主機（VPS）全部數值，讀 vps-monitor 寫的 now/history 兩檔；頁面打開才讀，不加定時抓取。
+    hubHost.mount(api, { dir: options.hostMonitorDir, now: options.now });
     api.get('/data', async (req, res) => {
         try {
             // 看板 #23: task cards ride the agents share of this answer (no extra request, no new polling).

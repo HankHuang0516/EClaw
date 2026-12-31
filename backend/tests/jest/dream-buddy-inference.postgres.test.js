@@ -129,6 +129,27 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         }
     });
 
+    test('a device registered a moment ago can send its first dream before the autosave', async () => {
+        await heartbeat();
+        devices.fresh = { deviceSecret: 'synthetic-fresh-secret' };
+        try {
+            expect((await submit({}, 'fresh')).status).toBe(403); // Nothing can save it here.
+            const saved = [];
+            const saving = await makeApp({ saveDevice: async (id) => {
+                saved.push(id);
+                await pool.query('INSERT INTO devices(device_id,device_secret) VALUES($1,$2)', [id, devices[id].deviceSecret]);
+                return true;
+            } });
+            const operationId = crypto.randomUUID();
+            const first = await submit({ operationId }, 'fresh', saving);
+            expect(first.status).toBe(200);
+            expect(first.body.quotaRemaining).toBe(7);
+            expect((await submit({ operationId }, 'fresh', saving)).body.jobId).toBe(first.body.jobId);
+            expect(saved).toEqual(['fresh']); // Saved once, counted once.
+            expect(await usage('fresh')).toBe(1);
+        } finally { delete devices.fresh; }
+    });
+
     test('accepts, leases and completes exactly one owned history pair with precise reply correlation', async () => {
         const op = crypto.randomUUID();
         const raw = '  原始夢境：雲端的魚  ';

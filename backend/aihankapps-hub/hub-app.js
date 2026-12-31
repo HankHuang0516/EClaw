@@ -1,4 +1,4 @@
-/* global window, document, localStorage, navigator, location, MutationObserver */
+/* global window, document, localStorage, sessionStorage, navigator, location, MutationObserver */
 /* AiHankApps 管理中樞：畫面與互動。數字全部來自 hub-data.js 讀到的實際紀錄；
    每個指標的期間各自對齊到它最新的資料（商店報表每週才更新，即時來源算到昨天），畫面上都會標出來。 */
 (function () {
@@ -18,7 +18,25 @@
   const LOGIN = '/portal/?return_to=%2FAiHankApps%2Fhub%2F';
 
   const RANGES = [['7d', 7, '過去 7 天', '7 天'], ['30d', 30, '過去 30 天', '30 天'], ['90d', 90, '過去 90 天', '90 天'], ['1y', 364, '過去 1 年', '1 年']];
-  const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['agents', 'Agent 動態'], ['tasks', '任務看板'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源'], ['coop-admin', '共好圈總表']];
+  // 看板卡 1359：五分區導覽。頂層只有五個分區；原先九個入口與新增的子頁都是「子頁」，
+  // 各自歸屬一個分區（PAGES 的第一欄），深連結 hash 不變，舊 hash 全部保留可達。
+  // ZONES：分區名、顯示名、代表圖示。PAGES：頁面名 → [分區, 顯示名, 圖示]。
+  const ZONES = [['overview', '總覽', 'overview'], ['work', '工作', 'work'], ['monitor', '監控', 'monitor'], ['apps-zone', '應用', 'apps-plus'], ['more', '更多', 'more']];
+  const PAGES = {
+    overview: ['overview', '總覽', 'overview'],
+    work: ['work', '工作', 'tasks'], monitor: ['monitor', '監控', 'live'], 'apps-zone': ['apps-zone', '應用', 'apps'], more: ['more', '更多', 'more'],
+    live: ['monitor', '即時監控', 'live'], agents: ['monitor', 'Agent 動態', 'agents'],
+    tasks: ['work', '任務看板', 'tasks'], kpi: ['apps-zone', '績效指標', 'kpi'], apps: ['apps-zone', 'APP', 'apps'],
+    app: ['apps-zone', 'APP', 'apps'], alerts: ['monitor', '警示', 'alerts'],
+    sources: ['more', '資料來源', 'sources'], 'coop-admin': ['apps-zone', '社群總表', 'kpi'],
+    kids: ['apps-zone', '兒童產品資料', 'report'], videos: ['apps-zone', '影片資料', 'report'],
+    accounts: ['apps-zone', '帳號註冊人數', 'report'], gap: ['monitor', '每日回歸／缺口掃描', 'report'],
+    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac']
+  };
+  // 總覽「卡住／待驗收」的任務清單快取（/api/aihankapps/hub/tasks，5 分鐘內不重讀）。
+  // 讀不到時 tasksCache.error 為真，總覽寫「讀不到」不顯示 0。
+  const TASK_TTL = 5 * 60 * 1000;
+  let tasksCache = { at: 0, list: null, error: false, loading: false };
   const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
   // 兒童 App 遊玩量（#431）：指標／期間的切換狀態，存在 localStorage，重畫後不跳回預設
   const KIDS_APPS = [['chinesewords', '國小認字寫字'], ['bpmf', 'ㄅㄆㄇ']];
@@ -61,8 +79,8 @@
     live: true, win: store.get('win', '24h'),
     sort: { key: 'allInstalls', dir: -1 }, q: '', cat: 'all', stage: 'all', cols: store.get('cols', {}) || {}, density: store.get('density', 'cozy'),
     // Hank #239: 警示頁默認篩選「觸發中」不是「全部」；不存 store，重新整理/重新進入都回到觸發中
-    alertFilter: 'firing', plans: {}, theme: store.get('theme', 'auto'), retApp: null,
-    kidsMetric: store.get('kidsMetric', 'plays'), kidsRange: store.get('kidsRange', '30d'), vvAll: false
+    alertFilter: 'firing', plans: {}, picks: {}, theme: store.get('theme', 'auto'), retApp: null,
+    kidsMetric: store.get('kidsMetric', 'plays'), kidsRange: store.get('kidsRange', '30d'), vvAll: false, vvWeekOpen: false, vvDay: null
   };
   if (!KIDS_METRICS.some(m => m[0] === S.kidsMetric)) S.kidsMetric = 'plays';
   if (!KIDS_RANGES.some(r => r[0] === S.kidsRange)) S.kidsRange = '30d';
@@ -71,7 +89,8 @@
   const CH = {};          // 有名字的圖表（複製 CSV 用）
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
   let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {};
-  const openFolds = new Set();
+  const openFolds = new Set(['al-fyi']);   // 「讓你知道」預設展開：收起來就等於沒告訴他
+  document.addEventListener('hub-host-rerender', () => paintHost());
   document.addEventListener('toggle', event => {
     const target = event.target;
     if (target.matches && target.matches('details[data-hub-fold]')) {
@@ -195,23 +214,20 @@
   const ACK_LABEL = text => (String(text || '').trim() ? '確認，送出對策' : '確認，我知道了');
 
   // ---- 外框：導覽、篩選列 -----------------------------------------------------
+  // 看板卡 1359：目前所在的頁面屬於哪個分區（子頁也算進去，例如 #tasks 屬於工作）
+  const zoneOf = view => (PAGES[view] || PAGES.overview)[0];
   function navHtml() {
-    const n = firing().length;
-    return VIEWS.map(v => {
-      const on = S.view === v[0] || (S.view === 'app' && v[0] === 'apps');
-      const badge = v[0] === 'alerts' && n ? '<em class="nav-c" aria-label="' + n + ' 件觸發中">' + n + '</em>' : v[0] === 'apps' ? '<em class="nav-c is-quiet">' + D.APPS.length + '</em>' : '';
-      return '<a class="nav-i' + (on ? ' is-on' : '') + '" href="#' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + ico(v[0] === 'coop-admin' ? 'kpi' : v[0]) + '<span>' + v[1] + '</span>' + badge + '</a>';
-    }).join('');
+    const n = D.ALERTS.filter(D.needsHank).length;   // 只數真的要他回的；Mac 在處理的在警示頁下面那一區
+    const on = zoneOf(S.view);
+    return ZONES.map(z => {
+      const badge = z[0] === 'monitor' && n ? '<em class="nav-c" aria-label="' + n + ' 件要你回">' + n + '</em>' : '';
+      return '<a class="nav-i' + (on === z[0] ? ' is-on' : '') + '" href="#' + z[0] + '"' + (on === z[0] ? ' aria-current="page"' : '') + '>' + ico(z[2]) + '<span>' + z[1] + '</span>' + badge + '</a>';
+    }).join('') + (inPane ? '<button type="button" class="nav-i" data-act="palette" aria-label="在這一格搜尋 APP、指標、功能">' + ico('search') + '<span>搜尋</span></button>' : '');   // 右格沒有自己的頂部列，搜尋放在標籤最後
   }
-  // 安裝數多的在上面（D.byInstalls），APP 總表預設也照這個順序；篩選選單、搜尋、上一款／下一款仍照目錄順序。
-  // 每列：狀態點、APP 圖示（和總表同一個 appIco，含 H 浮水印；Hank 2026-11-30「把APP圖示也補上」）、簡稱。
-  function sideAppsHtml() {
-    return '<h2 title="Google Play 安裝加 App Store 首次下載，資料裡全部日子的合計；一樣多的看新用戶">APP<span>依安裝數</span></h2>' + D.byInstalls().map(r => {
-      const a = r.app, st = D.appState(a), on = S.view === 'app' && S.app === a.id;
-      const why = st === 'crit' || st === 'warn' ? D.byUrgency(D.alertsFor(a)).filter(x => !isAcked(x) && (x.sev === 'crit' || x.sev === 'warn')).map(x => x.title) : [];
-      const tip = a.name + '・' + (r.installs == null ? '沒有安裝數據' : '安裝 ' + V.fmtInt(r.installs) + ' 次') + '・' + STATE[st][0] + (why.length ? '：' + why.slice(0, 3).join('；') + (why.length > 3 ? '…等 ' + why.length + ' 件' : '') : '');
-      return '<a class="sa' + (on ? ' is-on' : '') + '" href="#app-' + a.id + '" title="' + esc(tip) + '"><i class="sd sd-' + st + '"></i>' + appIco(a) + '<span class="sa-n">' + esc(a.short) + '</span>' + (st === 'crit' || st === 'warn' ? ico(st, 'sa-i st-' + st) : '') + '</a>';
-    }).join('');
+  // 看板卡 1359：手機底部固定五入口（和左欄同一個分區、同一個 active 判斷）
+  function bottomNavHtml() {
+    const on = zoneOf(S.view);
+    return ZONES.map(z => '<a class="bn-i' + (on === z[0] ? ' is-on' : '') + '" href="#' + z[0] + '"' + (on === z[0] ? ' aria-current="page"' : '') + '>' + ico(z[2]) + '<span>' + z[1] + '</span></a>').join('');
   }
   function filtersHtml() {
     const r = RANGES.find(x => x[0] === S.range);
@@ -225,26 +241,46 @@
     }
     return h + '<span class="f-r muted">' + (S.custom ? '所有指標都看這一段' : '每一項的期間對齊到它最新的資料') + '・讀取於 ' + V.fStamp(D.T0) + '</span>';
   }
+  // 看板卡 1359：頂列警示鈴鐺的數字＝真的要 Hank 回的件數（和側欄監控的數字同一個來源）
+  function syncAlertBell() {
+    const b = $('#alert-btn'); if (!b) return;
+    const n = D.ALERTS.filter(D.needsHank).length, dot = $('#alert-dot');
+    b.setAttribute('aria-label', n ? '警示：' + n + ' 件要你回' : '警示');
+    if (dot) { dot.textContent = n; dot.hidden = !n; }
+  }
   function syncChrome() {
     $('#nav').innerHTML = navHtml();
-    $('#side-apps').innerHTML = sideAppsHtml();
-    const f = $('#filters'), show = S.view === 'overview' || S.view === 'kpi' || S.view === 'apps' || S.view === 'app';
+    const bn = $('#bottom-nav'); if (bn) bn.innerHTML = bottomNavHtml();
+    // 看板卡 1359：左欄只剩五個分區入口，APP 快捷清單改走「應用｜應用管理 → APP 清單」
+    $('#side-apps').innerHTML = '';
+    // 看板卡 1359：新總覽沒有指標磚，篩選列只留在績效指標／APP 頁
+    const f = $('#filters'), show = S.view === 'kpi' || S.view === 'apps' || S.view === 'app';
     const wishlist = S.view === 'app' && D.APP[S.app] && D.APP[S.app].key === D.WISHLIST;
     f.hidden = !show || wishlist;
     f.innerHTML = show && !wishlist ? filtersHtml() : '';
     syncLiveUi();
     syncQuota();
+    syncAlertBell();
   }
   // ---- Claude 週用量（右上角的電池）---------------------------------------------
   // Hank 2026-11-13「右上角用類似電池量來顯示claude剩餘周用量 用不消耗token的更新方式」：
   // 收集工具每小時在 Mac 上用 Claude CLI 的本機指令讀一次（不呼叫模型），匯入後這裡畫成電池：滿＝還沒用
   const QUOTA_STALE = 3 * 3600000;
+  // 看板卡 1431：resetsAt 已過（剛好等於也算）就不能再顯示重設前的舊 %，新讀數進來才恢復
+  const quotaReset = (w, now) => !!(w && w.resetsAt && w.resetsAt <= now);
+  const quotaResetAt = ts => {
+    const d = new Date(ts + 8 * 3600000);
+    return String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + String(d.getUTCDate()).padStart(2, '0') + ' ' +
+      String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+  };
   function quotaView() {
     const q = D.quota();
     if (!q) return null;
+    const now = D.hubAt || Date.now();
     const w = q.windows.find(x => x.id === 'week') || q.windows[0];
     const left = Math.max(0, Math.min(100, Math.round(100 - w.usedPct)));
-    return { q: q, w: w, left: left, lvl: left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: !q.at || (D.hubAt || Date.now()) - q.at > QUOTA_STALE };
+    const reset = quotaReset(w, now);
+    return { q: q, w: w, now: now, reset: reset, left: left, lvl: reset ? 'reset' : left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: !q.at || (D.hubAt || Date.now()) - q.at > QUOTA_STALE };
   }
   function syncQuota() {
     const b = $('#quota'), v = quotaView();
@@ -252,6 +288,13 @@
     b.hidden = !v;
     if (!v) return;
     b.className = 'quota is-' + v.lvl + (v.stale ? ' is-stale' : '');
+    if (v.reset) {
+      b.setAttribute('aria-label', 'Claude 本週額度 ' + quotaResetAt(v.w.resetsAt) + ' 已重設，等下一次讀數');
+      b.title = 'Claude 本週額度：已重設，等下一次讀數';
+      $('#quota-fill').setAttribute('width', '0');
+      $('#quota-text').textContent = '已重設';
+      return;
+    }
     b.setAttribute('aria-label', 'Claude 本週用量還剩 ' + v.left + '%，已用 ' + Math.round(v.w.usedPct) + '%');
     b.title = 'Claude 本週用量：還剩 ' + v.left + '%';
     $('#quota-fill').setAttribute('width', (v.left / 100 * 19).toFixed(1));
@@ -262,12 +305,16 @@
     if (!v) return '<div class="menu"><h3>Claude 用量</h3><p>還沒有讀數。</p></div>';
     const when = w => {
       if (!w.resetsAt) return w.resetsText ? esc(w.resetsText) + ' 重置' : '';
-      const d = new Date(w.resetsAt + 8 * 3600000), ms = w.resetsAt - Date.now(), days = Math.floor(ms / 86400000), hours = Math.floor(ms % 86400000 / 3600000);
+      if (quotaReset(w, v.now)) return quotaResetAt(w.resetsAt) + ' 已重設，等下一次讀數';
+      const d = new Date(w.resetsAt + 8 * 3600000), ms = w.resetsAt - v.now, days = Math.floor(ms / 86400000), hours = Math.floor(ms % 86400000 / 3600000);
       return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0') + ' 重置' +
         (ms > 0 ? '（還有 ' + (days ? days + ' 天 ' : '') + hours + ' 小時）' : '');
     };
-    return '<div class="menu q-menu"><h3>Claude 用量' + (v.q.plan ? '・' + esc(v.q.plan) + ' 方案' : '') + '</h3><p>本週還剩 <b>' + v.left + '%</b>，已用 ' + Math.round(v.w.usedPct) + '%。用完之後所有 Claude 排程會停到重置為止。</p><ul class="q-list">' +
-      v.q.windows.map(w => '<li><span>' + esc(w.label) + '</span><b>已用 ' + Math.round(w.usedPct) + '%</b><em>' + when(w) + '</em></li>').join('') + '</ul><p class="muted">' +
+    const head = v.reset
+      ? '<p>額度 ' + quotaResetAt(v.w.resetsAt) + ' 已重設，等下一次讀數。</p>'
+      : '<p>本週還剩 <b>' + v.left + '%</b>，已用 ' + Math.round(v.w.usedPct) + '%。用完之後所有 Claude 排程會停到重置為止。</p>';
+    return '<div class="menu q-menu"><h3>Claude 用量' + (v.q.plan ? '・' + esc(v.q.plan) + ' 方案' : '') + '</h3>' + head + '<ul class="q-list">' +
+      v.q.windows.map(w => '<li><span>' + esc(w.label) + '</span><b>' + (quotaReset(w, v.now) ? '已重設' : '已用 ' + Math.round(w.usedPct) + '%') + '</b><em>' + when(w) + '</em></li>').join('') + '</ul><p class="muted">' +
       (v.q.at ? '讀數更新於 <span data-ago="' + v.q.at + '"></span>' + (v.stale ? '，已經超過 3 小時沒更新' : '') + '。' : '') + '每小時由這台 Mac 的 Claude CLI 本機指令讀一次，不呼叫模型、不耗 token。</p></div>';
   }
   function syncLiveUi() {
@@ -664,16 +711,157 @@
   const vvDelta = d => (d == null ? '<span class="muted">—</span>'
     : d > 0 ? '<span class="kids-up">+' + V.fmtInt(d) + '</span>'
     : d < 0 ? '<span class="kids-down">' + V.fmtInt(d) + '</span>' : '<span class="kids-flat">0</span>');
+
+  // #1282 近 7 天新增明細＋產出趨勢圖：趨勢以交片日算產出支數（橘），
+  // 疊該天上線支數（藍，uploaded_count 逐日差），名稱分開寫；點某天篩明細。
+  // 還沒上的影片分開算（看板 #990）：數字由總站算好，這裡只顯示。只有第一類能直接拿去上架。
+  const VV_KIND = { ready: '可上架', part: '單段素材，不能單獨上架', judge: '長片，Dot 還沒通過', expired: '檔案已過期', unknown: '看不出來', old: '舊版長片，已有新版，不用上架' };
+  function vvKindsText(k) {
+    return '可上架完整片 ' + V.fmtInt(k.ready) + '、單段素材 ' + V.fmtInt(k.part) + '、長片未過 Dot ' + V.fmtInt(k.judge) +
+      '、檔案已過期 ' + V.fmtInt(k.expired) + (k.old ? '、已被新版取代的舊長片 ' + V.fmtInt(k.old) + '（不算單段素材，也不用上架）' : '') + (k.unknown ? '、看不出來 ' + V.fmtInt(k.unknown) : '') +
+      '。長片庫存（Dot 通過才算）' + V.fmtInt(k.stock) + '/' + V.fmtInt(k.goal) + '。';
+  }
+  function vvWeekPanelHtml(v) {
+    if (!S.vvWeekOpen) return '';
+    const detail = v.weekDetail || [];
+    // #1282 退回修 1：近 7 天產出全 0 時，圖上方講清楚沒有新交片，
+    // 最近交片日與支數由明細資料算出（不寫死）；點它篩到那天明細。
+    const weekProduced = v.daily.reduce((t, d) => t + (d.producedCount || 0), 0);
+    const producedDates = detail.map(x => x.producedDate).filter(Boolean).sort();
+    const lastProducedDate = producedDates.length ? producedDates[producedDates.length - 1] : null;
+    const lastProducedCount = lastProducedDate ? detail.filter(x => x.producedDate === lastProducedDate).length : 0;
+    const noNewNote = (!weekProduced && lastProducedDate)
+      ? '<button type="button" class="vv-no-new" data-act="vv-day" data-v="' + lastProducedDate + '" aria-pressed="' + (S.vvDay === lastProducedDate) + '">近 7 天沒有新交片，最近一次交片 ' +
+        lastProducedDate.slice(5).replace('-', '/') + '（' + V.fmtInt(lastProducedCount) + ' 支）▸ 點看那天明細</button>' : '';
+    const shownDetail = S.vvDay ? detail.filter(x => x.producedDate === S.vvDay) : detail;
+    const detailRows = shownDetail.map(x => '<tr><td class="vv-code">' + esc(x.code) + '</td><td class="vv-title">' +
+      (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title || x.code) + '</a>' : esc(x.title || x.code)) +
+      '</td><td>' + esc(x.producer || '未記錄') + '</td><td>' + esc(x.producedDate ? x.producedDate.slice(5).replace('-', '/') : '未記錄') +
+      '</td><td class="num">' + vvDelta(x.weekDelta) + '</td></tr>').join('');
+    const other = (!S.vvDay && v.weekDetailOther) ? '<tr><td class="vv-code">—</td><td class="vv-title">新進表內／缺統計差額（對帳）</td><td>—</td><td>—</td><td class="num">' + vvDelta(v.weekDetailOther) + '</td></tr>' : '';
+    // #1284 B/C/E: #990 交片、輪替表、未上架清單 (pipeline 由後端算, 這裡只顯示)
+    const p = v.pipeline || null;
+    const vq = v.videoQuota || D.videoQuota || null;
+    const vqBy = {};
+    if (vq && Array.isArray(vq.muses)) vq.muses.forEach(m => { if (m && m.muse) vqBy[m.muse] = m; });
+    const vqStale = !vq || !vq.generatedAt || (Date.now() - Date.parse(vq.generatedAt) > 24 * 3600000);
+    const tpTime = iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? new Date(t + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : '未知'; };
+    const reasonZh = r => r === 'budget_exhausted' ? '額度用完' : r === 'scheduled_unavailable' ? '排程不能生片' : '其他';
+    const vqText = code => {
+      if (code === 'muse-1') return '不生片';
+      if (vqStale) return '資料沒更新';
+      const m = vqBy[code];
+      if (!m) return '未知';
+      const sec = m.seconds7d == null ? '近 7 天生 ' + V.fmtInt(m.count7d || 0) + ' 支，秒數沒量到' : '近 7 天生 ' + V.fmtInt(m.count7d || 0) + ' 支共 ' + V.fmtInt(m.seconds7d) + ' 秒' + (m.unmeasured7d > 0 ? '（另有 ' + V.fmtInt(m.unmeasured7d) + ' 支沒量到）' : '');
+      const rem = m.remainingSeconds == null || m.remainingSource === 'unknown' ? '剩餘未知'
+        : (m.remainingSource === 'official' ? '剩 ' : '推估剩 ') + V.fmtInt(m.remainingSeconds) + ' 秒' + (m.remainingClips == null ? '' : '（約 ' + V.fmtInt(m.remainingClips) + ' 支）');
+      const rec = m.recoverAt ? '，' + (m.recoverSource === 'estimated' ? '推估 ' : '') + tpTime(m.recoverAt).replace('-', '/') + ' 恢復' : '';
+      return sec + '；' + rem + rec;
+    };
+    const pipelineHtml = p ? '<h4>每日生產線（看板 #990）今日交片 ' + V.fmtInt(p.deliveredToday) + ' 支・近 7 天交片 ' +
+      V.fmtInt(p.deliveredWeek) + ' 支・今日有交 ' + V.fmtInt(p.rosterDeliveredToday) + '/' + V.fmtInt(p.rosterTotal) +
+      ' 隻（覆蓋率 ' + Math.round((p.coverageToday || 0) * 100) + '%）</h4>' +
+      '<p class="vv-missing">每天每隻都要叫到。額度未知：先生 1 支試，被拒只留紀錄。只有 3 天內因額度被拒過、又還沒到推估恢復時間的才免叫；值班、在跑上架或社群的當天也免叫。</p>' +
+      (vqStale ? '<p class="vv-missing">影片額度資料沒更新（未收到 videoQuota 或超過 24 小時）。</p>' : '') +
+      '<p class="vv-missing">對帳：' + (v.reconcile && Array.isArray(v.reconcile.days) && v.reconcile.days.length
+        ? v.reconcile.days.map(d => esc(String(d.date).slice(5).replace('-', '/')) + ' 差異 ' + V.fmtInt(d.diff || 0) + (d.why ? '（' + esc(d.why) + '）' : '')).join('・')
+        : '未對帳') + '</p>' +
+      '<table class="tbl vv-roster"><thead><tr><th>誰</th><th>今天</th><th>影片額度</th><th>最近交片</th></tr></thead><tbody>' +
+      '<tr><td>muse-1</td><td>不生片</td><td>—</td><td>—</td></tr>' +
+      p.roster.map(r => '<tr><td>' + esc(r.producer) + '</td><td>' + (() => { const m = vqBy[r.producer], t = m && m.today;
+        if (m && t && t.result === 'not_called' && m.remainingSource === 'estimated' && m.remainingSeconds === 0
+            && m.recoverAt && Date.parse(m.recoverAt) > Date.now()) return '免叫';
+        if (t && t.result === 'exempt') return '免叫';
+        if (t && t.result === 'rejected' && t.reason === 'service_error') return '叫了，服務出錯';
+        if (!t) return r.todayCount > 0 ? '已交\u00a0' + r.todayCount + '\u00a0支' : '沒叫到';
+        return t.result === 'delivered' ? '已交\u00a0' + V.fmtInt(t.delivered || r.todayCount) + '\u00a0支'
+          : t.result === 'rejected' ? '叫了被拒（' + reasonZh(t.reason) + '）'
+          : t.result === 'called' ? '叫了沒交' : t.result === 'not_called' ? '沒叫到' : '未知'; })() + '</td><td>' + esc(vqText(r.producer)) + '</td><td>' + esc(r.lastDeliveredDate ? r.lastDeliveredDate.slice(5).replace('-', '/') : '還沒交過') + '</td></tr>').join('') +
+      '</tbody></table>' +
+      (p.kinds ? '<h4>還沒上架的影片（可上架完整片 ' + V.fmtInt(p.kinds.ready) + ' 支）</h4><p class="vv-missing">' + vvKindsText(p.kinds) + '</p>'
+        : '<h4>交片未上架清單（待上 ' + V.fmtInt(p.unuploadedWaiting) + ' 支・超過 3 天 ' + V.fmtInt(p.unuploadedOverdue) + ' 支）</h4>') + (p.unuploaded.length > 50 ? '<p class="vv-missing">只列最近 50 支。</p>' : '') +
+      '<table class="tbl vv-roster is-up"><thead><tr><th>檔案</th><th>產出者</th><th>交片日</th><th>狀態</th></tr></thead><tbody>' +
+      (p.unuploaded.slice(-50).map(d => '<tr><td class="vv-title">' + (d.url ? '<a href="' + esc(d.url) + '">' + esc(d.title || d.filename || '（附件已過期）') + '</a>' : esc(d.title || d.filename || '（附件已過期）')) +
+        '</td><td>' + esc(d.producer || '未記錄') + '</td><td>' + esc(d.producedDate.slice(5).replace('-', '/')) + '</td><td>' +
+        (d.status === 'dropped' ? '已淘汰' + (d.dropReason ? '：' + esc(d.dropReason) : '') : d.status === 'scheduled' ? '已排上傳' : d.kind ? VV_KIND[d.kind] || '看不出來' : d.ageDays > 3 ? '待上超過 3 天，請統籌排入或寫明淘汰' : '待上') + '</td></tr>').join('') ||
+        '<tr><td colspan="4" class="muted">沒有待上交片。</td></tr>') + '</tbody></table>' : '';
+    const range = v.daily.length ? v.daily[0].date.slice(5).replace('-', '/') + '–' + v.daily[v.daily.length - 1].date.slice(5).replace('-', '/') : '';
+    return '<div class="vv-week-panel" id="vv-week-panel">' +
+      '<h4>近 7 天新增明細（' + range + '）合計 ' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</h4>' +
+      noNewNote +
+      '<div class="vv-week-filter"><button type="button" class="btn-ghost vv-chip" data-act="vv-day" data-v="" aria-pressed="' + (!S.vvDay) + '">全部日期</button>' +
+      (S.vvDay ? '<span class="muted">只看 ' + S.vvDay.slice(5).replace('-', '/') + ' 交片</span>' : '') + '</div>' +
+      '<div class="tbl-wrap"><table class="tbl vv-tbl vv-week-tbl"><thead><tr><th>編號</th><th>影片</th><th>產出者</th><th>交片日</th><th class="num">近7天新增</th></tr></thead><tbody>' +
+      (detailRows || '<tr><td colspan="5" class="muted">這天沒有交片紀錄的影片新增觀看。</td></tr>') + other + '</tbody></table></div>' +
+      pipelineHtml +
+      (v.producerUnrecorded > 0 ? '<p class="vv-missing">產出者／交片日未記錄 ' + V.fmtInt(v.producerUnrecorded) + ' 支：交片紀錄查不到才寫未記錄，未計入產出趨勢；新片交片時自動帶入。</p>' : '') +
+      '</div>';
+  }
+  // #1285 產出趨勢圖第一屏 (#609 Hank 範例折線圖): 標題置中、圖例在標題下、
+  // 產出橘/上線藍兩條折線、圓點標記、每點旁標支數、日期軸、橫向格線。
+  // 縱軸線性照最大值縮放 (尖峰壓平與否由值班看截圖判, 不自行斷軸/對數)。
+  function vvTrendChartHtml(v) {
+    const days = S.vvTrendDays === 7 ? 7 : 14;
+    const src = (v.trend14 && v.trend14.length ? v.trend14 : v.daily).slice(-days);
+    if (!src.length) return '';
+    // 畫布寬度照實際寬度（1 單位＝1px）：固定 720 再縮進手機，12px 的字會剩 5px。
+    const box = document.querySelector('.vv-line-chart');
+    const W = Math.round(Math.max(280, Math.min(1180, (box && box.clientWidth) || window.innerWidth - 64)));
+    const H = 270, L = 28, R = 14, T = 28, B = 46;
+    const top = Math.max(5, ...src.map(d => Math.max(d.producedCount || 0, d.uploadedDelta || 0)));
+    const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(n => top / n <= 5) || Math.ceil(top / 5);
+    const max = Math.ceil(top / step) * step;
+    const x = i => L + (src.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (src.length - 1));
+    const y = n => T + (H - T - B) * (1 - n / max);
+    const grid = Array.from({ length: max / step + 1 }, (_, i) => i * step / max).map(f => {
+      const gy = y(max * f);
+      return '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy + '" class="vv-grid' + (f === 0 ? ' vv-base' : '') + '"/>' +
+        '<text x="' + (L - 5) + '" y="' + (gy + 4) + '" class="vv-axis" text-anchor="end">' + Math.round(max * f) + '</text>';
+    }).join('');
+    const line = (key, cls) => {
+      const pts = src.map((d, i) => d[key] == null ? null : [x(i), y(d[key])]);
+      const segs = []; let cur = [];
+      for (const p of pts) { if (p) cur.push(p); else { if (cur.length) segs.push(cur); cur = []; } }
+      if (cur.length) segs.push(cur);
+      return segs.map(seg => seg.length > 1
+        ? '<polyline class="vv-line ' + cls + '" points="' + seg.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') + '"/>' : '').join('');
+    };
+    // 產出的數字一律在點上面、上線一律在點下面，兩條線都是 0 也不會疊
+    const dots = (key, cls, dy) => src.map((d, i) => d[key] == null ? '' :
+      '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(d[key]).toFixed(1) + '" r="4" class="vv-dot ' + cls + '"/>' +
+      '<text x="' + x(i).toFixed(1) + '" y="' + (y(d[key]) + dy).toFixed(1) + '" class="vv-pt ' + cls + '" text-anchor="middle">' + d[key] + '</text>').join('');
+    const dates = src.map((d, i) => '<text x="' + x(i).toFixed(1) + '" y="' + (H - 12) + '" class="vv-axis" text-anchor="middle">' +
+      Number(d.date.slice(8)) + '</text>').join('');
+    const hits = src.map((d, i) => '<rect x="' + (x(i) - (W - L - R) / Math.max(1, src.length - 1) / 2).toFixed(1) + '" y="0" width="' +
+      ((W - L - R) / Math.max(1, src.length - 1)).toFixed(1) + '" height="' + H + '" fill="transparent" data-act="vv-day" data-v="' + d.date +
+      '" style="cursor:pointer"><title>' + d.date + ' 產出 ' + (d.producedCount || 0) + ' 支、上線 ' +
+      (d.uploadedDelta == null ? '缺資料' : d.uploadedDelta + ' 支') + '（點看明細）</title></rect>').join('');
+    const sel = src.findIndex(d => d.date === S.vvDay);
+    const allZero = src.every(d => !(d.producedCount || 0));
+    return '<div class="vv-trend-chart"><h4 class="vv-trend-title">產出趨勢圖</h4>' +
+      '<p class="vv-trend-legend"><span class="vv-produced">● 產出（依交片日）</span>　<span class="vv-uploaded">● 上線（依上線日）</span></p>' +
+      '<p class="muted vv-trend-note">近 ' + days + ' 天（' + [src[0], src[src.length - 1]].map(d => d.date.slice(5).replace('-', '/')).join('～') +
+      '），每點旁數字是支數；上線缺資料那天不畫點。點某天看明細。</p>' +
+      (allZero ? '<p class="vv-missing">這段期間沒有新交片，基線為 0。</p>' : '') +
+      '<svg class="vv-line-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="產出趨勢圖：產出與上線兩條折線，近 ' + days + ' 天">' +
+      grid + (sel >= 0 ? '<line x1="' + x(sel) + '" y1="' + T + '" x2="' + x(sel) + '" y2="' + (H - B) + '" class="vv-sel"/>' : '') +
+      line('producedCount', 'is-produced') + line('uploadedDelta', 'is-uploaded') +
+      dots('producedCount', 'is-produced', -10) + dots('uploadedDelta', 'is-uploaded', 18) + dates + hits + '</svg>' +
+      '<div class="vv-week-filter"><button type="button" class="btn-ghost vv-chip" data-act="vv-trend" data-v="7" style="min-height:56px" aria-pressed="' + (days === 7) + '">近7天</button>' +
+      '<button type="button" class="btn-ghost vv-chip" data-act="vv-trend" data-v="14" style="min-height:56px" aria-pressed="' + (days === 14) + '">近14天</button>' +
+      '<button type="button" class="btn-ghost vv-chip" data-act="vv-day" data-v="" style="min-height:56px">全部日期</button>' +
+      (S.vvDay ? '<span class="muted">只看 ' + S.vvDay.slice(5).replace('-', '/') + ' 交片</span>' : '') + '</div></div>';
+  }
   function videoViewsCardHtml(cls) {
     const v = D.videoViews;
-    const head = cardHead('兒童爆款影片觀看數', 'YouTube Shorts 逐日統計（muse-1 每日約 21:00 更新・台北時間）');
+    const head = cardHead('兒童爆款影片觀看數', 'YouTube Shorts 逐日統計（muse-4 每日約 10:05 更新・台北時間）');
     if (!v) {
       return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
         '<p class="empty">正在重新讀取…<br><span class="muted">影片觀看數暫時讀不到，系統會自動重新讀取。</span></p></section>';
     }
     if (!v.hasData) {
       return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
-        '<div class="kids-nodata"><b>還沒有逐日統計</b><br><span class="muted">muse-1 送入第一筆逐日觀看數後，這裡會出現逐日總計與每部影片的觀看數；還沒送入不是 0。</span></div></section>';
+        '<div class="kids-nodata"><b>還沒有逐日統計</b><br><span class="muted">逐日觀看數還沒送入不是 0；產出趨勢與交片清單照常顯示。</span></div>' + vvTrendChartHtml(v) + vvWeekPanelHtml(v) + '</section>';
     }
     const maxTotal = Math.max(1, ...v.daily.map(d => d.total || 0));
     const bars = v.daily.map(d => '<div class="vv-bar"><div class="vv-bar-v">' +
@@ -691,29 +879,226 @@
         ' 支，尚有 ' + V.fmtInt(v.unaccountedCount) + ' 支未送入逐日統計；最新一日總觀看未含這 ' +
         V.fmtInt(v.unaccountedCount) + ' 支，不補 0。</p>' : '';
     const stale = v.stale ? '<p class="vv-stale">資料是舊的：最新統計到 ' + esc(v.latestDate) + '，之後還沒有新的逐日統計送入。</p>' : '';
+    // #1325 (Hank #622): 第一屏四個數字同一口徑 (舊兒童片 + 每日交片全算)，
+    // 恆等式寫在畫面上；舊版已上線/待補傳只算舊片，與產出趨勢對不起來。
+    const acc = v.accounting || null;
+    const kinds = v.pipeline && v.pipeline.kinds || null;
+    const accHtml = acc ? '<p class="vv-missing">產出 ' + V.fmtInt(acc.producedTotal) +
+      ' 支＝已上線 ' + V.fmtInt(acc.uploadedTotal) + (kinds ? '＋還沒上 ' : '＋待上 ') + V.fmtInt(acc.waitingTotal) +
+      '＋淘汰 ' + V.fmtInt(acc.droppedTotal) +
+      (acc.diff ? '，差 ' + V.fmtInt(Math.abs(acc.diff)) + ' 支，處理中' : '，對得上') +
+      (acc.legacyPending > 0 ? (kinds ? '。還沒上的裡面有 ' : '。待上裡有 ') + V.fmtInt(acc.legacyPending) + ' 支是舊片' : '') + '。' + (kinds ? '每日影片還沒上的：' + vvKindsText(kinds) : '') + '</p>' : '';
     return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
       '<div class="vv-stats">' +
-      '<div class="vv-stat"><span>已上線</span><b>' + num(v.uploadedCount) + ' 支</b></div>' +
-      (v.pendingCount != null ? '<div class="vv-stat"><span>待補傳</span><b>' + V.fmtInt(v.pendingCount) + ' 支</b></div>' : '') +
+      (acc ? '<div class="vv-stat"><span>產出總數</span><b>' + V.fmtInt(acc.producedTotal) + ' 支</b></div>' : '') +
+      '<div class="vv-stat"><span>已上線</span><b>' + num(acc ? acc.uploadedTotal : v.uploadedCount) + ' 支</b></div>' +
+      (acc ? '<div class="vv-stat"><span>' + (kinds ? '可上架完整片' : '待上') + '</span><b>' + V.fmtInt(kinds ? kinds.ready : acc.waitingTotal) + ' 支</b></div>' +
+        '<div class="vv-stat"><span>淘汰</span><b>' + V.fmtInt(acc.droppedTotal) + ' 支</b></div>'
+        : (v.pendingCount != null ? '<div class="vv-stat"><span>待補傳</span><b>' + V.fmtInt(v.pendingCount) + ' 支</b></div>' : '')) +
       '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + (v.unaccountedCount > 0 ? '（未含待統計 ' + V.fmtInt(v.unaccountedCount) + ' 支）' : '') + '</em></div>' +
-      '<div class="vv-stat"><span>近 7 天新增</span><b>' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</b></div>' +
+      '<button type="button" class="vv-stat vv-week-btn" data-act="vv-week" aria-expanded="' + !!S.vvWeekOpen + '"><span>近 7 天新增' + (S.vvWeekOpen ? ' ▾ 收合明細' : ' ▸ 點開明細') + '</span><b>' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</b></button>' +
       (v.subscribers != null ? '<div class="vv-stat"><span>頻道訂閱</span><b>' + V.fmtInt(v.subscribers) + '</b></div>' : '') +
-      '</div>' + stale +
+      '</div>' + accHtml + vvTrendChartHtml(v) + stale + vvWeekPanelHtml(v) +
       '<div class="vv-bars" role="img" aria-label="近 7 天逐日總觀看數">' + bars + '</div>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>編號</th><th>影片</th><th class="num">最新觀看</th><th class="num">與前日增減</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       (v.videos.length > 10 ? '<button type="button" class="btn-ghost more vv-more" data-act="vv-all">' + (S.vvAll ? '只看前 10 名' : '顯示全部 ' + v.videos.length + ' 支') + '</button>' : '') +
       missing + unaccounted +
       '<p class="kids-note">最後更新：' + (v.updatedAt ? V.fStamp(v.updatedAt) + '（台北時間）' : '—') +
-      '・逐日統計由 muse-1 送入，缺日標缺資料、不補 0；待補傳的影片還沒上線，不計觀看。</p></section>';
+      '・逐日統計由 muse-4 送入，缺日標缺資料、不補 0；待補傳的影片還沒上線，不計觀看。</p></section>';
   }
+  // ---- 總覽：現在需要處理什麼（看板卡 1359）------------------------------------
+  // 順序：三格精簡數字 → 待裁決 → 卡住 → 待驗收 → 四捷徑。待裁決只放等 Hank 決定的；
+  // 紅色只給真正急件（sev crit）；0 件寫「沒有要你決定的」；讀不到寫「讀不到」，不顯示 0。
+  const waitText = since => {
+    if (!since) return '';
+    const t = typeof since === 'number' ? since : Date.parse(since);
+    if (!Number.isFinite(t) || t <= 0) return '';
+    return '等 ' + V.fAgo(Date.now() - t);
+  };
+  // 總覽讀任務清單（卡住／待驗收）。5 分鐘快取；讀不到就寫「讀不到」。
+  // 看板卡 1359：boot() 還沒跑完（started 未真）時 S.view 還是預設 overview，
+  // 這時不要重畫，否則 D.load 未完成、D.ALERTS 還是空的，會先閃出待裁決 0 的總覽。
+  function loadTasksForOverview() {
+    const now = Date.now();
+    if (tasksCache.loading) return;
+    if (now - tasksCache.at < TASK_TTL && (tasksCache.list || tasksCache.error)) return;
+    tasksCache.loading = true;
+    fetch('/api/aihankapps/hub/tasks', { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        tasksCache.loading = false; tasksCache.at = Date.now();
+        if (data && data.success === true && Array.isArray(data.tasks)) { tasksCache.list = data.tasks; tasksCache.error = false; }
+        else tasksCache.error = true;
+        if (started && S.view === 'overview') render();
+      })
+      .catch(() => { tasksCache.loading = false; tasksCache.at = Date.now(); tasksCache.error = true; if (started && S.view === 'overview') render(); });
+  }
+  const taskList = status => (tasksCache.list || []).filter(t => t.status === status);
+  // 收件匣未讀數：問題回饋裡還沒結案（note state 不是 done）的件數
+  const inboxOpen = () => {
+    const inbox = D.inbox || { feedback: [], notes: [] };
+    const done = new Set((inbox.notes || []).filter(n => n && n.state === 'done').map(n => n.ref));
+    return (inbox.feedback || []).filter(f => f && !done.has(f.ref)).length;
+  };
+  function ovRows(items, emptyText, moreHref, moreLabel) {
+    if (!items.length) return '<p class="ov-empty">' + emptyText + '</p>';
+    const shown = items.slice(0, 5), rest = items.length - shown.length;
+    return '<div class="ov-rows">' + shown.map(it =>
+      '<a class="ov-row" href="' + it.href + '"><span class="ov-ic ' + (it.cls || '') + '">' + ico(it.icon || 'next') + '</span><span class="ov-t"><b>' + esc(it.title) + '</b>' + (it.meta ? '<small>' + esc(it.meta) + '</small>' : '') + '</span>' + ico('next', 'ov-go') + '</a>').join('') + '</div>' +
+      (rest > 0 ? '<a class="ov-more" href="' + moreHref + '">還有 ' + rest + ' 件 → ' + moreLabel + '</a>' : '');
+  }
+  // 看板卡 1359 Mac 15 點：卡住只算真的卡住的；只是在等排定時間的不列。
+  // blockedReason 第一行「等」後 40 字內提到時刻（HH:MM）或「排程」→ 只是等時間，不算卡住。
+  // 例：「等 22:00」「等 09:18 排程」「等 2026-12-31 排程」。例行載體卡（routine）也不列。
+  // 看板卡 1375：Hank 說緩辦的卡（blockedReason 含「緩辦」，例：看板卡 1209）不算卡住。
+  // 要和 hub-tasks.js 的同一段邏輯保持一致（兩邊數字相同）。
+  const TIME_WAIT_RE = /等[^，。；\n]{0,40}?(?:\d{1,2}:\d{2}|排程)/;
+  const isTimeWait = t => TIME_WAIT_RE.test(String((t && t.blockedReason) || '').split(/\r?\n/)[0] || '');
+  const isHankSlowdown = t => /緩辦/.test(String((t && t.blockedReason) || ''));
+  const isTrulyStuck = t => t && t.status === 'blocked' && !t.routine && !isTimeWait(t) && !isHankSlowdown(t);
   function viewOverview(el) {
-    const apps = selApps(), keys = Object.keys(M).filter(D.anyData);
-    if (keys.indexOf(S.metric) < 0) S.metric = keys[0] || 'installs';
-    el.innerHTML = head('總覽', '所有 APP 現在的狀況，以及這段期間的表現。') + nowStripHtml() + tilesHtml(TILE_KEYS, apps) +
-      '<div class="grid">' + kidsEventsCardHtml('c-12') + '</div>' +
-      '<div class="grid">' + videoViewsCardHtml('c-12') + '</div>' +
-      '<div class="grid">' + explorerHtml('c-8', keys) + rankHtml(S.metric, 'c-4') + '</div>' + multiplesHtml(apps) + '<div class="grid">' + alertsCardHtml() + freshCardHtml() + '</div><div class="grid">' + accountsCardHtml('c-12') + '</div>';
-    mountNow(el); mountTiles(el, apps); mountKidsTrend(); mountExplorer(el, apps); mountMultiples(el);
+    loadTasksForOverview();
+    const need = D.ALERTS.filter(D.needsHank);
+    const blocked = (tasksCache.list || []).filter(isTrulyStuck), awaiting = taskList('awaiting_acceptance');
+    const tasksOk = !!tasksCache.list;
+    const cell = (label, n, unreadable) => '<div class="ov-cell"><b>' + (unreadable ? '<span class="ov-n-unread">讀不到</span>' : n) + '</b><span>' + label + '</span></div>';
+    const needRows = need.map(a => ({ href: a.go ? '#' + a.go : '#alerts', icon: 'warn', cls: a.sev === 'crit' ? 'is-crit' : '', title: a.title, meta: waitText(a.since) }));
+    const blockedRows = blocked.map(t => ({ href: '#tasks-' + t.id, icon: 'clock', cls: '', title: '看板卡 ' + t.id + '：' + (t.title || ''), meta: [t.blockedReason ? (String(t.blockedReason).split(/\r?\n/)[0] || '') : '', waitText(t.updatedAt || t.createdAt)].filter(Boolean).join('・') }));
+    const awaitingRows = awaiting.map(t => ({ href: '#tasks-' + t.id, icon: 'checkdoc', cls: '', title: '看板卡 ' + t.id + '：' + (t.title || ''), meta: waitText(t.updatedAt || t.createdAt) }));
+    const secTitle = (label, n) => '<h2 class="ov-sec-t">' + label + (n === null ? '' : ' <span>' + n + ' 件</span>') + '</h2>';
+    el.innerHTML = head('現在需要處理什麼', '') +
+      '<section class="ov-sum" aria-label="精簡數字">' + cell('待裁決', need.length, false) + cell('卡住', blocked.length, !tasksOk) + cell('待驗收', awaiting.length, !tasksOk) + '</section>' +
+      secTitle('待裁決', need.length) + '<section class="card ov-sec">' + ovRows(needRows, '沒有要你決定的', '#alerts', '警示') + '</section>' +
+      secTitle('卡住', tasksOk ? blocked.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(blockedRows, '沒有卡住的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
+      secTitle('待驗收', tasksOk ? awaiting.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(awaitingRows, '沒有等驗收的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
+      secTitle('捷徑', null) + '<section class="ov-short" aria-label="捷徑">' +
+      [['#commander', 'chat', '指揮官對話', '進獨立聊天室'], ['#board', 'tasks', '任務看板', '任務狀態、排程卡'], ['#gap', 'checkdoc', '每日回歸', '每日報告與品質檢查'], ['#mac', 'mac', 'Mac 排隊', '工作佇列與執行進度']].map(s =>
+        '<a class="ov-short-i" href="' + s[0] + '">' + ico(s[1]) + '<span>' + s[2] + '</span><small>' + s[3] + '</small></a>').join('') + '</section>';
+  }
+
+  // ---- 分區頁（看板卡 1359）：純導覽，分組＋列，點列進子頁 -------------------------
+  // 目標：[列名, 副標, 圖示, 目標（#hash 或 act:名稱）, 徽章]
+  // 徽章：inbox＝收件匣未讀（一般深色，不用紅）、alerts＝待裁決（紅）、identity＝身分列標題帶身分、
+  // logout＝只在有通行碼登入時出現、live＝目前即時更新狀態。
+  const ZONE_GROUPS = {
+    work: [
+      ['指揮與任務', [
+        ['指揮官對話', '進入既有獨立聊天室', 'chat', '#commander', null],
+        ['任務看板', '任務狀態、閒置測試、排程卡', 'tasks', '#board', null],
+        ['Agent 任務流', '任務進度與執行歷程', 'work', '#agents-flow', null],
+        ['收件匣', '問題回饋', 'mail', '#inbox', 'inbox']
+      ]],
+      ['排程與執行', [
+        ['排程／接力', '排程與 Agent 交接', 'clock', '#agents-relay', null],
+        ['Mac 排隊', '工作佇列與執行進度', 'mac', '#mac', null]
+      ]]
+    ],
+    monitor: [
+      ['系統健康', [
+        ['即時監控', '服務、worker、資源', 'live', '#live', null],
+        ['Agent 星圖與總覽', '星圖與 Agent 狀態', 'agents', '#agents', null]
+      ]],
+      ['品質與異常', [
+        ['每日回歸／缺口掃描', '每日報告與品質檢查', 'report', '#gap', null],
+        ['警示詳細', '待裁決與其他異常', 'alerts', '#alerts', 'alerts']
+      ]]
+    ],
+    'apps-zone': [
+      ['應用管理', [
+        ['APP 清單', '搜尋、收藏、依安裝數排序', 'apps', '#apps', null],
+        ['績效指標', '版本、期間、走勢與排名', 'kpi', '#kpi', null]
+      ]],
+      ['產品資料', [
+        ['社群總表', '社群營運資訊', 'kpi', '#coop-admin', null],
+        ['影片資料', '觀看量與明細', 'report', '#videos', null],
+        ['兒童產品資料', '遊玩量與明細', 'report', '#kids', null],
+        ['帳號註冊人數', '各 APP 帳號數', 'report', '#accounts', null]
+      ]]
+    ],
+    more: [
+      ['帳號與顯示', [
+        ['身分', '點開看權限', 'lock', 'act:admin-info', 'identity'],
+        ['登出', '登出目前帳號', 'logout', 'act:logout', 'logout'],
+        ['深淺色', '淺色／深色切換（快速鍵 t）', 'moon', 'act:theme', null],
+        ['快速鍵說明', '全部鍵盤快速鍵（?）', 'key', 'act:help', null],
+        ['即時更新', '自動更新／暫停（快速鍵 p）', 'live', 'act:live-toggle', 'live']
+      ]],
+      ['系統管理', [
+        ['資料來源', '資料新鮮度與來源狀態', 'sources', '#sources', null],
+        ['設定／額度', '帳號、設定與額度', 'gear', 'act:pop-quota', null]
+      ]],
+      ['權限限定管理', [
+        ['席位／交班', '在聊天室裡（更多操作 → 總指揮席位）', 'work', '#commander', null],
+        ['指令佇列管理', '在聊天室裡（更多操作 → 指令佇列）', 'tasks', '#commander', null]
+      ]]
+    ]
+  };
+  // 每區第一組預設展開；點分組標題切換
+  const zoneOpen = new Set(['work:指揮與任務', 'monitor:系統健康', 'apps-zone:應用管理', 'more:帳號與顯示']);
+  function zoneRowHtml(row) {
+    const name = row[0], sub = row[1], icon = row[2], target = row[3], badge = row[4];
+    let title = name, badgeHtml = '';
+    if (badge === 'identity') { const chip = $('#admin-chip span'); title = '身分：' + (chip ? chip.textContent : '管理者'); }
+    else if (badge === 'logout') { const out = $('#passcode-logout'); if (!out || out.hidden) return ''; }
+    else if (badge === 'live') badgeHtml = '<em class="z-badge">' + (S.live ? '自動更新中' : '已暫停') + '</em>';
+    else if (badge === 'inbox') { const n = inboxOpen(); if (n) badgeHtml = '<em class="z-badge">' + n + '</em>'; }
+    else if (badge === 'alerts') { const n = D.ALERTS.filter(D.needsHank).length; if (n) badgeHtml = '<em class="z-badge is-red">' + n + '</em>'; }
+    const inner = '<span class="z-ic">' + ico(icon) + '</span><span class="z-t"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' + badgeHtml + ico('next', 'z-go');
+    if (target.indexOf('act:') === 0) return '<button type="button" class="zrow" data-act="' + esc(target.slice(4)) + '">' + inner + '</button>';
+    return '<a class="zrow" href="' + esc(target) + '">' + inner + '</a>';
+  }
+  function groupHtml(zone, g) {
+    const key = zone + ':' + g[0], open = zoneOpen.has(key);
+    return '<section class="group' + (open ? ' open' : '') + '">' +
+      '<button type="button" class="grouphead' + (open ? ' open' : '') + '" data-act="zone-fold" data-v="' + esc(key) + '" aria-expanded="' + open + '"><span>' + esc(g[0]) + '</span><em>' + g[1].length + ' 項</em>' + ico('chev', 'gh-chev') + '</button>' +
+      (open ? '<div class="panel">' + g[1].map(zoneRowHtml).join('') + '</div>' : '') + '</section>';
+  }
+  function viewZone(zone) {
+    return el => {
+      const title = (PAGES[zone] || [])[1] || zone;
+      el.innerHTML = head(title, '') + (ZONE_GROUPS[zone] || []).map(g => groupHtml(zone, g)).join('');
+    };
+  }
+  // 子頁頂部：返回箭頭＋路徑（例如「工作 / 任務看板」）。分區頁與總覽不顯示；
+  // 單一 APP 頁沿用它自己的麵包屑，這裡不重複。
+  function crumbHtml() {
+    if (S.view === 'app') return '';
+    const p = PAGES[S.view];
+    if (!p || S.view === p[0]) return '';
+    const zone = ZONES.find(z => z[0] === p[0]);
+    if (!zone) return '';
+    return '<nav class="crumb" aria-label="麵包屑"><a href="#' + p[0] + '">' + ico('back') + esc(zone[1]) + '</a><span aria-hidden="true">／</span><b>' + esc(p[1]) + '</b></nav>';
+  }
+  // 總覽原 14 塊的新家（看板卡 1359 映射表）：兒童產品資料、影片資料、帳號註冊人數是新增子頁，
+  // 內容沿用總覽原來的卡片函式，不刪功能。
+  function viewKids(el) {
+    el.innerHTML = head('兒童產品資料', '國小認字寫字與ㄅㄆㄇ的匿名使用事件（#383），每日彙總・台北時間') + '<div class="grid">' + kidsEventsCardHtml('c-12') + '</div>';
+    mountKidsTrend();
+  }
+  function viewVideos(el) {
+    el.innerHTML = head('影片資料', 'YouTube Shorts 逐日統計（muse-4 每日約 10:05 更新・台北時間）') + '<div class="grid">' + videoViewsCardHtml('c-12') + '</div>';
+  }
+  function viewAccounts(el) {
+    el.innerHTML = head('帳號註冊人數', '各 APP 的註冊帳號數') + '<div class="grid">' + accountsCardHtml('c-12') + '</div>';
+  }
+  function viewGap(el) {
+    el.innerHTML = head('每日回歸／缺口掃描', '每日報告與品質檢查') + '<div class="gap-view" id="gap-view"></div>';
+    if (window.HubGap) { const host = $('#gap-view', el); window.HubGap.paint(host); window.HubGap.load(host); }
+  }
+  function viewInbox(el) {
+    const inbox = D.inbox || { feedback: [], notes: [] };
+    const noteOf = {};
+    (inbox.notes || []).forEach(n => { if (n && n.ref) noteOf[n.ref] = n; });
+    const stateOf = f => { const n = noteOf[f.ref]; return n ? n.state : ''; };
+    const label = { human: '等你回', auto: '排程處理中', done: '已處理' };
+    const rows = (inbox.feedback || []).filter(f => f).slice().sort((a, b) => (stateOf(a) === 'done') - (stateOf(b) === 'done'));
+    const rowHtml = f => {
+      const app = D.BYKEY[f.app], name = app ? app.short : (f.app || '—');
+      const st = stateOf(f), when = f.at ? V.fStamp(f.at) : '';
+      return '<a class="ov-row" href="#alerts"><span class="ov-ic' + (st === 'human' ? ' is-crit' : '') + '">' + ico(st === 'human' ? 'crit' : st === 'done' ? 'ok' : 'info') + '</span><span class="ov-t"><b>' + esc(name + ' 的問題回饋') + '</b><small>' + esc((f.text || '').slice(0, 80) || '（沒有文字）') + '</small></span><span class="ov-meta">' + esc(label[st] || '未處理') + (when ? '・' + esc(when) : '') + '</span></a>';
+    };
+    el.innerHTML = head('收件匣', '問題回饋：還沒處理的在上面，處理完的在下面。點一列到警示頁看完整內容。') +
+      (rows.length ? '<section class="card ov-sec"><div class="ov-rows">' + rows.slice(0, 20).map(rowHtml).join('') + '</div>' + (rows.length > 20 ? '<p class="ov-more">還有 ' + (rows.length - 20) + ' 件</p>' : '') + '</section>' : '<p class="empty">沒有問題回饋。</p>');
   }
 
   // ---- 後台服務：有沒有回應、多快、可用率 --------------------------------------
@@ -736,15 +1121,22 @@
     return '<section class="card">' + cardHead(title, sub) + (list.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">回應時間</th><th>近 24 小時回應</th><th class="num">24 小時可用率</th><th>近 30 天可用率</th></tr></thead><tbody data-services="' + esc(list.map(x => x.id).join(',')) + '">' + serviceRowsHtml(list) + '</tbody></table></div>' +
       '<p class="hint">' + ico('info') + '<span>近 30 天那一排每一格是一天，灰色是那天還沒有檢查紀錄。可用率從開始檢查那天算起，不是從服務上線那天。</span></p>' : '<p class="empty">還沒有服務檢查的紀錄；伺服器啟動後一分鐘內會有第一筆。</p>') + '</section>';
   }
-  // ---- 後台資源（Railway）：每個服務的上傳／下載、CPU、記憶體、空間、部署 ----------------
-  const DEPLOY = { SUCCESS: ['ok', '運作中'], SLEEPING: ['info', '休眠中'], FAILED: ['crit', '部署失敗'], CRASHED: ['crit', '當掉了'], REMOVED: ['info', '已移除'] };
+  // ---- 後台資源（新主機、Railway 分開列）：每個服務的上傳／下載、CPU、記憶體、空間、部署 ----------------
+  const DEPLOY = { SUCCESS: ['ok', '運作中'], SLEEPING: ['info', '休眠中'], FAILED: ['crit', '部署失敗'], CRASHED: ['crit', '當掉了'], EXITED: ['crit', '停了'], MISSING: ['crit', '不見了'], REMOVED: ['info', '已移除'] };
   const infraSum = arr => (arr || []).reduce((t, v) => t + (v || 0), 0);
   const lastOf = arr => { for (let i = (arr || []).length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
+  const onHost = r => r.project === '主機';
+  const railwayOf = r => (window.HubRailway || []).find(e =>
+    e.service === r.name && (!e.project || e.project === r.project)) || null;
   function infraRowsHtml(rows) {
     return rows.map(r => {
-      const h = r.hourly || {}, st = r.deploy ? (DEPLOY[r.deploy.status] || ['info', '部署中']) : ['info', '—'];
+      const h = r.hourly || {}, cfg = railwayOf(r);
+      let st = cfg && cfg.kind === '已停用' ? ['info', '已停用']
+        : r.deploy ? (DEPLOY[r.deploy.status] || ['info', '部署中']) : ['info', '—'];
       const apps = (r.apps || []).map(k => D.BYKEY[k]).filter(Boolean);
-      const cpu = lastOf(h.cpu), mem = lastOf(h.memMb), v = r.volume, pctUsed = v && v.sizeMb > 0 ? v.usedMb / v.sizeMb * 100 : null;
+      const cpu = lastOf(h.cpu), mem = lastOf(h.memMb), v = r.volume, idle = !onHost(r) && st[0] === 'ok' && cpu == null && mem == null;
+      if (idle) st = ['info', '沒在跑'];
+      const pctUsed = v && v.sizeMb > 0 ? v.usedMb / v.sizeMb * 100 : null;
       const space = v ? '<span class="meter sm" style="--mc:var(--' + (pctUsed >= 95 ? 'crit' : pctUsed >= 80 ? 'warn' : 'accent') + ')"><i style="width:' + Math.min(100, pctUsed).toFixed(0) + '%"></i></span><span class="lm-n" data-tip="' +
         esc('已用 ' + V.fmt('mb', v.usedMb) + '，上限 ' + V.fmt('mb', v.sizeMb)) + '">' + pctUsed.toFixed(0) + '%</span>' : '<span class="muted">—</span>';
       return '<tr><td' + (r.deploy && r.deploy.at ? ' data-tip="' + esc('最新部署 ' + V.fStamp(r.deploy.at)) + '"' : '') + '>' + pill(st[0], st[1]) + '</td><td><b>' + esc(r.name) + '</b><span class="sub-link">' + esc(r.project) +
@@ -753,13 +1145,32 @@
         '<td class="num">' + (cpu == null ? '—' : cpu.toFixed(2) + ' 核') + '</td><td class="num">' + (mem == null ? '—' : V.fmt('mb', mem)) + '</td><td>' + space + '</td></tr>';
     }).join('');
   }
-  function infraTableHtml(rows, title, sub) {
+  function infraTableHtml(rows, title, sub, more) {
     if (!rows.length) return '';
     const sorted = rows.slice().sort((a, b) => (infraSum(b.hourly && b.hourly.netInMb) + infraSum(b.hourly && b.hourly.netOutMb)) - (infraSum(a.hourly && a.hourly.netInMb) + infraSum(a.hourly && a.hourly.netOutMb)));
     const up = rows.reduce((t, r) => t + infraSum(r.hourly && r.hourly.netInMb), 0), down = rows.reduce((t, r) => t + infraSum(r.hourly && r.hourly.netOutMb), 0);
     return '<section class="card">' + cardHead(title, sub + '・近 24 小時上傳 ' + V.fmt('mb', up) + '、下載 ' + V.fmt('mb', down)) +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">近 24 小時<br>上傳／下載</th><th>下載走勢</th><th class="num">CPU</th><th class="num">記憶體</th><th>空間</th></tr></thead><tbody>' +
-      infraRowsHtml(sorted) + '</tbody></table></div><p class="hint">' + ico('info') + '<span>上傳是服務收到的資料（使用者上傳照片、刊登圖片），下載是服務送出的資料（看照片、載入頁面）。CPU 與記憶體是最近一小時的平均；空間用到 80% 會出警示。</span></p></section>';
+      infraRowsHtml(sorted) + '</tbody></table></div><p class="hint">' + ico('info') + '<span>上傳是服務收到的資料（使用者上傳照片、刊登圖片），下載是服務送出的資料（看照片、載入頁面）。CPU 與記憶體是最近一小時的平均；空間用到 80% 會出警示。' + (more || '') + '</span></p></section>';
+  }
+  function infraSplitHtml(rows, lead) {
+    return infraTableHtml(rows.filter(onHost), lead + '新主機', '現在提供服務的主機，每小時更新', '服務之間互傳（例如網站讀資料庫）兩邊都會算，合計會比實際對外的流量大。') +
+      infraTableHtml(rows.filter(r => !onHost(r)), lead + 'Railway', '還沒搬走的，和給舊版 App 轉接用的，每小時更新');
+  }
+  function railwayHtml(rows) {
+    rows = rows.filter(r => !onHost(r));  // 新主機有自己的主機服務表，Railway 區塊只放 Railway、加總不算新主機
+    if (!rows.length) return '';
+    const live = [], stopped = [], unclassified = [];
+    rows.forEach(r => { const c = railwayOf(r);
+      (!c ? unclassified : c.kind === '已停用' ? stopped : live).push(r); });
+    live.sort((a, b) => (railwayOf(a) ? 0 : 1) - (railwayOf(b) ? 0 : 1));
+    return '<details class="card"><summary>Railway 仍在運作（' + live.length + ' 個）</summary>' +
+      infraTableHtml(live, '後台資源：Railway', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
+      '</details>' +
+      (unclassified.length ? '<details class="card"><summary>Railway 還沒分類（' + unclassified.length + ' 個）</summary>' + infraTableHtml(unclassified, '還沒分類', '不在名單上，不算仍在運作') + '</details>' : '') +
+      (stopped.length ? '<details class="card"><summary>Railway 已停用，只留資料（' +
+        stopped.length + ' 個）</summary>' +
+        infraTableHtml(stopped, '已停用服務', '只留資料・12/28 停用，1/4 起可刪') + '</details>' : '');
   }
   function drawResponse(el) {
     const host = $('#lv-resp', el), list = D.services;
@@ -867,7 +1278,23 @@
       threshold: perBucket == null ? null : { value: perBucket, kind: 'target', label: '目標 ' + V.fmtInt(perBucket) + (w.cntBucket >= DAY ? '／天' : '／小時') }, label: 'Wishlist 上架' });
     draw('visible', { x: xOf(cntFrom, w.cntBucket, cntN), step: w.cntBucket, series: [{ key: 'visible', name: '公開可見商品', color: 'var(--s1)', style: 'line', values: D.bucketize(pts(got[1], 'wishlist.visible'), cntFrom, w.cntBucket, cntN, 'gauge') }], fmt: v => V.fmtInt(v) + ' 件', axisFmt: V.axisFmt('int'), zero: false, integer: true, label: '公開可見商品' });
   }
+  // 主機四塊各放原位容器（核准順序），每分鐘只換容器內容，不搬位置。
+  function hostParts() {
+    if (!window.HubHost) return [];
+    return [
+      { el: $('#host-strip-live'), html: window.HubHost.stripHtml(D.host) },
+      { el: $('#host-card-live'), html: window.HubHost.cardHtml(D.host, S.win) },
+      { el: $('#host-services-live'), html: window.HubHost.servicesHtml(D.host) },
+      { el: $('#host-checks-live'), html: window.HubHost.checksHtml(D.host) }
+    ];
+  }
+  // 每分鐘只換主機區塊：數值變、403 清資料、失效/恢復都即時反映，展開與焦點以穩定鍵保留。
+  function paintHost() {
+    if (!window.HubHost || !$('#host-card-live')) return;
+    window.HubHost.repaint(hostParts());
+  }
   function paintLiveNumbers() {
+    paintHost();
     const n = nowValues(), l = D.ops.listing, set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
     set('#lv-n-cpu', n.cpu == null ? '—' : (n.cpu / 100).toFixed(2) + ' 核心');
     set('#lv-n-work', n.work == null ? '—' : '24 小時 ' + V.fmtInt(n.work) + ' 件');
@@ -882,15 +1309,22 @@
   function viewLive(el) {
     const o = D.ops, w = LIVE_WIN[S.win];
     el.innerHTML = head('即時監控', '後台服務每分鐘檢查一次；AI worker 與 Wishlist 的讀數每 5 分鐘送來一批。這一頁每分鐘更新。', seg('win', S.win, Object.keys(LIVE_WIN).map(k => [k, LIVE_WIN[k].name])) + '<button type="button" class="btn" data-act="live-toggle" id="live-btn"></button>') +
+      '<div id="host-strip-live">' + (window.HubHost ? window.HubHost.stripHtml(D.host) : '') + '</div>' +
+      nowStripHtml() +
+      '<div id="host-card-live">' + (window.HubHost ? window.HubHost.cardHtml(D.host, S.win) : '') + '</div>' +
       (o.ok ? '' : '<p class="note">' + ico('warn') + '營運數據目前讀不到，下面的圖表與表格會是空的。其他頁面不受影響。</p>') +
       serviceTableHtml(D.services, '後台服務', 'EClaw 主站每分鐘問一次各後台的健康檢查網址，記下有沒有回應、花了多久；沒人用時會睡眠的遊戲後台每 6 小時才問一次，免得把它叫醒') +
       '<div class="grid">' + liveCard('resp', '後台回應時間', (S.win === '24h' ? '每 5 分鐘' : '每天') + '的平均回應時間，一個服務一條線') + liveCard('cpu', 'AI worker CPU', '每個 worker 用了幾顆核心・' + (w.cpuBucket >= DAY ? '每日平均' : w.cpuBucket >= HOUR ? '每小時平均' : '每 10 分鐘平均')) + liveCard('work', 'AI 完成工作', (w.cntBucket >= DAY ? '每天' : '每小時') + '完成的件數，依 worker 疊在一起') +
       liveCard('listed', 'Wishlist 上架', (w.cntBucket >= DAY ? '每天' : '每小時') + '第一次公開的紀錄數・虛線是目標') + liveCard('visible', '公開可見商品', 'Wishlist.ai 上現在看得到的商品數') + '</div>' +
       workerTableHtml(o.workers, 'AI worker', '每個 worker 現在的狀態與最近完成的工作') +
-      infraTableHtml(D.infra, '後台資源', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
+      '<div id="host-services-live">' + (window.HubHost ? window.HubHost.servicesHtml(D.host) : '') + '</div>' +
+      railwayHtml(D.infra) +
+      '<div id="host-checks-live">' + (window.HubHost ? window.HubHost.checksHtml(D.host) : '') + '</div>' +
       '<section class="card">' + cardHead('Wishlist.ai 現況', '上架與公開的最新數字') + (o.listing ? '<div class="dm" id="lv-listing">' + listingCells() + '</div>' : '<p class="empty">目前讀不到 Wishlist 的上架報表。</p>') + '</section>';
+    mountNow(el);
     syncLiveUi();
     paintLiveNumbers();
+    if (S.live) refreshLive().catch(() => {});
     drawResponse(el);
     loadLive(el);
     liveHooks.push(paintLiveNumbers);
@@ -942,7 +1376,8 @@
     el.innerHTML = head('績效指標', '每一項都和前一期比。點計分卡的一列，下面的圖會換成那一項。') + scorecardHtml(rows, apps) +
       '<div class="grid"><section class="card c-7">' + cardHead(esc(def.name) + '的走勢', spanText(R) + '・' + stepName(R) + '・' + endNote(key), seg('kpi-view', S.kpiView, [['chart', '圖表'], ['table', '表格']])) + '<div class="legend" id="kpi-legend" hidden></div><div class="tc ex-chart" id="kpi-chart"></div><div id="kpi-table" hidden></div></section>' + rankHtml(key, 'c-5') + '</div>' +
       '<div class="grid">' + funnelHtml(apps) + '<section class="card c-7">' + cardHead('廣告收入組成', '', seg('rev-view', S.revView, [['chart', '圖表'], ['table', '表格']]), 'rev-sub') + '<div class="legend" id="rev-legend" hidden></div><div class="tc ex-chart" id="rev-chart"></div><div id="rev-table" hidden></div></section></div>' +
-      '<div class="grid">' + moversHtml(apps) + retentionPickHtml(apps) + '</div>' + feedbackCardHtml(apps, '');
+      '<div class="grid">' + moversHtml(apps) + retentionPickHtml(apps) + '</div>' + feedbackCardHtml(apps, '') + multiplesHtml(apps);
+    mountMultiples(el);
     // 走勢＋目標線
     const cnt = def.type === 'count', series = [{ key: 'cur', name: '本期', color: 'var(--s1)', style: cnt ? 'bar' : 'line', values: D.series(key, apps, R.from, R.step, R.n) }];
     if (S.compare && canCompare(key, P)) series.push({ key: 'prev', name: '前一期', color: 'var(--deemph)', style: 'dash', values: D.series(key, apps, P.from, R.step, R.n) });
@@ -1085,7 +1520,7 @@
     if (a.key === D.WISHLIST && window.HubRelay) extra += foldHtml('ws-relay', '代問紀錄', '買家問題、原貼文留言與賣家回覆的完整對話', '<div id="ws-relay"></div>');
     const svcs = D.serviceFor(a);
     let resources = svcs.length ? serviceTableHtml(svcs, '這款 APP 的後台服務', '每分鐘檢查一次') : '';
-    resources += infraTableHtml(D.infraFor(a), '這款 APP 的後台資源', 'Railway 量測，每小時更新');
+    resources += infraSplitHtml(D.infraFor(a), '這款 APP 的後台資源：');
     if (workers.length) resources += workerTableHtml(workers, '這款 APP 的 AI worker', '每分鐘檢查一次');
     extra += a.key === D.WISHLIST ? foldHtml('ws-resources', '服務與資源', '健康狀態、部署、流量與 worker 明細', resources) : resources;
     if (!cells && !extra) return '<section class="card">' + cardHead('後台數據') + '<p class="empty">' + (a.stage === 'dev' ? '這款還沒有接上後台數據。' : '這款 APP 的後台還沒有接進管理中樞，目前只有商店與作品集的數據。可以到「資料來源」看還缺哪些。') + '</p></section>';
@@ -1168,13 +1603,14 @@
   function watchAppAlerts(host, qa, app, initial) {
     let signature = JSON.stringify(initial);
     return () => {
+      if (filmPlaying()) return;
       const list = D.byUrgency(D.alertsFor(app)), next = JSON.stringify(list);
       if (signature === next) return;
       signature = next;
       const active = document.activeElement;
       const plan = host.contains(active) && active.dataset.bind === 'al-plan' ? active : null;
       window.HubQa.keepAnchor(qa, () => {
-        host.innerHTML = appAlertsHtml(list);
+        keepFilms(host, () => { host.innerHTML = appAlertsHtml(list); });
         host.hidden = !list.length;
         if (plan) {
           const input = document.getElementById(plan.id);
@@ -1194,34 +1630,90 @@
     const sub = [crit ? crit + ' 件嚴重' : '', warn ? warn + ' 件警告' : '', list.length - crit - warn ? (list.length - crit - warn) + ' 件資訊' : ''].filter(Boolean).join('、') + (human ? '；其中 ' + human + ' 件要你處理' : '') + (acked ? (open.length ? '；另有 ' : '') + acked + ' 件已確認' : '') + '。側邊欄的紅點／黃點是還沒確認的那些';
     return '<section class="card al-app is-' + (crit ? 'crit' : warn ? 'warn' : 'info') + '" id="app-alerts">' + cardHead('這款 APP 的警示', sub) + '<div class="al-list">' + list.map(alertHtml).join('') + '</div></section>';
   }
+  // ---- 警示裡的影片（看板 #1333）----
+  const FILM_NOTE = /^([\s\S]*?)(?:^|\n)貼文文字：\n([\s\S]+)$/;
+  const filmOf = a => (a.videos || []).find(v => v && /^\/api\/aihankapps\/hub\/alert-videos\//.test(String(v.url || ''))) || null;
+  const clock = n => Math.floor(n / 60) + ' 分 ' + (n % 60) + ' 秒';
+  // 沒按播放前只抓封面。框的下緣多留一條給播放鍵和進度條，不會蓋住底部的字幕和 QR code
+  function filmHtml(a, v) {
+    const w = +v.width || 9, h = +v.height || 16;
+    return '<figure class="al-film' + (h > w ? ' is-tall' : '') + '" style="--fw:' + w + ';--fh:' + h + '"><span class="al-film-box"><video playsinline preload="none" data-film="' + esc(v.url) + '" src="' + esc(v.url) + '"' + (v.poster ? ' poster="' + esc(v.poster) + '"' : '') +
+      ' aria-label="影片：' + esc(D.bareTitle(a.title)) + '"></video><button type="button" class="al-film-go" data-act="al-film-play" aria-label="播放影片"><i aria-hidden="true"></i><span>按一下就播' + (v.seconds ? '，片長 ' + (v.seconds < 60 ? v.seconds + ' 秒' : clock(v.seconds)) : '') + '</span></button></span><p class="al-film-err" role="alert"></p></figure>';
+  }
+  const filmOn = (v, on) => { v.closest('.al-film').classList.toggle('is-on', on); v.controls = on; };   // 播過就收起大播放鍵，換播放器自己的（進度、暫停、音量、全螢幕）
+  const PICK = 'hub-alert-pick:';
+  const pickOf = ref => { try { return sessionStorage.getItem(PICK + ref) || ''; } catch (_) { return S.picks[ref] || ''; } };
+  const setPick = (ref, v) => { S.picks[ref] = v; try { if (v) sessionStorage.setItem(PICK + ref, v); else sessionStorage.removeItem(PICK + ref); } catch (_) { /* 存不了就只留這一頁 */ } };
+  // 送出一支就帶他到下一支還沒回的（後面沒有就從頭找），不用自己往上捲
+  const nextFilm = ref => {
+    const all = $$('[data-film-send]').map(b => b.dataset.v), at = all.indexOf(ref);
+    return all.slice(at + 1).concat(all.slice(0, Math.max(at, 0))).find(r => r !== ref) || null;
+  };
+  const showFilm = ref => { const b = $$('[data-film-send]').find(x => x.dataset.v === ref); if (b && !filmPlaying()) b.closest('.al').scrollIntoView({ block: 'start' }); };
+  function filmReply(a, draft) {
+    const picked = pickOf(a.ref), opts = (a.triage && a.triage.options) || [];
+    return '<div class="al-ack al-film-ack">' + (opts.length ? '<div class="al-opts" role="group" aria-label="選一個">' + opts.map(o =>
+      '<button type="button" class="btn al-opt" data-act="al-pick" data-v="' + esc(o.key) + '" data-ref="' + esc(a.ref) + '" aria-pressed="' + (picked === o.key) + '"><b>' + esc(o.key) + '</b><span>' + esc(o.text) + '</span></button>').join('') + '</div>' : '') +
+      '<label class="al-plan"><span class="al-plan-l">評論（可以只寫評論不選）</span><textarea id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" rows="3" maxlength="990" placeholder="例如：12 秒的字太小" autocomplete="off">' + esc(draft) + '</textarea></label>' +
+      '<button type="button" class="btn is-primary" data-act="al-ack" data-film-send="1" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">送出</button></div>';
+  }
+  // 重畫時把原本的播放器搬回來：看到幾秒、暫停在哪，都跟重畫前一樣（播放中根本不重畫，見 isReviewingQa）
+  const filmPlaying = () => $$('video[data-film]').some(v => (!v.paused && !v.ended) || v === document.fullscreenElement || v === document.pictureInPictureElement || v.webkitDisplayingFullscreen);
+  const filmStarted = () => $$('video[data-film]').some(v => v.currentTime > 0 && !v.ended);
+  // Safari 搬動播放器後會重讀影片、回到 0 秒：記住原來的秒數，讀好就跳回去；他自己按播放或拖到別處就不再管
+  const filmAt = new WeakMap();
+  const filmBack = v => { if (filmAt.has(v) && v.paused && v.readyState >= 1 && Math.abs(v.currentTime - filmAt.get(v)) > 0.2) v.currentTime = filmAt.get(v); };
+  function keepFilms(root, draw) {
+    const had = new Map($$('.al-film.is-on video[data-film]', root).map(v => [v.dataset.film, { v, playing: !v.paused && !v.ended, at: filmAt.has(v) ? filmAt.get(v) : v.currentTime }]));
+    draw();
+    if (had.size) $$('video[data-film]', root).forEach(fresh => {
+      const old = had.get(fresh.dataset.film);
+      if (!old) return;
+      const v = old.v;
+      if (!old.playing) filmAt.set(v, old.at);
+      fresh.replaceWith(v);
+      filmOn(v, true);
+      setTimeout(() => filmBack(v));
+      if (old.playing) { v.addEventListener('loadedmetadata', () => { v.currentTime = old.at; }, { once: true }); Promise.resolve(v.play()).catch(() => {}); }
+    });
+  }
+  // 影片事件不會往上冒，用 capture 接。同時只播一支
+  document.addEventListener('play', e => { if (e.target.matches && e.target.matches('video[data-film]')) { $$('video[data-film]').forEach(v => { if (v !== e.target) v.pause(); }); filmAt.delete(e.target); filmOn(e.target, true); e.target.closest('.al-film').querySelector('.al-film-err').textContent = ''; } }, true);
+  document.addEventListener('loadedmetadata', e => { if (filmAt.has(e.target)) filmBack(e.target); }, true);
+  document.addEventListener('seeked', e => { if (filmAt.has(e.target) && e.target.currentTime > 0.2 && Math.abs(e.target.currentTime - filmAt.get(e.target)) > 0.2) filmAt.delete(e.target); }, true);
+  document.addEventListener('error', e => { if (e.target.matches && e.target.matches('video[data-film]')) e.target.closest('.al-film').querySelector('.al-film-err').textContent = '影片播不出來。可能網路斷了，重新整理這一頁再試；還是不行就在下面寫「播不出來」。'; }, true);
   function alertHtml(a) {
     const app = D.BYKEY[a.app || (a.apps || [])[0]] || null, acked = isAcked(a);
     // 問題回饋的原文、排程的判斷、要 Hank 做的事（Hank 2026-11-13「讓我看到需要我怎麼幫忙」）
-    const tr = a.triage, quote = a.quote && a.quote !== a.detail ? '<blockquote class="al-q">' + esc(a.quote) + '</blockquote>' : '';
-    const ask = a.ask ? '<p class="al-ask"><b>要你做的事</b>' + esc(a.ask) + '</p>' : '';
+    const doing = D.doing(a), unpicked = D.needsHank(a) && acked, tr = a.triage && doing && !a.triage.working ? Object.assign({}, a.triage, { label: a.ack.plan ? '還在做' : '你按過確認', working: true }) : unpicked ? Object.assign({}, a.triage, { label: '你按過確認，還沒選' }) : a.triage, quote = a.quote && a.quote !== a.detail ? '<blockquote class="al-q">' + esc(a.quote) + '</blockquote>' : '';
+    const ask = a.ask ? '<p class="al-ask' + (/^你不用/.test(a.ask) || D.fyi(a) ? ' is-none' : '') + '"><b>' + (D.fyi(a) ? '做了什麼' : /^你不用/.test(a.ask) ? '不用你處理' : doing && a.ack.plan ? '當時問你的' : (tr || {}).working ? '要做的事' : '要你做的事') + '</b>' + esc(a.ask) + '</p>' : '';
     // 警示直接掛圖（12/21 Hank #350）：縮圖，點開看原圖
     const imgs = (a.images || []).filter(i => i && /^\/api\/aihankapps\/hub\/alert-images\//.test(String(i.url || '')));
     const gallery = imgs.length ? '<div class="al-imgs" aria-label="警示附圖 ' + imgs.length + ' 張">' + imgs.map(i => '<a class="al-img" href="' + esc(i.url) + '" target="_blank" rel="noopener noreferrer" title="點開看原圖：' + esc(i.filename || '附圖') + '">' +
       '<img src="' + esc(i.url) + '" alt="' + esc(i.filename || '警示附圖') + '" loading="lazy"><span>' + esc(i.filename || '附圖') + '</span></a>').join('') + '</div>' : '';
-    const triage = tr ? '<p class="al-tr al-tr-' + esc(tr.working ? 'auto' : tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
+    // 警示直接播影片（12/29 Hank，看板 #1333）：影片、貼文文字、選項、評論由上往下，一則一支
+    const film = filmOf(a), note = film && tr && !tr.working && tr.state === 'human' ? FILM_NOTE.exec(tr.note || '') : null;
+    const filmUi = film ? filmHtml(a, film) + (note ? (note[1].trim() ? '<p class="al-film-about">' + esc(note[1].trim()) + '</p>' : '') + '<div class="al-post"><b>貼文文字</b><p>' + esc(note[2].trim()) + '</p></div>' : '') : '';
+    const triage = note ? '' : tr ? '<p class="al-tr al-tr-' + esc(tr.working ? 'auto' : tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
       : (a.rule === '新的問題回饋' ? '<p class="al-tr al-tr-new"><b>排程還沒看過</b><span>警示處理排程每 15 分鐘看一次新的警示。</span></p>' : '');
     const mu = a.muted, members = mu ? '<ul class="al-mu">' + mu.members.map(m => '<li><b>' + esc(m.title) + '</b><span>' + esc(m.detail || '') + '</span>' + (m.since ? '<span class="muted">開始於 <span data-ago="' + m.since + '"></span></span>' : '') + '<code>' + esc(m.ref) + '</code></li>').join('') + '</ul>' : '';
     const muteBtn = mu ? '<button type="button" class="btn" data-act="al-unmute" data-v="' + esc(mu.type) + '" title="這一類警示恢復個別提醒">取消略過</button>'
-      : D.mutable(a) ? '<button type="button" class="btn-ghost" data-act="al-mute" data-v="' + esc(D.muteKey(a)) + '" data-label="' + esc(String(a.title).replace(/^需要你處理：/, '').replace(/[（(]已回報 \d+ 次[）)]$/, '')) + '" data-ref="' + esc(a.ref) + '" title="以後這一類警示合併成一則資訊，不再個別提醒">以後略過類似警告</button>' : '';
+      : D.mutable(a) ? '<button type="button" class="btn-ghost" data-act="al-mute" data-v="' + esc(D.muteKey(a)) + '" data-label="' + esc(String(a.title).replace(/^(?:需要你處理|Mac 處理中)：/, '').replace(/[（(]已回報 \d+ 次[）)]$/, '')) + '" data-ref="' + esc(a.ref) + '" title="以後這一類警示合併成一則資訊，不再個別提醒">以後略過類似警告</button>' : '';
     // 確認與對策：還沒確認時是一個輸入框加按鈕（有寫字，按鈕就變成「確認，送出對策」）；確認後顯示對策與排程有沒有讀到
     const draft = S.plans[a.ref] || '', answered = acked && a.ack.plan && tr && tr.at && a.ack.planAt && tr.at >= a.ack.planAt;
-    const plan = acked && a.ack.plan ? '<p class="al-pv"><b>你的對策</b><span>' + esc(a.ack.plan) + '</span><span class="muted">' + (answered ? '排程已讀取，回覆在上面' : '排程還沒讀到；警示處理排程每 15 分鐘看一次') + '</span></p>' : '';
+    const plan = acked && a.ack.plan ? '<p class="al-pv"><b>' + (doing ? '你回' : '你的對策') + '</b><span>' + esc(a.ack.plan) + (/^Hank 選 /.test(a.ack.choice || '') ? '（' + esc(a.ack.choice.replace(/^Hank 選 /, '')) + '）' : '') + '</span><span class="muted">' + (doing ? '還在做' : answered ? '排程已讀取，回覆在上面' : '排程還沒讀到；警示處理排程每 15 分鐘看一次') + '</span></p>' : '';
     // 裁決框要有自己的 id：草稿照 id 存，沒有 id 就照提示文字存，同一張卡的兩則裁決會互相填錯字。
     const decisionUi = a.decision ? '<span class="al-ack"><label class="al-plan"><span class="sr-only">Hank 裁決回答</span><input type="text" id="al-decision-' + esc(a.decision.id) + '" data-bind="al-decision" data-v="' + esc(a.decision.id) + '" maxlength="2000" placeholder="直接留言裁決，回答會鏈結回看板 #' + esc(a.decision.taskId) + '" autocomplete="off" enterkeyhint="send" value="' + esc(S.plans[a.ref] || '') + '"></label>' +
       '<button type="button" class="btn is-primary" data-act="al-decision-reply" data-v="' + esc(a.decision.id) + '" data-ref="' + esc(a.ref) + '">送出裁決</button>' +
       '<a class="btn" href="#tasks-' + esc(a.decision.taskId) + '">看板 #' + esc(a.decision.taskId) + '</a></span>' : null;
-    const ackUi = decisionUi || (acked ? '<button type="button" class="btn" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>'
-      : '<span class="al-ack"><label class="al-plan"><span class="sr-only">對策（選填）</span><input type="text" id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" maxlength="1000" placeholder="對策（選填）：要怎麼處理，排程會讀到" autocomplete="off" enterkeyhint="send" value="' + esc(draft) + '"></label>' +
+    const undo = !decisionUi && acked && !unpicked ? '<button type="button" class="btn-ghost al-id-b al-undo" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>' : '';
+    const ackUi = decisionUi || (undo ? ''
+      : film ? filmReply(a, draft) : '<span class="al-ack"><label class="al-plan"><span class="sr-only">對策（選填）</span><input type="text" id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" maxlength="1000" placeholder="' + (D.fyi(a) ? '有話要說再寫，不用回' : '對策（選填）：要怎麼處理，排程會讀到') + '" autocomplete="off" enterkeyhint="send" value="' + esc(draft) + '"></label>' +
         '<button type="button" class="btn is-primary" data-act="al-ack" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">' + ACK_LABEL(draft) + '</button></span>');
-    return '<article class="al al-' + (acked ? 'acked' : 'firing') + '"><div class="al-m">' + pill(a.sev, SEV[a.sev]) + '<div class="al-t"><h3>' + esc(a.title) + '</h3>' + (a.ask && a.detail === a.ask ? '' : '<p>' + esc(a.detail) + '</p>') + ask + gallery + quote + triage + plan + members + '</div></div>' +
-      '<div class="al-w"><span class="al-s as-' + (acked ? 'acked' : 'firing') + '">' + (acked ? '已確認' : '觸發中') + '</span><span class="muted">規則：' + esc(a.rule) + '</span>' + (a.since ? '<span class="muted">開始於 <span data-ago="' + a.since + '"></span></span>' : '') +
+    return '<article class="al al-' + (acked ? 'acked' : 'firing') + (film ? ' has-film' : '') + '"><div class="al-m">' + pill(a.sev, SEV[a.sev]) + '<div class="al-t"><h3>' + esc(doing && !(a.triage || {}).working ? (a.ack.plan ? '還在做：' : '') + D.bareTitle(a.title) : a.title) + '</h3>' + (a.ask && a.detail === a.ask ? '' : '<p>' + esc(a.detail) + '</p>') + (film ? filmUi + ask : ask) + gallery + quote + triage + plan + members + '</div></div>' +
+      '<div class="al-w"><span class="al-s as-' + (acked ? 'acked' : 'firing') + '">' + (unpicked ? '還沒選' : acked ? '已確認' : D.fyi(a) ? '不用回' : '觸發中') + '</span><span class="muted">規則：' + esc(a.rule) + '</span>' + (a.since ? '<span class="muted">開始於 <span data-ago="' + a.since + '"></span></span>' : '') +
       (acked && a.ack.at ? '<span class="muted">確認於 <span data-ago="' + a.ack.at + '"></span></span>' : '') + '</div>' +
-      '<div class="al-id"><span class="al-id-l">通知 ID</span><code class="al-id-v">' + esc(a.ref) + '</code><button type="button" class="btn-ghost al-id-b" data-act="al-copy" data-v="' + esc(a.ref) + '" aria-label="複製通知 ID ' + esc(a.ref) + '" title="複製通知 ID，貼給 AI 就能查這則通知">' + ico('copy') + '複製</button></div><div class="al-a">' +
+      '<div class="al-id"><span class="al-id-l">通知 ID</span><code class="al-id-v">' + esc(a.ref) + '</code><button type="button" class="btn-ghost al-id-b" data-act="al-copy" data-v="' + esc(a.ref) + '" aria-label="複製通知 ID ' + esc(a.ref) + '" title="複製通知 ID，貼給 AI 就能查這則通知">' + ico('copy') + '複製</button>' + undo + '</div><div class="al-a">' +
       ackUi +
       (a.go ? '<a class="btn" href="#' + a.go + '">' + (a.go === 'live' ? '看即時監控' : a.go === 'agents' ? '看 Agent 動態' : /^tasks-/.test(a.go) ? '看任務卡' : '看資料來源') + '</a>' : '') + (app && !(S.view === 'app' && S.app === app.id) ? '<a class="btn" href="#app-' + app.id + '">開啟 ' + esc(app.short) + '</a>' : '') + muteBtn + '</div></article>';
   }
@@ -1229,8 +1721,18 @@
     const all = D.byUrgency(D.ALERTS), cnt = { all: all.length, firing: all.filter(a => !isAcked(a)).length };
     cnt.acked = cnt.all - cnt.firing;
     const list = all.filter(a => S.alertFilter === 'all' || (S.alertFilter === 'acked') === isAcked(a));
+    // 12/29 Hank 對兩則「交 Mac」的警示回了「Mac 去處理」：要他回的跟 Mac 在做的混在一起。分兩區，他只要看第一區
+    // 按過「確認」不是結案：還開著的都要列，不然全部確認過就變成「Mac 在處理 0」（12/29）
+    const { yours, fyi, rest, muted } = D.alertZones(all), crit = rest.filter(a => a.sev === 'crit' && !isAcked(a)).length, answered = S.alertFilter === 'acked' ? [] : D.ANSWERED || [];
+    const cards = L => '<div class="al-list">' + L.map(alertHtml).join('') + '</div>';
+    const zones = S.alertFilter === 'acked' ? '<section class="card">' + (list.length ? cards(list) : '<p class="empty">這個分類目前沒有警示。</p>') + '</section>' :
+      '<section class="card al-yours' + (yours.length ? ' has' : '') + '" id="al-yours"><header class="al-zh"><h2>要你回的</h2><b class="al-zn">' + yours.length + '</b></header>' + (yours.length ? cards(yours) : '<p class="empty">現在沒有要你回的。</p>') + '</section>' +
+      (fyi.length ? foldHtml('al-fyi', '讓你知道，不用回　' + fyi.length, '已經補好的，滿 24 小時自動收起', cards(fyi)) : '') +
+      foldHtml('al-mac', 'Mac 在處理，你不用管　' + rest.length, crit ? '其中 ' + crit + ' 件嚴重' : '', rest.length ? cards(rest) : '<p class="empty">目前沒有。</p>') +
+      (answered.length ? foldHtml('al-done', '你回過、已經處理完的　' + answered.length, '近 24 小時', '<ol class="al-dn">' + answered.map(x => '<li><b>' + esc(x.title) + '</b><span>你回：' + esc(x.plan) + (/^Hank 選 /.test(x.choice || '') ? '（' + esc(x.choice.replace(/^Hank 選 /, '')) + '）' : '') + '</span><span class="al-dt">這件 ' + V.fTime(x.doneAt) + ' 已處理完</span><span>' + esc(x.note) + '</span></li>').join('') + '</ol>') : '') +
+      (muted.length ? foldHtml('al-muted', '已略過的提醒　' + muted.length, '', cards(muted)) : '');
     el.innerHTML = head('警示', '由目前的數字算出來：條件成立就出現，解除就消失。按「確認」代表你看過了：側邊欄的點會消失，排程也讀得到；旁邊可以寫對策，排程會照著處理。', seg('al-filter', S.alertFilter, [['all', '全部 ' + cnt.all], ['firing', '觸發中 ' + cnt.firing], ['acked', '已確認 ' + cnt.acked]])) +
-      '<section class="card"><div class="al-list">' + (list.length ? list.map(alertHtml).join('') : '<p class="empty">' + (all.length ? '這個分類目前沒有警示。' : '目前沒有任何警示，所有檢查都通過。') + '</p>') + '</div></section>' +
+      zones +
       '<section class="card">' + cardHead('檢查的規則', '這一版的規則是固定的，還不能在這裡調整') + '<div class="tbl-wrap"><table class="tbl is-wrap"><thead><tr><th>規則</th><th>範圍</th><th>條件</th><th>等級</th></tr></thead><tbody>' +
       D.RULES.map(r => '<tr><td><b>' + esc(r[0]) + '</b></td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td>' + pill(r[3], SEV[r[3]]) + '</td></tr>').join('') + '</tbody></table></div></section>';
   }
@@ -1248,10 +1750,29 @@
   // Agent 動態（共用渲染器 shared/agents-constellation.js）：資料跟著 /data 一起來，這一頁不另外讀取
   function viewAgents(el) {
     if (window.HubAgents) {
+      // 看板 #1205：頂部目錄，不用一路滑到底
+      const at = sel => () => el.querySelector(sel), jump = window.HubSocial ? window.HubSocial.jumpBar('Agent 動態目錄', [
+        { icon: 'star', name: '星圖', find: at('.ag') }, { icon: 'sum', name: '總覽', find: at('.ag-detail') }, { icon: 'flow', name: '任務流', find: at('.ag-tflow') },
+        { icon: 'relay', name: '接力', find: at('.ags-relay:not([hidden])') }, { icon: 'cal', name: '排程', find: at('.ags-host') }]) : null;
       const disposeStars = window.HubAgents.mount(el);
+      // #1284 F Agent 動態影片額度 (與輪替表同讀 videoQuota)
+      const vqEl = document.createElement('section'); vqEl.className = 'card';
+      const vv = D.videoViews || {}, vq = vv.videoQuota || D.videoQuota || null;
+      const stale = !vq || !vq.generatedAt || (Date.now() - Date.parse(vq.generatedAt) > 24 * 3600000);
+      vqEl.innerHTML = '<h3>影片額度</h3>' + (stale ? '<p class="muted">資料沒更新（未收到 videoQuota 或超過 24 小時）。muse-1 不生片。</p>'
+        : '<p class="muted">muse-1 不生片。</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>muse</th><th>近7天</th><th>剩餘</th><th>可再生成</th><th>最早恢復</th><th>今天</th><th>更新</th></tr></thead><tbody>' +
+          (vq.muses || []).map(m => '<tr><td>' + esc(m.muse) + '</td><td>' + V.fmtInt(m.count7d || 0) + ' 支' + (m.seconds7d == null ? '・秒數未知' : '共 ' + V.fmtInt(m.seconds7d) + ' 秒') + (m.unmeasured7d > 0 ? '・還有 ' + V.fmtInt(m.unmeasured7d) + ' 支沒量' : '') + '</td><td>' +
+            (m.remainingSeconds == null || m.remainingSource === 'unknown' ? '未知' : (m.remainingSource === 'official' ? '剩餘 ' : '推估 ') + V.fmtInt(m.remainingSeconds) + ' 秒') + '</td><td>' +
+            (m.remainingClips == null ? '未知' : V.fmtInt(m.remainingClips) + ' 支') + '</td><td>' + (m.recoverAt ? esc(new Date(Date.parse(m.recoverAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ')) : '未知') + '</td><td>' +
+            esc(m.today && m.today.result === 'exempt' ? '免叫' : m.today && m.today.result === 'rejected' && m.today.reason === 'service_error' ? '服務出錯' : m.today && m.today.result === 'delivered' ? '交 ' + (m.today.delivered || 0) + ' 支' : m.today && m.today.result === 'rejected' ? '被拒（' + (m.today.reason === 'budget_exhausted' ? '額度用完' : m.today.reason === 'scheduled_unavailable' ? '排程不能生片' : '其他') + '）' : m.today && m.today.result === 'called' ? '已叫生' : m.today && m.today.result === 'not_called' ? '未叫生' : '未知') + '</td><td>' +
+            esc(m.updatedAt ? new Date(Date.parse(m.updatedAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : '未知') + '</td></tr>').join('') + '</tbody></table></div>');
+      el.appendChild(vqEl);
+      if (jump) el.prepend(jump.node);
       // 看板 #1151：每隻 muse 自己的社群排程，接在星圖下面（只有登入後的中樞有，共用的星圖不碰）
-      const disposeSchedules = window.HubSchedules ? window.HubSchedules.mount(el) : () => {};
-      disposeAgents = () => { disposeStars(); disposeSchedules(); };
+      const disposeSchedules = window.HubSchedules ? window.HubSchedules.mount(el, (key, n) => { if (jump) jump.count(key === 'relay' ? 3 : 4, n); }) : () => {};
+      disposeAgents = () => { disposeStars(); disposeSchedules(); if (jump) jump.dispose(); };
+      // 看板卡 1359 Mac 15 點：#agents-flow／#agents-relay／#agents-sched 深連結，停在對應那一段。
+      if (jump) { if (S.agentsJump) { window.HubSocial.goTo = S.agentsJump; S.agentsJump = null; } jump.arrive({ relay: 3, sched: 4, flow: 2 }); }
     }
     else el.innerHTML = '<section class="card"><p class="muted">Agent 動態的畫面沒有載入，請重新整理。</p></section>';
   }
@@ -1259,12 +1780,13 @@
     if (window.HubTasks) disposeTasks = window.HubTasks.mount(el, location.hash === '#tasks-' + S.task ? S.task : null); // 關掉後網址已回 #tasks：重畫不再打開
     else el.innerHTML = '<section class="card"><p class="muted">目前無法顯示任務看板。</p></section>';
   }
-  const VIEW = { overview: viewOverview, live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) window.HubCoopAdmin.mountView(el); } };
+  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {} };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
     if (a.id) return '#' + a.id;
     if (a.dataset && a.dataset.act) return '[data-act="' + a.dataset.act + '"]' + (a.dataset.v != null ? '[data-v="' + a.dataset.v + '"]' : '');
+    if (a.getAttribute && a.getAttribute('data-host-key')) return '[data-host-key="' + a.getAttribute('data-host-key') + '"]';
     return null;
   }
   function render(soft, background) {
@@ -1274,8 +1796,9 @@
     const typingState = fk && fk[0] === '#' && active && 'value' in active
       ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     const go = () => {
-      // A review can open during the delayed redraw.
-      if (background && isReviewingQa()) {
+      // soft 延遲 130ms 期間可能取得新焦點/開始操作：真正重畫前重新判斷 idle，
+      // 不只查 isReviewingQa；不 idle 就欠著等計時補（Dot 邊界）。
+      if (background && !canRedrawInBackground()) {
         el.classList.remove('is-stale');
         redrawOwed = true;
         liveTick();
@@ -1297,10 +1820,15 @@
       Object.keys(CH).forEach(k => delete CH[k]);
       syncChrome();
       el.classList.remove('is-stale');
-      VIEW[S.view](el);
+      // 看板卡 1359 Mac 15 點：總覽與四分區頁內容置中、寬約 860（資料密集的子頁不縮，照舊撐滿）。
+      el.classList.toggle('view-narrow', ['overview', 'work', 'monitor', 'apps-zone', 'more'].includes(S.view));
+      // 看板卡 1359：子頁頂部插返回箭頭＋路徑（分區頁與總覽不插，單一 APP 頁沿用自己的）
+      keepFilms(el, () => { VIEW[S.view](el); const c = crumbHtml(); if (c) el.insertAdjacentHTML('afterbegin', c); });
       tickAgo();
-      if (fk) { const f = $(fk); if (f) { f.focus({ preventScroll: true });
-        if (typingState && 'value' in f) {
+      const fkNow = focusKey();
+      const restoreKey = background ? fkNow : (fkNow || fk);
+      if (restoreKey) { const f = $(restoreKey); if (f) { f.focus({ preventScroll: true });
+        if (typingState && restoreKey === fk && 'value' in f) {
           if (f.value !== typingState.value) f.value = typingState.value;
           try { f.setSelectionRange(typingState.start, typingState.end); } catch (_) {}
         } } }
@@ -1315,12 +1843,14 @@
   // 讀到新的營運數據：只更新會變的數字，不重畫整頁
   function liveTick() {
     $('#nav').innerHTML = navHtml();
-    $('#side-apps').innerHTML = sideAppsHtml();
+    const bn = $('#bottom-nav'); if (bn) bn.innerHTML = bottomNavHtml();
+    $('#side-apps').innerHTML = '';
     syncQuota();
+    syncAlertBell();
     liveHooks.forEach(fn => fn());
     tickAgo();
   }
-  const idle = () => Date.now() - lastInput > 20000 && $('#overlay').hidden && $('#pop').hidden && !$('.tc.is-pinned');
+  const idle = () => Date.now() - lastInput > 20000 && $('#overlay').hidden && $('#pop').hidden && !$('.tc.is-pinned') && (!document.activeElement || document.activeElement === document.body);
 
   // ---- 狀態變更 ------------------------------------------------------------------
   function setRange(v) { S.range = v; S.custom = null; store.set('range', v); closePop(); render(true); }
@@ -1332,8 +1862,10 @@
   }
   function setCompare(v) { S.compare = v; store.set('compare', v); render(true); }
   function toggleLive() {
+    if (inPane) { window.parent.postMessage({ hubPane: 'live-toggle' }, location.origin); return; }   // 右格按 p：由外面那條頂部列一起切換
     S.live = !S.live;
     syncLiveUi();
+    sendPaneLive();
     toast(S.live ? '繼續自動更新' : '已暫停自動更新，畫面停在現在的數字');
     if (S.live) refreshLive();
   }
@@ -1351,6 +1883,19 @@
   // 中樞 pane（?hubPane=split 防遞迴），左頁不重載、不重畫，捲動／草稿／焦點／分頁原樣保留。
   const SPLIT_KEY = 'eclaw-view-mode';
   const splitEmbedded = new URLSearchParams(location.search).get('hubPane') === 'split';
+  // 看板 #1331（Hank #631）：右格以前自己又帶一條頂部列，兩條疊在一起。放在雙頁裡時只留外面那一條，
+  // 自動更新由外面那顆按鈕一起管兩格；單獨打開 ?hubPane=split 的網址時照常顯示頂部列。
+  const inPane = splitEmbedded && window.parent !== window;
+  if (inPane) document.body.classList.add('hub-in-pane');
+  const paneWindow = () => { const p = $('#hub-split-pane'); return p && p.contentWindow; };
+  function sendPaneLive() { const w = paneWindow(); if (w) w.postMessage({ hubPane: 'live', on: S.live }, location.origin); }
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin || !e.data) return;
+    if (inPane && e.source === window.parent && e.data.hubPane === 'live' && typeof e.data.on === 'boolean' && e.data.on !== S.live) {
+      S.live = e.data.on; syncLiveUi(); if (S.live) refreshLive();
+    }
+    if (!inPane && e.source === paneWindow() && e.data.hubPane === 'live-toggle') toggleLive();
+  });
   let splitWanted = false;
   try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
   const splitEligible = () => !splitEmbedded && window.innerWidth >= 1200;
@@ -1370,6 +1915,7 @@
       pane = document.createElement('iframe');
       pane.id = 'hub-split-pane'; pane.className = 'hub-split-pane'; pane.title = '管理中樞第二頁';
       pane.src = location.pathname + '?hubPane=split' + location.hash;
+      pane.addEventListener('load', () => { if (!S.live) sendPaneLive(); });   // 已經暫停時才開雙頁：右格也要停
       $('.shell').after(pane);
     }
     if (!on && pane) pane.remove();
@@ -1393,13 +1939,32 @@
   // 還原到原來的位置，不再一律跳回頂部。APP 頁以 app id 區分；沒去過的 view 從頂部開始。
   const viewScroll = {};
   const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view;
+  // 返回還原後，總覽外掛區塊（每日回歸報告／Mac 小卡）藏/露會被瀏覽器捲動
+  // 錨定在下一幀推走一塊高（1280 實測 Mac 小卡 250+16=266，600 返回變 866）。
+  // 一秒內多次拉回目標值；使用者自己捲（wheel/touch/鍵盤）就取消，不跟使用者搶。
+  let pendingViewScroll = null;
+  const settleViewScroll = y => {
+    pendingViewScroll = y;
+    const fix = () => { if (pendingViewScroll !== y) return; const to = typeof y === 'function' ? y() : y; if (Math.abs(window.scrollY - to) > 1) window.scrollTo(0, to); };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(fix);
+    for (const ms of [50, 150, 300, 600, 1000]) (window.setTimeout || setTimeout)(fix, ms);
+  };
+  for (const ev of ['wheel', 'touchstart', 'mousedown', 'keydown']) window.addEventListener(ev, () => { pendingViewScroll = null; }, { passive: true });
   function go(name) { if (location.hash === '#' + name) { parseHash(); render(); } else location.hash = name; }
   function parseHash() {
     const h = (location.hash || '').replace(/^#/, ''), prev = S.view;
     const card = /^tasks-([1-9]\d{0,8})$/.exec(h);
     // #tasks-<卡號>：進看板並直接打開那張卡（Hank 12/26：手機警示按看板只會到看板頁）。
     S.task = card ? Number(card[1]) : null;
-    if (card) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (VIEWS.some(v => v[0] === h)) { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
+    // 手機底部「對話」「看板」都在任務看板頁：#commander 停在聊天室、#board 停在看板標題。
+    // 以前 #commander 沒有對應的頁，按「對話」會開到總覽（Mac 12/30 實測）。
+    // 看板卡 1359 五分區後舊底部導覽已藏起來，#commander／#board 深連結仍照此開看板。
+    S.jump = h === 'commander' || h === 'board' ? h : null;
+    // 看板卡 1359 Mac 15 點：Agent 動態深連結，停在任務流／接力／排程那一段（不用跟星圖同一個位置）。
+    const AGENT_JUMP = { 'agents-flow': 'flow', 'agents-relay': 'relay', 'agents-sched': 'sched' };
+    S.agentsJump = AGENT_JUMP[h] || null;
+    if (S.agentsJump) { S.view = 'agents'; S.app = null; }
+    else if (card || S.jump) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
     // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
     // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
     if (S.view === 'alerts' && prev !== 'alerts') S.alertFilter = 'firing';
@@ -1442,9 +2007,25 @@
   const PAL = { items: [], shown: [], idx: 0 };
   function paletteItems() {
     const items = [];
-    VIEWS.forEach(v => items.push({ g: '前往', t: v[1], k: v[0], ic: v[0], run: () => go(v[0]) }));
+    // 看板卡 1359：五分區＋子功能，每個功能只列一次，分區寫對（例如每日回歸在監控）。
+    // hint 顯示分區名；身分／登出／設定／額度在「更多」區點列才開，搜尋選這裡直接進更多。
+    ZONES.forEach(z => items.push({ g: '前往', t: z[1], k: z[0] + ' ' + z[1], ic: z[2], hint: '分區', run: () => go(z[0]) }));
+    const subs = [
+      ['指揮官對話', '工作', 'chat', 'commander'], ['任務看板', '工作', 'tasks', 'board'],
+      ['Agent 任務流', '工作', 'work', 'agents-flow'], ['收件匣', '工作', 'mail', 'inbox'],
+      ['排程／接力', '工作', 'clock', 'agents-relay'], ['Mac 排隊', '工作', 'mac', 'mac'],
+      ['即時監控', '監控', 'live', 'live'], ['Agent 星圖與總覽', '監控', 'agents', 'agents'],
+      ['每日回歸／缺口掃描', '監控', 'report', 'gap'], ['警示詳細', '監控', 'alerts', 'alerts'],
+      ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'],
+      ['社群總表', '應用', 'kpi', 'coop-admin'], ['影片資料', '應用', 'report', 'videos'],
+      ['兒童產品資料', '應用', 'report', 'kids'], ['帳號註冊人數', '應用', 'report', 'accounts'],
+      ['資料來源', '更多', 'sources', 'sources'], ['席位／交班', '更多', 'work', 'commander'],
+      ['指令佇列管理', '更多', 'tasks', 'commander'],
+      ['身分', '更多', 'lock', 'more'], ['登出', '更多', 'logout', 'more'], ['設定／額度', '更多', 'gear', 'more']
+    ];
+    subs.forEach(s => { if (s[0] === '登出') { const out = $('#passcode-logout'); if (!out || out.hidden) return; } items.push({ g: '前往', t: s[0], k: s[0] + ' ' + s[1], ic: s[2], hint: s[1], run: () => go(s[3]) }); });
     D.APPS.forEach(a => items.push({ g: 'APP', t: a.name, k: a.id + ' ' + a.short + ' ' + a.aliases + ' ' + a.cat, app: a, hint: a.cat, run: () => go('app-' + a.id) }));
-    Object.keys(M).filter(D.anyData).forEach(k => items.push({ g: '指標', t: '在總覽看「' + M[k].name + '」', k: k + ' ' + M[k].note, ic: 'kpi', run: () => { S.metric = k; S.breakdown = 'total'; go('overview'); } }));
+    Object.keys(M).filter(D.anyData).forEach(k => items.push({ g: '指標', t: '在績效指標看「' + M[k].name + '」', k: k + ' ' + M[k].note, ic: 'kpi', run: () => { S.kpi = k; go('kpi'); } }));
     RANGES.forEach((r, i) => items.push({ g: '操作', t: '時間範圍：' + r[2], k: 'range ' + r[0], ic: 'cal', hint: String(i + 1), run: () => setRange(r[0]) }));
     items.push({ g: '操作', t: isDark() ? '切換成淺色' : '切換成深色', k: 'theme dark light 主題 深色 淺色', ic: isDark() ? 'sun' : 'moon', hint: 't', run: toggleTheme });
     if (splitEligible()) items.push({ g: '操作', t: document.body.classList.contains('hub-split') ? '回到單頁模式' : '啟用雙頁面', k: 'split dual page 雙頁 單頁 頁面模式', ic: 'screen-plus', run: toggleSplit });
@@ -1506,7 +2087,7 @@
   function replyTyped(box) {
     S.plans[(box.dataset.bind === 'al-decision' ? 'decision-' : '') + box.dataset.v] = box.value;
     const group = box.closest('.al-ack'), button = group && group.querySelector('[data-act="al-ack"]');
-    if (button) button.textContent = ACK_LABEL(box.value);
+    if (button && !button.dataset.filmSend) button.textContent = ACK_LABEL(box.value);
   }
   // 送出成功：框清空並照打字的方式通知一次，兩份草稿才會跟著清掉，不會之後又跑回來。
   function replySent(el, ref) {
@@ -1515,9 +2096,16 @@
     delete S.plans[ref];
   }
   function sendAck(ref, el) {
-    const plan = replyText(el, ref);
+    let plan = replyText(el, ref), next = null;
+    if (el.dataset.filmSend) {
+      const pick = pickOf(ref);
+      if (!pick && !plan) { toast('先選一個，或寫評論'); return Promise.resolve(); }
+      plan = [pick, plan].filter(Boolean).join('，');
+      next = nextFilm(ref);
+      $$('video[data-film]', el.closest('.al')).forEach(v => v.pause());   // 看完這支了；播放中不重畫，停下來才會換成「已送出」的樣子
+    }
     el.disabled = true;
-    return D.ack(ref, el.dataset.title || '', plan).then(() => { replySent(el, ref); toast(plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    return D.ack(ref, el.dataset.title || '', plan).then(r => { const done = r && r.ack && r.ack.closed; replySent(el, ref); setPick(ref, ''); toast(done ? '這件 ' + V.fTime(done.at) + ' 已處理完，不用再做什麼' : plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true).then(() => { if (next) setTimeout(() => showFilm(next), 250); }); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
   }
   function sendDecision(id, el) {
     const ref = el.dataset.ref, answer = replyText(el, ref);
@@ -1526,13 +2114,16 @@
     return D.decisionReply(id, answer).then(() => { replySent(el, ref); toast('裁決已送出，已鏈結回任務卡'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
   }
   // 還有沒送出的回覆（警示已經解除或確認過的不算）：中樞改版時先不要重新整理（hub-commander.js busy()）。
-  const hasUnsentReplies = () => D.ALERTS.some(a => !isAcked(a) && String(S.plans[a.ref] || '').trim() !== '');
+  const hasUnsentReplies = () => filmStarted() || D.ALERTS.some(a => !isAcked(a) && (String(S.plans[a.ref] || '').trim() !== '' || !!(filmOf(a) && pickOf(a.ref))));
   window.HubApp = { hasUnsentReplies };
   document.addEventListener('hub-draft-restored', e => { if (e.target.matches('[data-bind="al-plan"], [data-bind="al-decision"]')) replyTyped(e.target); });
   // ---- 警示的回覆到這裡 ----------------------------------------------------------
 
   const ACT = {
     'palette': openPalette, 'help': openHelp, 'theme': toggleTheme, 'split-toggle': toggleSplit, 'live-toggle': toggleLive, 'overlay-close': closeOverlay, 'pop-close': closePop, 'retry': () => boot(),
+    // 看板卡 1359：分組收合（更多｜帳號與顯示的登出沿用頂列登出鈕同一支 POST）
+    'zone-fold': v => { if (zoneOpen.has(v)) zoneOpen.delete(v); else zoneOpen.add(v); render(); },
+    'logout': async () => { try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ } location.href = '/AiHankApps/hub/login'; },
     'admin-info': (v, el) => openPop(el, '<div class="menu"><h3>只有管理者看得到</h3><p>這一頁和它讀的數字，都要用 EClaw 的管理者帳號登入才打得開；公開的作品集上，沒登入的人看不到入口。</p><p class="muted">數字是每次開啟時從後台讀出來的，不會存成檔案。</p><div class="menu-foot"><a class="btn-ghost" href="/AiHankApps/">回到作品集</a><a class="btn-ghost" href="/portal/dashboard.html">EClaw 控制台</a></div></div>'),
     'pop-range': (v, el) => openPop(el, '<div class="menu" role="listbox" aria-label="時間範圍">' + RANGES.map((r, i) => '<button type="button" class="menu-row" role="option" aria-selected="' + (!S.custom && S.range === r[0]) + '" data-act="set-range" data-v="' + r[0] + '">' + ico('check', 'ck') + '<span>' + r[2] + '</span><em><kbd>' + (i + 1) + '</kbd></em></button>').join('') + '<div class="menu-foot">自訂範圍：在任何一張走勢圖上拖曳選取</div></div>'),
     'pop-apps': (v, el) => openPop(el, '<div class="menu"><label class="field"><span class="sr-only">搜尋 APP</span>' + ico('search') + '<input type="search" id="f-apps-q" data-bind="apps-q" placeholder="搜尋 APP" autocomplete="off"></label><div class="menu-cats">' + D.CATS.map(c => '<button type="button" data-act="cat-pick" data-v="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div><div class="menu-list">' +
@@ -1550,6 +2141,9 @@
     'ex-view': soft(v => { S.exView = v; }),
     'rank-all': soft(() => { S.rankAll = !S.rankAll; }),
     'vv-all': soft(() => { S.vvAll = !S.vvAll; }),
+    'vv-week': soft(() => { S.vvWeekOpen = !S.vvWeekOpen; if (!S.vvWeekOpen) S.vvDay = null; }),
+    'vv-day': soft(v => { S.vvDay = v || null; if (v) S.vvWeekOpen = true; }),
+    'vv-trend': soft(v => { S.vvTrendDays = Number(v) === 7 ? 7 : 14; }),
     'sm-scale': soft(v => { S.smScale = v; }),
     'copy-csv': v => { const c = CH[v]; if (c) copyText(c.csv ? c.csv() : V.csv(c.cfg), '已複製 CSV，可以直接貼到試算表'); else toast('這張圖目前沒有資料可以複製'); },
     'win': v => { S.win = v; store.set('win', v); render(); },
@@ -1563,6 +2157,12 @@
     'open-app': v => go('app-' + v),
     'al-filter': v => { S.alertFilter = v; render(); },
     'al-ack': sendAck,
+    'al-film-play': (_v, el) => { const v = el.parentNode.querySelector('video'); Promise.resolve(v.play()).catch(() => { if (v.paused) filmOn(v, false); }); v.focus({ preventScroll: true }); },
+    'al-pick': (v, el) => {   // 再按一次＝不選；不重畫，影片和評論都不動
+      const ref = el.dataset.ref, next = pickOf(ref) === v ? '' : v;
+      setPick(ref, next);
+      $$('[data-act="al-pick"]', el.closest('.al-opts')).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === next)));
+    },
     'al-decision-reply': sendDecision,
     'al-unack': (v, el) => {
       el.disabled = true;
@@ -1624,7 +2224,7 @@
     const t = e.target, tag = (t.tagName || '').toLowerCase(), typing = tag === 'input' || tag === 'select' || tag === 'textarea';
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!closeOverlay()) openPalette(); return; }
     // 對策輸入框按 Enter 就送出；注音／拼音選字時的 Enter 不算
-    if (e.key === 'Enter' && t.dataset && t.dataset.bind === 'al-plan') { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); const b = t.closest('.al-ack') && t.closest('.al-ack').querySelector('[data-act="al-ack"]'); if (b && !b.disabled) b.click(); return; }
+    if (e.key === 'Enter' && tag !== 'textarea' && t.dataset && t.dataset.bind === 'al-plan') { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); const b = t.closest('.al-ack') && t.closest('.al-ack').querySelector('[data-act="al-ack"]'); if (b && !b.disabled) b.click(); return; }
     if (e.key === 'Escape') { if (closeOverlay() || closePop()) return; V.unpinAll(); return; }
     if (t.id === 'pal-q') {
       if (e.key === 'ArrowDown') { e.preventDefault(); palMove(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); palMove(-1); } else if (e.key === 'Enter') { e.preventDefault(); palRun(PAL.idx); }
@@ -1655,11 +2255,35 @@
   window.addEventListener('hashchange', () => {
     if (!started) return;
     viewScroll[viewKey()] = window.scrollY;
-    parseHash(); closePop(); closeOverlay(); render();
-    const y = viewScroll[viewKey()] || 0;
-    window.scrollTo(0, y);
-    // 非同步掛載的 view（看板）第一幀高度可能還不夠，再還原一次避免被夾到較小位置
-    if (y && window.requestAnimationFrame) window.requestAnimationFrame(() => { if (window.scrollY < y) window.scrollTo(0, y); });
+    parseHash(); closePop(); closeOverlay();
+    const aj = S.agentsJump; // 看板卡 1359：parseHash 剛設的深連結，render() 裡 viewAgents 會用掉並清掉，先記下來
+    render();
+    const y = S.jump ? jumpY : viewScroll[viewKey()] || 0;
+    window.scrollTo(0, S.jump ? jumpY() : y);
+    settleViewScroll(y);
+    // 看板卡 1359 Mac 15 點：Agent 動態深連結（#agents-flow／#agents-relay／#agents-sched），
+    // 改捲到任務流／接力／排程那一段；後面的 settle 蓋掉上面那個，不跟使用者搶；arrive() 也會重試。
+    if (aj) { const ay = () => agentsJumpYFor(aj); window.scrollTo(0, ay()); settleViewScroll(ay); }
+  });
+  // 看板標題要等清單掛上去才有位置，所以給函式，還原時再算
+  const jumpY = () => {
+    const head = S.jump === 'board' ? document.querySelector('.task-board-summary') : null;
+    return head ? Math.max(0, Math.round(head.getBoundingClientRect().top + window.scrollY - (parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 52) - 8)) : 0;
+  };
+  // 看板卡 1359 Mac 15 點：Agent 動態深連結（#agents-flow／#agents-relay／#agents-sched），
+  // 停在任務流／接力／排程那一段；內容掛載後才有位置，給函式、還原時再算；還沒出現先回 0，arrive() 會重試捲過去。
+  const agentsJumpYFor = key => {
+    const sel = { flow: '.ag-tflow', relay: '.ags-relay:not([hidden])', sched: '.ags-host' }[key] || null;
+    const n = sel ? document.querySelector(sel) : null;
+    if (!n) return 0;
+    const bar = document.querySelector('.so-jump');
+    const off = (bar ? bar.getBoundingClientRect().height : 40) + 8;
+    return Math.max(0, Math.round(n.getBoundingClientRect().top + window.scrollY - off));
+  };
+  // 已經在同一個網址再按一次：網址沒變不會有 hashchange，直接捲過去
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest && e.target.closest('#hub293-nav a');
+    if (a && S.jump && a.getAttribute('href') === location.hash) settleViewScroll(jumpY);
   });
   // 只有寬度變了才關選單：手機鍵盤彈出只改高度，以前會把剛打開的選單關掉（選單裡有搜尋框時變成開了就關）
   let lastWidth = window.innerWidth;
@@ -1708,8 +2332,10 @@
     return !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 80; };
   // 對話選好的照片、正在引用或修改、送出中：重畫會重新掛上對話，這些就不見了（hub-commander.js holding()）。
   const chatHolding = () => !!(window.HubCommander && window.HubCommander.holding && window.HubCommander.holding());
-  const isReviewingQa = () => isTyping() || chatHolding() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
-  const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
+  const isReviewingQa = () => isTyping() || filmPlaying() || chatHolding() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
+  // 醒來/強制刷新也不例外：已有焦點或剛操作（idle=false）就延後整頁重畫，
+  // 重畫欠著等 30 秒計時在 idle 時補，不丟展開與焦點（看板卡 1398 Dot 反例）。
+  const canRedrawInBackground = now => !isReviewingQa() && idle();
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;
   function settle(now) {
@@ -1764,6 +2390,7 @@
 
   async function boot() {
     $('#view').innerHTML = '<section class="card boot" aria-busy="true"><h1>正在讀取各個後台的數字…</h1><p>商店報表、作品集流量、EClaw 主站與營運數據。</p></section>';
+    loadTasksForOverview();   // 看板卡 1359：總覽的卡住／待驗收和營運數據並行讀，不用等
     try {
       await D.load();
     } catch (error) { stop(error); return; }
@@ -1785,6 +2412,8 @@
           location.href = '/AiHankApps/hub/login';
         });
       }
+      // 看板卡 1359：身分／登出列在「更多」區，通行碼讀完要重畫才看得到
+      if (S.view === 'more') render();
     })
     .catch(() => {});
   document.documentElement.setAttribute('data-density', S.density);

@@ -1,4 +1,5 @@
 'use strict';
+const { choiceOf } = require('./aihankapps-hub-answer');
 // Private QA review records. Only an operator may publish snapshots/results/media;
 // the existing administrator session may append feedback, never replace history.
 const crypto = require('crypto');
@@ -107,11 +108,12 @@ async function alertReplies(pool, { after = '', limit = 500 } = {}) {
     const exists = await pool.query("SELECT to_regclass('aihankapps_hub_acks') AS acks, to_regclass('aihankapps_hub_notes') AS notes");
     if (!exists.rows[0] || !exists.rows[0].acks) return { success: true, acks: [], nextCursor: after, hasMore: false };
     const notes = !!exists.rows[0].notes;
-    const rows = await pool.query(`SELECT a.ref, a.title, a.plan, a.acked_at, a.plan_at${notes ? ', n.state, n.note, n.updated_at AS note_at' : ''}
+    const rows = await pool.query(`SELECT a.ref, a.title, a.plan, a.acked_at, a.plan_at, to_jsonb(a)->>'ask' AS ask${notes ? ', n.state, n.note, n.updated_at AS note_at' : ''}
         FROM aihankapps_hub_acks a${notes ? ' LEFT JOIN aihankapps_hub_notes n ON n.ref=a.ref' : ''}
         WHERE a.ref LIKE 'human-timehut-qa-review-%' AND a.ref>$1 ORDER BY a.ref LIMIT $2`, [after, limit]);
     const ms = value => { const time = value == null ? NaN : new Date(value).getTime(); return Number.isFinite(time) ? time : null; };
     const acks = rows.rows.map(r => ({ id: r.ref, title: r.title || null, plan: r.plan || null, at: ms(r.acked_at), planAt: ms(r.plan_at),
+        ask: r.ask || null, choice: r.plan ? choiceOf(r.ask, r.plan) : null,
         triage: r.note_at ? { state: r.state, note: r.note, at: ms(r.note_at) } : null,
         answered: !!(r.plan && ms(r.note_at) !== null && ms(r.plan_at) !== null && ms(r.note_at) >= ms(r.plan_at)) }));
     return { success: true, acks, nextCursor: acks.length ? acks[acks.length - 1].id : after, hasMore: acks.length === limit };

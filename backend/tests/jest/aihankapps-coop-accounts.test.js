@@ -1,10 +1,9 @@
 'use strict';
-// 共好圈規章 v13（2026-12-25）：回饋給點前的核對、社員 ↔ 平台帳號登記。
+// 共好圈規章 v24（2026-12-30，看板卡 1374）：回饋不用截圖、貼連結，核對者點進去看留言，看不到不給點。
 // 需求方原話：「需要定義清楚: 社員有進入連結留言回復, 並且也有在該貼文留言回復.」
 //           「後臺要記錄匹配 社員與不同平台對應的帳號 避免冒用」
 // 同一組情境跑兩次：假資料庫（每次都跑）；真的 PostgreSQL（有 MUSE_COOP_TEST_DATABASE_URL 才跑，
 // CI 見 .github/workflows/muse-coop-postgres-ci.yml）。全部假資料。
-const crypto = require('crypto');
 const express = require('express');
 const request = require('supertest');
 const { createStore } = require('../../muse-coop/store');
@@ -12,7 +11,6 @@ const { createCoopAdmin949, identityOfActor, mount } = require('../../aihankapps
 const { backends, closeAdmin } = require('./helpers/coop-pools');
 
 const M1 = identityOfActor('muse-1'), SUP = identityOfActor('muse-11'), MAC = identityOfActor('commander'), H = identityOfActor('hank');
-const shot = (n) => crypto.createHash('sha256').update(`shot-${n}`).digest('hex');
 const DAY = '2026-12-20';
 const POLICY = { accumulate: true, stackJoinMonth: false };
 
@@ -29,7 +27,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     svc = createCoopAdmin949({ store });
     const at = { sourceUrl: 'https://example.invalid/note', occurredAt: '2026-12-14T08:00:00+08:00' };
     for (const [memberId, displayName] of [['a', '甲'], ['b', '乙'], ['c', '丙'], ['d', '丁']]) {
-      expect((await call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, ...at })).status).toBe(200);
+      expect((await call(M1, 'POST', '/backfill', { kind: 'join', memberId, displayName, displayNameConsent: true, questionsPending: false, ...at })).status).toBe(200);
     }
     await store.withCoop('t', 'seed', (coop) => {
       for (let i = 1; i <= 11; i++) coop.registerWork(`w${i}`, 'a');
@@ -37,7 +35,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     // 投稿要點數，測試直接在帳本裡放好已刊出的狀態
     await store.withCoop('t', 'points', (coop) => { for (let m = 1; m <= 9; m++) coop.grantMonthly('a', `2027-0${m}`); });
     for (const [workId, memberId] of [...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => [`w${i}`, 'a']), ['wb', 'b']]) {
-      const r = await call(M1, 'POST', '/backfill', { kind: 'submission', memberId, workId, approved: true, reason: '看過', ...at,
+      const r = await call(M1, 'POST', '/backfill', { kind: 'submission', memberId, workId, approved: true, reason: '看過', workUrl: `https://example.invalid/work/${workId}`, ...at,
         occurredAt: `2026-12-${14 + Math.floor((parseInt(workId.slice(1), 10) - 1 || 0) / 2)}T08:00:00+08:00` }); // 一天最多 2 篇，分幾天刊出
       expect(r.body.status).toBe('approved');
     }
@@ -45,8 +43,9 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
   afterEach(async () => { await pool.end(); });
 
   const fb = (over = {}) => ({ memberId: 'b', workId: 'w1', commentId: 'c1', sourceUrl: 'https://example.invalid/report/1',
-    occurredAt: `${DAY}T10:00:00+08:00`, reason: '四件都符合', platform: 'threads', account: '@Yi_Kitchen',
-    commentText: '蛋液慢動作很好看，字幕往上移一點會更清楚', screenshotSha256: shot(1), method: 'link',
+    workUrl: `https://example.invalid/work/${over.workId || 'w1'}`, 
+    occurredAt: `${DAY}T10:00:00+08:00`, reason: '三件都符合', platform: 'threads', account: '@Yi_Kitchen',
+    commentText: '蛋液慢動作很好看，字幕往上移一點會更清楚', method: 'link',
     seenAccount: 'yi_kitchen', seenText: '蛋液慢動作很好看，字幕往上移一點會更清楚', ...over });
   const award = (over, id = M1) => call(id, 'POST', '/feedback', fb(over));
   const points = async (memberId) => (await store.readCoop()).coop.balance(memberId).available;
@@ -69,14 +68,14 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     expect(acc[0]).toMatchObject({ platform: 'threads', account: 'yi_kitchen', memberId: 'b', displayName: '乙', status: 'active', statusText: '使用中', basis: 'c1', registeredBy: 'muse-1' });
     expect(acc[0].firstRegisteredAt).toBeTruthy();
     const checks = (await call(M1, 'GET', '/feedback-checks', null, { memberId: 'b' })).body.checks;
-    expect(checks[0]).toMatchObject({ workId: 'w1', account: 'yi_kitchen', screenshotSha256: shot(1), method: 'link', methodText: '點進連結看到', checkedBy: 'muse-1', commentText: '蛋液慢動作很好看，字幕往上移一點會更清楚' });
+    expect(checks[0]).toMatchObject({ workId: 'w1', account: 'yi_kitchen', method: 'link', methodText: '點進連結看到', checkedBy: 'muse-1', commentText: '蛋液慢動作很好看，字幕往上移一點會更清楚' });
     expect(checks[0].checkedAt).toBeTruthy();
   });
 
-  test('只在社團留言（沒有作品底下的帳號、截圖）：0 點，講得出還差什麼', async () => {
-    const r = await reject({ platform: undefined, account: undefined, screenshotSha256: undefined, method: undefined, seenAccount: undefined, seenText: undefined }, 400, 'evidence_incomplete');
+  test('只在社團留言（沒有作品底下的帳號）：0 點，講得出還差什麼；不用截圖也能給點', async () => {
+    const r = await reject({ platform: undefined, account: undefined, method: undefined, seenAccount: undefined, seenText: undefined }, 400, 'evidence_incomplete');
     expect(r.body.message).toContain('只在社團留言是 0 點');
-    expect(r.body.message).toContain('留言截圖');
+    expect(r.body.message).not.toContain('截圖');
     expect(r.body.message).toContain('在作品底下的帳號');
     // 補登那條路也一樣，不可以繞過去
     const old = await call(M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1', commentId: 'c1', approved: true,
@@ -96,48 +95,43 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
 
   test('帳號已經登記給別人：不給點，也不改登記', async () => {
     expect((await award()).status).toBe(200);
-    await reject({ memberId: 'c', commentId: 'c2', screenshotSha256: shot(2) }, 409, 'account_belongs_to_other');
-    await reject({ memberId: 'c', commentId: 'c2', screenshotSha256: shot(2), account: ' ＠YI_KITCHEN ', seenAccount: 'yi_kitchen' }, 409, 'account_belongs_to_other');
+    await reject({ memberId: 'c', commentId: 'c2' }, 409, 'account_belongs_to_other');
+    await reject({ memberId: 'c', commentId: 'c2', account: ' ＠YI_KITCHEN ', seenAccount: 'yi_kitchen' }, 409, 'account_belongs_to_other');
     const acc = (await call(MAC, 'GET', '/accounts', null, { platform: 'threads', account: '@yi_kitchen' })).body.accounts;
     expect(acc.map(a => a.memberId)).toEqual(['b']);
     // 同名但不同平台是不同帳號；一位社員可以有很多個
-    expect((await award({ memberId: 'c', commentId: 'c3', screenshotSha256: shot(3), platform: 'instagram' })).status).toBe(200);
-    expect((await award({ commentId: 'c4', workId: 'w2', screenshotSha256: shot(4), platform: 'youtube', account: 'yi', seenAccount: '@YI' })).status).toBe(200);
+    expect((await award({ memberId: 'c', commentId: 'c3', platform: 'instagram' })).status).toBe(200);
+    expect((await award({ commentId: 'c4', workId: 'w2', platform: 'youtube', account: 'yi', seenAccount: '@YI' })).status).toBe(200);
     expect((await call(M1, 'GET', '/accounts', null, { memberId: 'b' })).body.accounts).toHaveLength(2);
   });
 
-  test('同一張截圖用兩次：不給點', async () => {
+  test('不用截圖：沒附截圖照樣給點；同一篇第二次仍不給', async () => {
     expect((await award()).status).toBe(200);
-    await reject({ workId: 'w2', commentId: 'c2' }, 409, 'screenshot_reused');
-    await reject({ memberId: 'c', workId: 'w2', commentId: 'c2', account: 'other', seenAccount: 'other' }, 409, 'screenshot_reused');
+    await reject({ workId: 'w1', commentId: 'c2' }, 409, 'already_reviewed');
   });
 
   test('作品底下的帳號或文字對不上：不給點；空格、換行、表情符號不算不同', async () => {
     await reject({ seenAccount: 'somebody' }, 409, 'account_mismatch');
     await reject({ seenText: '蛋液很好看' }, 409, 'text_mismatch');
-    await reject({ seenText: undefined }, 400, 'evidence_incomplete');
+    await reject({ seenText: undefined }, 400, 'comment_not_seen');
     const r = await award({ commentText: '蛋液慢動作很好看 🥚✨\n字幕往上移一點會更清楚 👍🏻', seenText: '蛋液慢動作 很好看字幕往上移一點會更清楚' });
     expect(r.status).toBe(200);
   });
 
-  test('留言被藏起來、作品不能留言：看截圖替代，要寫是哪一種', async () => {
-    await reject({ method: 'screenshot' }, 400, 'exception_required');
-    await reject({ method: 'screenshot', exception: 'comment_hidden', seenText: undefined }, 400, 'evidence_incomplete');
-    expect((await award({ method: 'screenshot', exception: 'comment_hidden' })).status).toBe(200);
-    expect((await award({ method: 'screenshot', exception: 'comments_closed', workId: 'w2', commentId: 'c2', screenshotSha256: shot(2), seenAccount: undefined, seenText: undefined })).status).toBe(200);
-    const checks = (await call(SUP, 'GET', '/feedback-checks', null, { memberId: 'b' })).body.checks;
-    expect(checks.map(c => c.exceptionText).sort()).toEqual(['作品不能留言', '留言被平台藏起來'].sort());
-    expect(checks.every(c => c.methodText === '看截圖替代')).toBe(true);
+  test('留言被藏起來、作品不能留言：看不到就不給點，不用截圖替代', async () => {
+    await reject({ method: 'screenshot' }, 400, 'method_invalid');
+    await reject({ seenAccount: undefined, seenText: undefined }, 400, 'comment_not_seen');
+    await reject({ seenText: '別的留言' }, 409, 'text_mismatch');
   });
 
   test('自己的作品、同一篇第二次、一天第 11 則：不給點', async () => {
     await reject({ memberId: 'a', account: 'jia', seenAccount: 'jia' }, 409, 'self_review');
-    for (let i = 1; i <= 10; i++) expect((await award({ workId: `w${i}`, commentId: `c${i}`, screenshotSha256: shot(i) })).status).toBe(200);
-    await reject({ workId: 'w1', commentId: 'c1b', screenshotSha256: shot('1b') }, 409, 'already_reviewed');
-    const full = await reject({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11) }, 409, 'daily_limit');
+    for (let i = 1; i <= 10; i++) expect((await award({ workId: `w${i}`, commentId: `c${i}` })).status).toBe(200);
+    await reject({ workId: 'w1', commentId: 'c1b' }, 409, 'already_reviewed');
+    const full = await reject({ workId: 'w11', commentId: 'c11' }, 409, 'daily_limit');
     expect(full.body.message).toBe('今天已經有 10 則回饋給過點了，明天再回報。');
     // 台北時間隔天就可以
-    expect((await award({ workId: 'w11', commentId: 'c11', screenshotSha256: shot(11), occurredAt: '2026-12-21T00:01:00+08:00' })).status).toBe(200);
+    expect((await award({ workId: 'w11', commentId: 'c11', occurredAt: '2026-12-21T00:01:00+08:00' })).status).toBe(200);
   });
 
   test('原樣重送只算一次；同一則改了內容再送會被擋', async () => {
@@ -146,7 +140,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     const again = await award();
     expect([again.status, again.body.duplicate]).toEqual([200, true]);
     expect(await points('b')).toBe(before);
-    await reject({ screenshotSha256: shot(2) }, 409, 'source_conflict');
+    await reject({ commentText: '改過的留言', seenText: '改過的留言' }, 409, 'source_conflict');
   });
 
   test('留言長短、寫得好不好都不影響給點', async () => {
@@ -155,15 +149,15 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
 
   test('改名：下一則回報寫「舊帳號 → 新帳號」就更新，舊名留紀錄、別人不能拿去用', async () => {
     expect((await award()).status).toBe(200);
-    const next = { workId: 'w2', commentId: 'c2', screenshotSha256: shot(2), account: 'yi_new', seenAccount: 'yi_new' };
+    const next = { workId: 'w2', commentId: 'c2', account: 'yi_new', seenAccount: 'yi_new' };
     // 別人不可以用改名把帳號搶走
     await reject({ ...next, memberId: 'c', previousAccount: 'yi_kitchen' }, 409, 'old_account_not_registered');
     expect((await award({ ...next, previousAccount: '@yi_kitchen' })).status).toBe(200);
     const acc = (await call(M1, 'GET', '/accounts', null, { memberId: 'b' })).body.accounts;
     expect(acc.find(a => a.account === 'yi_new')).toMatchObject({ status: 'active' });
     expect(acc.find(a => a.account === 'yi_kitchen')).toMatchObject({ status: 'renamed', statusText: '已改名', renamedTo: 'yi_new', basis: 'c1' });
-    await reject({ workId: 'w3', memberId: 'd', commentId: 'c3', screenshotSha256: shot(3) }, 409, 'account_belongs_to_other');
-    await reject({ workId: 'w3', commentId: 'c3', screenshotSha256: shot(3) }, 409, 'account_renamed');
+    await reject({ workId: 'w3', memberId: 'd', commentId: 'c3' }, 409, 'account_belongs_to_other');
+    await reject({ workId: 'w3', commentId: 'c3' }, 409, 'account_renamed');
   });
 
   test('後台也能改名、停用；muse-1、值班、Mac 可以，要寫理由、留紀錄', async () => {
@@ -173,7 +167,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     expect((await call(SUP, 'POST', '/accounts/rename', { ...body, memberId: 'c', reason: '本人說改名' })).body.error).toBe('old_account_not_registered');
     expect((await call(SUP, 'POST', '/accounts/rename', { ...body, reason: '本人說改名' })).status).toBe(200);
     expect((await call(MAC, 'POST', '/accounts/status', { platform: 'threads', account: 'yi_new', status: 'disabled', reason: '本人說不用了' })).body.statusText).toBe('停用');
-    await reject({ workId: 'w2', commentId: 'c2', screenshotSha256: shot(2), account: 'yi_new', seenAccount: 'yi_new' }, 409, 'account_disabled');
+    await reject({ workId: 'w2', commentId: 'c2', account: 'yi_new', seenAccount: 'yi_new' }, 409, 'account_disabled');
     expect((await call(M1, 'POST', '/accounts/status', { platform: 'threads', account: 'nobody', status: 'disabled', reason: 'x' })).body.error).toBe('account_not_found');
     // 改回以前用過的名字
     await call(M1, 'POST', '/accounts/status', { platform: 'threads', account: 'yi_new', status: 'active', reason: '恢復' });
@@ -182,10 +176,10 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     expect(acc.map(a => [a.account, a.status]).sort()).toEqual([['yi_kitchen', 'active'], ['yi_new', 'renamed']]);
   });
 
-  test('帳號貼連結、平台亂填、截圖不是指紋：擋下並說原因', async () => {
+  test('帳號貼連結、平台亂填：擋下並說原因；舊截圖欄位忽略不擋', async () => {
     await reject({ account: 'https://www.threads.net/@yi' }, 400, 'account_invalid');
     await reject({ platform: 'myspace' }, 400, 'platform_invalid');
-    await reject({ screenshotSha256: 'https://example.invalid/shot.png' }, 400, 'screenshot_invalid');
+    expect((await award({ screenshotSha256: 'https://example.invalid/shot.png' })).status).toBe(200);
   });
 
   test('給點只有 muse-1；值班、Mac 只能看和管帳號，沒登入什麼都看不到', async () => {
@@ -199,7 +193,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     for (const p of ['/accounts', '/feedback-checks']) expect((await call(identityOfActor('muse-30'), 'GET', p)).status).toBe(403);
   });
 
-  test('公開總榜沒有平台帳號、留言原文、截圖、連結', async () => {
+  test('公開總榜沒有平台帳號、留言原文、連結', async () => {
     const router = express.Router();
     mount(router, { getPool: () => pool, secret: 'x', isAdmin: async () => false, sessionIdentity: (req) => req.get('x-actor') || null,
       env: 'test', scheduler: false, log: { error() {} } });
@@ -209,9 +203,8 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     const pub = await request(app).get('/hub/coop-leaderboard/public');
     expect(pub.status).toBe(200);
     expect(pub.body.rows.find(r => r.displayName === '乙').feedbackPoints).toBe(3);
-    for (const row of pub.body.rows) expect(Object.keys(row).sort()).toEqual(['balance', 'displayName', 'feedbackPoints', 'monthlyFeedbackCount', 'rank']);
+    for (const row of pub.body.rows) expect(Object.keys(row).sort()).toEqual(['balance', 'displayName', 'feedbackPoints', 'frozen', 'monthlyFeedbackCount', 'rank']);
     expect(pub.text).not.toMatch(/yi_kitchen|threads|蛋液|example\.invalid/i);
-    expect(pub.text).not.toContain(shot(1));
     for (const p of ['accounts', 'feedback-checks', 'accounts?memberId=b']) {
       const r = await request(app).get('/hub/coop-admin/' + p);
       expect(r.status).toBe(401);
@@ -265,7 +258,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
   test('入會補登：名稱是這位社員登記過的帳號就擋下；換成別的名稱可以，原樣重送不受影響', async () => {
     const at = { sourceUrl: 'https://example.invalid/note', occurredAt: `${DAY}T08:00:00+08:00` };
     await pool.query('INSERT INTO muse_coop_accounts(env,platform,account,member_id,basis,registered_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$6)', ['test', 'ig', 'eve.draws', 'e', 'x', 'x']);
-    const join = (displayName) => call(M1, 'POST', '/backfill', { kind: 'join', memberId: 'e', displayName, ...at });
+    const join = (displayName) => call(M1, 'POST', '/backfill', { kind: 'join', memberId: 'e', displayName, displayNameConsent: true, ...at });
     const bad = await join('@Eve.Draws');
     expect([bad.status, bad.body.error]).toEqual([409, 'display_name_is_account']);
     expect(bad.body.message).toContain('請用對方自己取的名稱；沒有就用創始成員加編號');
@@ -275,7 +268,7 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
   });
 
   (real ? test : test.skip)('資料庫自己也擋：同一個帳號不可能有兩位社員；同時搶登記只有一位成功', async () => {
-    const [x, y] = await Promise.all([award({ memberId: 'b' }), award({ memberId: 'c', commentId: 'c2', screenshotSha256: shot(2) })]);
+    const [x, y] = await Promise.all([award({ memberId: 'b' }), award({ memberId: 'c', commentId: 'c2' })]);
     expect([x.status, y.status].sort()).toEqual([200, 409]);
     const owner = (await pool.query("SELECT member_id FROM muse_coop_accounts WHERE platform='threads' AND account='yi_kitchen'")).rows;
     expect(owner).toHaveLength(1);

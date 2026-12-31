@@ -147,10 +147,16 @@
   // card title rows, bottom nav, buttons, panel — are never touched
   // (Hank #243: enhancement polluted the whole UI).
   var LINK_SCOPE = '.task-history .task-multiline a[href]:not([data-hub293])';
+  // hub-linkify-all.js 也會替連結加複製鈕。誰先加就留誰的，另一支不再加，
+  // 不然一個連結會有兩顆「複製」（看板卡 1341）；它那邊看 data-hub293。
+  function hasOwnCopy(a) {
+    return a.classList.contains('hub-link-all') || !!a.dataset.hubCopy;
+  }
   function enhanceLinks(root) {
     (root || document).querySelectorAll(LINK_SCOPE).forEach(function (a) {
       if (a.closest('header, nav, button, #hub293-nav, #hub293-panel, .task-attachments')) return;
       a.dataset.hub293 = '1';
+      if (a.classList.contains('hub-board-plain')) return; // 句子裡的「看板卡 N」：只留底線連結
       var href = a.href, text = a.textContent.trim();
       if (text.length > 48 && /^https?:/.test(text)) { a.title = href; a.textContent = shorten(text); }
       var reason = brokenReason(a);
@@ -163,13 +169,13 @@
       var btn = el('button', 'hub293-copy', '複製');
       btn.type = 'button'; btn.setAttribute('aria-label', '複製連結');
       btn.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); copy(href); };
-      meta.after(btn);
+      if (!hasOwnCopy(a)) meta.after(btn);
       if (reason) {
         a.classList.add('hub293-broken'); a.setAttribute('aria-disabled', 'true');
         var note = el('span', 'hub293-broken-note', ' ' + reason + ' ');
         var fix = el('button', '', '回報/重新取得'); fix.type = 'button';
         fix.onclick = function () { toast('已記錄失效連結，請重新整理或聯絡值班重新取得'); location.reload(); };
-        note.appendChild(fix); btn.after(note);
+        note.appendChild(fix); (btn.parentNode ? btn : meta).after(note);
         a.addEventListener('click', function (ev) { ev.preventDefault(); toast(reason); });
       }
     });
@@ -348,7 +354,7 @@
   function bottomNav() {
     if (document.getElementById('hub293-nav')) return;
     var nav = el('nav'); nav.id = 'hub293-nav'; nav.setAttribute('aria-label', '手機導覽');
-    [['對話', '#commander'], ['看板', '#tasks'], ['警示', '#alerts'], ['動態', '#overview']].forEach(function (it) {
+    [['對話', '#commander'], ['看板', '#board'], ['警示', '#alerts'], ['動態', '#agents']].forEach(function (it) {
       var a = el('a', '', it[0]); a.href = it[1]; nav.appendChild(a);
     });
     var s = el('button', '', '搜尋/收件匣'); s.type = 'button'; s.onclick = panel; nav.appendChild(s);

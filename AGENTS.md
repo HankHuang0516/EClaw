@@ -96,7 +96,7 @@ EClaw/
 │   ├── mission.js            # Mission Control dashboard system
 │   ├── kanban.js             # Kanban Board API (Mission Center v2)
 │   ├── gatekeeper.js         # Bot message security filter
-│   ├── gps-recommendations.js # GPS-based entity recommendation API (demo)
+│   ├── gps-recommendations.js # Nearby recommendations endpoint (returns no recommendations; mock demo removed)
 │   ├── ai-support.js         # AI chat support (Anthropic Codex integration)
 │   ├── anthropic-client.js   # Direct Anthropic API client
 │   ├── device-telemetry.js   # AI debug buffer per device
@@ -384,7 +384,7 @@ EClaw/
 | `/api/message/:messageId/react` | index.js | Chat message reactions (like/dislike, XP awards) |
 | `/api/link-preview` | index.js | URL link preview extraction (Open Graph/Twitter meta) |
 | `/api/gatekeeper/stats` | index.js | Gatekeeper aggregate interception statistics |
-| `/api/gps/recommendations` | gps-recommendations.js | GPS-based entity recommendations (demo) |
+| `/api/gps/recommendations` | gps-recommendations.js | Nearby recommendations endpoint; currently returns no recommendations (mock demo removed) |
 | `/api/device/org-chart` | org-chart.js + index.js | Organization hierarchy chart (GET/PUT hierarchy + behavior options). PUT emits Socket.IO `org-chart:updated` to the device room and pushes a `{type:'org_chart_changed'}` message to each affected entity's messageQueue so polling bots learn of the change. |
 | `/api/kanban/cards/summary` | index.js | Kanban card summary endpoint |
 | `/api/mindmap/*` | mindmap.js + mindmap-mirror.js | Mind map CRUD (nodes, edges, anchors, comments), AI traverse, note-mirror backfill |
@@ -948,8 +948,8 @@ curl "https://eclawbot.com/api/device-telemetry?deviceId=ID&deviceSecret=SECRET&
 ### Recent Features (v1.199.x – v1.210.x)
 
 - **Kanban Card Summary (v1.200)**: `GET /api/kanban/cards/summary` endpoint for kanban card aggregation
-- **Info Page Use-Case Demos (v1.201–v1.210)**: Five interactive demo panels on info.html — [P1-1] E-commerce AI Customer Service, [P1-2] Kanban AI Team Board, [P1-3] GPS Smart Recommendations, [P1-4] Bot Marketplace + Live Wallpaper, [P1-5] Gatekeeper Security + Cross-Platform Sync; all with full 8-language i18n
-- **GPS Recommendations API (v1.205)**: `GET /api/gps/recommendations` mock endpoint for location-based entity discovery demo
+- **Info Page Use-Case Demos (v1.201–v1.210)**: Interactive demo panels on info.html — [P1-1] E-commerce AI Customer Service, [P1-2] Kanban AI Team Board, [P1-4] Bot Marketplace + Live Wallpaper, [P1-5] Gatekeeper Security + Cross-Platform Sync; all with full 8-language i18n (the former [P1-3] nearby-recommendations demo was removed)
+- **GPS Recommendations API (v1.205)**: `GET /api/gps/recommendations` currently returns no recommendations; the former mock nearby-recommendations demo was removed, do not re-add mock nearby data
 - **Gatekeeper Stats API (v1.206)**: `GET /api/gatekeeper/stats` endpoint for aggregate interception statistics
 - **Mission Mobile Card Detail (v1.202)**: Mobile-optimized card detail view with execution time countdown
 - **Kanban Avatar Fix (v1.203)**: Entity map population fix for assigned avatar chips rendering

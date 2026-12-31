@@ -14,7 +14,8 @@
 //   node triage.js note <ID> --state human --note "…" --ask "…" [--title "…"]   only Hank can clear it: say what he must do
 //   node triage.js raise <slug> --title "…" --ask "…" --note "…" [--app <id>]   a problem no rule shows (ID human-<slug>)
 //   node triage.js resolve <ID> --note "…"                               close a note (e.g. the problem is gone)
-//   node triage.js notes [--all]       the schedule's notes
+//   node triage.js notes [--all] [--full]   the schedule's notes: open and closed in the last 7 days (--all: every one; --full: with history)
+//   node triage.js notes --refs        every note ever written, only its ID and state (was this ID used before?)
 //   node triage.js acks               what Hank confirmed on the page, and the countermeasures (對策) he wrote
 //   node triage.js kick <job>          restart one of this Mac's own hub jobs (collector, collector-hourly, report-watchdog)
 //   node triage.js pull                read 拾光AI雲端相簿's App and LINE problem reports and import them (no model needed)
@@ -42,7 +43,8 @@ const HOUR = 3600000;
 const RECHECK = { auto: 6 * HOUR, human: 12 * HOUR };
 // The Wishlist listing schedules' own board already says what Hank must do; it is managed by those schedules.
 // A fold of alerts Hank chose to stop being reminded of (以後略過類似警告) needs no judgement either.
-const SKIP_TYPES = [/^attention-/, /^muted$/];
+// 「讓你知道」的是已經補好的事，滿 24 小時自己收起，不用再判斷（看板 #1337）。
+const SKIP_TYPES = [/^attention-/, /^muted$/, /^fyi$/];
 // Hank 2026-11-13: 「排程可以讀取我是否按了該狀態以及讀取對策」. A countermeasure he wrote beside 確認 is an instruction: it is
 // pending, whatever the alert's type, until the schedule has written a note on that ID after it. One that nobody answered
 // in two weeks is left alone.
@@ -63,7 +65,7 @@ function containerScript(script, request) {
     const args = JSON.stringify(['scripts/' + script].concat(arg ? [arg] : []));
     return shellFor(`
 const { spawnSync } = require('child_process');
-const done = spawnSync(process.execPath, ${args}, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+const done = spawnSync(process.execPath, ${args}, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const line = (done.stdout || '').trim().split('\\n').pop() || (done.stderr || '').trim().split('\\n').pop() || '{}';
 let value; try { value = JSON.parse(line); } catch (_error) { value = { success: false, error: 'SCRIPT_OUTPUT' }; }
 console.log('GIFT_RESULT ' + JSON.stringify(value));
@@ -72,7 +74,8 @@ process.exitCode = value.success ? 0 : 1;
 }
 function remote(script, request, { run = runRailway } = {}) {
     const result = run(HUB, containerScript(script, request), { timeoutMs: 240000 });
-    if (!result.value) fail('RAILWAY_NO_RESULT', result.detail);
+    // OUTPUT_TOO_LONG is ours to fix; HUB_NO_RESULT is the line or the server. Neither means "there is nothing".
+    if (!result.value) fail(result.problem === 'OUTPUT_TOO_LONG' ? 'OUTPUT_TOO_LONG' : 'HUB_NO_RESULT', result.detail);
     if (!result.value.success) fail(result.value.error || 'SCRIPT_FAILED');
     return result.value;
 }
@@ -99,8 +102,10 @@ function brief(alert, reason) {
         app: alert.app || (alert.apps || [])[0] || null, since: alert.sinceTaipei || null, rule: alert.rule, condition: alert.condition, source: alert.source,
         basis: alert.basis, triage: alert.triage || null,
         // null = Hank has not pressed 確認; otherwise when he did, and the countermeasure he wrote with it (plan), if any
-        ack: alert.ack ? { at: alert.ack.atTaipei || null, plan: alert.ack.plan || null } : null };
+        ack: alert.ack ? { at: alert.ack.atTaipei || null, plan: alert.ack.plan || null, ...answered(alert.ack) } : null };
 }
+// He may answer with one letter: the question he saw and what the letter means travel with it (2026-12-29).
+function answered(ack) { return ack.plan ? { ask: ack.ask || null, choice: ack.choice || null } : {}; }
 function pending(answer, now = Date.now()) {
     const list = [];
     for (const a of answer.alerts) { const reason = due(a, now); if (reason) list.push(brief(a, reason)); }
@@ -109,7 +114,7 @@ function pending(answer, now = Date.now()) {
         if (/^human-timehut-qa-review-/.test(k.id || '')) continue;
         if (!k.plan || k.active || k.answered || !(now - (k.planAt || 0) < PLAN_DAYS * 24 * HOUR)) continue;
         list.push({ id: k.id, reason: 'plan', cleared: true, type: String(k.id).split(/[.@]/)[0], title: k.title || null, detail: '這則警示已經解除，但 Hank 留了對策。',
-            triage: k.triage || null, ack: { at: k.atTaipei || null, plan: k.plan } });
+            triage: k.triage || null, ack: { at: k.atTaipei || null, plan: k.plan, ...answered(k) } });
     }
     list.sort((a, b) => (b.reason === 'plan') - (a.reason === 'plan'));   // his instructions first
     return { computedAt: answer.computedAtTaipei, total: answer.alerts.length, pending: list.length, alerts: list };
@@ -193,7 +198,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
     // recheck time instead of waking a model to say the same thing (評估 4.4 第 2 點).
     if (reason === 'recheck-human' && type === 'human') return null;   // confirm it is really still there: the model
     if (reason === 'recheck-human' && alert.triage && alert.triage.ask && alert.triage.note) {
-        return human(String(alert.title || '').replace(/^需要你處理：/, '') || '需要你處理', alert.triage.ask, alert.triage.note);
+        return human(String(alert.title || '').replace(/^(?:(?:需要你處理|正在處理中|Mac 處理中)\s*[：:｜|]\s*)+/, '') || '需要你處理', alert.triage.ask, alert.triage.note);
     }
     if (type.startsWith('feedback-')) {
         if (!cards) return null;
@@ -270,6 +275,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             ? human('營運數據來源還沒恢復', type + ' 從 ' + taipeiClock(alert.since || now) + ' 起還沒恢復，請看是哪個來源壞了。', '重看時 ' + type + ' 還在（' + at + '）。')
             : auto('多半是暫時性的，下次檢查再確認。（' + at + '）');
     }
+    if (type === 'host-line') return auto('主機往外的線路問題，不是服務壞了；線路好了會自動消失，超過 30 分鐘 Mac 會另外發警示。（' + at + '）');
     if (/^svc-down-/.test(type)) {
         // since is the latest check, not when it went down, so the 30-minute test alone never escalates:
         // a recheck means it has already waited 6 hours (退回第 4 點).
@@ -283,10 +289,11 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             return human('拾光新網址沒有回應', '拾光新網址從 ' + taipeiClock(since) + ' 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。請把這則 ID 貼給 Claude。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。', '新網址沒有回應，伺服器自己的網址正常（' + at + '）。');
         }
         if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
-        return human('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，請到 Railway 看部署與日誌。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
+        return human('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，請把這則 ID 貼給 Claude 查那段時間的紀錄。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
     }
     if (/^deploy-/.test(type)) {
-        return human('部署失敗', '有服務部署失敗，請到 Railway 看是哪個服務、什麼狀態。', type + ' 部署失敗（' + at + '），詳情在中樞這則警示。');
+        const title = String(alert.title || '').slice(0, 80), why = String(alert.detail || '').slice(0, 600);
+        return human('服務沒有在跑', (title || '有服務沒有在跑') + '。' + (why || '查不到：這則警示沒有附原因。'), type + '（' + at + '）' + (title ? '：' + title : '') + '。');
     }
     if (/^space-/.test(type)) {
         const pct = typeof basis.percent === 'number' ? basis.percent
@@ -568,7 +575,7 @@ async function main(argv = process.argv.slice(2), options = {}) {
             return remote('aihankapps-hub-note.js', noteRequest(target, argv, 'done'), options);
         }
         case 'acks': return { acks: alerts(options).acks || [] };
-        case 'notes': return remote('aihankapps-hub-note.js', { action: 'list', ...(argv.includes('--all') ? { all: true } : {}) }, options);
+        case 'notes': return remote('aihankapps-hub-note.js', { action: 'list', ...Object.fromEntries(['all', 'full', 'refs'].filter(name => argv.includes('--' + name)).map(name => [name, true])) }, options);
         case 'kick': return kick(target, options);
         case 'pull': return pull(options);
         case 'decide': return decide(alerts(options), Date.now(), options);

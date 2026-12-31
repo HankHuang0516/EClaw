@@ -19,6 +19,22 @@ const store = require('../aihankapps-hub-store');
 
 function fault(code) { const error = new Error(code); error.code = code; return error; }
 
+// Five-minute buckets in which the running server saw the line out of its machine broken (2026-12-31, aihankapps-hub-store.js).
+async function lineBuckets(pool, from) {
+    try {
+        const { rows } = await pool.query("SELECT at FROM aihankapps_hub_probes WHERE service = $1 AND step = 'q' AND at >= $2", [store.LINE_ID, new Date(from)]);
+        return new Set(rows.map(r => new Date(r.at).getTime()));
+    } catch (_) { return new Set(); }
+}
+// A recorded run with a bucket in which the line was fine began as the back-end's own failure: a line fault that came
+// later does not excuse it.
+async function ownFailure(pool, first, at) {
+    if (at - first < hub.DOWN_AFTER_MS) return false;
+    const seen = await lineBuckets(pool, first);
+    for (let t = Math.floor(first / BUCKET_MS) * BUCKET_MS; t < Math.floor(at / BUCKET_MS) * BUCKET_MS; t += BUCKET_MS) if (!seen.has(t)) return true;
+    return false;
+}
+
 // The last five-minute bucket with a check, read-only. No row (or no table yet) is "not checked", which raises nothing.
 async function lastRecorded(pool, service) {
     const base = { id: service.id, name: service.name, apps: service.apps, status: null, info: null };
@@ -28,7 +44,8 @@ async function lastRecorded(pool, service) {
     } catch (_) { row = null; }
     if (!row) return { ...base, ok: null, ms: null, at: null };
     const checks = Number(row.checks), failures = Number(row.failures), ok = failures === 0;
-    return { ...base, ok, ms: ok ? Math.round(Number(row.ms_total) / Math.max(1, checks)) : null, at: new Date(row.at).getTime() };
+    const line = !ok && !service.sameHost && (await lineBuckets(pool, new Date(row.at).getTime())).has(new Date(row.at).getTime());
+    return { ...base, ...(line ? { line: true } : {}), ok, ms: ok ? Math.round(Number(row.ms_total) / Math.max(1, checks)) : null, at: new Date(row.at).getTime() };
 }
 
 // 2026-12-22: a photo back-end was down from 17:55 to 18:30, and every run of this script waited its 90 seconds before it
@@ -57,18 +74,21 @@ async function recordedRun(pool, service, at) {
 // or the run has lasted that long; the answer carries the run (failingSince, at) and hub-data's rule decides. Two checks a
 // few seconds apart (2026-12-15's first fix) were shorter than a deploy. The live numbers are read the same way
 // (createAlerts with watch), side by side with the checks, so the script waits at most about 90 seconds in all.
-async function check(service, { pool, probe, fetchImpl, now, wait }) {
+async function check(service, { pool, probe, fetchImpl, now, wait, lineBroken = store.lineBroken }) {
     if (service.everyMinutes) return lastRecorded(pool, service);
     let r, first = 0;
+    const rounds = [];
     for (let reads = 1; reads <= hub.WATCH_READS; reads++) {
         if (reads > 1) await wait(hub.nextReadIn({ first, reads: reads - 1, until: first + hub.DOWN_AFTER_MS, t: now() }));
         r = await probe(service, { fetchImpl, now });
         if (r.ok) break;
         first = first || (await recordedRun(pool, service, r.at)) || r.at;
+        rounds.push(store.mayBeLine(service, r) && await lineBroken({ fetchImpl }));
         if (r.at - first >= hub.DOWN_AFTER_MS) break;
     }
+    const line = !r.ok && store.mostlyLine(rounds) && !(await ownFailure(pool, first, r.at));
     return { id: service.id, name: service.name, apps: service.apps, ok: r.ok, status: r.status, ms: r.ms, at: r.at, info: r.info === undefined ? null : r.info,
-        ...(r.ok ? {} : { failingSince: first }) };
+        ...(r.ok ? {} : { failingSince: first }), ...(line ? { line: true } : {}) };
 }
 
 async function compute({ pool, now = Date.now, fetchImpl = fetch, fetchOps, services = store.SERVICES, probe = store.probeOne, portfolioDir, wait = hub.pause } = {}) {

@@ -27,14 +27,13 @@ function fakePool() {
     }
     if (/INSERT INTO muse_coop_feedback_checks/.test(sql)) {
       const row = { comment_id: p[1], work_id: p[2], member_id: p[3], platform: p[4], account: p[5], comment_text: p[6],
-        screenshot_sha256: p[7], method: p[8], exception: p[9], source_url: p[10], occurred_at: p[11], checked_by: p[12], checked_at: new Date() };
-      if (db.checks.some(c => c.screenshot_sha256 === row.screenshot_sha256)) throw unique('muse_coop_checks_screenshot_once');
+        method: p[7], source_url: p[8], occurred_at: p[9], checked_by: p[10], checked_at: new Date() };
       db.checks.push(row);
       return { rows: [] };
     }
     if (/FROM muse_coop_feedback_checks/.test(sql)) {
-      return { rows: /screenshot_sha256=\$3/.test(sql)
-        ? db.checks.filter(c => c.comment_id === p[1] || c.screenshot_sha256 === p[2] || (c.member_id === p[3] && c.work_id === p[4]))
+      return { rows: /comment_id=\$2/.test(sql)
+        ? db.checks.filter(c => c.comment_id === p[1] || (c.member_id === p[2] && c.work_id === p[3]))
         : db.checks.filter(c => (!p[1] || c.member_id === p[1]) && (!p[2] || c.work_id === p[2])) };
     }
     if (/FROM muse_coop_state/.test(sql)) return { rows: db.state ? [{ state: db.state, version: db.version }] : [] };

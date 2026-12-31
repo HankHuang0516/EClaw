@@ -38,6 +38,7 @@ jobs:
   entity-cards-guard-check:
     name: Verify entity-cards guards
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         id: checkout
@@ -118,6 +119,7 @@ jobs:
   entity-cards-integration:
     name: Entity cards stability test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: entity-cards-guard-check
     # Only run integration tests if secrets are available
     if: ${{ vars.RUN_INTEGRATION_TESTS == 'true' }}
@@ -148,6 +150,7 @@ jobs:
   feature-parity:
     name: Web/Android feature parity
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         id: checkout

@@ -17,6 +17,9 @@ const fs = require('fs');
 const path = require('path');
 const mailbox = require('./aihankapps-hub-mailbox');
 const inbox = require('./aihankapps-hub-inbox');
+const deputy = require('./aihankapps-hub-deputy');
+const friendly = require('./aihankapps-hub-friendly');
+const hourlyAsks = require('./aihankapps-hub-hourly-asks');
 
 const SEAT_TABLE = 'aihankapps_hub_commander_seat';
 const COMMAND_TABLE = 'aihankapps_hub_commands';
@@ -101,6 +104,8 @@ const SCHEMA = [
         END IF;
     END $$`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commands_created ON ${COMMAND_TABLE} (created_at DESC)`,
+    // 副指揮試行 (2026-12-28): 'deputy' on what a deputy sent, so their messages never use up the seat's own hourly allowance.
+    `ALTER TABLE ${COMMAND_TABLE} ADD COLUMN IF NOT EXISTS sender_role TEXT`,
     `CREATE TABLE IF NOT EXISTS ${REVIEW_TABLE} (
         id BIGSERIAL PRIMARY KEY, repo TEXT NOT NULL, pr INT NOT NULL, head TEXT NOT NULL,
         verdict TEXT NOT NULL CHECK (verdict IN ('ship', 'fix')), note TEXT,
@@ -142,6 +147,7 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${HOURLY_TABLE} (
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL, body TEXT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+    ...hourlyAsks.SCHEMA,
 ];
 
 // §1 eligibility: muse-1…50, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
@@ -154,7 +160,14 @@ const HOUR_MS = 3600000;
 //   擋重複的是執行器：同一款 App 前一個部署 PR 還開著就不開新的；部署 PR 照常要 CI 綠、能合併才合。
 // 12/19（Hank 12/17「盡量放寬限制」；12/18 起 29 位 muse、派工一次配完）：傳話 muse.send 自己一個額度 80，不算進總數，
 //   跟 Mac 執行器一樣（執行器的總數本來就不算傳話），傳話多的時候合併、求助不會被擠掉。
-const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6, sim: 6, museSend: 80 };
+// 12/28 急件 6418：一小時 7 則急件都是不同張卡的真事，第 7 則晚 4 分鐘才到 → escalate 6→12，跟 Mac 執行器一起改。
+//   同一張卡 30 分鐘內再送的，執行器會附加到同一則警示（同一個 commandId 再送一次、帶 taskId），不算新的一則。
+const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 12, sim: 6, museSend: 80,
+    // 副指揮：每人 40；全部副指揮合計 60（Mac 一則一則送，一小時的量有限，總指揮的 80 另外算）
+    deputySend: 40, deputySendAll: 60 };
+// 12/28 Hank #599: the whole Mac work order used to show twice, once under "what you need to do". It is not for him.
+const ESCALATE_ASK = '你不用做什麼。這是值班交給 Mac 處理的事，下面是工作內容，做完會自動結案。';
+const ESCALATE_ALERT_TEXT_MAX = 900; // the holder still writes at most 500; an appended alert carries several of them (a note keeps 1000)
 const UNCOUNTED_VERBS = new Set(['kids.deploy', 'muse.send']);
 const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadable, not evidence of eligibility
 const KIDS_BRANCH = Object.assign(Object.create(null), { chinesewords: 'art/b-impl', bpmf: 'bpmf/main' });
@@ -166,7 +179,7 @@ const DECODE_ONLY_PREFIX = Object.assign(Object.create(null), {
 });
 const DECODE_REPOS = [...MERGE_REPOS, ...Object.keys(DECODE_ONLY_PREFIX)];
 const DECODE_PREFIX = Object.assign(Object.create(null), DECODE_ONLY_PREFIX, {
-    'HankHuang0516/EClaw': /^(public|docs|assets|src\/assets|backend\/public\/(?:AiHankApps|shared))\/[A-Za-z0-9_./@+-]{0,200}$/,
+    'HankHuang0516/EClaw': /^(public|docs|assets|src\/assets|backend\/public\/(?:AiHankApps|shared)|hub-app)\/[A-Za-z0-9_./@+-]{0,200}$/,
 });
 
 const errors = new Map(Object.entries({
@@ -186,16 +199,16 @@ function fieldFail(field, reason, extra = {}) {
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
+const secretPattern = /(?:\bsk-(?=[A-Za-z0-9_-]{12})|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
+// `example` is left to the caller: a list of '…' is refused again when it is copied.
 function shape(body, names) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
         shapeFail({ reason: 'body_must_be_object', actualType: Array.isArray(body) ? 'array' : typeof body,
-            allowedFields: names, example: Object.fromEntries(names.map(name => [name, '…'])) });
+            allowedFields: names });
     }
     const extraFields = Object.keys(body).filter(k => !names.includes(k));
     if (extraFields.length) {
-        shapeFail({ reason: 'extra_fields', extraFields, allowedFields: names,
-            example: Object.fromEntries(names.map(name => [name, '…'])) });
+        shapeFail({ reason: 'extra_fields', extraFields, allowedFields: names });
     }
 }
 function text(value, { required = false, max, field = null }) {
@@ -520,16 +533,89 @@ const VERBS = Object.assign(Object.create(null), {
         return { id: args.id, note: text(args.note, { required: true, max: 300, field: 'note' }) };
     },
 });
+// 12/28 急件 6578：值班送 escalate 多帶了 card，又為了試 review.add 的欄位送出一筆空白檢討。
+//   以前的錯誤只講錯的那一格，範例也只有那一格 → 任何一種指令格式錯，都把那個指令的必填、選填和一份可以照抄的完整範例一起回。
+//   範例全是編的，不放真的卡號、內容或人名；測試會把每一份範例真的送過同一套檢查。
+const EXAMPLE_REPO = MERGE_REPOS[0], EXAMPLE_HEAD = 'abcdef123';
+const VERB_HELP = Object.assign(Object.create(null), {
+    'muse.send': { required: ['to', 'text'], example: { to: 'muse-1', text: '看板 #1：請貼目前做到哪一步' } },
+    'muse.wake': { required: ['to'], example: { to: 'muse-1' } },
+    'muse.status': { required: ['to'], example: { to: 'muse-1' } },
+    'dot.send': { required: ['title', 'text'], example: { title: '複核範例', text: '請看看板 #1 的附件，回通過或不通過' } },
+    'dot.result': { required: ['run'], example: { run: 'run-1' } },
+    'sim.run': { required: ['card', 'platform', 'steps', 'idempotencyKey'], optional: ['timeoutSec'],
+        example: { card: 1, platform: 'ios', steps: [{ action: 'open', url: 'https://example.com/' }, { action: 'screenshot' }], idempotencyKey: 'sim-example-1' } },
+    'pace.report': {}, 'pace.kick': {}, 'verifier.latest': {}, 'console.pending': {}, 'alert.list': {},
+    'kids.deploy': { required: ['app'], optional: ['branch'], example: { app: 'chinesewords' } },
+    'pr.merge': { required: ['repo', 'number', 'head'], optional: ['card'], example: { repo: EXAMPLE_REPO, number: 1, head: EXAMPLE_HEAD, card: 1 } },
+    'pr.update': { required: ['repo', 'number', 'head'], optional: ['card'], example: { repo: EXAMPLE_REPO, number: 1, head: EXAMPLE_HEAD, card: 1 } },
+    'ci.results': { required: ['repo', 'head'], optional: ['card'], example: { repo: EXAMPLE_REPO, head: EXAMPLE_HEAD, card: 1 } },
+    'review.add': { required: ['symptom', 'cause', 'fix', 'check'], optional: ['status', 'card'],
+        example: { symptom: '發生什麼', cause: '為什麼會這樣', fix: '改了哪裡', check: '怎麼確認不再犯', status: '已改', card: 1 } },
+    escalate: { required: ['text'], example: { text: '看板 #1：請 Mac 做什麼、資料在哪一則、做完交給誰' } },   // 卡號寫在 text 裡，沒有 card 這一格
+    'alert.raise': { required: ['slug', 'title', 'ask'], optional: ['note', 'images'],
+        example: { slug: 'card1-example', title: '要決定的事', ask: '請選 A 或 B', note: '補充說明' } },
+    'assets.decode': { required: ['repo', 'number', 'head', 'prefix'], optional: ['card', 'all'],
+        example: { repo: EXAMPLE_REPO, number: 1, head: EXAMPLE_HEAD, prefix: 'public/example/', card: 1 } },
+    'alert.working': { required: ['id', 'note'], example: { id: 'human-card1-example', note: '正在查原因' } },
+    'alert.resolve': { required: ['id', 'note'], example: { id: 'human-card1-example', note: '原因和處理結果' } },
+});
+function verbFormat(verb) {
+    const { required = [], optional = [], example = {} } = VERB_HELP[verb] || {};
+    return { verb, requiredFields: required, optionalFields: optional, ...(MAX_LENGTH[verb] ? { maxLength: MAX_LENGTH[verb] } : {}), example: { verb, args: example },
+        hint: '這次沒有送出。照 example 改好 args 再送一次；不要用假內容試欄位，格式對了就會真的執行。' };
+}
+// 12/29: 176 refusals in a day, most of them an empty command (or a made-up verb) sent only to read the format out of the
+// refusal. Reading it is its own request now, and a refusal without a known verb carries every format at once.
+const MAX_LENGTH = { 'muse.send': { text: 2000 }, 'dot.send': { title: 80, text: 4000 }, 'review.add': { symptom: 600, cause: 600, fix: 600, check: 600, status: 60 },
+    escalate: { text: 500 }, 'alert.raise': { title: 80, ask: 600, note: 300 }, 'alert.working': { note: 300 }, 'alert.resolve': { note: 300 } };
+const FORMATS_AT = 'GET /api/aihankapps/hub/commands/formats';
+// One line per command, on the seat the holder reads at the start of every round: the format is there before it is needed.
+const FORMAT_LINES = () => ({ how: 'POST /api/aihankapps/hub/commands，內容照抄下面一行再改。commandsEnabled 是 true 就送得出去，不用先送空的或假的去試',
+    lines: Object.fromEntries(Object.keys(VERBS).map(verb => [verb, JSON.stringify(verbFormat(verb).example)])) });
+const allFormats = () => Object.keys(VERBS).map(verb => { const { hint: _hint, ...format } = verbFormat(verb); return format; });
+// What to change, in one sentence. Field names only, never what was written in them.
+function howToFix(verb, detail) {
+    const { required = [], optional = [] } = VERB_HELP[verb] || {}, at = detail.field || '';
+    if (detail.reason === 'extra_fields') return '拿掉 ' + detail.extraFields.join('、') + '：' + verb + ' 的 args 只收 ' + ([...required, ...optional].join('、') || '空的 {}');
+    if (detail.reason === 'text_too_long') return at + ' 有 ' + detail.length + ' 字，最多 ' + detail.maxLength + ' 字，縮短 ' + (detail.length - detail.maxLength) + ' 字以上再送';
+    if (detail.reason === 'missing_field') return 'args 少了 ' + at + '。' + verb + ' 必填：' + required.join('、');
+    return at + ' 的格式不對，照 example 寫';
+}
+// `card` goes beside `args` in muse.send and inside `args` everywhere else, which is easy to mix up. The meaning is the same
+// in both places, so it is moved to where it belongs instead of being refused.
+function placeCard(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !body.args || typeof body.args !== 'object' || Array.isArray(body.args)) return body;
+    if (body.verb === 'muse.send') {
+        const args = { ...body.args }, top = { ...body };
+        for (const key of SEND_META) if (key in args && !(key in body)) { top[key] = args[key]; delete args[key]; }
+        return { ...top, args };
+    }
+    const help = typeof body.verb === 'string' && Object.hasOwn(VERBS, body.verb) ? VERB_HELP[body.verb] : null;
+    if (!('card' in body) || 'card' in body.args || !help || !(help.optional || []).includes('card')) return body;
+    const { card, ...rest } = body;
+    return { ...rest, args: { ...body.args, card } };
+}
 function validateCommand(body) {
-    shape(body, ['verb', 'args']);
+    try { return checkCommand(body); } catch (error) {
+        if (error.code !== 'COMMANDER_SHAPE') throw error;
+        const verb = body && typeof body.verb === 'string' && Object.hasOwn(VERBS, body.verb) ? body.verb : null;
+        // `writeLikeThis` comes first: a reader that shows only the start of the answer still gets something that works.
+        error.detail = verb ? { writeLikeThis: verbFormat(verb).example, ...error.detail, fix: error.detail.top ? '最外層只放 verb 和 args，其他欄位放進 args' : howToFix(verb, error.detail), format: verbFormat(verb), formatsAt: FORMATS_AT }
+            : { writeLikeThis: verbFormat('muse.send').example, ...error.detail, fix: 'verb 沒寫或寫錯。要看格式用 ' + FORMATS_AT + '（不會被記成退回），不要送空的來問', formats: allFormats(), formatsAt: FORMATS_AT };
+        delete error.detail.top;
+        throw error;
+    }
+}
+function checkCommand(body) {
+    try { shape(body, ['verb', 'args']); } catch (error) { if (error.detail) error.detail.top = true; throw error; }
     // hasOwn, not truthiness: 'constructor'/'toString' must not reach a prototype member.
     if (typeof body.verb !== 'string' || !Object.hasOwn(VERBS, body.verb)) {
         fieldFail('verb', body.verb == null ? 'missing_field' : 'invalid_value',
             { allowedValues: Object.keys(VERBS),
                 example: { verb: 'muse.send', args: { to: 'muse-1', text: '…' } } });
     }
-    const check = VERBS[body.verb];
-    return { verb: body.verb, args: check(body.args ?? {}) };
+    return { verb: body.verb, args: VERBS[body.verb](body.args ?? {}) };
 }
 
 // ---- storage ----------------------------------------------------------------------------------------------------
@@ -588,12 +674,13 @@ function eligible(usage) {
     return !!usage && (usage.leftPct >= MIN_LEFT_PCT || (usage.extraLeft !== null && usage.extraLeft >= MIN_EXTRA_LEFT));
 }
 async function presentSeat(pool, row, now = Date.now) {
+    const desk = await deputy.current(pool, row.holder || null, now);
     const usage = row.holder ? await usageOf(pool, row.holder, now) : null;
     // Queued commands from a previous holder stay queued (B): the executor refuses them before running,
     // because a command it already picked up must be able to report its real result.
     const stale = (await pool.query(`SELECT COUNT(*)::int AS n FROM ${COMMAND_TABLE}
-        WHERE state = 'queued' AND requested_by LIKE 'muse-%' AND requested_by IS DISTINCT FROM $1`,
-    [row.holder || null])).rows[0];
+        WHERE state = 'queued' AND requested_by LIKE 'muse-%' AND requested_by IS DISTINCT FROM $1 AND NOT (requested_by = ANY($2))`,
+    [row.holder || null, desk ? desk.deputies : []])).rows[0];
     const history = (await pool.query(`SELECT * FROM ${HISTORY_TABLE} ORDER BY id DESC LIMIT 5`)).rows
         .map(h => ({ at: isoMs(h.at), by: h.by, from: h.from_holder || null, to: h.to_holder || null, note: h.note || null }));
     // Who has read which handbook version, so the console can keep standby readers of the current version
@@ -605,6 +692,7 @@ async function presentSeat(pool, row, now = Date.now) {
         handbookVersion: row.handbook_version ?? null, handbookCurrent: row.handbook_current ?? null,
         version: row.version, commandsEnabled: row.commands_enabled === true,
         eligible: row.holder ? eligible(usage) : null, usage, history, handbookReads, staleQueued: stale ? stale.n : 0,
+        ...(desk ? { deputies: deputy.presentDesk(desk) } : {}), commandFormats: FORMAT_LINES(),
     };
 }
 
@@ -640,6 +728,14 @@ async function setSeat(pool, actor, body, { now = Date.now, disabled = mailbox.d
         return seat;
     });
     return presentSeat(pool, updated, now);
+}
+
+// Which of these Muses have not read the current handbook (used when naming deputies).
+async function unreadHandbook(pool, muses) {
+    const version = (await seatRow(pool)).handbook_current ?? null;
+    if (version === null) return { unread: muses, version };
+    const read = new Set((await pool.query(`SELECT muse, version, at FROM ${READ_TABLE} ORDER BY muse`)).rows.filter(r => r.version === version).map(r => r.muse));
+    return { unread: muses.filter(muse => !read.has(muse)), version };
 }
 
 async function markHandbook(pool, actor, body) {
@@ -703,21 +799,60 @@ function rateLimitDetail(scope, limit, used, oldestMs, nowMs, windowMs = HOUR_MS
         retryAfterSeconds: oldestMs == null ? null
             : Math.max(0, Math.ceil((oldestMs + windowMs - nowMs) / 1000)) };
 }
-async function createCommand(pool, actor, body, { now = Date.now } = {}) {
-    const input = validateCommand(body);
+// 副指揮試行: a message may carry which card it is about, why, and what the sender had seen. They are kept in the desk records;
+// the queued command itself keeps its fixed { to, text } shape. Without `card` the numbers written as 「看板 #N」 are used.
+const SEND_META = ['card', 'reason', 'seenEvent', 'basis'];
+function splitSend(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || body.verb !== 'muse.send') return { body, meta: {} };
+    const rest = { ...body }, meta = {};
+    for (const key of SEND_META) if (key in rest) { meta[key] = rest[key]; delete rest[key]; }
+    return { body: rest, meta };
+}
+function sendCards(meta, message) {
+    if (meta.card !== undefined && meta.card !== null) {
+        if (!Number.isSafeInteger(meta.card) || meta.card < 1) fieldFail('card', 'wrong_type', { actualType: typeof meta.card, example: { card: 1234 } });
+        return [meta.card];
+    }
+    return [...new Set([...message.matchAll(/(?:看板|任務|卡片?)\s*[#＃]\s*(\d{1,7})(?!\d)/g)].map(m => Number(m[1])))].sort((a, b) => a - b).slice(0, 10);
+}
+async function createCommand(pool, actor, raw, { now = Date.now } = {}) {
+    const { body, meta } = splitSend(placeCard(friendly.tidyCommand(raw, VERB_HELP, SEND_META)));
+    const check = () => { try { return validateCommand(body); } catch (error) { if (error.code === 'COMMANDER_SHAPE' && error.detail) error.detail.sent = friendly.sentNames(raw); throw error; } };
     const row = await seatRow(pool);
-    if (actor !== 'commander' && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+    const desk = await deputy.current(pool, row.holder || null, now);
+    if (!desk || !deputy.roleOf(desk, actor)) return queueCommand(pool, actor, check(), row, { now });
+    const send = !!body && body.verb === 'muse.send', reason = send ? deputy.textOf(meta.reason, 'reason') : null, step = send ? deputy.metaOf(meta) : {};
+    const verb = body && typeof body.verb === 'string' ? body.verb.slice(0, 40) : null;
+    return deputy.guarded(pool, desk, actor, { action: send ? 'send' : 'command:' + verb, reason, basis: step.basis }, async () => {
+        const asDeputy = deputy.isDeputy(desk, actor);
+        if (asDeputy && !send) {
+            deputy.stop('DESK_FORBIDDEN', { reason: 'deputy_verb', verb, allowed: ['muse.send'],
+                hint: '副指揮只能送 muse.send。合併、部署、給 Mac 的急件、發警示、換值班只有總指揮' + (row.holder ? '（' + row.holder + '）' : '') + '能做，請在卡上留言請總指揮送。' });
+        }
+        const input = check();
+        const cards = send ? sendCards(meta, input.args.text) : [];
+        if (asDeputy && !cards.length) {
+            deputy.stop('DESK_SHAPE', { field: 'card', reason: 'card_required', hint: '副指揮傳話要帶是哪張卡：加 card（卡號數字），或在內容寫「看板 #卡號」。',
+                example: { verb: 'muse.send', card: 1234, reason: '停了兩小時沒動，問進度', args: { to: 'muse-5', text: '看板 #1234 …' } } });
+        }
+        return queueCommand(pool, actor, input, row, { now, desk, cards, reason, step, named: meta.card != null });
+    });
+}
+async function queueCommand(pool, actor, input, row, { now, desk = null, cards = [], reason = null, step = {}, named = false }) {
+    const asDeputy = deputy.isDeputy(desk, actor);
+    if (actor !== 'commander' && actor !== row.holder && !asDeputy) fail('COMMANDER_FORBIDDEN');
     if (!(await commandsEnabled(pool))) fail('COMMANDS_DISABLED');
     // Count and insert in one locked transaction so parallel requests cannot both pass the cap.
     const created = await transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(29424731)');
         const counts = (await client.query(`SELECT verb, COUNT(*)::int AS n, MIN(created_at) AS oldest
-            FROM ${COMMAND_TABLE} WHERE created_at >= $1 GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
+            FROM ${COMMAND_TABLE} WHERE created_at >= $1 AND sender_role IS NULL GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
         const byVerb = Object.fromEntries(counts.map(r => [r.verb, r.n]));
         const counted = counts.filter(r => !UNCOUNTED_VERBS.has(r.verb));
         const total = counted.reduce((sum, r) => sum + r.n, 0);
         const verbLimit = { 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick, 'sim.run': LIMITS.sim, 'muse.send': LIMITS.museSend }[input.verb];
-        if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
+        if (asDeputy) await assertDeputySends(client, actor, now);
+        else if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
             const row = counts.find(r => r.verb === input.verb);
             fail('COMMANDER_RATE_LIMIT', undefined,
                 rateLimitDetail(input.verb, verbLimit, byVerb[input.verb], isoMs(row && row.oldest), now()));
@@ -739,11 +874,29 @@ async function createCommand(pool, actor, body, { now = Date.now } = {}) {
                 return existing;
             }
         }
-        return (await client.query(`INSERT INTO ${COMMAND_TABLE} (verb, args, requested_by, created_at)
-            VALUES ($1, $2::jsonb, $3, $4) RETURNING *`,
-        [input.verb, JSON.stringify(input.args), actor, new Date(now())])).rows[0];
+        // Cards that do not exist (a PR number written as 任務 #N) are skipped, unless the sender named the card on purpose.
+        const known = cards.length ? (await client.query('SELECT id FROM aihankapps_hub_tasks WHERE id = ANY($1::bigint[]) ORDER BY id', [cards])).rows.map(card => Number(card.id)) : [];
+        if ((named || asDeputy) && !known.length) deputy.stop('DESK_NOT_FOUND', { field: 'card', hint: '找不到這張卡。' });
+        const steps = [];
+        for (const taskId of known) steps.push(await deputy.begin(client, desk, actor, { taskId, action: 'send', reason, ...step, strict: asDeputy || named }));
+        const command = (await client.query(`INSERT INTO ${COMMAND_TABLE} (verb, args, requested_by, created_at, sender_role)
+            VALUES ($1, $2::jsonb, $3, $4, $5) RETURNING *`,
+        [input.verb, JSON.stringify(input.args), actor, new Date(now()), asDeputy ? 'deputy' : null])).rows[0];
+        for (const one of steps) await deputy.finish(client, desk, one, { commandId: Number(command.id), detail: { to: input.args.to } });
+        return command;
     });
     return presentCommand(created);
+}
+async function assertDeputySends(client, actor, now) {
+    const rows = (await client.query(`SELECT requested_by, COUNT(*)::int AS n, MIN(created_at) AS oldest FROM ${COMMAND_TABLE}
+        WHERE created_at >= $1 AND sender_role = 'deputy' GROUP BY requested_by`, [new Date(now() - HOUR_MS)])).rows;
+    const mine = rows.find(r => r.requested_by === actor), all = rows.reduce((sum, r) => sum + r.n, 0);
+    if (mine && mine.n >= LIMITS.deputySend) {
+        fail('COMMANDER_RATE_LIMIT', undefined, rateLimitDetail('deputy:' + actor, LIMITS.deputySend, mine.n, isoMs(mine.oldest), now()));
+    }
+    if (all >= LIMITS.deputySendAll) {
+        fail('COMMANDER_RATE_LIMIT', undefined, rateLimitDetail('deputies', LIMITS.deputySendAll, all, Math.min(...rows.map(r => isoMs(r.oldest))), now()));
+    }
 }
 
 async function listCommands(pool, actor, query) {
@@ -757,7 +910,7 @@ async function listCommands(pool, actor, query) {
     }
     if (keys.length === 1 && query.mine === '1') {
         const row = await seatRow(pool);
-        if (actor !== 'commander' && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+        if (actor !== 'commander' && actor !== row.holder && !deputy.isDeputy(await deputy.current(pool, row.holder || null), actor)) fail('COMMANDER_FORBIDDEN');
         const rows = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} WHERE requested_by = $1
             ORDER BY id DESC LIMIT 50`, [actor])).rows;
         return { commands: rows.map(presentCommand), commandsEnabled: row.commands_enabled === true };
@@ -857,7 +1010,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     const commandId = typeof body.commandId === 'string' && /^\d+$/.test(body.commandId)
         ? Number(body.commandId) : body.commandId;
     if (!Number.isSafeInteger(commandId) || commandId < 1) fail('COMMANDER_SHAPE');
-    if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 500 || CONTROL.test(body.text)) fail('COMMANDER_SHAPE');
+    if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > ESCALATE_ALERT_TEXT_MAX || CONTROL.test(body.text)) fail('COMMANDER_SHAPE');
     if (actor === 'console' && !(await commandsEnabled(pool))) fail('COMMANDS_DISABLED');
     const command = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} WHERE id = $1`, [commandId])).rows[0];
     if (!command || command.verb !== 'escalate') fail('COMMANDER_SHAPE');
@@ -894,7 +1047,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
         const handled = existing.state === 'done';
         if (hasMeta && !handled) {
             try {
-                await inbox.setNote(pool, { ref, state: 'human', title, note: detail, ask: detail, by: command.requested_by, standalone: true });
+                await inbox.setNote(pool, { ref, state: 'human', title, note: detail, ask: ESCALATE_ASK, by: command.requested_by, standalone: true });
             } catch (error) {
                 if (typeof error.code === 'string' && error.code.startsWith('NOTE_')) fail('COMMANDER_SHAPE');
                 throw error;
@@ -912,7 +1065,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     }
     try {
         await inbox.setNote(pool, { ref, state: 'human', title,
-            note: detail, ask: detail, by: command.requested_by, standalone: true });
+            note: detail, ask: ESCALATE_ASK, by: command.requested_by, standalone: true });
     } catch (error) {
         if (typeof error.code === 'string' && error.code.startsWith('NOTE_')) fail('COMMANDER_SHAPE');
         throw error;
@@ -1084,6 +1237,9 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     // console, a former holder, or any other muse (Hank #321: 值班自己更新欄位).
     if (!row.holder || actor !== row.holder) fail('COMMANDER_FORBIDDEN');
     const cleaned = hourlyBody(body.body, row.holder);
+    // 12/29：要問 Hank 的每一題都要是警示頁上他還沒回答的
+    const asks = await hourlyAsks.check(pool, row.holder, body.body, now());
+    if (asks && asks.detail) shapeFail(asks.detail);
     const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at)
         VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE
         SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at
@@ -1093,7 +1249,51 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
         report: { id: null, author: saved.holder, body: saved.body,
             createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
             source: 'field' },
+        ...(asks && asks.note ? { asksNote: asks.note } : {}),
     };
+}
+// 看板 #1341: 編號撞號唯讀查詢。看板卡、指令、Hank 訊息共用 #數字，舊訊息的裸編號
+// 點下去先當任務卡，卡不存在時前端改查這支，顯示它到底是什麼。指令只回種類、狀態、
+// 送給誰、關聯卡與時間，不回指令全文（args 只取 to/card 這類欄位，text 不外流）。
+const REF_VERB_LABEL = {
+    escalate: '請 Mac 處理（escalate）', 'review.add': '審查紀錄（review.add）',
+    'muse.send': '傳訊息給一位 Muse', 'pr.merge': '合併 PR', 'sim.run': '模擬器執行',
+    'pace.kick': '催進度', 'board.note': '看板留言',
+};
+function refRelatedCard(args) {
+    if (!args || typeof args !== 'object') return null;
+    for (const key of ['card', 'taskId', 'cardId', 'task']) {
+        const n = Number(args[key]);
+        if (Number.isSafeInteger(n) && n > 0) return n;
+    }
+    const text = typeof args.text === 'string' ? args.text : '';
+    const m = /(?:看板|任務卡)\s*#([1-9]\d{0,8})/.exec(text);
+    return m ? Number(m[1]) : null;
+}
+async function lookupRef(pool, id) {
+    const [task, command, chat] = await Promise.all([
+        pool.query('SELECT id, title, status, claimed_by, coder, reviewer, created_at, updated_at FROM aihankapps_hub_tasks WHERE id = $1', [id]),
+        pool.query(`SELECT id, verb, args, state, requested_by, created_at, completed_at FROM ${COMMAND_TABLE} WHERE id = $1`, [id]),
+        pool.query(`SELECT id, author, created_at, seen_by, seen_at FROM ${CHAT_TABLE} WHERE id = $1`, [id]),
+    ]);
+    const found = [];
+    const t = task.rows[0];
+    if (t) found.push({ kind: 'task', id: Number(t.id), label: '看板卡', title: t.title,
+        status: t.status, to: t.claimed_by || t.coder || null, reviewer: t.reviewer || null,
+        relatedCard: Number(t.id), createdAt: isoMs(t.created_at), updatedAt: isoMs(t.updated_at) });
+    const c = command.rows[0];
+    if (c) found.push({ kind: 'command', id: Number(c.id), label: '內部指令', verb: c.verb,
+        summary: REF_VERB_LABEL[c.verb] || c.verb, status: c.state,
+        to: (c.args && typeof c.args.to === 'string') ? c.args.to : null,
+        by: c.requested_by, relatedCard: refRelatedCard(c.args),
+        createdAt: isoMs(c.created_at), completedAt: isoMs(c.completed_at) });
+    const m = chat.rows[0];
+    if (m) found.push({ kind: 'message', id: Number(m.id),
+        label: m.author === 'hank' ? 'Hank 的訊息' : '總指揮訊息', author: m.author,
+        status: m.seen_at ? 'seen' : 'unseen', to: null, relatedCard: null,
+        createdAt: isoMs(m.created_at) });
+    // 看板卡優先，其次指令、訊息；同編號其他種類一併附上。
+    return { id, found: found.length > 0, ref: found[0] || null, also: found.slice(1) };
 }
 async function listChat(pool, actor, query) {
     const row = await requireChatReader(pool, actor);
@@ -1268,6 +1468,10 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
                     ...(error.reason ? { reason: error.reason } : {}),
                     ...(error.detail ? { detail: error.detail } : {}) });
             }
+            if (error.desk) {
+                if (error.detail && error.detail.retryAfterSeconds) res.set('Retry-After', String(error.detail.retryAfterSeconds));
+                return res.status(error.status).json({ success: false, error: error.code, detail: error.detail });
+            }
             log.error('[AiHankAppsHub] commander seat request failed');
             return reply(res, 503, 'COMMANDER_UNAVAILABLE');
         }
@@ -1292,13 +1496,17 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         }
         return next();
     });
-    api.use(['/seat', '/commands', '/reviews', '/commander'], auth, json);
+    api.use(['/seat', '/commands', '/reviews', '/commander', '/ref'], auth, json);
     const idOf = value => {
         const id = Number(value);
         if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) fail('COMMANDER_NOT_FOUND');
         return id;
     };
     api.get('/seat', guard(async (req, res) => res.json({ success: true, seat: await presentSeat(getPool(), await seatRow(getPool()), now) })));
+    // 看板 #1341: 唯讀分辨編號種類。任何已登入的中樞身分可讀（回的欄位比對話列表還少，
+    // 不含指令全文與訊息內文）；未登入由上面的 auth 擋下。
+    api.get('/ref/:id', guard(async (req, res) => res.json({ success: true,
+        ...await lookupRef(getPool(), idOf(req.params.id)) })));
     api.post('/seat', guard(async (req, res) => res.json({ success: true,
         seat: await setSeat(getPool(), req.commanderActor, req.body, { now, disabled }) })));
     api.post('/seat/handbook', guard(async (req, res) => res.json({ success: true,
@@ -1307,6 +1515,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         seat: await setSwitch(getPool(), req.commanderActor, req.body, now) })));
     api.post('/commands', guard(async (req, res) => res.status(201).json({ success: true,
         command: await createCommand(getPool(), req.commanderActor, req.body, { now }) })));
+    api.get('/commands/formats', guard(async (req, res) => res.json({ success: true, formats: allFormats(),
+        note: '照 example 改內容再 POST /commands。card 放哪裡都收得到；maxLength 是字數上限。' })));
     api.get('/commands', guard(async (req, res) => res.json({ success: true,
         ...await listCommands(getPool(), req.commanderActor, req.query) })));
     // POST only: GET /alerts stays the administrator/reader alert list mounted later in aihankapps-hub.js.
@@ -1372,7 +1582,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 }
 
 module.exports = {
-    SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount,
+    SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, unreadHandbook, usageOf, eligible,
+    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount, lookupRef,
     hubPageFiles, hubPageVersion, APP_VERSION,
 };

@@ -489,6 +489,8 @@ app.use('/AiHankApps', createLangHead({
 app.use('/AiHankApps', require('./aihankapps-stray-map-share').createSharePage({
     dir: path.join(PUBLIC_DIR, 'AiHankApps'), stamp: assetVersions.stamp, setHeaders: setAiHankAppsCacheHeaders, find: id => strayMapApp.animal(id)
 }));
+// Stray Map SEO (board card 1385): per-card pages, sitemap, crawlable entrance links.
+app.use('/AiHankApps/stray-map', require('./aihankapps-stray-map-seo').createRouter({ stamp: assetVersions.stamp, setHeaders: setAiHankAppsCacheHeaders }));
 app.use('/AiHankApps', assetVersions.pages(path.join(PUBLIC_DIR, 'AiHankApps'), setAiHankAppsCacheHeaders));
 app.use('/AiHankApps', express.static(path.join(__dirname, 'public/AiHankApps'), {
     etag: true,
@@ -873,6 +875,7 @@ app.use('/api/app-bot/ads', dreamBuddyAds);
 // to the install's official bot; the other app personas keep their own routing.
 const dreamBuddyInference = require('./dream-buddy-inference')({
     getDevices: () => devices,
+    saveDevice: async (id) => Object.hasOwn(devices, id) && db.saveDeviceData(id, devices[id]),
     getPool: () => db._getPool(),
     isReady: () => persistenceReady,
     getPersona,
@@ -1321,7 +1324,10 @@ const globalApiLimiter = createAllowance({
 // page and the API's own callers must not be able to use up each other's allowance.
 // Marking an animal from the web as the App does comes first, so its requests are counted only by its own limits;
 // it forwards fixed App API paths and nothing else (see the module's header).
-const strayMapApp = require('./aihankapps-stray-map-app').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined });
+const strayMapApp = require('./aihankapps-stray-map-app').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined,
+    // The last complete reading, kept in Postgres: after a deploy the map answers with the numbers it had
+    // while tiles are read again behind them, instead of a handful of animals for the first minutes (#1208).
+    snapshotStore: require('./aihankapps-stray-map-snapshot').createSnapshotStore({ getPool: () => chatPool, isReady: () => persistenceReady }) });
 app.use('/api/aihankapps/stray-map/app', strayMapApp);
 app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);

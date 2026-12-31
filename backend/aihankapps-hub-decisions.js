@@ -7,6 +7,7 @@
 找不到既有急件明確錯誤、不得另建第二則；受保護 PR 與急件同卡同 PR 同 head 只留一則；Mac 狀態 received/processing/done/returned 只有 console（Mac 工作總站）
 通行碼能寫，muse 不能偽造 Mac，done 自動關閉；每次狀態同步寫回任務卡事件，建/更新失敗在卡上
 留痕並回明確錯誤、不當已送出。警示不放寬受保護路徑、不授權 pr.merge/付款/刪除/對外發文。 */
+const { choiceOf } = require('./aihankapps-hub-answer');
 const express = require('express');
 const crypto = require('crypto');
 const mailbox = require('./aihankapps-hub-mailbox');
@@ -175,7 +176,8 @@ const updated = mac
 [id, JSON.stringify({ ...(row.meta || {}), hankReply: answer, hankReplyAt: new Date().toISOString() })])).rows[0]
 : (await client.query(`UPDATE ${TABLE} SET status = 'decided', answer = $2,
 answered_at = NOW(), updated_at = NOW() WHERE id = $1 RETURNING *`, [id, answer])).rows[0];
-const note = '' + answer + '\n（警示 /AiHankApps/hub/#alerts，decision #' + id + '；問題：' + row.question +
+const choice = choiceOf(row.options || row.question, answer);
+const note = '' + answer + (choice ? '\n' + choice : '') + '\n（警示 /AiHankApps/hub/#alerts，decision #' + id + '；問題：' + row.question + (row.options ? '；選項：' + row.options : '') +
 (mac ? '；Hank 留言，交 Mac 急件警示不關閉，等 Mac 處理完自動關閉' : '') + '）';
 await client.query(`INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status, note)
 VALUES ($1, 'hank', $2, $2, $3)`, [row.task_id, row.task_status, note]);

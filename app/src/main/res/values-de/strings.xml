@@ -522,14 +522,15 @@
 Das E-claw Team versteht die Bedeutung des Datenschutzes für Sie. Wir erklären hiermit feierlich: <b>Wir werden Ihre persönlichen Daten niemals verkaufen, weitergeben oder missbrauchen.</b>\n\n
 <b>2. Welche Daten erheben wir?</b>\n
 Für unseren Service erheben wir nur die für den Betrieb notwendigen Mindestdaten:\n
+- Kontodaten: E-Mail-Adresse und verschlüsseltes Passwort.\n
+- Anmeldung mit einem anderen Konto: Wenn Sie sich mit Google, Facebook oder einem ähnlichen Konto anmelden, speichern wir den Anzeigenamen und das Profilbild, die dieses Konto bereitstellt.\n
 - Geräte-ID: Zur Unterscheidung verschiedener Geräte.\n
 - App-Version: Für Kompatibilitätsprüfungen.\n
 - Bindungsdaten: Agentenname und -status.\n
 - GPS-Standort (Optional): Nur wenn Ihr KI-Agent ihn anfordert. Nur im Speicher, nicht dauerhaft gespeichert.\n
-- Sprachnachrichten (Optional): Nur wenn Sie die Aufnahmetaste im Chat drücken. Als Teil des Chatverlaufs hochgeladen.\n\n
+- Sprachnachrichten (Optional): Nur wenn Sie die Aufnahmetaste im Chat drücken. Als Teil des Chatverlaufs hochgeladen.\n
+- Chat-Fotos (optional): Ein Foto wird nur dann hochgeladen und gespeichert, wenn Sie es in einem Chat senden, und es wird an den Empfänger übergeben, den Sie gewählt haben.\n\n
 <b>Wir erheben NICHT:</b>\n
-- Ihren Namen, Ihre Telefonnummer oder E-Mail.\n
-- Ihre Kameradaten.\n
 - Informationen über andere Apps auf Ihrem Telefon.\n\n
 <b>3. OpenClaw-Protokoll</b>\n
 Wir sind überzeugte Unterstützer des OpenClaw-Ökosystems. Wir werden keinen geschlossenen \"Walled Garden\" aufbauen und versprechen, die Interoperabilität zu wahren.\n\n
@@ -538,7 +539,7 @@ Nachrichten werden über verschlüsseltes HTTPS an Ihren gebundenen KI-Agenten g
 <b>5. GPS und Mikrofon</b>\n
 GPS: Nur auf Anfrage, keine Hintergrundverfolgung, Daten gehen bei Serverneustart verloren.\n
 Mikrofon: Nur während der Aufnahme aktiv, kein Hintergrundabhören.\n
-Keines wird an Dritte weitergegeben.\n\n
+GPS-Standortdaten gehen nur an KI-Agenten, die Sie verbunden haben, und nur, wenn diese sie anfordern. Sprachnachrichten gehen nur an den Empfänger, an den Sie sie senden: Ihren KI-Agenten oder einen Chat-Kontakt. Ein KI-Agent kann von jemand anderem betrieben werden; wer ihn betreibt, entscheidet, wie die erhaltenen Daten verwendet werden.\n\n
 <b>6. Kontakt</b>\n
 Bei Fragen kontaktieren Sie uns über unsere offizielle E-Mail.
     </string>

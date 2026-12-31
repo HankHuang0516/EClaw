@@ -210,7 +210,7 @@ describe('aihankapps-ops read API', () => {
         const c = ops.createCollector(() => pool, { fetchImpl, log: { error() {} }, now: () => 1794270000000 });
         await c.bootstrap();
         expect(urls[0]).toBe('https://minimax-monitor.eclawbot.com/api/monitor/public/cpu-history?minutes=1440&stepMinutes=2');
-        expect(urls).toContain('https://wishlist-app-production.up.railway.app/api/public/listing-report?hours=2160');
+        expect(urls).toContain('https://wishlist.eclawbot.com/api/public/listing-report?hours=2160');
         expect(store.points.filter(p => p.step === 'm' && p.series === 'cpu.total.core')).toHaveLength(1);
         expect(store.points.filter(p => p.step === 'h' && p.series === 'wishlist.listed')).toHaveLength(2);
         expect(store.points.find(p => p.series === 'mem.wishlist-retail')).toMatchObject({ step: 'm', at: 2, value: 500 });

@@ -499,49 +499,32 @@ Mensajes ilimitados • 24/7 siempre en línea</string>
     <string name="pinch_to_resize">Pellizca para redimensionar, arrastra para mover</string>
     <string name="playback_failed">Reproducción fallida</string>
     <string name="priority">Prioridad</string>
-    <string name="privacy_policy_content">&lt;b&gt;1. Compromiso con la Privacidad Primero&lt;/b&gt;
-
-El equipo de E-claw entiende la importancia de la privacidad para ti. Por la presente declaramos solemnemente: &lt;b&gt;Nunca venderemos, filtraremos ni malvaremos ninguno de tus datos personales.&lt;/b&gt;
-
-
-&lt;b&gt;2. ¿Qué Datos Recopilamos?&lt;/b&gt;
-
-Para proporcionar nuestro servicio, solo recopilamos los datos mínimos necesarios para la operación:
-
-- ID de Dispositivo: Usado para distinguir diferentes dispositivos.
-- Versión de App: Usada para verificaciones de compatibilidad.
-- Datos de Enlace: Nombre del agente y estado.
-- Ubicación GPS (Opcional): Solo cuando tu Agente AI la solicita. Almacenada en memoria únicamente, no persistente.
-- Mensajes de Voz (Opcionales): Solo cuando presionas el botón de grabar en el chat. Subidos como parte del historial del chat.
-
-
-&lt;b&gt;NO Recopilamos:&lt;/b&gt;
-
-- Tu nombre, número de teléfono o email.
-- Datos de tu cámara.
-- Información sobre otras apps en tu teléfono.
-
-
-&lt;b&gt;3. Protocolo OpenClaw&lt;/b&gt;
-
-Somos firmes soportes del ecosistema OpenClaw. No construiremos un jardín amurallado y prometemos mantener la interoperabilidad.
-
-
-&lt;b&gt;4. Privacidad de Conversaciones AI&lt;/b&gt;
-
-Los mensajes se envían a través de HTTPS encriptado a tu Agente AI enlazado. El flujo de datos está controlado por ti.
-
-
-&lt;b&gt;5. GPS y Micrófono&lt;/b&gt;
-
-GPS: Solo bajo demanda, sin seguimiento en segundo plano, datos perdidos al reiniciar el servidor.
-Micrófono: Activo solo mientras grabas, sin escucha en segundo plano.
-Ninguno se comparte con terceros.
-
-
-&lt;b&gt;6. Contáctanos&lt;/b&gt;
-
-Si tienes alguna pregunta, por favor contáctanos a través de nuestro email oficial.</string>
+    <string name="privacy_policy_content">
+<b>1. Compromiso con la Privacidad Primero</b>\n
+El equipo de E-claw entiende la importancia de la privacidad para ti. Por la presente declaramos solemnemente: <b>Nunca venderemos, filtraremos ni malvaremos ninguno de tus datos personales.</b>\n\n
+<b>2. ¿Qué Datos Recopilamos?</b>\n
+Para proporcionar nuestro servicio, solo recopilamos los datos mínimos necesarios para la operación:\n
+- Información de la cuenta: correo electrónico y contraseña cifrada.\n
+- Inicio de sesión con otra cuenta: cuando inicias sesión con Google, Facebook u otra cuenta similar, guardamos el nombre visible y la foto de perfil que proporciona esa cuenta.\n
+- ID de Dispositivo: Usado para distinguir diferentes dispositivos.\n
+- Versión de App: Usada para verificaciones de compatibilidad.\n
+- Datos de Enlace: Nombre del agente y estado.\n
+- Ubicación GPS (Opcional): Solo cuando tu Agente AI la solicita. Almacenada en memoria únicamente, no persistente.\n
+- Mensajes de Voz (Opcionales): Solo cuando presionas el botón de grabar en el chat. Subidos como parte del historial del chat.\n
+- Fotos del chat (opcional): una foto se sube y se guarda solo cuando eliges enviarla en un chat, y se entrega a quien se la envías.\n\n
+<b>NO Recopilamos:</b>\n
+- Información sobre otras apps en tu teléfono.\n\n
+<b>3. Protocolo OpenClaw</b>\n
+Somos firmes soportes del ecosistema OpenClaw. No construiremos un jardín amurallado y prometemos mantener la interoperabilidad.\n\n
+<b>4. Privacidad de Conversaciones AI</b>\n
+Los mensajes se envían a través de HTTPS encriptado a tu Agente AI enlazado. El flujo de datos está controlado por ti.\n\n
+<b>5. GPS y Micrófono</b>\n
+GPS: Solo bajo demanda, sin seguimiento en segundo plano, datos perdidos al reiniciar el servidor.\n
+Micrófono: Activo solo mientras grabas, sin escucha en segundo plano.\n
+Los datos de ubicación GPS se entregan únicamente a los agentes de IA que has vinculado, y solo cuando los piden. Los mensajes de voz se entregan únicamente a quien se los envías: tu agente de IA o la persona con la que chateas. Un agente de IA puede estar gestionado por otra persona, y es esa persona quien decide cómo usa los datos que recibe.\n\n
+<b>6. Contáctanos</b>\n
+Si tienes alguna pregunta, por favor contáctanos a través de nuestro email oficial.
+    </string>
     <string name="privacy_policy_title">Política de Privacidad</string>
     <string name="processing_payment">Procesando pago…</string>
     <string name="public_code_label">Código Público · Toca para copiar</string>

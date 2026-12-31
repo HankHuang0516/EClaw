@@ -100,6 +100,22 @@
   // 兩次失敗隔了超過 OPS_FAIL_GAP_MAX：中間這個頁面沒有在讀（背景分頁、睡眠、暫停），那段時間不能算成來源停擺，重新起算。
   const NO_ANSWER = { noAnswer: true };
   const OPS_COPY_MAX = 90 * 1000, OPS_FAIL_GAP_MAX = 5 * MIN;
+  const onLivePage = () => !global.location || /#live|#monitor/.test(global.location.hash || '');
+  async function readHost() {
+    if (!onLivePage()) return undefined;
+    try { return await getJson(API + '/host'); }
+    catch (e) {
+      if (e && (e.status === 401 || e.status === 403)) { D.host = null; return null; }
+      if (D.host) {
+        // 沿用最後一份有效資料時，ageMs 要用真實現在減最後有效時間，不能停在上次成功時的年齡。
+        const ageMs = D.host.updatedAt ? Math.max(0, Date.now() - D.host.updatedAt) : null;
+        let files = D.host.files;
+        if (files && files.now) files = Object.assign({}, files, { now: Object.assign({}, files.now, { ageMs }) });
+        D.host = Object.assign({}, D.host, { state: 'stale', stale: true, ageMs, files });
+      }
+      return undefined;
+    }
+  }
   const readOpsLatest = () => getJson(OPS + '/latest').catch(e => (e && e.status ? null : NO_ANSWER));
 
   // ---- 套用伺服器的回答 -------------------------------------------------------
@@ -242,7 +258,8 @@
     D.services.forEach(svc => { if (byId[svc.id]) svc.now = byId[svc.id]; });
   }
   D.load = async function () {
-    const got = await Promise.all([getJson(API + '/data'), getJson(OPS + '/catalog').catch(() => null), readOpsLatest(), getJson(API + '/services').catch(() => null)]);
+    const got = await Promise.all([getJson(API + '/data'), getJson(OPS + '/catalog').catch(() => null), readOpsLatest(), getJson(API + '/services').catch(() => null), readHost()]);
+    if (got[4] !== undefined) D.host = got[4];
     applyHub(got[0]);
     applyOps(got[1], got[2]);
     applyServices(got[3]);
@@ -251,7 +268,8 @@
   };
   // 每分鐘：worker 狀態與 Wishlist 現況
   D.refreshLive = async function () {
-    const got = await Promise.all([readOpsLatest(), getJson(API + '/services').catch(() => null)]);
+    const got = await Promise.all([readOpsLatest(), getJson(API + '/services').catch(() => null), readHost()]);
+    if (got[2] !== undefined) D.host = got[2];
     applyOps(null, got[0]);
     applyServices(got[1]);
     computeAlerts(Date.now());
@@ -418,9 +436,9 @@
     ['商店報表超過一週沒更新', '商店報表', '報表產生時間距今超過 8 天', 'warn'],
     ['評分低於 4.0', '每一款 APP', 'Google Play 評分低於 4.0', 'warn'],
     ['後台服務沒有回應', '每一個後台服務', '健康檢查連續失敗 90 秒以上；每幾小時才檢查一次的後台，最近一次失敗就算', 'crit'],
-    ['後台數據超過一天沒更新', '遊戲伺服器、Wishlist 後台、Railway 後台資源', '上一次匯入距今超過 36 小時', 'warn'],
+    ['後台數據超過一天沒更新', '遊戲伺服器、Wishlist 後台、後台資源（新主機與 Railway）', '上一次匯入距今超過 36 小時', 'warn'],
     ['後台空間快滿', '每一個有空間的後台服務', '用量超過 80%（95% 以上算嚴重）', 'warn'],
-    ['後台部署失敗', '每一個後台服務', '最新一次部署失敗或執行中當掉', 'crit'],
+    ['後台部署失敗', '每一個後台服務', '最新一次部署失敗、執行中當掉，或應該在跑卻不在', 'crit'],
     ['需要人為介入', 'Wishlist.ai 上架排程', '排程回報它自己解不了的問題（要重新登入、手動通過驗證、金鑰失效、需要決定）', 'crit'],
     ['新的問題回饋', '每一款 APP 的問題回饋（APP 內、LINE、作品集內測回饋、兒童 App 家長頁意見回饋）', '近 30 天收到、排程還沒結案的回報；兒童 App 家長頁意見回饋一送出就是急件（crit），值班開始處理（alert.working）後降警告、看過降資訊、結案消失；其他回報排程看過後會寫下判斷', 'warn'],
     ['排程請你處理', '警示處理排程（每 15 分鐘看一次所有警示）', '排程判斷這件事只有你能處理，會寫明要你做什麼', 'crit'],
@@ -443,6 +461,7 @@
     ['浪浪地圖 Mac 可能判錯', '浪浪地圖', '前 24 小時 Mac 判斷是色情、沒通過的照片超過 3 張；3 張以下不提醒', 'warn'],
     // Hank 2026-12-23「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」：少畫的 Muse 不能只寫在 Mac 的收集紀錄裡
     ['Agent 動態少畫了 Muse', 'Agent 動態（中樞與公開頁）', '收集工具這次有 Muse 沒送上來（超過中樞一份快照能收的 agent 數上限）；快照上限本來就跟著 agent 數量增加，正常不會發生', 'warn'],
+    ['主機往外的線路不穩', '每一個不在同一台主機上的後台服務', '服務完全連不上，而且同一時間主機連大型網站也失敗（最近 3 次檢查過半）；線路正常時照舊算服務沒有回應', 'warn']
   ];
   const COLLECTORS = { rebound: ['REBOUND 遊戲伺服器', 'REBOUND'], summit: ['活字戰紀伺服器', '雙城烽火、巔峰之戰'], wishlist: ['Wishlist.ai 後台', 'Wishlist.ai'],
     'stray-map': ['浪浪地圖通報統計', '浪浪地圖', '既有地圖通報、類型、狀態與建立趨勢；外部匯入尚未接通', '只讀彙總；不含個資或位置，也不回推原生／外部或 QA 來源'],
@@ -450,7 +469,7 @@
     // 第四項是「沒有其他備註時」顯示的說明；帳戶明細不是只有彙總數字，要照實寫
     'wishlist-users': ['Wishlist.ai 帳戶明細', 'Wishlist.ai', '帳戶智慧數據庫：每個帳戶的願望、刊登、對話、面交、付費與近 30 天活動', '每個帳戶的數量與時間，加上顯示名稱與遮蔽過的登入信箱；不含密碼、訊息或任何內容'],
     'wishlist-relay': ['Wishlist.ai 代問紀錄', 'Wishlist.ai', '代問紀錄：每間代問房的買家問題、在原貼文的留言、賣家回覆與核准紀錄', '對話文字（買家的問題、賣家的回覆）、商品名稱與原貼文網址，加上買家顯示名稱與遮蔽過的登入信箱'],
-    railway: ['Railway 後台資源', '所有放在 Railway 的後台服務', '每個服務的上傳／下載流量、CPU、記憶體、空間、部署狀態'],
+    railway: ['後台資源', '新主機和 Railway 上的所有後台服務', '每個服務的上傳／下載流量、CPU、記憶體、空間、部署狀態'],
     timehut: ['時光相簿伺服器', '時光相簿', '帳號總數、近 7／30 天新註冊、已刪除帳號；每位用戶的 LINE 辨識各階段、相簿與照片／影片數、上傳與下載流量（伺服器 1.0.118 起）；上傳額度與被伺服器拒收的次數和原因（1.0.126 起）；每小時更新'],
     attention: ['上架警示板', 'Wishlist.ai', '上架排程回報的問題：需要人為介入的、自動處理中的'],
     'claude-usage': ['Claude 用量', '所有 Claude 排程與工作階段', 'Claude 訂閱方案的每週用量百分比與重置時間（右上角的電池）', '由這台 Mac 的 Claude CLI 本機指令讀出，不呼叫模型、不耗 token'],
@@ -683,25 +702,35 @@
       if (a && r && r.value < 4) add('rating-' + a.id, 'warn', a.short + ' 的評分是 ' + r.value.toFixed(1), 'Google Play 評分低於 4.0。', { rule: RULES[7][0], app: k,
         source: '商店報表 reports/data.js（googleRating）', basis: { appKey: k, rating: r.value, date: r.date || null } });
     });
+    const unreached = [];
     D.services.forEach(svc => {
       const c = svc.now;
       if (!c || c.ok !== false) return;
       // 一次檢查失敗不算數：這一串失敗從第一次（failingSince，伺服器記的）到最近一次滿 DOWN_AFTER 才發，表格上那一列照樣馬上顯示沒有回應。
       // 每幾小時才問一次的後台等不到下一次，一次就發；回答裡沒有 failingSince 的（排程腳本只問一輪，失敗時它自己會再問一次）也是。
       if (c.failingSince && !(c.everyMinutes > 1) && c.at - c.failingSince < DOWN_AFTER) return;
+      // 同一時間主機連大型網站也連不到（line，伺服器對照過）：是主機往外的線路，不是這個服務壞了，全部併成一則。
+      if (c.line) { unreached.push(svc); return; }
       add('svc-down-' + svc.id, 'crit', svc.name + ' 沒有回應', '最近一次健康檢查' + (c.status ? '回了 ' + c.status : '連不上或逾時') + '。', { rule: RULES[8][0], apps: svc.apps, since: c.failingSince || c.at, go: 'live',
         source: '後台服務檢查 /api/aihankapps/hub/services', basis: { serviceId: svc.id, ok: false, status: c.status == null ? null : c.status, ms: c.ms == null ? null : c.ms, checkedAt: c.at || null, firstFailedAt: c.failingSince || null } });
     });
+    if (unreached.length) {
+      const since = Math.min.apply(null, unreached.map(svc => svc.now.failingSince || svc.now.at));
+      add('host-line', 'warn', '主機往外的線路不穩', unreached.map(svc => svc.name).join('、') + '：從主機連不到。同一時間主機連大型網站也失敗，所以是線路的問題，不能說是這些服務壞了。線路好了還連不到，會馬上另外發一則嚴重警示。', { rule: '主機往外的線路不穩',
+        apps: Array.from(new Set([].concat.apply([], unreached.map(svc => svc.apps)))), since: since, go: 'live', source: '後台服務檢查 /api/aihankapps/hub/services', basis: { services: unreached.map(svc => svc.id).join(','), firstFailedAt: since } });
+    }
     D.infra.forEach(row => {
       const v = row.volume, label = row.project + ' ' + row.name, st = row.deploy && row.deploy.status;
       if (v && v.sizeMb > 0 && v.usedMb / v.sizeMb >= 0.8) {
         const pct = v.usedMb / v.sizeMb * 100;
         add('space-' + row.id, pct >= 95 ? 'crit' : 'warn', label + ' 的空間用了 ' + Math.round(pct) + '%', '已用 ' + mbText(v.usedMb) + '，上限 ' + mbText(v.sizeMb) + '；滿了之後這個服務會寫不進去，要清理資料或在 Railway 加大空間。',
-          { rule: RULES[10][0], apps: row.apps, go: 'live', source: 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, usedMb: v.usedMb, sizeMb: v.sizeMb, percent: Math.round(pct * 10) / 10 } });
+          { rule: RULES[10][0], apps: row.apps, go: 'live', source: (row.project === '主機' ? '主機' : 'Railway ') + '後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, usedMb: v.usedMb, sizeMb: v.sizeMb, percent: Math.round(pct * 10) / 10 } });
       }
-      if (st === 'FAILED' || st === 'CRASHED') add('deploy-' + row.id, 'crit', label + (st === 'CRASHED' ? ' 執行中當掉' : ' 部署失敗'),
-        '這個服務最新一次部署的狀態是 ' + st + '，可能沒有在提供服務；到 Railway 看部署紀錄。', { rule: RULES[11][0], apps: row.apps, since: row.deploy.at, go: 'live', start: row.deploy.at || null,
-          source: 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, deployStatus: st, deployAt: row.deploy.at || null } });
+      // 「不在跑」分三種說：有出錯的結束碼才叫當掉；自己結束或被停掉、原因不明的照實寫。note 是主機那邊查好的原因。
+      const down = { FAILED: ' 部署失敗', CRASHED: ' 執行中當掉', EXITED: ' 停了（不是當掉）', MISSING: ' 不見了，原因不明' }[st], onHost = row.project === '主機';
+      if (down) add('deploy-' + row.id, 'crit', label + down,
+        row.deploy.note || (onHost ? '這個服務現在沒有在跑。原因查不到：主機沒有附上說明。' : '這個服務最新一次部署的狀態是 ' + st + '，可能沒有在提供服務；到 Railway 看部署紀錄。'), { rule: RULES[11][0], apps: row.apps, since: row.deploy.at, go: 'live', start: row.deploy.at || null,
+          source: onHost ? '主機後台資源（railway 收集來源）' : 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, deployStatus: st, deployAt: row.deploy.at || null } });
     });
     const collectors = (D.sources.imports && D.sources.imports.collectors) || {};
     Object.keys(collectors).forEach(id => {
@@ -777,21 +806,38 @@
     });
     applyInbox(out);
     // 警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖；連到急件 note 的待裁決警示也帶那則 note 的圖
-    const images = (D.inbox && D.inbox.alertImages) || {};
+    const images = (D.inbox && D.inbox.alertImages) || {}, videos = (D.inbox && D.inbox.alertVideos) || {};
     out.forEach(a => {
       const esc = a.decision && a.decision.meta && a.decision.meta.escalationRef;
       a.images = (images[a.ref] || []).concat(esc && esc !== a.ref ? images[esc] || [] : []);
+      a.videos = videos[a.ref] || [];
     });
     D.ALERTS = foldMuted(out);
     // 確認（Hank 2026-11-13）：存在伺服器，依通知 ID；附上他寫的對策。確認過的不再算觸發中，側邊欄的點也跟著消失
     const acks = {};
     ((D.inbox && D.inbox.acks) || []).forEach(k => { if (k && k.ref) acks[k.ref] = k; });
-    D.ALERTS.forEach(a => { const k = acks[a.ref]; a.ack = k ? { at: k.at || null, plan: k.plan || null, planAt: k.planAt || null } : null; });
+    D.ALERTS.forEach(a => { const k = acks[a.ref]; a.ack = k ? { at: k.at || null, plan: k.plan || null, planAt: k.planAt || null, ask: k.ask || null, choice: k.choice || null } : null; });
+    // 他回過、已經處理完的（近 24 小時）：處理完警示就不見了，寫一行幾點處理完，他才不用再催一次
+    const active = {}, noteOf = {}; D.ALERTS.forEach(a => { active[a.ref] = true; }); ((D.inbox && D.inbox.notes) || []).forEach(n => { if (n && n.ref) noteOf[n.ref] = n; });
+    D.ANSWERED = Object.keys(acks).map(ref => ({ k: acks[ref], n: noteOf[ref] })).filter(x => x.k.plan && !active[x.k.ref] && x.n && x.n.state === 'done' && D.T0 - x.n.updatedAt < 24 * HOUR)
+      .map(x => ({ ref: x.k.ref, title: bareTitle(x.k.title || x.n.title || x.k.ref), plan: x.k.plan, choice: x.k.choice || null, planAt: x.k.planAt || null, doneAt: x.n.updatedAt, note: x.n.note || '' })).sort((a, b) => b.doneAt - a.doneAt);
   }
+  D.ANSWERED = [];
   D.isAcked = a => !!(a && a.ack);
+  // 真的在等 Hank 回的：要他處理、他還沒回、也不是值班或 Mac 在做的
+  D.doing = a => !!(a && a.ack && a.triage && a.triage.state === 'human' && !D.needsHank(a));   // 他回過或看過、還沒結案：有人在做，不是在等他
+  D.bareTitle = t => bareTitle(t);
+  // 警示頁兩區：要他回的、其他還開著的。按過確認不算結案，照樣列；加上已略過的，一定等於開著的件數
+  //   已略過的提醒沒有人在做，自己一行，不算進「Mac 在處理」
+  //   「讓你知道」的（已經補好、不用回）自己一區；他寫了話就不是告知了，回到「在處理」那區，才有人接
+  D.fyi = a => !!(a && a.triage && a.triage.fyi && !(a.ack && a.ack.plan));
+  D.alertZones = list => ({ yours: list.filter(D.needsHank), fyi: list.filter(D.fyi), rest: list.filter(a => !D.needsHank(a) && !D.fyi(a) && !a.muted), muted: list.filter(a => !D.needsHank(a) && !!a.muted) });
+  //   要他選的題目，只按「確認」沒寫答案＝還沒選，留在他那一區，不然那題就沒人追了
+  D.unpicked = a => !!(a && a.ack && !a.ack.plan && ASKS_RE.test(a.ask || ''));
+  D.needsHank = a => !!a && !!a.triage && a.triage.state === 'human' && !a.triage.working && (!a.ack || D.unpicked(a));
   // 以後略過類似警告（Hank 2026-11-13）：同一類（同一個 id）的警示合併成一則資訊；沒有成員時也留著，才能取消略過
   D.muteKey = a => a.id;
-  D.mutable = a => !!a && !/^(human|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord|stray-map-web))$/.test(a.id);
+  D.mutable = a => !!a && !/^(human|fyi|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord|stray-map-web))$/.test(a.id);
   function foldMuted(list) {
     const mutes = (D.inbox && D.inbox.mutes) || [];
     if (!mutes.length) return list;
@@ -841,8 +887,28 @@
   //   處理的人在標題或說明最前面寫「正在處理中」→ 標題改「正在處理中：」、標籤「正在處理中」、降成警告，不算要 Hank 處理
   const WORKING_RE = /^\s*正在處理中/;
   const workingOf = n => !!(n && n.state !== 'done' && (WORKING_RE.test(n.title || '') || WORKING_RE.test(n.note || '')));
-  const humanTitle = (n, fallback) => workingOf(n) ? '正在處理中：' + String(n.title || fallback).replace(/^\s*正在處理中[｜|：:\s]*/, '') : '需要你處理：' + (n.title || fallback);
-  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : D.TRIAGE[n.state], working: workingOf(n), note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
+  // 標題自己已經寫了「需要你處理」就不再加一次（2026-12-28：警示變成「需要你處理：需要你處理：…」）
+  const bareTitle = t => String(t).replace(/^(?:\s*(?:需要你處理|正在處理中|Mac 處理中)\s*[：:｜|]\s*)+/, '').replace(/^\s*正在處理中\s*/, '');
+  const withNeed = t => '需要你處理：' + bareTitle(t);
+  // 標題開頭寫「值班處理：」或「Mac 處理：」＝不是 Hank 的事（2026-12-28 看板 #1284）：不加「需要你處理」、降成警告、不算要 Hank 處理
+  // 12/29：交 Mac 的急件標題寫「需要你處理」，Hank 在手機上回了兩則「Mac 去處理」→ 急件（human-commander-escalate-N）和
+  //   「要做的事」寫「你不用做什麼」的，不管誰開的，一律「Mac 處理中：」；真的要他選的由 Mac 另開一則
+  const ESC_RE = /^human-commander-escalate-/, NO_NEED_RE = /^\s*(?:你|Hank)?\s*(?:不用|不必|不需要)\s*(?:你|Hank)?\s*(?:做|處理|管|回)/, ASKS_RE = /請(?:選|回)|回「|要不要|[？?]/;
+  const macOf = n => !!(n && n.state === 'human' && (ESC_RE.test(n.ref || '') || (NO_NEED_RE.test(n.ask || '') && !ASKS_RE.test(n.ask || ''))));
+  // 「讓你知道」（2026-12-29 Hank #636「自己補上發警示讓我知道你有做」，看板 #1337）：標題開頭寫「已補上：」或「讓你知道：」＝事情做完了，
+  //   不加「需要你處理」、等級是資訊、不算要他回、滿 24 小時自動收起。內容其實在問他（請選、要不要、？）就不算，照樣列在要他回的
+  const FYI_RE = /^\s*(?:需要你處理\s*[：:｜|]\s*)?(已補上|讓你知道)\s*[：:｜|]\s*/, FYI_MS = 24 * HOUR;
+  const fyiOf = n => !!(n && n.state === 'human' && FYI_RE.test(n.title || '') && !ESC_RE.test(n.ref || '') && !workingOf(n) && !ASKS_RE.test(String(n.ask || '').replace(/https?:\/\/\S+/g, '')));
+  const dutyOf = n => {
+    if (!n || n.state !== 'human' || fyiOf(n)) return null;
+    if (ESC_RE.test(n.ref || '')) return 'Mac 處理中';
+    if (workingOf(n)) return null;
+    const m = /^\s*(值班|Mac)\s*處理\s*[：:｜|]/.exec(n.title || ''); if (m) return m[1] === 'Mac' ? 'Mac 處理' : '值班處理';
+    return macOf(n) ? 'Mac 處理中' : /^\s*值班\s*[：:]/.test(n.ask || '') ? '值班處理' : null;
+  };
+  const notHank = n => workingOf(n) || fyiOf(n) || !!dutyOf(n);
+  const humanTitle = (n, fallback) => { if (fyiOf(n)) return n.title.replace(FYI_RE, '$1：'); const t = n.title || fallback, duty = dutyOf(n); return duty ? (/^\s*(?:值班|Mac)\s*處理\s*[：:｜|]/.test(t) ? String(t).trim() : duty + '：' + bareTitle(t)) : workingOf(n) ? '正在處理中：' + bareTitle(t) : withNeed(t); };
+  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : fyiOf(n) ? '讓你知道' : dutyOf(n) || D.TRIAGE[n.state], working: notHank(n), ...(fyiOf(n) ? { fyi: true } : {}), note: n.note, ask: n.ask || null, ...(n.options ? { options: n.options } : {}), by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
     // 看板 #119: 待 Hank 裁決事項一律上警示，附卡號連結與等待時間；已裁決的不再觸發。
@@ -850,9 +916,10 @@
     (inbox.decisions || []).forEach(d => {
       if (!d || d.status !== 'open') return;
       const mac = d.kind === 'mac-escalation';
-      out.push({ id: 'decision-' + d.id, sev: 'crit', title: (mac || d.kind === 'protected-pr') ? d.title : '待 Hank 裁決：' + d.title,
+      const byMac = mac || d.kind === 'protected-pr';
+      out.push({ id: 'decision-' + d.id, sev: byMac ? 'warn' : 'crit', title: byMac ? 'Mac 處理中：' + bareTitle(d.title) : '待 Hank 裁決：' + d.title,
         detail: d.question + (d.options ? ' ' + d.options : '') + (d.escalation ? ' ' + d.escalation : '') + '（看板 #' + d.taskId + '）',
-        quote: null, ask: d.question, triage: { state: 'human', label: D.TRIAGE.human, note: mac
+        quote: null, ask: d.question, triage: { state: 'human', label: byMac ? 'Mac 處理中' : D.TRIAGE.human, working: byMac, note: mac
           ? 'Mac 狀態會同步回看板 #' + d.taskId + '；Hank 在此留言會鏈結回卡，警示等 Mac 處理完自動關閉。'
           : '在這則警示直接留言回答，回答會鏈結回看板 #' + d.taskId + '。', ask: d.question, by: d.createdBy || null, at: d.updatedAt || d.createdAt || null },
         rule: mac ? '交 Mac 急件' : '待 Hank 裁決', app: null, apps: null, since: d.createdAt || null, go: 'tasks-' + d.taskId,
@@ -869,7 +936,7 @@
       if (!n) return;
       used[a.ref] = true;
       a.triage = triageOf(n);
-      if (n.state === 'human') { a.sev = workingOf(n) ? 'warn' : 'crit'; a.title = humanTitle(n, a.title); a.ask = n.ask; }
+      if (n.state === 'human') { a.sev = notHank(n) ? 'warn' : 'crit'; a.title = humanTitle(n, a.title); a.ask = n.ask; }
     });
     // 2. 每則回報一則警示；排程結案的不再顯示
     (inbox.feedback || []).forEach(f => {
@@ -886,7 +953,7 @@
       const sev = human ? 'crit' : parentWeb && !n ? 'crit' : parentWeb && workingOf(n) ? 'warn' : n ? 'info' : 'warn';
       const atText = f.at ? new Date(f.at + TZ).toISOString().slice(0, 16).replace('T', ' ') : '';
       const parentDetail = '送出時間 ' + atText + '（Asia/Taipei）・回饋編號 ' + f.ref + '・查看位置：中樞警示頁本則（quote 為回饋原文）。' + (excerpt(f.text, 140) || '（沒有文字）');
-      out.push({ id: 'feedback-' + f.source, sev: sev, title: (human ? '需要你處理：' + (n.title || name + ' 的問題回饋') : parentWeb && !n ? '急件・新意見回饋：' + name + '・' + (cat || '未分類') : name + ' 問題回饋：' + what),
+      out.push({ id: 'feedback-' + f.source, sev: sev, title: (human ? withNeed(n.title || name + ' 的問題回饋') : parentWeb && !n ? '急件・新意見回饋：' + name + '・' + (cat || '未分類') : name + ' 問題回饋：' + what),
         detail: human ? n.ask : parentWeb ? parentDetail : excerpt(f.text, 140) || '（沒有文字）', quote: f.text || null, ask: human ? n.ask : null, triage: triageOf(n), rule: RULES[13][0], app: f.app, apps: null,
         since: f.at || null, go: null, ref: f.ref, source: '問題回饋（' + (FB_SOURCE[f.source] || f.source) + '）',
         basis: Object.assign({ source: f.source, category: f.category || null, version: f.version || null, channel: f.channel || null, rating: f.rating || null, hasImage: f.hasImage === true, receivedAt: f.at || null },
@@ -902,7 +969,15 @@
         return;
       }
       if (n.state !== 'human') return;
-      out.push({ id: 'human', sev: workingOf(n) ? 'warn' : 'crit', title: humanTitle(n, ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
+      if (fyiOf(n)) {
+        const said = (((D.inbox || {}).acks) || []).some(k => k && k.ref === ref && k.plan);
+        if (!said && D.T0 - (n.updatedAt || n.createdAt || D.T0) >= FYI_MS) return;   // 他寫了話的留著，等人處理
+        out.push({ id: 'fyi', sev: 'info', title: humanTitle(n, ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: '讓你知道',
+          app: n.app || null, apps: null, since: n.createdAt || null, go: null, ref: ref, source: '警示處理排程',
+          basis: { ref: ref, standalone: n.standalone === true, raisedAt: n.createdAt || null, updatedAt: n.updatedAt || null } });
+        return;
+      }
+      out.push({ id: 'human', sev: notHank(n) ? 'warn' : 'crit', title: humanTitle(n, ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
         app: n.app || null, apps: null, since: n.createdAt || null, go: null, ref: ref, source: '警示處理排程',
         basis: { ref: ref, standalone: n.standalone === true, raisedAt: n.createdAt || null, updatedAt: n.updatedAt || null } });
     });

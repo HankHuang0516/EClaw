@@ -485,7 +485,6 @@
     <string name="privacy_policy_title">política de Privacidade</string>
     <string name="delete_account">Excluir conta</string>
     <string name="web_portal">Portal da Web</string>
-    <string name="privacy_policy_content"></string>
     <string name="version_conflict_title">Conflito de versão</string>
     <string name="version_conflict_message">O Dashboard foi atualizado por outro cliente (Sua versão: %1$d, Servidor: %2$d). </string>
     <string name="download_latest">Baixar mais recente</string>

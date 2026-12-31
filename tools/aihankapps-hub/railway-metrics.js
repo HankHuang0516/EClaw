@@ -116,7 +116,8 @@ async function collectRailway({ now = Date.now(), gql, projects = PROJECTS }) {
       const deployment = si.latestDeployment;
       const volume = volumes[si.serviceId];
       out.infra.push({ id: si.serviceId, name: si.serviceName.slice(0, 80), project: p.project, apps,
-        deploy: deployment ? { status: String(deployment.status || '').slice(0, 20), at: Date.parse(deployment.createdAt) || null } : null,
+        deploy: deployment ? { status: String(deployment.status || '').slice(0, 20), at: Date.parse(deployment.createdAt) || null,
+          ...(typeof deployment.note === 'string' && deployment.note ? { note: deployment.note.slice(0, 600) } : {}) } : null,
         volume: volume && volume.sizeMb > 0 ? { usedMb: round(volume.usedMb, 1), sizeMb: round(volume.sizeMb, 1) } : null, hourly, daily });
       if (apps[0]) {
         const a = perApp[apps[0]] || (perApp[apps[0]] = { netInMb: new Array(DAYS).fill(null), netOutMb: new Array(DAYS).fill(null) });
@@ -130,6 +131,46 @@ async function collectRailway({ now = Date.now(), gql, projects = PROJECTS }) {
   return out;
 }
 
-const RAILWAY_APPS = [...new Set(PROJECTS.flatMap(p => Object.values(p.apps).flat()))];
+// A second place services can run: a file on this Mac (~/.config/aihankapps/hosts.json) names a command whose output
+// has the shape Railway answers with ({ at, structure, metrics }), so the same code reads it. No file, or no `usage` in
+// it: nothing here runs.
+const HOST_NAMES = { wishlist: ['weesh'], 'wishlist-db': ['weesh'], eclaw: ['eclawbot', 'dreambuddy'], 'eclaw-db': ['eclawbot'], rebound: ['rebound'],
+  summit: ['summit-battle', 'typeforge-twin-cities'], leaderboard: ['typeforge-twin-cities'], doomsday: ['doomsday-index'], straymap: ['stray-map'], 'straymap-db': ['stray-map'] };
+const HOSTS_FILE = path.join(os.homedir(), '.config', 'aihankapps', 'hosts.json');
+function hostClient({ spawn = spawnSync, now = Date.now(), file = process.env.AIHANKAPPS_HOSTS_FILE || HOSTS_FILE } = {}) {
+  let usage;
+  try { usage = JSON.parse(fs.readFileSync(file, 'utf8')).usage; } catch (error) { if (error.code === 'ENOENT') return null; throw new Error('invalid_hosts_file'); }
+  if (usage === undefined) return null;
+  if (!Array.isArray(usage) || !usage.length || usage.some(arg => typeof arg !== 'string')) throw new Error('invalid_hosts_file');
+  let answer;
+  return async query => {
+    if (!answer) {
+      const done = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', ...usage], { encoding: 'utf8', timeout: 60000, maxBuffer: 32 * 1024 * 1024 });
+      let read = null;
+      try { read = done.status === 0 ? JSON.parse(done.stdout) : null; } catch (_error) { read = null; }
+      if (!read || !read.structure || !read.metrics || !(Math.abs(now / 1000 - read.at) < 1800)) throw new Error('host_usage_unavailable');
+      answer = read;
+    }
+    return query === STRUCTURE ? answer.structure : answer.metrics;
+  };
+}
+const HOST_PROJECT = [{ projectId: 'host', project: '主機', apps: HOST_NAMES }];
 
-module.exports = { PROJECTS, RAILWAY_APPS, MEASURES, readToken, client, collectRailway };
+// Two answers of collectRailway as one: an app served from both places has the sum of its traffic.
+function mergeUsage(a, b) {
+  const series = a.series.map(row => ({ ...row, values: [...row.values] }));
+  for (const row of b.series) {
+    const same = series.find(x => x.app === row.app && x.metric === row.metric && x.start === row.start);
+    if (!same) { series.push(row); continue; }
+    row.values.forEach((v, i) => { if (v !== null) same.values[i] = round((same.values[i] || 0) + v, 3); });
+  }
+  return { series, facts: [...a.facts, ...b.facts], notes: [...a.notes, ...b.notes], infra: [...a.infra, ...b.infra] };
+}
+async function collectAll({ now = Date.now(), gql, host = hostClient({ now }) }) {
+  const railway = await collectRailway({ now, gql });
+  return host ? mergeUsage(railway, await collectRailway({ now, gql: host, projects: HOST_PROJECT })) : railway;
+}
+
+const RAILWAY_APPS = [...new Set([...PROJECTS, ...HOST_PROJECT].flatMap(p => Object.values(p.apps).flat()))];
+
+module.exports = { PROJECTS, RAILWAY_APPS, MEASURES, STRUCTURE, readToken, client, collectRailway, hostClient, mergeUsage, collectAll };

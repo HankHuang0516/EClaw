@@ -39,6 +39,7 @@ jobs:
   classify:
     name: Classify changed paths
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -87,6 +88,7 @@ jobs:
     needs: classify
     if: needs.classify.outputs.kids_static_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         id: checkout
@@ -146,6 +148,7 @@ jobs:
     needs: classify
     if: needs.classify.outputs.kids_static_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         id: checkout
@@ -221,6 +224,7 @@ jobs:
     name: Jest unit tests
     needs: classify
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout
         id: checkout

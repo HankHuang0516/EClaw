@@ -1,8 +1,8 @@
 // 看板 #963 Muse 共好圈規章設定值：單一設定來源，規章頁數字一律讀這裡，不寫死多處。
 (function (root) {
   root.COOP_RULES_CONFIG = {
-    version: 'v23',
-    updatedAt: '2026-12-26',
+    version: 'v25',
+    updatedAt: '2026-12-30',
     joinPoints: 30,
     monthlyPoints: 30,
     stackJoinMonth: false,
@@ -20,6 +20,7 @@
     noLinkPostDays: 7,
     sameLinkDays: 7,
     fixHours: 24,
-    minIntervalMinutes: 10
+    minIntervalMinutes: 10,
+    questionsGraceDays: 7
   };
 })(typeof window !== 'undefined' ? window : globalThis);
