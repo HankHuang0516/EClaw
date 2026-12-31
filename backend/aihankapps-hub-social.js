@@ -75,6 +75,21 @@ function relayLine(line, event) {
     return out;
 }
 
+// 看板卡 1480：格外已登記的海巡／私訊／留言（看板卡 971 的「已送」交件行）彙進該棒接力格。
+// 只認執行者交件標題（【muse-N … 平台 海巡/私訊/留言 … 已送】）；核對、失敗、未送不算。
+// 同平台同類同序號（第 N）去重，核對人複述同一件不重複計。送出時間取內文「HH:MM（台北）送出」，沒有就用留言時間。
+const REG_KINDS = [['patrol', '海巡'], ['dm', '私訊'], ['comment', '留言']];
+function registrationOf(line, note, event) {
+    if (!/^【muse-\d+/.test(line) || /核對|失敗|未送|還沒送/.test(line) || !/已送/.test(line)) return null;
+    const platform = platformOf(line);
+    const kind = (REG_KINDS.find(([, label]) => line.includes(label)) || [])[0];
+    if (!platform || !kind) return null;
+    const ordinal = (/第\s*(\d+)\s*[/／]/.exec(line) || [])[1] || null;
+    const sent = /(\d{1,2}:\d{2})\s*（台北）\s*送出/.exec(note) || /(\d{1,2}:\d{2})[^\n]{0,12}送出/.exec(note);
+    const at = (sent && clockOf(sent[1], event.at)) || event.at;
+    return { platform, kind, at, key: ordinal ? platform + ':' + kind + ':' + ordinal + ':' + dayStart(at) : 'event:' + event.id };
+}
+
 // ---- 有人在等 --------------------------------------------------------------------------------------------
 const DONE = { join: /已放行|已拒絕|誤報|已撤回|沒有待審核的成員/, post: /已核可|已退回|[｜|]\s*(退回|核可)|已刊出|誤報/ };
 // #1231：收尾類的話都算不用等；對話原句只取「」裡的，不把帳號名放進 talk
@@ -178,7 +193,7 @@ function groupLine(line, event) {
 
 // events：舊到新，{ id, card, actor, note, at }
 function read(events, now) {
-    const today = dayStart(now), relay = new Map(), people = new Map(), done = {}, caps = {}, posts = {};
+    const today = dayStart(now), relay = new Map(), people = new Map(), done = {}, caps = {}, posts = {}, registrations = new Map();
     let heart = null, lastId = 0, group = null;
     const cleared = { join: 0, post: 0 };
     for (const event of events) {
@@ -194,6 +209,7 @@ function read(events, now) {
                     ? { ...group, invariantCheck: split.invariantCheck } : split;
                 continue;
             }
+            if (event.card === CARDS.outreach) { const reg = registrationOf(line, note, event); if (reg && !registrations.has(reg.key)) registrations.set(reg.key, reg); }
             if (line[0] !== '【' || line.length < 6) { if (event.card === CARDS.outreach) counts(line, event, event.at >= today ? done : caps); continue; }
             const baton = event.card === CARDS.relay ? relayLine(line, event) : null;
             if (baton) {
@@ -238,6 +254,25 @@ function read(events, now) {
         }
     }
     const batons = [...relay.values()].sort((a, z) => a.slot - z.slot);
+    // 看板卡 1480：已登記次數彙進送出時間所在的那一格；寫的人填的數字較大時不倒退，填 0 但有登記以登記為準。
+    // 其他類別沒填仍是未填，警示照舊（relayNotices 不變、平台＋小時去重不變）。
+    const regCounts = new Map();
+    for (const reg of registrations.values()) {
+        // 接力棒在格結束後寫（16:29 做的事記進 16:30 那一棒），所以往上歸到下一個格界，整點整分歸本格。
+        const slot = dayStart(reg.at) + Math.ceil((reg.at - dayStart(reg.at)) / (15 * MIN)) * 15 * MIN;
+        const key = slot + ':' + reg.platform + ':' + reg.kind;
+        regCounts.set(key, (regCounts.get(key) || 0) + 1);
+    }
+    for (const b of batons) {
+        for (const [key, n] of regCounts) {
+            const [slot, platform, kind] = key.split(':');
+            if (+slot !== b.slot) continue;
+            const row = b.done[platform] || (b.done[platform] = { patrol: null, dm: null, comment: null, reply: null, unchecked: false });
+            if (row.unchecked) continue;
+            row[kind] = Math.max(row[kind] || 0, n);
+            row.fromRegistry = true;
+        }
+    }
     // 海巡：卡上最後一次寫的總數，加上那之後每一棒寫的則數
     const base = done['patrol:Threads'], extra = batons.filter(b => !base || b.at > base.at).reduce((sum, b) => sum + ((b.seen.patrol || {}).n || 0), 0);
     if (extra || (!base && batons.some(b => b.seen.patrol && b.seen.patrol.n !== null))) done['patrol:Threads'] = { ...(base || {}), n: (base ? base.n : 0) + extra, cap: base ? base.cap : (caps['patrol:Threads'] || {}).cap ?? null, at: batons[batons.length - 1].at, card: CARDS.relay };
@@ -330,4 +365,4 @@ async function load(pool, now, listing = async () => null) {
     return { body, tag: '"' + crypto.createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"' };
 }
 
-module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices };
+module.exports = { CARDS, PLATFORMS, RELAY, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices, registrationOf };
