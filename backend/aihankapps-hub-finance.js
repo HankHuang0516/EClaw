@@ -130,14 +130,18 @@ async function read(pool,month) {
         await client.query('COMMIT');return out;
     }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}finally{client.release();}
 }
-function isOwner(req,ownerUserIds) {
+function isOwner(req,ownerUserIds,verifiedUserId) {
     const raw=typeof ownerUserIds==='function'?ownerUserIds():ownerUserIds;
     if(typeof raw!=='string'||!raw.trim())return false;
     const allow=raw.split(',').map(s=>s.trim());
     if(allow.some(s=>!s||!/^[A-Za-z0-9_-]{1,120}$/.test(s)))return false;
-    return typeof req.user?.userId==='string'&&allow.includes(req.user.userId);
+    // 看板卡1476: verifiedUserId 只由主程式傳入已核實的記住裝置帳號編號
+    // (admin:<id> 裝置,每次以當前權限核實);通行碼裝置傳 null,不算本人。
+    const id=typeof req.user?.userId==='string'?req.user.userId
+        :(typeof verifiedUserId==='string'?verifiedUserId:null);
+    return !!id&&allow.includes(id);
 }
-function mount(router,{getPool,isReady,secret,who,ownerUserIds=()=>process.env.HUB_OWNER_USER_IDS, sessionIdentity,now=Date.now}){
+function mount(router,{getPool,isReady,secret,who,ownerUserIds=()=>process.env.HUB_OWNER_USER_IDS, sessionIdentity,verifiedOwnerUserId,now=Date.now}){
     const fail=(res,n,error,detail)=>res.status(n).json({success:false,error,...(detail?{detail}:{})});
     const privateOnly=(req,res,next)=>{res.set('Cache-Control','private, no-store');next();};
     const guard=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){if(e.finance)return fail(res,400,'FINANCE_SHAPE',e.finance);return fail(res,503,'FINANCE_UNAVAILABLE');}};
@@ -159,7 +163,7 @@ function mount(router,{getPool,isReady,secret,who,ownerUserIds=()=>process.env.H
         if(sessionIdentity?.(req))return fail(res,403,'FINANCE_FORBIDDEN');
         const visitor=await who(req);
         if(visitor==='anonymous')return fail(res,401,'FINANCE_UNAUTHORIZED');
-        if(visitor!=='admin'||!isOwner(req,ownerUserIds))return fail(res,403,'FINANCE_FORBIDDEN');
+        if(visitor!=='admin'||!isOwner(req,ownerUserIds,verifiedOwnerUserId?.(req)))return fail(res,403,'FINANCE_FORBIDDEN');
         if(!isReady())return fail(res,503,'FINANCE_UNAVAILABLE');
         const month=req.query.month===undefined?M.monthOf(now()):req.query.month;
         if(!M.monthOk(month)||month>M.monthOf(now()))return fail(res,400,'FINANCE_SHAPE',{section:'query',index:null,field:'month'});
