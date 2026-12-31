@@ -15,7 +15,8 @@ const KNOWN = {
     'kanban.js': ['preview'],
 };
 // How often `index.js` may use those names; one more is a new line to look at.
-const LIMIT = { 'ai-support.js': 1, 'aihankapps-stray-map-web.js': 1, 'index.js': 12, 'kanban.js': 2 };
+// 14 since #6580: the two lines of `log` for dream-buddy-inference.js, whose texts are fixed sentences and names of rules.
+const LIMIT = { 'ai-support.js': 1, 'aihankapps-stray-map-web.js': 1, 'index.js': 14, 'kanban.js': 2 };
 
 function serverFiles(dir = ROOT) {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap(item => {
