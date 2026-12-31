@@ -979,7 +979,7 @@
     let smartActive = null; let smartCard = null; let smartPinned = false;
     let smartOpenTimer = null; let smartCloseTimer = null;
     let smartSavedScroll = null; let lastHourlySig = null;
-    const smartClearTimers = () => { clearTimeout(smartOpenTimer); clearTimeout(smartCloseTimer);
+    const smartClearTimers = () => { window.clearTimeout && window.clearTimeout(smartOpenTimer); window.clearTimeout && window.clearTimeout(smartCloseTimer);
       smartOpenTimer = null; smartCloseTimer = null; };
     function smartPlace() {
       if (!smartActive || smartFloat.hidden || !smartActive.getBoundingClientRect) return;
@@ -1135,7 +1135,7 @@
         smartFoot.append(open);
       }
       smartFoot.append(node('small', '', 'Esc 關閉'));
-      document.querySelectorAll('.commander-smart-kw').forEach(k => {
+      (document.querySelectorAll ? document.querySelectorAll('.commander-smart-kw') : []).forEach(k => {
         const on = k === smartActive;
         k.classList.toggle('is-selected', on);
         k.setAttribute('aria-expanded', String(on && !smartFloat.hidden));
@@ -1158,7 +1158,7 @@
       media.forEach(m => { if (m.pause) m.pause(); }); // 關閉停止播放
       smartActive = null; smartCard = null; smartPinned = false;
       smartFloat.hidden = true;
-      document.querySelectorAll('.commander-smart-kw').forEach(k => {
+      (document.querySelectorAll ? document.querySelectorAll('.commander-smart-kw') : []).forEach(k => {
         k.classList.remove('is-selected'); k.setAttribute('aria-expanded', 'false');
       });
       if (smartSavedScroll) { // 回原捲動位置，不跳頁
@@ -1167,9 +1167,9 @@
       }
       if (refocus && old && old.focus) { old.focus(); smartClearTimers(); }
     }
-    const smartLater = () => { clearTimeout(smartOpenTimer);
-      if (!smartPinned) { clearTimeout(smartCloseTimer);
-        smartCloseTimer = setTimeout(() => smartClose(false), 350); } };
+    const smartLater = () => { window.clearTimeout && window.clearTimeout(smartOpenTimer);
+      if (!smartPinned) { window.clearTimeout && window.clearTimeout(smartCloseTimer);
+        smartCloseTimer = window.setTimeout(() => smartClose(false), 350); } };
     smartFloat.addEventListener('mouseenter', smartClearTimers);
     smartFloat.addEventListener('mouseleave', smartLater);
     smartFloat.addEventListener('focusin', smartClearTimers);
@@ -1198,8 +1198,10 @@
       if (event && event.target && smartFloat.contains(event.target)) return;
       smartPlace();
     };
-    window.addEventListener('resize', smartOnResize);
-    window.addEventListener('scroll', smartOnScroll, true);
+    if (window.addEventListener) {
+      window.addEventListener('resize', smartOnResize);
+      window.addEventListener('scroll', smartOnScroll, true);
+    }
     function smartKeyword(text, card) {
       const btn = node('button', 'commander-smart-kw', text);
       btn.type = 'button';
@@ -1208,12 +1210,12 @@
       btn.title = '滑過預覽，點擊固定看明細';
       btn.addEventListener('mouseenter', () => {
         smartClearTimers();
-        if (!smartPinned) smartOpenTimer = setTimeout(() => smartShow(btn, card, false), 150);
+        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, card, false), 150);
       });
       btn.addEventListener('mouseleave', smartLater);
       btn.addEventListener('focus', () => {
         smartClearTimers();
-        if (!smartPinned) smartOpenTimer = setTimeout(() => smartShow(btn, card, false), 150);
+        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, card, false), 150);
       });
       btn.addEventListener('blur', smartLater);
       btn.addEventListener('click', () => {
@@ -1639,8 +1641,10 @@
       window.clearInterval(chatTimer);
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('keydown', onOverlayKey);
-      window.removeEventListener('resize', smartOnResize);
-      window.removeEventListener('scroll', smartOnScroll, true);
+      if (window.removeEventListener) {
+        window.removeEventListener('resize', smartOnResize);
+        window.removeEventListener('scroll', smartOnScroll, true);
+      }
       smartClose(false);
       section.remove();
     };
