@@ -93,7 +93,14 @@ function registrationOf(line, note, event) {
     }
     if (event.card === CARDS.kids) {
         const m = /^【muse-\d+[^】]*第(\d+)則[^】]*?(\d{1,2}:\d{2})】已送出/.exec(line);
-        return m ? make('Threads', 'comment', clockOf(m[2], event.at), m[1]) : null;
+        if (m) return make('Threads', 'comment', clockOf(m[2], event.at), m[1]);
+        // 查核登記：「補 HH:MM 第N則查核 …」＋內文查核結果其實已送出；送出時間取補的時間，
+        // 序號去重（核對人複述同序號不重計）；查核結果未送出不算。
+        const c = /補\s*(\d{1,2}:\d{2})\s*第(\d+)則查核/.exec(line);
+        if (c && (/其實已送出|確認已送出/.test(note) || (/已送出/.test(note) && !/未送出|沒有送出|未曾送出/.test(note)))) {
+            return make('Threads', 'comment', clockOf(c[1], event.at), c[2]);
+        }
+        return null;
     }
     const threads = /^Threads海巡\S*\s+(\d{1,2}:\d{2})已(?:按愛心)?回覆/.exec(line);
     if (threads) return make('Threads', 'patrol', clockOf(threads[1], event.at), 't' + threads[1]);

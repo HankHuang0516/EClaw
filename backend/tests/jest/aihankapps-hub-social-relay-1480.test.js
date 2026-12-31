@@ -75,4 +75,16 @@ describe('看板卡 1480 續做：其他卡登記也彙入', () => {
         expect(by[at('14:30')].done.Threads.comment).toBe(1);
         expect(by[at('15:15')].done['臉書'].patrol).toBe(1);
     });
+    test('727 查核登記第1/2則進格，核對複述與查核未送出不重計', () => {
+        const f = social.read([
+            relay('10:00'), relay('10:30'),
+            { id: 30, card: 727, actor: 'muse-7', at: at('11:05'), note: '【muse-7 補 10:00 第1則查核 2026-12-31 11:00】查核結果：其實已送出，/replies 標示 10:00。' },
+            { id: 31, card: 727, actor: 'muse-7', at: at('11:25'), note: '【muse-7 補 10:20 第2則查核 2026-12-31 11:20】查核結果：其實已送出，/replies 標示 10:20。' },
+            { id: 32, card: 727, actor: 'muse-17', at: at('11:30'), note: '【muse-17 核對｜補 10:00 第1則查核】未解釋 0，其實已送出。' },
+            { id: 33, card: 727, actor: 'muse-7', at: at('11:35'), note: '【muse-7 補 10:10 第9則查核 2026-12-31 11:35】查核結果：未送出。' },
+        ], at('18:00'));
+        const by = Object.fromEntries(f.relay.batons.map(b => [b.slot, b]));
+        expect(by[at('10:00')].done.Threads.comment).toBe(1);
+        expect(by[at('10:30')].done.Threads.comment).toBe(1);
+    });
 });
