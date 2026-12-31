@@ -76,6 +76,9 @@ function wake(url, { spawn = spawnSync, pause = pauseMs, tries = 6 } = {}) {
 // file on the operator's Mac (never in this repository); without the file, or for a service it does not list, nothing
 // changes. {"ssh": ["-F", "/path/to/ssh_config", "host-alias"], "services": {"<projectId>/<service>": "<app>"}}
 // The far end takes only an app's name and runs the script it reads from standard input inside that app's container.
+// Callers whose service has definitely moved (gift delivery: both games, confirmed 2026-12-31) pass
+// requireHostMapping, so a missing entry stops with an error instead of quietly running on the old Railway service,
+// which may be stopped or deleted and would take the mail to the wrong place. Callers still on Railway do not pass it.
 const HOSTS_FILE = path.join(os.homedir(), '.config', 'aihankapps', 'hosts.json');
 function sshRoute(target, file = process.env.AIHANKAPPS_HOSTS_FILE || HOSTS_FILE) {
   let text;
@@ -87,9 +90,10 @@ function sshRoute(target, file = process.env.AIHANKAPPS_HOSTS_FILE || HOSTS_FILE
   return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', ...hosts.ssh, app];
 }
 
-function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pause = pauseMs, hostsFile } = {}) {
+function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pause = pauseMs, hostsFile, requireHostMapping = false } = {}) {
   const route = sshRoute(target, hostsFile);
   if (route) return finish(spawn('ssh', route, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, input: script }));
+  if (requireHostMapping) throw new Error(`host_mapping_missing:${target.service}`);
   const ssh = () => finish(spawn('railway', ['ssh', '-p', target.projectId, '-e', target.environment, '-s', target.service, encode(script)],
     { encoding: 'utf8', timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES }));
   if (!target.wakeUrl) return ssh();

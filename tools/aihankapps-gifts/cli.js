@@ -145,7 +145,8 @@ function run(game, script, target) {
   const railway = target === 'test' ? game.delivery.testRailway : game.delivery.railway;
   // Never falls back to production: a game without a test back-end simply has nothing to run against.
   if (!railway) throw new Error(`no_${target}_environment:${game.id}`);
-  return transport.runRailway(railway, script);
+  // Both games moved off Railway (hosts mapping confirmed 2026-12-31): a missing mapping must stop, not send via Railway.
+  return transport.runRailway(railway, script, { requireHostMapping: true });
 }
 
 function commandDeliver(mode, args, options) {

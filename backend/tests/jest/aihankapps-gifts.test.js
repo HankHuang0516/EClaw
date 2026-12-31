@@ -724,6 +724,23 @@ describe('delivery to the games', () => {
     expect(spawn).toHaveBeenCalledTimes(3);
   });
 
+  test('gift delivery stops instead of falling back to Railway when the host mapping is missing', () => {
+    // Both games moved off Railway (mapping confirmed 2026-12-31); the old service may be stopped or deleted,
+    // so a missing entry must error before anything is spawned, never send through Railway.
+    const { project: _p, wakeUrl: _w, ...target } = reboundGame.delivery.railway;
+    const spawn = jest.fn(() => ({ status: 0, stdout: 'GIFT_RESULT {"ok":true}\n', stderr: '' }));
+    expect(() => transport.runRailway(target, 'true', { spawn, hostsFile: '/nonexistent/hosts.json', requireHostMapping: true }))
+      .toThrow(`host_mapping_missing:${target.service}`);
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hosts-')), 'hosts.json');
+    fs.writeFileSync(file, JSON.stringify({ ssh: ['new-host'], services: { [`${target.projectId}/another-service`]: 'another' } }));
+    expect(() => transport.runRailway(target, 'true', { spawn, hostsFile: file, requireHostMapping: true }))
+      .toThrow(`host_mapping_missing:${target.service}`);
+    expect(spawn).not.toHaveBeenCalled();
+    fs.writeFileSync(file, JSON.stringify({ ssh: ['new-host'], services: { [`${target.projectId}/${target.service}`]: 'rebound' } }));
+    expect(transport.runRailway(target, 'true', { spawn, hostsFile: file, requireHostMapping: true }).value).toEqual({ ok: true });
+    expect(spawn.mock.calls.map(call => call[0])).toEqual(['ssh']);
+  });
+
   // 2026-12-04 the game servers were set to sleep when idle; from then on every `railway ssh` into them failed with
   // Railway's "serverless (sleeping)" message (the hub's collector-stale-summit alert, and Christmas delivery would too).
   const ASLEEP = { status: 1, stdout: '', stderr: 'state\n\nThis may happen because the service is serverless (sleeping) and has scaled to zero.' };
