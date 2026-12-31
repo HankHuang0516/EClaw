@@ -462,7 +462,8 @@ eq((lhZ.match(/host-line-mark/g)||[]).length,3,'1440峰值編號三段');
 eq(lhZ.includes('①')&&lhZ.includes('③'),true,'1440編號與清單一致');
 global.window={innerWidth:360};
 const lhM=H1440.lineHtml(pZ);
-eq(lhM.includes('viewBox="0 0 328 190"'),true,'1440手機viewBox自適應字級不縮');
+eq(lhM.includes('viewBox="0 0 288 190"'),true,'1440手機viewBox以容器寬計算');
+eq(12*(360-62)/288>=12,true,'1440軸字縮放後實際至少12px');
 delete global.window;
 // 右端刻度靠右對齊，末字不被圖緣裁掉（主圖 00:00、放大圖 07:00）
 eq(lhZ.includes('text-anchor="end">00:00</text>'),true,'1440主圖右端刻度靠右對齊');

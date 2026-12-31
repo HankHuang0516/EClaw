@@ -368,9 +368,10 @@
     return segs;
   }
   function lineChart(points, from, to, label, tickH, markers) {
-    // 自適應寬度：viewBox 跟著視窗寬，軸字級 12 在手機上實際約 12px，不被縮小。
+    // 自適應寬度：圖表容器比視窗窄（頁邊距＋卡片內距約 62px，360 時容器約 298），
+    // viewBox 以容器寬再留 10px 餘裕計算，縮放比 >1，軸字級 12 實際至少 12px。
     var vw = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 640;
-    var W = Math.max(320, Math.min(640, vw - 32)), H = 190, padL = 38, padT = 22, w = W - padL - 8, h = 122;
+    var W = Math.max(280, Math.min(640, vw - 72)), H = 190, padL = 38, padT = 22, w = W - padL - 8, h = 122;
     var y = function (v) { return padT + (100 - v) / 100 * h; };
     var grid = [100, 50, 5, 0].map(function (v) {
       return '<line x1="' + padL + '" y1="' + y(v) + '" x2="' + (padL + w) + '" y2="' + y(v) +
