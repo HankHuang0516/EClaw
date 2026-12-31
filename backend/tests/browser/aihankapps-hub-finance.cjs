@@ -42,7 +42,7 @@ function serve(data) {
     const server = http.createServer((req, res) => {
         const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
         const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(body); };
-        if(p==='/api/aihankapps/hub/finance'){const u=new URL(req.url,'http://x');const month=u.searchParams.get('month');const f=fixture();return json(200,JSON.stringify(month==='2027-02'?{success:true,fake:true,sources:[],entries:[],coverage:[],allocations:[]}:{success:true,...f}));}
+        if(p==='/api/aihankapps/hub/finance'){const u=new URL(req.url,'http://x');const month=u.searchParams.get('month');const f=fixture();return json(200,JSON.stringify(month==='2025-11'?{success:true,fake:true,sources:[],entries:[],coverage:[],allocations:[]}:{success:true,...f}));}
         if(p.startsWith('/before/') && p.endsWith('/hub-app.js')) {res.writeHead(200,{'content-type':TYPES['.js']});return res.end(cp.execFileSync('git',['show',(process.env.FINANCE_BEFORE_REF||'577d54a318e7fd9a77062921a0ba127b82e143e1')+':backend/aihankapps-hub/hub-app.js'],{cwd:ROOT}));}
         if(p==='/before/AiHankApps/hub/') {res.writeHead(200,{'content-type':TYPES['.html']});return res.end(cp.execFileSync('git',['show',(process.env.FINANCE_BEFORE_REF||'577d54a318e7fd9a77062921a0ba127b82e143e1')+':backend/aihankapps-hub/index.html'],{cwd:ROOT}));}
         if (p === '/api/aihankapps/hub/data') return json(200, data);
@@ -63,12 +63,17 @@ function serve(data) {
  for(const w of [360,390,1280])for(const theme of ['light','dark']){
   const context=await browser.newContext({viewport:{width:w,height:844},colorScheme:theme,locale:'zh-TW',timezoneId:'Asia/Taipei'});
   await context.route(u=>!u.href.startsWith(base+'/'),r=>r.abort());
-  const page=await context.newPage();page.on('pageerror',e=>console.log('PAGE ERROR',e.message));
+  const page=await context.newPage();await page.clock.setFixedTime(new Date('2026-12-31T12:00:00+08:00'));page.on('pageerror',e=>console.log('PAGE ERROR',e.message));
   await page.goto(base+'/AiHankApps/hub/#finance/2026-12');
-  await page.waitForSelector('.fin-apps',{timeout:20000});
+  await page.waitForSelector('.fin-apps',{timeout:20000});await page.waitForSelector('.fin-trend-svg');
   await page.screenshot({path:path.join(out,w+'-'+theme+'.png'),fullPage:true});
-  const info=await page.evaluate(()=>({over:document.documentElement.scrollWidth-innerWidth,body:document.querySelector('.fin-root').innerText.slice(0,350),minChart:parseFloat(getComputedStyle(document.querySelector('.fin-trend-svg text')).fontSize)*document.querySelector('.fin-trend-svg').getScreenCTM().a}));
-  console.log(w,theme,JSON.stringify(info));if(info.over>0||info.minChart<12)throw Error('layout');
+  const info=await page.evaluate(()=>({over:document.documentElement.scrollWidth-innerWidth,body:document.querySelector('.fin-root').innerText.slice(0,350),minChart:parseFloat(getComputedStyle(document.querySelector('.fin-trend-svg text')).fontSize)*document.querySelector('.fin-trend-svg').getScreenCTM().a,months:document.querySelectorAll('.fin-axis-month').length,dashed:document.querySelectorAll('.fin-dashed').length,solid:document.querySelectorAll('.fin-trend-svg path:not(.fin-dashed)').length}));
+  console.log(w,theme,JSON.stringify(info));if(info.over>0||info.minChart<12||info.minChart>13.5||info.months!==12||!info.dashed||!info.solid)throw Error('layout/axis/estimate');
+  if(!(await page.locator('[aria-label="下個月"]').isDisabled()))throw Error('future month enabled');
+  if(!(await page.locator('.fin-hero').innerText()).includes('上月 NT$ −1,290'))throw Error('missing prior');
+  if(!(await page.locator('.fin-app-total').innerText()).includes('未含共用費用'))throw Error('missing App subtotal');
+  if(w===1280){if(await page.locator('.fin-chart-months').isVisible())throw Error('desktop month buttons');await page.locator('.fin-axis-month[href="#finance/2026-11"]').click();await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-11'))throw Error('desktop axis month');await page.locator('[aria-label="下個月"]').click();await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-12'))throw Error('next month');}
+  else if(!(await page.locator('.fin-chart-months').isVisible()))throw Error('mobile months hidden');
   if(w===390&&theme==='dark'){
     await page.locator('.fin-zero summary').click();if(await page.locator('.fin-zero .fin-app-row:visible').count()!==8)throw Error('expand');
     const appLink=page.locator('a[href="#finance/2026-12/dreambuddy"]').first();await appLink.scrollIntoViewIfNeeded();
@@ -81,10 +86,11 @@ function serve(data) {
     await page.reload();await page.waitForSelector('.fin-back');if(!page.url().endsWith('#finance/2026-12/dreambuddy'))throw Error('refresh detail route');
     await page.locator('[data-fin-return]').click();await page.waitForSelector('.fin-apps');
     await page.reload();await page.waitForSelector('.fin-apps');
-    await page.locator('.fin-toprow').filter({hasText:'AI 服務'}).locator('button').click();await page.waitForSelector('.fin-dialog[open]');if(!(await page.locator('.fin-dialog').innerText()).includes('USD 15.00'))throw Error('FX click');await page.screenshot({path:path.join(out,'390-fx.png')});await page.locator('[data-fin-close]').click();
+    await page.locator('.fin-toprow').filter({hasText:'AI 服務'}).locator('button').click();await page.waitForSelector('.fin-dialog[open]');if(!(await page.locator('.fin-dialog').innerText()).includes('USD 15.00')||!(await page.locator('.fin-dialog h2').innerText()).includes('AI 服務・2026年12月'))throw Error('FX click/title');await page.screenshot({path:path.join(out,'390-fx.png')});await page.locator('[data-fin-close]').click();
     await page.locator('.fin-completeness summary').click();await page.evaluate(()=>window.scrollTo(0,0));await page.waitForTimeout(200);await page.screenshot({path:path.join(out,'390-unread.png'),fullPage:true});
     await page.locator('.fin-chart-months a[href="#finance/2026-11"]').click();await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-11'))throw Error('month click');
-    await page.goto(base+'/AiHankApps/hub/#finance/2027-02');await page.waitForSelector('.fin-empty');await page.screenshot({path:path.join(out,'390-empty.png'),fullPage:true});
+    await page.goto(base+'/AiHankApps/hub/#finance/2027-02');await page.waitForSelector('.fin-apps');if(!page.url().endsWith('#finance/2026-12'))throw Error('future hash not clamped');
+    await page.goto(base+'/AiHankApps/hub/#finance/2025-11');await page.waitForSelector('.fin-empty');await page.screenshot({path:path.join(out,'390-empty.png'),fullPage:true});
     await page.goto(base+'/AiHankApps/hub/#finance/2026-04');await page.waitForSelector('.fin-empty');await page.screenshot({path:path.join(out,'390-missing-month.png'),fullPage:true});
   }
   if(w===1280&&theme==='light'){

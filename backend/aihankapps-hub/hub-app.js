@@ -1813,9 +1813,9 @@
       disposeAgents = () => {};
       disposeTasks();
       disposeTasks = () => {};
+      disposeFinance(); disposeFinance = () => {};
       disposeStrayReview();
       disposeStrayReview = () => {};
-      disposeFinance(); disposeFinance = () => {};
       V.destroyAll();
       liveHooks.length = 0;
       liveSeq++;
@@ -1966,7 +1966,7 @@
     const AGENT_JUMP = { 'agents-flow': 'flow', 'agents-relay': 'relay', 'agents-sched': 'sched' };
     S.agentsJump = AGENT_JUMP[h] || null;
     const fin = /^finance(?:\/(20\d{2}-(?:0[1-9]|1[0-2]))(?:\/([a-z0-9-]+))?)?$/.exec(h);
-    if (fin && window.HubFinanceModel) { S.view='finance'; S.app=null; S.financeMonth=fin[1]||window.HubFinanceModel.monthOf(); S.financeApp=Object.hasOwn(window.HubFinanceModel.APPS,fin[2])?fin[2]:null; }
+    if (fin && window.HubFinanceModel) { S.view='finance'; S.app=null; S.financeMonth=window.HubFinanceModel.clampMonth(fin[1]); S.financeApp=Object.hasOwn(window.HubFinanceModel.APPS,fin[2])?fin[2]:null; if(fin[1]&&fin[1]!==S.financeMonth) window.history.replaceState(null,'','#finance/'+S.financeMonth+(S.financeApp?'/'+S.financeApp:'')); }
     else if (S.agentsJump) { S.view = 'agents'; S.app = null; }
     else if (card || S.jump) { S.view = 'tasks'; S.app = null; } else if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (PAGES[h] && h !== 'app') { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
     // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，

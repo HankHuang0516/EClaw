@@ -15,8 +15,13 @@
   const CATEGORIES = { income: { ads: '廣告', iap: 'App 內購買與訂閱', other: '其他' },
     expense: { hosting: '主機', ai: 'AI 服務', domain: '網域', 'developer-fee': '開發者年費', other: '其他' } };
   const STATES = { ok: '已確認', partial: '還沒過完', 'no-report': '沒有報表', unread: '還沒有資料' };
-  const cents = v => typeof v === 'string' && /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(v)
-    ? BigInt(v.split('.')[0]) * 100n + BigInt(((v.split('.')[1] || '') + '00').slice(0,2)) : null;
+  function cents(v) {
+    if (typeof v !== 'string' || !/^-?(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(v)) return null;
+    const negative = v[0] === '-';
+    const [whole, fraction = ''] = (negative ? v.slice(1) : v).split('.');
+    const magnitude = BigInt(whole) * 100n + BigInt((fraction + '00').slice(0,2));
+    return negative ? -magnitude : magnitude;
+  }
   function decimal(v) {
     if (v === null || v === undefined) return null;
     const abs = v < 0n ? -v : v;
@@ -35,6 +40,21 @@
     const [y,n] = m.split('-').map(Number), d = new Date(Date.UTC(y,n-1+by,1));
     return d.toISOString().slice(0,7);
   }
+  const clampMonth = (month, current=monthOf()) => monthOk(month)&&month<=current?month:current;
+  const canNextMonth = (month, current=monthOf()) => monthOk(month)&&month<current&&monthOk(shiftMonth(month,1));
+  // Integer-dollar 1/2/5 × 10^n ticks, including zero and negative totals.
+  function chartAxis(values) {
+    let lo=0n, hi=0n;
+    for (const v of values) if(v!==null){if(v<lo)lo=v;if(v>hi)hi=v;}
+    const desired=(hi-lo+3n)/4n;
+    let scale=100n;while(scale*10n<desired)scale*=10n;
+    const tick=[scale,2n*scale,5n*scale,10n*scale].find(v=>v>=desired)||10n*scale;
+    const floor=(v,d)=>v>=0n?v/d:(v-d+1n)/d;
+    const min=floor(lo,tick)*tick;let max=hi===lo?min+tick*4n:-floor(-hi,tick)*tick;
+    if(hi>0n&&max===hi)max+=tick;
+    const ticks=[];for(let v=min;v<=max;v+=tick)ticks.push(v);
+    return {min,max,tick,ticks};
+  }
   const known = e => cents(e.amountTwd) !== null;
   function sum(entries) {
     const a = entries.filter(known);
@@ -51,7 +71,8 @@
     const noReport = sources.filter(s => status.get(s.id)==='no-report');
     const unconverted = available.filter(e => !known(e));
     const incomplete = absent.length + unconverted.length;
-    const partial = noReport.length>0 || available.some(e=>e.status==='estimate') || [...status.values()].includes('partial');
+    const estimated = available.some(e=>e.status==='estimate') || [...status.values()].includes('partial');
+    const partial = noReport.length>0 || estimated;
     const scoped = (kind, app) => available.filter(e => e.kind===kind && (app===undefined || (app===null ? e.scope==='shared' : e.scope==='app' && e.app===app)));
     const totalIncome=sum(scoped('income')), totalExpense=sum(scoped('expense')), shared=sum(scoped('expense',null));
     const balance = totalIncome===null || totalExpense===null ? null : totalIncome-totalExpense;
@@ -68,7 +89,7 @@
       const entries=scoped(kind).filter(e=>e.category===id); return {id,name,entries,total:sum(entries)};
     })]));
     const sharedCategories=Object.entries(CATEGORIES.expense).map(([id,name])=>{const entries=scoped('expense',null).filter(e=>e.category===id);return {id,name,entries,total:sum(entries)};});
-    return {month,sources,rows,available,coverage,status,absent,noReport,unconverted,incomplete,partial,totalIncome,totalExpense,shared,balance,apps,categories,sharedCategories,
+    return {month,sources,rows,available,coverage,status,absent,noReport,unconverted,incomplete,partial,estimated,totalIncome,totalExpense,shared,balance,apps,categories,sharedCategories,
       hasData:rows.length>0||coverage.size>0};
   }
   function comparable(a,b) {
@@ -79,5 +100,5 @@
       &&a.sources.length===b.sources.length&&a.sources.every(s=>b.status.has(s.id)&&unavailable(a,s.id)===unavailable(b,s.id));
   }
   function diff(a,b) {return a===null||b===null?null:a-b;}
-  return { APPS,CATEGORIES,STATES,cents,decimal,format,monthOk,monthOf,shiftMonth,sum,summary,comparable,diff };
+  return { APPS,CATEGORIES,STATES,cents,decimal,format,monthOk,monthOf,shiftMonth,clampMonth,canNextMonth,chartAxis,sum,summary,comparable,diff };
 });

@@ -22,7 +22,7 @@ const id = x => typeof x==='string'&&/^[a-z0-9][a-z0-9._:-]{0,159}$/.test(x);
 const text = (x,max=200)=>typeof x==='string'&&x.length>0&&x.length<=max&&!/[\u0000-\u001f\u007f]/.test(x);
 const kind = x => x==='income'||x==='expense';
 const status = x => ['estimate','final'].includes(x);
-const currency = x=>['TWD','USD'].includes(x);
+const currency = x=>typeof x==='string'&&/^[A-Z]{3}$/.test(x);
 const date = x=>typeof x==='string'&&/^20\d{2}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 const time = x=>typeof x==='string'&&/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(x)&&date(x.slice(0,10))&&!Number.isNaN(Date.parse(x));
 const nullableTime = x=>x===null||time(x);
@@ -34,7 +34,10 @@ function rateParts(rate) {
 }
 function converted(value,rate) {
     const a=M.cents(value),r=rateParts(rate);
-    return a===null||!r?null:(a*r.n+r.scale/2n)/r.scale;
+    if(a===null||!r)return null;
+    const magnitude=a<0n?-a:a;
+    const rounded=(magnitude*r.n+r.scale/2n)/r.scale;
+    return a<0n?-rounded:rounded;
 }
 function invalid(section,index,field) {
     const e=new Error('FINANCE_SHAPE'); e.finance={section,index,field};throw e;
@@ -69,10 +72,14 @@ function validate(input,{allowFake=false}={}) {
         if(!keys(c,['source','month','state','reason'])||!sources.has(c.source)||!M.monthOk(c.month)||!Object.hasOwn(M.STATES,c.state)||!text(c.reason,500))invalid('coverage',i,'coverage');
         const k=c.source+'|'+c.month;if(coverageKeys.has(k))invalid('coverage',i,'duplicate');coverageKeys.add(k);
     });
+    // A submitted entry must belong to the batch's explicit authoritative scope.
+    // Reject, rather than silently modifying a source/month the collector did not cover.
+    input.entries.forEach((e,i)=>{if(!coverageKeys.has(e.source+'|'+e.month))invalid('entries',i,'coverage');});
     const allocationKeys=new Set();
     input.allocations.forEach((a,i)=>{
         if(!keys(a,['month','source','app','amount','currency','status','basis'])||!M.monthOk(a.month)||sources.get(a.source)?.kind!=='expense'||!(Object.hasOwn(M.APPS,a.app)||(allowFake&&/^demo-[a-z]$/.test(a.app)))
           ||!amount(a.amount)||!currency(a.currency)||!status(a.status)||!text(a.basis,500))invalid('allocations',i,'allocation');
+        if(!coverageKeys.has(a.source+'|'+a.month))invalid('allocations',i,'coverage');
         const k=[a.source,a.month,a.app].join('|');if(allocationKeys.has(k))invalid('allocations',i,'duplicate');allocationKeys.add(k);
     });
     return {sources:input.sources,entries:input.entries,coverage:input.coverage,allocations:input.allocations};
@@ -83,6 +90,25 @@ async function ingest(pool,input,options) {
     const client=await pool.connect();
     try {
         await client.query('BEGIN');
+        // Serialize replacement batches so overlapping coverage cannot leave a mixed snapshot.
+        await client.query('LOCK TABLE aihankapps_finance_entries, aihankapps_finance_allocations IN SHARE ROW EXCLUSIVE MODE');
+        const entryIds=new Map(), allocationApps=new Map();
+        for(const e of data.entries){const k=e.source+'|'+e.month;if(!entryIds.has(k))entryIds.set(k,[]);entryIds.get(k).push(e.id);}
+        for(const a of data.allocations){const k=a.source+'|'+a.month;if(!allocationApps.has(k))allocationApps.set(k,[]);allocationApps.get(k).push(a.app);}
+        const covered=new Set(data.coverage.map(c=>c.source+'|'+c.month));
+        const positions=new Map(data.entries.map((e,i)=>[e.id,i]));
+        // A reused id must not move an existing record out of an unlisted month/source.
+        if(data.entries.length){
+            const existing=(await client.query("SELECT id,month,data->>'source' AS source FROM aihankapps_finance_entries WHERE id=ANY($1::text[])",[data.entries.map(e=>e.id)])).rows;
+            for(const e of existing)if(!covered.has(e.source+'|'+e.month))invalid('entries',positions.get(e.id),'existingCoverage');
+        }
+        // Coverage is the authoritative snapshot boundary. Never touch a source/month
+        // absent from coverage, including an existing id from an unlisted scope.
+        for(const c of data.coverage){
+            const k=c.source+'|'+c.month;
+            await client.query("DELETE FROM aihankapps_finance_entries WHERE month=$1 AND data->>'source'=$2 AND NOT (id=ANY($3::text[]))",[c.month,c.source,entryIds.get(k)||[]]);
+            await client.query("DELETE FROM aihankapps_finance_allocations WHERE month=$1 AND source=$2 AND NOT (app=ANY($3::text[]))",[c.month,c.source,allocationApps.get(k)||[]]);
+        }
         for(const s of data.sources)await client.query('INSERT INTO aihankapps_finance_sources(id,data) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET data=EXCLUDED.data',[s.id,JSON.stringify(s)]);
         for(const e of data.entries)await client.query('INSERT INTO aihankapps_finance_entries(id,month,data) VALUES($1,$2,$3::jsonb) ON CONFLICT(id) DO UPDATE SET month=EXCLUDED.month,data=EXCLUDED.data',[e.id,e.month,JSON.stringify(e)]);
         for(const c of data.coverage)await client.query('INSERT INTO aihankapps_finance_coverage(source,month,data) VALUES($1,$2,$3::jsonb) ON CONFLICT(source,month) DO UPDATE SET data=EXCLUDED.data',[c.source,c.month,JSON.stringify(c)]);
@@ -136,7 +162,7 @@ function mount(router,{getPool,isReady,secret,who,ownerUserIds=()=>process.env.H
         if(visitor!=='admin'||!isOwner(req,ownerUserIds))return fail(res,403,'FINANCE_FORBIDDEN');
         if(!isReady())return fail(res,503,'FINANCE_UNAVAILABLE');
         const month=req.query.month===undefined?M.monthOf(now()):req.query.month;
-        if(!M.monthOk(month))return fail(res,400,'FINANCE_SHAPE',{section:'query',index:null,field:'month'});
+        if(!M.monthOk(month)||month>M.monthOf(now()))return fail(res,400,'FINANCE_SHAPE',{section:'query',index:null,field:'month'});
         res.json({success:true,...await read(getPool(),month)});
     }));
 }
