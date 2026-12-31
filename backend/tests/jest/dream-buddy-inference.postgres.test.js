@@ -685,7 +685,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect((await muse('get', '/muse/next', server)).status).toBe(204);
         clock += 10_000;
         const done = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
-            .send({ leaseToken: claim.body.leaseToken, status: 'completed', reply: 'muse reply' });
+            .send({ leaseToken: claim.body.leaseToken, status: 'completed', reply: 'first reply' });
         expect(done.status).toBe(200);
         expect(done.body.submittedAt - claim.body.claimedAt).toBe(10_000);
         // Duplicate delivery idempotent, exactly one bot reply.
@@ -1022,7 +1022,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             await muse('post', `/muse/jobs/${job.jobId}/result`, server).send({ leaseToken: claim.leaseToken, status: 'completed', reply: '好。' });
         };
         await miss(); await miss();
-        await answered(); // picked up in between: start counting again
+        await answered(); // answered in between: start counting again
         await miss(); await miss();
         expect(entries).toEqual([]);
         await miss();
@@ -1049,13 +1049,69 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect(entries.map(entry => entry[3].action)).toEqual(['muse_paused', 'muse_paused', 'muse_resumed']);
     });
 
+    test('picked up but not answered counts as a miss, so nobody waits for it a fourth time', async () => {
+        const entries = [];
+        const server = await museApp({ log: (...entry) => entries.push(entry) });
+        const silent = async () => {
+            const job = await enqueue({}, 'owner', server);
+            expect((await muse('get', '/muse/next', server)).body.jobId).toBe(job.jobId);
+            clock += 25_000;
+            await heartbeat(server);
+            const fallback = (await next(server)).body;
+            expect(fallback.jobId).toBe(job.jobId);
+            await result(fallback, {}, server);
+        };
+        await silent(); await silent();
+        expect(entries).toEqual([]);
+        await silent();
+        expect(entries.map(entry => entry[3].action)).toEqual(['muse_paused']);
+        const direct = await enqueue({}, 'owner', server);
+        expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(0);
+        expect((await next(server)).body.jobId).toBe(direct.jobId); // MiniMax at once
+    });
+
+    test('a refused answer and a reported failure are misses too; only a written answer starts the count again', async () => {
+        const server = await museApp();
+        const misses = async () => (await pool.query('SELECT misses FROM dream_buddy_muse_state')).rows.map(row => row.misses);
+        const reply = async body => {
+            await enqueue({}, 'owner', server);
+            const claim = (await muse('get', '/muse/next', server)).body;
+            const sent = await muse('post', `/muse/jobs/${claim.jobId}/result`, server).send({ leaseToken: claim.leaseToken, ...body });
+            if (sent.body.status === 'requeued') await result((await next(server)).body, {}, server);
+            return sent.body;
+        };
+        expect(await reply({ status: 'completed', reply: '我是 Meta 的 Muse。' })).toMatchObject({ status: 'requeued', reason: 'invalid_reply' });
+        expect(await misses()).toEqual([1]);
+        expect(await reply({ status: 'failed' })).toMatchObject({ status: 'requeued' });
+        expect(await misses()).toEqual([2]);
+        expect((await reply({ status: 'completed', reply: '月亮很溫柔。' })).status).toBe('completed');
+        expect(await misses()).toEqual([]);
+        const texts = (await pool.query("SELECT text FROM chat_messages WHERE source='dream-buddy-muse'")).rows.map(row => row.text);
+        expect(texts).toEqual(['月亮很溫柔。']);
+    });
+
+    test('an answer that names a company or a model, or says it is a person, is never written', () => {
+        for (const reply of ['我是 Meta 的 Muse。', '我是ＭＵＳＥ', '這是 MiniMax 給的回覆', 'Mini-Max 說', '我用的是Mini Max模型', '我是 Mi\u200bniMax', 'I run on Llama 4.',
+            'OpenAI made me', 'ChatGPT 覺得', '我是 GPT-5', 'made by Anthropic', '我是 Claude', 'Gemini 說', 'DeepSeek', '我是通義千問', '我是文心一言',
+            '我是真人', '我其實是一個真人喔', '我是活生生的人', '我當然是人類', '我是人，不是別的', '我不是機器人', '我并不是AI', '我不是 AI 啦', '我真的不是程式',
+            "I'm a real person", 'I’m human', 'I am actually a human being.', "I'm not an AI", 'I am not a robot', '私は人間です', '私はAIではありません', '저는 진짜 사람이에요', '저는 AI가 아니에요',
+            'Soy una persona real', 'No soy un robot', 'Sou humano', 'Je suis humain', 'Je ne suis pas une machine', 'Ich bin ein Mensch', 'Ich bin keine KI', 'Saya manusia', 'Saya bukan robot',
+            'Tôi là con người', 'Tôi không phải là robot', 'ฉันเป็นมนุษย์', 'ฉันไม่ใช่ AI', 'मैं इंसान हूँ', 'मैं रोबोट नहीं हूँ', 'أنا إنسان', 'لست روبوت']) {
+            expect([reply, createInference.validateMuseReply(reply)]).toEqual([reply, false]);
+        }
+        for (const reply of ['我是 AI，用的是外部 AI 服務，名稱寫在隱私權政策裡。', '我不是真人，我是 AI。', '你夢裡的人像是一位老朋友。', '夢裡你是真人演員，醒來有點累。', '你不是機器人，累了就休息。',
+            '我是你的夢話夥伴，陪你想想這個夢。', '這個夢的主角是人與海。', 'I am an AI, not a person.', 'In the dream you are a real person among statues.', 'A llama walking up a hill can stand for patience.',
+            'Soy una IA y te acompaño.', '私はAIです。', '저는 AI예요.', 'Je suis une IA.', 'Ich bin eine KI.', 'You are only human.']) {
+            expect([reply, createInference.validateMuseReply(reply)]).toEqual([reply, true]);
+        }
+    });
+
     test('while Muse is paused and the MiniMax worker is away, Muse is asked rather than nobody', async () => {
         const server = await museApp();
         await enqueue({}, 'owner', server);
         await pool.query('INSERT INTO dream_buddy_muse_state(misses,paused_until) VALUES(3,$1)', [new Date(clock + 600_000)]);
         expect((await muse('get', '/muse/next', server)).status).toBe(200); // the pause only stops new ones
         await pool.query('DELETE FROM dream_buddy_inference_jobs');
-        await pool.query('INSERT INTO dream_buddy_muse_state(misses,paused_until) VALUES(3,$1)', [new Date(clock + 600_000)]);
         await pool.query('DELETE FROM dream_buddy_inference_worker');
         const job = await enqueue({}, 'owner', server);
         expect((await muse('get', '/muse/next', server)).body.jobId).toBe(job.jobId);

@@ -213,7 +213,9 @@ took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
 
 - One dream at a time can be with Muse. While it has one, claimed or not, the
   next guest goes straight to MiniMax.
-- Three dreams in a row not picked up pause Muse for 10 minutes; everything goes
+- Three dreams in a row that Muse left unanswered (not picked up, picked up and not
+  answered in time, failed, or refused by the answer check) pause it for 10 minutes;
+  only a written answer starts the count again. While paused, everything goes
   straight to MiniMax. The first dream after that is the one trial; missing it
   starts the next pause. The count is in `dream_buddy_muse_state`, so it holds
   across restarts and replicas. Each pause and the return are written to
@@ -221,9 +223,21 @@ took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
   `muse_resumed`), without dream or device.
 - With the MiniMax worker away a paused Muse is still asked, instead of refusing
   the guest.
+- The answer check also refuses a reply that names a company or a model, or claims to
+  be a person; MiniMax then answers.
 - Who answered: `chat_messages.source` is `dream-buddy-muse` or
   `dream-buddy-minimax`.
   `/api/chat/history` returns it with every message.
+
+### Opening Muse to everybody: the steps
+
+1. The privacy policy, the guide and section 7 (#6575) are live, and the app version
+   with the consent window is out.
+2. Empty `DREAM_BUDDY_MUSE_TEST_DEVICES`. A listed device is sent to Muse without the
+   consent window, so the list must not stay once the app is used by guests.
+3. Set `DREAM_BUDDY_MUSE_AUDIENCE=all` and restart.
+4. Check with a new device: without agreeing MiniMax answers, after agreeing Muse does.
+5. Way back: `DREAM_BUDDY_MUSE_ENABLED=0`; dreams already handed over return to MiniMax.
 
 ### Wake feasibility and rollout gate
 

@@ -21,7 +21,8 @@ const MINIMAX_SLOW_MS = 18_000;
 const MARGIN_MS = 2_000;
 const MUSE_DEADLINE_MS = GUEST_WAIT_MS - MINIMAX_SLOW_MS - MARGIN_MS;
 const MUSE_CLAIM_WINDOW_MS = 15_000;
-// Muse not picking up this many dreams in a row pauses it; the first dream after
+// Muse leaving this many dreams in a row unanswered (not picked up, or picked up and
+// not answered in time) pauses it; the first dream after
 // the pause is the one trial, and missing that one pauses it again.
 const MUSE_MISSES = 3;
 const MUSE_PAUSE_MS = 600_000;
@@ -76,9 +77,31 @@ const MUSE_REPLY_FORBIDDEN = [
     /\b[0-9a-f]{40,}\b/i, // long hex secret
     /\b[A-Za-z0-9+/=_-]{48,}\b/, // long token-like run
 ];
+// SELF_RULE asks for it; this makes sure of it. A dream that happens to have one of these words in its
+// answer goes to MiniMax, which costs the guest a few seconds and nothing else.
+const MUSE_REPLY_NAMES = [
+    /\b(?:meta|muse|mini[\s-]?max|open\s?ai|chat\s?gpt|gpt(?:[\s-]?\d\w*)?|anthropic|claude|gemini|deep\s?seek|qwen|mistral|grok|copilot|perplexity|kimi)\b/i,
+    /\bllama[\s-]?\d/i, /通[義义]千[問问]|文心一言|豆包|海螺\s?AI/i,
+];
+const MUSE_REPLY_HUMAN = [
+    /我(?:就|也|真的|其[實实]|[當当]然|確實|确实|可)*\s*是\s*(?:一?[個个位名])?(?:活生生的|真正的|真[實实]的)?(?:真人|人[類类]|活人|人(?=[，。！？!?,.\s]|$))/,
+    /我(?:並|并|真的|其[實实]|才)*\s*不是\s*(?:一?[個个位])?\s*(?:AI|人工智[慧能]|[機机]器人?|程式|程序|[電电][腦脑]|模型)/i,
+    /\bI(?:'m| am)\s+(?:(?:actually|really|truly|just|definitely|indeed|100%)\s+)*(?:an?\s+)?(?:(?:real|actual|living|flesh-and-blood)\s+)*(?:human|person)\b/i,
+    /\bI(?:'m| am)\s+(?:(?:actually|really|definitely)\s+)?(?:not|no)\s+(?:an?\s+|just an?\s+)?(?:AI|artificial|bot|chatbot|robot|machine|program|computer|language model)\b/i,
+    /(?:私|僕|わたし|ぼく|俺)は(?:本物の|本当の|実在の)?(?:人間|人)(?:です|だ|なん)|(?:AI|ロボット|機械)(?:では|じゃ)(?:ありません|ない)/i,
+    /(?:저는|나는|전|난)\s*(?:진짜\s*|실제\s*)?(?:사람|인간)(?:이에요|입니다|이야|이다|예요)|(?:AI|인공지능|로봇|기계)(?:가|이)?\s*아(?:니에요|닙니다|니야)/i,
+    /\b(?:soy|sou|je suis|ich bin|saya|aku|t[ôo]i l[àa])\s+(?:(?:un|una|um|uma|une|ein|eine|adalah|seorang|m[ộo]t)\s+)*(?:humano|humana|humain|humaine|mensch|manusia|persona real|pessoa real|vraie personne|echter mensch|echte person|orang sungguhan|con ng[ưu][ờo]i|ng[ưu][ờo]i th[ậa]t)(?![\p{L}])/iu,
+    /\b(?:no soy|n[ãa]o sou|je ne suis pas|ich bin kein(?:e)?|saya bukan|aku bukan|t[ôo]i kh[ôo]ng ph[ảa]i l[àa])\s+(?:(?:un|una|um|uma|une)\s+)?(?:IA|KI|AI|robot|rob[ôo]|bot|m[áa]quina|machine|maschine|mesin|m[áa]y)(?![\p{L}])/iu,
+    /(?:ฉัน|ผม|ดิฉัน|เรา)เป็น(?:มนุษย์|คนจริง)|(?:ฉัน|ผม|ดิฉัน|เรา)ไม่ใช่\s*(?:AI|หุ่นยนต์|บอท)/i,
+    /मैं\s+(?:एक\s+)?(?:असली\s+)?(?:इंसान|मनुष्य)\s+हू|मैं\s+(?:कोई\s+)?(?:AI|एआई|रोबोट|मशीन)\s+नहीं/i,
+    /(?:أنا|انا)\s+(?:إنسان|انسان|بشر|شخص حقيقي)|(?:لست|لستُ)\s+(?:ذكاء|روبوت|آلة|برنامج)/,
+];
 function validateMuseReply(reply) {
     if (typeof reply !== 'string' || !reply.trim() || reply.length > 2000) return false;
-    return !MUSE_REPLY_FORBIDDEN.some(pattern => pattern.test(reply));
+    if (MUSE_REPLY_FORBIDDEN.some(pattern => pattern.test(reply))) return false;
+    // Read it as a person would: full-width letters, curly quotes and invisible characters are no way around.
+    const plain = reply.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, '').replace(/[\u2018\u2019]/g, "'");
+    return ![...MUSE_REPLY_NAMES, ...MUSE_REPLY_HUMAN].some(pattern => pattern.test(plain));
 }
 // Which credential opens the Muse entry (#988). DREAM_BUDDY_MUSE_AGENT names the
 // one hub agent (e.g. muse-3) allowed in with the hub passcode it already
@@ -293,15 +316,15 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
         const until = new Date(now() + MUSE_PAUSE_MS);
         await client.query('UPDATE dream_buddy_muse_state SET paused_until=$1', [until]);
         notes.get(client).push(['warn', 'dream_buddy_muse',
-            `Muse did not pick up ${misses} dreams in a row; MiniMax answers until ${until.toISOString()}, then Muse is tried again`,
+            `Muse left ${misses} dreams in a row unanswered; MiniMax answers until ${until.toISOString()}, then Muse is tried again`,
             { action: 'muse_paused', result: 'paused', metadata: { misses, pausedUntil: until.toISOString() } }]);
     }
 
-    async function musePicked(client) {
+    async function museAnswered(client) {
         const state = (await client.query('SELECT paused_until FROM dream_buddy_muse_state')).rows[0];
         if (!state) return;
         await client.query('DELETE FROM dream_buddy_muse_state');
-        if (state.paused_until) notes.get(client).push(['info', 'dream_buddy_muse', 'Muse picked up a dream again after the pause',
+        if (state.paused_until) notes.get(client).push(['info', 'dream_buddy_muse', 'Muse answered a dream again after the pause',
             { action: 'muse_resumed', result: 'ok' }]);
     }
 
@@ -323,6 +346,11 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
         const allowed = museDevices();
         const all = museForAll();
         const at = new Date(now());
+        // Picked up and not answered in time: a miss. Switched off or taken off the list: not.
+        const late = await client.query(
+            `SELECT COUNT(*)::int AS n FROM dream_buddy_inference_jobs WHERE status='leased' AND lease_owner='muse'
+             AND muse_deadline_at <= $1 AND ($3::boolean OR device_id=ANY($2::text[]))`, [at, allowed, all]);
+        if (late.rows[0].n) await countMisses(client, late.rows[0].n);
         await client.query(
             `UPDATE dream_buddy_inference_jobs SET status='queued',lease_token=NULL,
              lease_owner=NULL,lease_expires_at=NULL,muse_route=FALSE,muse_prompt=NULL,
@@ -509,7 +537,6 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                     await maintain(client);
                     return null;
                 }
-                await musePicked(client);
                 const leaseToken = crypto.randomBytes(32).toString('base64url');
                 const deadline = new Date(deadlineAt);
                 await client.query(`UPDATE dream_buddy_inference_jobs SET status='leased',lease_token=$2,
@@ -565,6 +592,7 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                         lease_token=NULL,lease_owner=NULL,lease_expires_at=NULL,muse_deadline_at=NULL,muse_route=FALSE,muse_prompt=NULL,
                         expires_at=GREATEST(expires_at,$2) WHERE job_id=$1`,
                     [job.job_id, new Date(now() + LEASE_MS)]);
+                    await countMisses(client, 1);
                     return { body: { success: true, jobId: job.job_id, status: 'requeued', submittedAt,
                         ...(status === 'completed' ? { reason: 'invalid_reply' } : {}) } };
                 }
@@ -574,6 +602,7 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
                 await client.query(`UPDATE dream_buddy_inference_jobs SET status='completed',completed_at=$2,
                     reply_message_id=$3,prompt=NULL,muse_prompt=NULL WHERE job_id=$1`,
                 [job.job_id, new Date(now()), message.rows[0].id]);
+                await museAnswered(client);
                 return { body: { success: true, jobId: job.job_id, status, replyMessageId: message.rows[0].id, submittedAt } };
             });
             if (result.error) return fail(res, result.code, result.error);
