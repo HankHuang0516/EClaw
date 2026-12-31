@@ -84,9 +84,10 @@ window.HubDrafts={bind(){},get(){return ''},set(){},clear(){},forbidden(){},onCl
 window.HubPhoto={create(){const el=document.createElement('div');return{el,bindPaste(){},
   ready(){return[]},failed(){return[]},processing(){return false}};}};
 const REPORT=${JSON.stringify(REPORT)};
+window.__nextReport=null;
 window.fetch=async url=>{
   const u=String(url); let data={success:true};
-  if(u.includes('/commander/hourly')) data={success:true,report:REPORT,me:'hank',holder:'muse-11'};
+  if(u.includes('/commander/hourly')) data={success:true,report:window.__nextReport||REPORT,me:'hank',holder:'muse-11'};
   else if(u.includes('/commander/chat')) data={success:true,messages:[],me:'hank',holder:'muse-11',seq:0};
   else if(u.endsWith('/seat')) data={success:true,seat:{holder:'muse-11',since:Date.now(),by:'muse-11',history:[],commandsEnabled:true}};
   else if(u.includes('/commands')) data={success:true,commands:[]};
@@ -124,6 +125,7 @@ async function openPage(browser, base, viewport, opts) {
     isMobile: viewport.width <= 540, hasTouch: viewport.width <= 540,
   });
   const page = await context.newPage();
+  if (opts && opts.clock) await page.clock.install({ time: Date.now() });
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
@@ -289,6 +291,97 @@ async function main() {
         JSON.stringify(geo));
       await shot(page, '1423-390-largefont');
       check('大字型390 console/pageerror 0', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    // ---- 同份回報即時狀態同步（Dot 必修）：狀態變更/失權/恢復 ----
+    {
+      const { context, page, errors } = await openPage(browser, base,
+        { width: 1280, height: 800 }, { clock: true });
+      const advancePoll = async () => {
+        await page.clock.runFor(61000);
+        await new Promise(r => setTimeout(r, 400));
+      };
+      await page.locator('.commander-smart-kw').first().click();
+      check('同步 固定後原狀態驗證中',
+        (await page.locator('.commander-smart-status').innerText()).includes('驗證中'));
+      await page.evaluate(() => {
+        document.querySelector('.commander-smart-body').scrollTop = 300;
+      });
+      const scrollBefore = await page.evaluate(() => ({
+        body: document.querySelector('.commander-smart-body').scrollTop,
+        hourly: document.querySelector('.commander-hourly-body').scrollTop,
+      }));
+      // 同正文/同報告ID/同卡數，只改權威狀態與下一步
+      await page.evaluate(async () => {
+        const res = await window.fetch('/commander/hourly');
+        const data = await res.json();
+        const clone = JSON.parse(JSON.stringify(data.report));
+        clone.smartCards.items[0].currentState =
+          { fetchedAt: Date.now(), status: 'accepted', source: 'fake' };
+        clone.smartCards.items[0].nextStep = '同步後下一步';
+        window.__nextReport = clone;
+      });
+      await advancePoll();
+      const afterChange = await page.evaluate(() => ({
+        visible: !document.querySelector('.commander-smart-float').hidden,
+        mode: document.querySelector('.commander-smart-mode').textContent,
+        status: document.querySelector('.commander-smart-status').textContent,
+        text: document.querySelector('.commander-smart-float').innerText,
+        body: document.querySelector('.commander-smart-body').scrollTop,
+        hourly: document.querySelector('.commander-hourly-body').scrollTop,
+      }));
+      check('同步 同份回報狀態變更反映到固定浮窗（已結案）',
+        afterChange.visible && afterChange.status.includes('已結案')
+          && afterChange.text.includes('同步後下一步'),
+        JSON.stringify({ status: afterChange.status }));
+      check('同步 狀態變更維持固定與捲動位置',
+        afterChange.mode.includes('📌 已固定')
+          && Math.abs(afterChange.body - scrollBefore.body) <= 2
+          && afterChange.hourly === scrollBefore.hourly,
+        JSON.stringify({ scrollBefore, afterChange }));
+      // 失權：伺服器改回 no-permission 並剝除內容，浮窗立即移除原內容
+      await page.evaluate(() => {
+        const clone = JSON.parse(JSON.stringify(window.__nextReport));
+        const c = clone.smartCards.items[0];
+        c.permission = { scope: 'hank-only', state: 'no-permission' };
+        c.payload = {}; c.currentState = null;
+        c.doneThisHour = ''; c.judgement = ''; c.remaining = ''; c.nextStep = '';
+        c.evidence = [];
+        window.__nextReport = clone;
+      });
+      await advancePoll();
+      const afterRevoke = await page.evaluate(() => ({
+        status: document.querySelector('.commander-smart-status').textContent,
+        text: document.querySelector('.commander-smart-float').innerText,
+      }));
+      check('同步 失權立即移除已顯示內容',
+        afterRevoke.status.includes('無權限')
+          && !afterRevoke.text.includes('明細第 1 行')
+          && !afterRevoke.text.includes('同步後下一步'),
+        JSON.stringify({ status: afterRevoke.status }));
+      // 恢復：權限與狀態回來，浮窗同步顯示恢復後內容
+      await page.evaluate(async () => {
+        window.__nextReport = null;
+        const res = await window.fetch('/commander/hourly');
+        const data = await res.json();
+        const clone = JSON.parse(JSON.stringify(data.report));
+        clone.smartCards.items[0].currentState =
+          { fetchedAt: Date.now(), status: 'verifying', source: 'fake' };
+        window.__nextReport = clone;
+      });
+      await advancePoll();
+      const afterRestore = await page.evaluate(() => ({
+        visible: !document.querySelector('.commander-smart-float').hidden,
+        mode: document.querySelector('.commander-smart-mode').textContent,
+        status: document.querySelector('.commander-smart-status').textContent,
+        text: document.querySelector('.commander-smart-float').innerText,
+      }));
+      check('同步 恢復後浮窗顯示權威狀態與內容',
+        afterRestore.visible && afterRestore.mode.includes('📌 已固定')
+          && afterRestore.status.includes('驗證中')
+          && afterRestore.text.includes('明細第 1 行'),
+        JSON.stringify({ status: afterRestore.status, mode: afterRestore.mode }));
+      check('同步 console/pageerror 0', errors.length === 0, errors.join(' | '));
       await context.close();
     }
   } finally {

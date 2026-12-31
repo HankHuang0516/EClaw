@@ -979,6 +979,13 @@
     let smartActive = null; let smartCard = null; let smartPinned = false;
     let smartOpenTimer = null; let smartCloseTimer = null;
     let smartSavedScroll = null; let lastHourlySig = null;
+    let lastHourlyStructureSig = null;
+    // 最新一輪輪詢的權威卡片（key→card）：關鍵字按鈕與已顯示浮窗都讀這份，
+    // 同份回報狀態變更時不重建回報區也能同步（Dot 必修）。
+    let smartCardsByKey = new Map();
+    const smartCardKey = card => String((card && (card.cardId || card.matterId))
+      || ((card && card.reference ? card.reference.start + '-' + card.reference.end : '')
+        + ':' + ((card && card.keyword) || '')));
     const smartClearTimers = () => { window.clearTimeout && window.clearTimeout(smartOpenTimer); window.clearTimeout && window.clearTimeout(smartCloseTimer);
       smartOpenTimer = null; smartCloseTimer = null; };
     function smartPlace() {
@@ -1020,6 +1027,21 @@
       return endpoint + '/tasks/' + encodeURIComponent(taskId)
         + '/attachments/' + encodeURIComponent(attId);
     }
+    function smartStatusText(card) {
+      const payload = card.payload || {};
+      const perm = card.permission || {};
+      const noPerm = perm.state === 'no-permission';
+      const noData = perm.state === 'no-data' || card.state === 'no-data';
+      const cur = card.currentState || null;
+      const timedOut = !noPerm && !noData && cur
+        && (cur.status === 'unknown' || cur.fetchedAt == null);
+      const liveStatus = cur && cur.status && cur.status !== 'unknown'
+        ? (TASK_STATUS[cur.status] || cur.status) : null;
+      return noPerm ? '無權限'
+        : noData ? '尚無資料'
+        : timedOut ? '即時狀態無法確認（逾時）'
+        : (liveStatus || payload.status || '回報當時快照');
+    }
     function smartRender() {
       const card = smartCard || {};
       const payload = card.payload || {};
@@ -1036,12 +1058,7 @@
         + (card.snapshot && card.snapshot.at ? ' · 快照 ' + stamp(
           typeof card.snapshot.at === 'number' ? card.snapshot.at : Date.parse(card.snapshot.at)) : '')
         + (card.snapshot && card.snapshot.version ? ' · 版本 ' + card.snapshot.version : '');
-      const liveStatus = cur && cur.status && cur.status !== 'unknown'
-        ? (TASK_STATUS[cur.status] || cur.status) : null;
-      smartStatus.textContent = noPerm ? '無權限'
-        : noData ? '尚無資料'
-        : timedOut ? '即時狀態無法確認（逾時）'
-        : (liveStatus || payload.status || '回報當時快照');
+      smartStatus.textContent = smartStatusText(card);
       const parts = [];
       if (noPerm) {
         parts.push(node('p', 'commander-smart-state', '無權限查看這張智慧卡的內容。'));
@@ -1158,6 +1175,10 @@
       media.forEach(m => { if (m.pause) m.pause(); }); // 關閉停止播放
       smartActive = null; smartCard = null; smartPinned = false;
       smartFloat.hidden = true;
+      // 已顯示內容一併移除：失權/卡片消失/失權清除後，舊內容不留在 DOM。
+      smartTitle.textContent = ''; smartSource.textContent = '';
+      smartStatus.textContent = '';
+      smartBody.replaceChildren(); smartFoot.replaceChildren();
       (document.querySelectorAll ? document.querySelectorAll('.commander-smart-kw') : []).forEach(k => {
         k.classList.remove('is-selected'); k.setAttribute('aria-expanded', 'false');
       });
@@ -1166,6 +1187,32 @@
         smartSavedScroll = null;
       }
       if (refocus && old && old.focus) { old.focus(); smartClearTimers(); }
+    }
+    // 同份回報輪詢同步（Dot 必修）：正文/報告ID/卡數沒變不代表卡片沒變。
+    // 已顯示的卡換成最新權威版本，維持固定與浮窗/回報捲動；卡片消失立即
+    // 關閉並移除內容；失權由新版卡的 no-permission 呈現立即剝除原內容。
+    function smartSync(cards) {
+      smartCardsByKey = new Map(cards.map(c => [smartCardKey(c), c]));
+      if (!smartActive || smartFloat.hidden || !smartCard) return;
+      const fresh = smartCardsByKey.get(smartCardKey(smartCard));
+      if (!fresh) { smartClose(false); return; }
+      if (JSON.stringify(fresh) === JSON.stringify(smartCard)) return;
+      const stripState = c => {
+        const copy = { ...c }; delete copy.currentState; return JSON.stringify(copy);
+      };
+      const onlyStateChanged = stripState(fresh) === stripState(smartCard);
+      smartCard = fresh;
+      if (onlyStateChanged) {
+        // 只換狀態行：浮窗內容、媒體與捲動位置原地不動。
+        smartStatus.textContent = smartStatusText(fresh);
+        return;
+      }
+      const bodyScroll = smartBody.scrollTop;
+      const hourlyScroll = hourlyBody.scrollTop;
+      smartRender();
+      smartBody.scrollTop = bodyScroll;
+      hourlyBody.scrollTop = hourlyScroll;
+      smartPlace();
     }
     const smartLater = () => { window.clearTimeout && window.clearTimeout(smartOpenTimer);
       if (!smartPinned) { window.clearTimeout && window.clearTimeout(smartCloseTimer);
@@ -1208,20 +1255,22 @@
       btn.setAttribute('aria-expanded', 'false');
       btn.setAttribute('aria-haspopup', 'dialog');
       btn.title = '滑過預覽，點擊固定看明細';
+      // 開啟時讀最新一輪輪詢的權威卡，不用建按鈕當下捕捉的舊版本。
+      const latest = () => smartCardsByKey.get(smartCardKey(card)) || card;
       btn.addEventListener('mouseenter', () => {
         smartClearTimers();
-        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, card, false), 150);
+        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, latest(), false), 150);
       });
       btn.addEventListener('mouseleave', smartLater);
       btn.addEventListener('focus', () => {
         smartClearTimers();
-        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, card, false), 150);
+        if (!smartPinned) smartOpenTimer = window.setTimeout(() => smartShow(btn, latest(), false), 150);
       });
       btn.addEventListener('blur', smartLater);
       btn.addEventListener('click', () => {
         // 點同一詞取消固定、點其他詞替換並固定；手機點擊直接固定。
         if (smartActive === btn && smartPinned) { smartPinned = false; smartRender(); smartLater(); }
-        else smartShow(btn, card, true);
+        else smartShow(btn, latest(), true);
       });
       return btn;
     }
@@ -1276,15 +1325,27 @@
         '｜字數 ' + report.length + '/500' +
         (report.stale ? '｜上次回報 ' + stamp(report.at) + '，已超過 1 小時未更新' : '');
       // 同一份回報重複輪詢不重建：關鍵字、固定浮窗與捲動位置都不丟。
+      // 但不得只憑正文/卡數/報告ID認定未變（Dot 必修）：簽名含整份卡片，
+      // 結構（正文/報告/關鍵字位置）相同而卡片權威狀態變了，只同步浮窗。
       const smart = hourlyMessage && hourlyMessage.smartCards;
-      const sig = JSON.stringify([hourlyMessage && hourlyMessage.body,
-        smart && smart.reportId, smart && smart.items && smart.items.length,
-        smart && smart.state]);
-      if (sig === lastHourlySig && hourlyBody.children && hourlyBody.children.length) return;
-      lastHourlySig = sig;
-      smartClose(false);
       const body = (hourlyMessage && hourlyMessage.body) || '';
       const cards = smart && Array.isArray(smart.items) ? smart.items : [];
+      const structureSig = JSON.stringify([body, smart && smart.reportId,
+        smart && smart.state,
+        cards.map(c => [smartCardKey(c), c && c.keyword,
+          c && c.reference && c.reference.start, c && c.reference && c.reference.end])]);
+      const sig = JSON.stringify([structureSig, cards]);
+      if (sig === lastHourlySig && hourlyBody.children && hourlyBody.children.length) return;
+      if (structureSig === lastHourlyStructureSig
+        && hourlyBody.children && hourlyBody.children.length) {
+        lastHourlySig = sig;
+        smartSync(cards);
+        return;
+      }
+      lastHourlySig = sig;
+      lastHourlyStructureSig = structureSig;
+      smartCardsByKey = new Map(cards.map(c => [smartCardKey(c), c]));
+      smartClose(false);
       const cursor = { at: 0 };
       const sectionList = (label, items) => {
         const wrap = node('div', 'commander-hourly-section');
@@ -1390,7 +1451,8 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
-      smartClose(false); lastHourlySig = null;
+      smartClose(false); lastHourlySig = null; lastHourlyStructureSig = null;
+      smartCardsByKey = new Map();
       const tasks = window.HubTasks || {}, close = (chatOnly && tasks.closeChatTask) || tasks.closeTask;
       if (close) close();
       renderChat(true);
