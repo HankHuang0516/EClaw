@@ -8,8 +8,7 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
   非核准 origin 開系統瀏覽器；單一專用通知 `setNumber(待裁決件數)`，0 取消清角標；
   FCM 背景更新只帶 count+generatedAt，晚到不倒退。本機無 Java/Android SDK，
   APK 建置與實機/模擬器截圖交 CI/Mac 與 Hank 手機實測（launcher 是否顯示數字如實判）。
-- `pwa/manifest.webmanifest`＋`pwa/icons/`（192/512/maskable/180，深綠 #1f6350 暖白底，
-  右下小 H 在圖內、不遮字、不自成一塊（2026-12-31 重出：「中」字形正、左右兩腳不往下凸出，maskable 重點在中間 80%））＋`pwa/sw.js`
+- `pwa/manifest.webmanifest`＋`pwa/icons/`（192/512/maskable/180，已核准 A 款原圖：深綠 #1f6350 滿版底、暖白粗體「中」＋右下金色小圓點，無框、無 H，重要內容在中央 80% 安全圓內）＋`pwa/sw.js`
   （快取只限 manifest/圖示公開殼；登入/API/附件/裁決不快取；push 只帶件數）。
 - `lib/device-session.js` 記住裝置純邏輯：每次打開自動延長、單次上限約 400 天、
   我的裝置清單、登出單台/全部、換通行碼全部失效、伺服器只存 SHA-256 雜湊。
