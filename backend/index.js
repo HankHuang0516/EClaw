@@ -5456,13 +5456,27 @@ nodeCron.schedule('23 4 * * *', async () => {
 // Petdx upstream-recovery monitor — spec §4 (Phase 3) / card_05aa3f9226b3.
 // Sweeps companions WHERE needs_recovery=TRUE every 30 minutes. For each
 // orphan slug whose upstream raillyhugo asset is back online, the run
-// fetchAndUploadSprite-mirrors it into R2 and clears the flag. Idempotent
-// (fetchAndUploadSprite HEAD-checks R2 before downloading), so re-running
+// fetchAndUploadSprite-mirrors it into R2 and clears the flag. Only
+// needs_recovery rows are fetched, so re-running
 // against an already-mirrored row is a no-op. Acceptance is a 24h prod
 // observation of railway logs showing `[PetdexRecoverCron]` rows with
 // non-zero `promoted` counts as upstream slugs come back.
 const petdexRouter = companionModule.router || companionModule;
+const { isPetdexAutoUploadEnabled } = require('./petdex-bridge');
+let petdexRecoverSkipLoggedDay = null;
 nodeCron.schedule('*/30 * * * *', async () => {
+    // Board card 1486: same auto-upload switch as the daily sync and the
+    // manual route. Off = skip entirely (no upstream fetch, no R2 write),
+    // logging at most one line per day instead of every 30 minutes.
+    if (!isPetdexAutoUploadEnabled()) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (petdexRecoverSkipLoggedDay !== today) {
+            petdexRecoverSkipLoggedDay = today;
+            serverLog('info', 'companion',
+                '[PetdexRecoverCron] skipped: PETDEX_AUTO_UPLOAD_SPRITES is off');
+        }
+        return;
+    }
     if (typeof petdexRouter._runPetdexRecovery !== 'function') {
         serverLog('warn', 'companion', '[PetdexRecoverCron] helper not exported — skipping');
         return;
