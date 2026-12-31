@@ -10765,7 +10765,7 @@ async function deliverToEntity(opts) {
                 reason: lowSignalReason,
                 snippet: typeof text === 'string' ? text.slice(0, 80) : '',
             });
-            console.log(`[b2b-suppress] dropped low-signal direct-b2b deliver Entity ${fromId} -> ${toId} on ${targetDeviceId} (reason=${lowSignalReason}): "${(typeof text === 'string' ? text : '').slice(0, 60)}"`);
+            console.log(`[b2b-suppress] dropped low-signal direct-b2b deliver Entity ${fromId} -> ${toId} on ${targetDeviceId} (reason=${lowSignalReason}) | len=${typeof text === 'string' ? text.length : 0}`);
             return {
                 entityId: toId,
                 character: toEntity && toEntity.character,
@@ -11710,7 +11710,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
         }
         if (!isLeasedOut) markMessagesAsRead(deviceId, eId);
         if (pendingA2A) {
-            serverLog('info', 'speakto_push', `[A2A_BOT_REPLY] Entity ${eId} responded via transform after A2A from ${pendingA2A.from}: "${isLeasedOut ? RENTAL_REPLY : (finalMessage || '').slice(0, 60)}" | mqLen=${entity.messageQueue.length}`, {
+            serverLog('info', 'speakto_push', `[A2A_BOT_REPLY] Entity ${eId} responded via transform after A2A from ${pendingA2A.from} | ${isLeasedOut ? RENTAL_REPLY : `len=${(finalMessage || '').length}`} | mqLen=${entity.messageQueue.length}`, {
                 deviceId, entityId: eId,
                 metadata: { tag: 'A2A_BOT_REPLY', fromEntity: pendingA2A.fromEntityId, mqLen: entity.messageQueue.length }
             });
@@ -11798,10 +11798,10 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
         : (speakTo && Array.isArray(speakTo) && speakTo.length > 0)
             ? ` [speakTo:${speakTo.join(',')}]`
             : '';
-    console.log(`[Transform] Device ${deviceId} Entity ${eId}: ${state || entity.state} - "${(finalMessage || entity.message || '').slice(0, 120)}"${deliveryTag}`);
+    console.log(`[Transform] Device ${deviceId} Entity ${eId}: ${state || entity.state} | len=${(finalMessage || '').length}${deliveryTag}`);
     // The reply of a leased-out entity belongs to the renter; the owner's log keeps the state only.
-    const loggedReply = entity.rental_status === 'leased_out' ? RENTAL_REPLY : (finalMessage || '').slice(0, 100);
-    serverLog('info', 'transform', `${state || entity.state}: ${loggedReply}${deliveryTag}`, {
+    const loggedReply = entity.rental_status === 'leased_out' ? RENTAL_REPLY : `len=${(finalMessage || '').length}`;
+    serverLog('info', 'transform', `${state || entity.state} | ${loggedReply}${deliveryTag}`, {
         deviceId, entityId: eId,
         metadata: {
             state: state || entity.state,
@@ -14020,7 +14020,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
         // Reset bot-to-bot counter: human message breaks the loop
         resetBotToBotCounter(deviceId);
 
-        console.log(`[Client] Device ${deviceId} -> Entity ${eId}: "${text}" (source: ${source})`);
+        console.log(`[Client] Device ${deviceId} -> Entity ${eId} | len=${String(text || '').length} (source: ${source})`);
 
         // Push to bot — unifiedPush for channel, traditional webhook for others
         let pushResult = { pushed: false, reason: "no_webhook" };
@@ -14373,7 +14373,7 @@ app.post('/api/entity/speak-to', async (req, res) => {
     // Format must match Android's parseEntityMessage regex: "entity:{ID}:{CHARACTER}: {message}"
     toEntity.message = `entity:${fromId}:${fromEntity.character}: ${speakToText}`;
     toEntity.lastUpdated = Date.now();
-    serverLog('info', 'speakto_push', `[A2A_MSG_SET] Entity ${toId}.message = "entity:${fromId}:${fromEntity.character}: ${(speakToText || '').slice(0, 40)}..."`, {
+    serverLog('info', 'speakto_push', `[A2A_MSG_SET] Entity ${toId}.message from entity:${fromId}:${fromEntity.character} | len=${(speakToText || '').length}`, {
         deviceId, entityId: toId,
         metadata: { tag: 'A2A_MSG_SET', fromEntityId: fromId, toEntityId: toId, character: fromEntity.character, msgLen: (speakToText || '').length }
     });
@@ -14399,7 +14399,7 @@ app.post('/api/entity/speak-to', async (req, res) => {
 
     // ── A2A Debug Telemetry ──
     // Keyword: [A2A_SPEAK_TO] — searchable in debug viewer
-    serverLog('info', 'speakto_push', `[A2A_SPEAK_TO] Entity ${fromId} (${fromEntity.character}) -> Entity ${toId} (${toEntity.character}): "${(speakToText || '').slice(0, 60)}" | chatMsgId=${chatMsgId} | b2b=${b2bRemaining} | mqLen=${toEntity.messageQueue.length}`, {
+    serverLog('info', 'speakto_push', `[A2A_SPEAK_TO] Entity ${fromId} (${fromEntity.character}) -> Entity ${toId} (${toEntity.character}) | len=${(speakToText || '').length} | chatMsgId=${chatMsgId} | b2b=${b2bRemaining} | mqLen=${toEntity.messageQueue.length}`, {
         deviceId, entityId: fromId,
         metadata: { tag: 'A2A_SPEAK_TO', fromEntityId: fromId, toEntityId: toId, chatMsgId, b2bRemaining, expectsReply, isChannelBound: toEntity.bindingType === 'channel', hasWebhook: !!toEntity.webhook }
     });
@@ -14413,7 +14413,7 @@ app.post('/api/entity/speak-to', async (req, res) => {
         metadata: { fromEntityId: fromId, toEntityId: toId }
     }).catch(() => {});
 
-    console.log(`[Entity] Device ${deviceId} Entity ${fromId} -> Entity ${toId}: "${speakToText}" (b2b remaining: ${b2bRemaining})`);
+    console.log(`[Entity] Device ${deviceId} Entity ${fromId} -> Entity ${toId} | len=${(speakToText || '').length} (b2b remaining: ${b2bRemaining})`);
 
     // Fire-and-forget: push to target bot
     const isChannelBound = toEntity.bindingType === 'channel';
@@ -14937,7 +14937,7 @@ app.post('/api/entity/cross-speak', async (req, res) => {
         metadata: { fromEntityId: fromId, targetCode }
     }).catch(() => {});
 
-    console.log(`[CrossSpeak] ${deviceId}:${fromId} (${fromEntity.publicCode}) -> ${target.deviceId}:${target.entityId} (${targetCode}): "${crossText}"`);
+    console.log(`[CrossSpeak] ${deviceId}:${fromId} (${fromEntity.publicCode}) -> ${target.deviceId}:${target.entityId} (${targetCode}) | len=${(crossText || '').length}`);
 
     // Push to target bot — channel callback or traditional webhook
     const isChannelBound = toEntity.bindingType === 'channel';
@@ -17672,8 +17672,8 @@ app.post('/api/entity/broadcast', async (req, res) => {
         });
     }
 
-    console.log(`[Broadcast] Device ${deviceId} Entity ${fromId} -> Entities [${targetIds.join(',')}]: "${broadcastText}" (b2b remaining: ${b2bRemaining})`);
-    serverLog('info', 'broadcast', `Entity ${fromId} -> [${targetIds.join(',')}]: "${broadcastText.slice(0, 80)}"`, { deviceId, entityId: fromId, metadata: { targets: targetIds, b2bRemaining } });
+    console.log(`[Broadcast] Device ${deviceId} Entity ${fromId} -> Entities [${targetIds.join(',')}] | len=${broadcastText.length} (b2b remaining: ${b2bRemaining})`);
+    serverLog('info', 'broadcast', `Entity ${fromId} -> [${targetIds.join(',')}] | len=${broadcastText.length}`, { deviceId, entityId: fromId, metadata: { targets: targetIds, b2bRemaining } });
 
     // Save ONE chat message for the broadcast (sender's perspective, all targets)
     // routing_meta uses the first target's LV as representative (broadcast chip mode is set explicitly).
@@ -20186,7 +20186,7 @@ app.post('/api/bot/register', async (req, res) => {
 
         // Success - sessions_send actually works
         console.log(`[Bot Register] ✓ Handshake OK: sessions_send dry-run succeeded (HTTP ${probeResponse.status})`);
-        console.log(`[Bot Register] Handshake response: ${responseText.substring(0, 200)}`);
+        console.log(`[Bot Register] Handshake response: len=${responseText.length}`);
 
     } catch (probeErr) {
         // Differentiate timeout vs connection failure
@@ -20855,7 +20855,7 @@ async function discoverSessions(url, token, authOpts = {}) {
         const response = await gatewayFetch(url, token, { tool: "sessions_list", args: {} }, authOpts);
 
         const text = await response.text().catch(() => '');
-        console.log(`[Session] sessions_list response (${response.status}): ${text.substring(0, 500)}`);
+        console.log(`[Session] sessions_list response (${response.status}): len=${text.length}`);
 
         if (!response.ok) {
             console.warn(`[Session] sessions_list not available (${response.status})`);
@@ -21409,7 +21409,7 @@ async function pushToBot(entity, deviceId, eventType, payload, opts = {}) {
             const responseText = await response.text().catch(() => '');
             console.log(`[Push] ✓ Device ${deviceId} Entity ${entity.entityId}: ${eventType} pushed successfully (status: ${response.status})`);
             if (responseText) {
-                console.log(`[Push] Response: ${responseText.substring(0, 200)}`);
+                console.log(`[Push] Response: len=${responseText.length}`);
             }
 
             // Check if response body contains "No session found" error
@@ -21660,7 +21660,7 @@ async function commanderForwardFallback(entity, deviceId, message, opts = {}) {
         const prefix = `${ORG_FWD_PREFIX} from #${entity.entityId}] `;
         const fwdMsg = prefix + message;
         console.log(`[OrgChart] Commander-forward fallback #${entity.entityId} -> #${commanderId} (no org chart)`);
-        serverLog('info', 'org_forward_fallback', `#${entity.entityId} -> #${commanderId} (commander fallback): "${entity.rental_status === 'leased_out' ? RENTAL_REPLY : fwdMsg.slice(0, 80)}"`, { deviceId, entityId: entity.entityId });
+        serverLog('info', 'org_forward_fallback', `#${entity.entityId} -> #${commanderId} (commander fallback) | ${entity.rental_status === 'leased_out' ? RENTAL_REPLY : `len=${fwdMsg.length}`}`, { deviceId, entityId: entity.entityId });
 
         // Silent push — same delivery as the normal superior-forward (no
         // saveChatMessage → no duplicate chat bubble).
@@ -21683,7 +21683,7 @@ async function orgChartForward(entity, deviceId, message, opts = {}) {
     // dashboard can show the user what was filtered (instead of a silent drop).
     const lowSignalReason = classifyLowSignalFwd(message);
     if (lowSignalReason) {
-        serverLog('info', 'org_forward_skip', `#${entity.entityId} suppressed low-signal fwd (${lowSignalReason}): "${entity.rental_status === 'leased_out' ? RENTAL_REPLY : String(message).trim().slice(0, 60)}"`, { deviceId, entityId: entity.entityId });
+        serverLog('info', 'org_forward_skip', `#${entity.entityId} suppressed low-signal fwd (${lowSignalReason}) | ${entity.rental_status === 'leased_out' ? RENTAL_REPLY : `len=${String(message).trim().length}`}`, { deviceId, entityId: entity.entityId });
         recordSuppressedForward(deviceId, {
             fromEntityId: opts.fromEntityId != null ? opts.fromEntityId : (entity.entityId != null ? entity.entityId : null),
             reason: lowSignalReason,
@@ -21806,7 +21806,7 @@ async function orgChartForward(entity, deviceId, message, opts = {}) {
         if (shouldForward) {
             const fwdMsg = prefix + message;
             console.log(`[OrgChart] Silent forward #${entity.entityId} -> #${superiorId}`);
-            serverLog('info', 'org_forward', `#${entity.entityId} -> #${superiorId}: "${entity.rental_status === 'leased_out' ? RENTAL_REPLY : fwdMsg.slice(0, 80)}"`, { deviceId, entityId: entity.entityId });
+            serverLog('info', 'org_forward', `#${entity.entityId} -> #${superiorId} | ${entity.rental_status === 'leased_out' ? RENTAL_REPLY : `len=${fwdMsg.length}`}`, { deviceId, entityId: entity.entityId });
 
             // Silent push — NO saveChatMessage. The forwarded message goes directly
             // to the superior bot via push only, without creating a chat bubble.
@@ -23656,7 +23656,7 @@ app.post('/api/device/control', async (req, res) => {
     }
 
     serverLog('info', 'remote_control', `control command: ${command}`, { deviceId, entityId: eId,
-        metadata: { command, params } });
+        metadata: { command, params: Object.keys(params || {}) } });
 
     const controlEntity = device.entities[eId];
     const entityName = controlEntity?.name || `Bot ${eId + 1}`;
@@ -26742,7 +26742,7 @@ app.post('/api/bot/sync-message', async (req, res) => {
     entity.message = msgText;
     entity.lastUpdated = Date.now();
 
-    console.log(`[Bot Sync] Saved message to device ${deviceId} Entity ${entityId}: "${message.substring(0, 50)}..."`);
+    console.log(`[Bot Sync] Saved message to device ${deviceId} Entity ${entityId} | len=${message.length}`);
 
     res.json({
         success: true,
