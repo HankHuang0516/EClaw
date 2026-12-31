@@ -84,6 +84,8 @@
           const meta = [r.state || '正在做'];
           if (r.repo) meta.push(r.repo);
           if (r.startedAt) meta.push('開始 ' + (clock(r.startedAt) || r.startedAt));
+          meta.push(r.totalLines ? '清單共 ' + r.totalLines + ' 句' : '清單共幾句：讀不到');
+          meta.push('錄到第幾句：' + (r.progress || '讀不到'));
           const row = h('div', 'mac-row', h('b', '', r.name || '錄音工作'), h('div', 'mac-meta', meta.join('｜')));
           sec.append(row);
         }
