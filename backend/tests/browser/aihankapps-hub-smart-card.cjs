@@ -34,9 +34,15 @@ function card(keyword, type, extra) {
     entity: { kind: 'board-task', sourceId: 9001, verified: true },
     snapshot: { at: Date.now(), version: 'fake-v1' },
     owner: 'muse-40', reviewer: 'muse-12',
-    doneThisHour: '假回報完成事項', judgement: '假回報判定原因',
+    doneThisHour: '假回報完成事項',
+    // 伺服器真正格式（aihankapps-hub-smart-cards.js 檢查規則）：
+    // judgement 是帶非空 reason 的物件，evidence 是 kind/id 物件。
+    judgement: { reason: '假回報判定原因', verdict: '通過', unexplained: 0,
+      negativeCases: ['假反例一'], unknownField: '不應顯示的未知欄位' },
     remaining: '假回報剩餘問題', nextStep: '假回報下一步',
-    needsHankDecision: false, evidence: [{ label: '假證據 DEMO-1' }],
+    needsHankDecision: false,
+    evidence: [{ kind: 'board-task', id: 9001 },
+      { kind: 'attachment', id: 12345, taskId: 9001, version: 'fake-v1' }],
     permission: { scope: 'hub', state: 'ok' },
     payload: { title: keyword + '（假資料）', status: '驗證中' },
     currentState: { fetchedAt: Date.now(), status: 'verifying', source: 'fake' },
@@ -160,6 +166,32 @@ async function main() {
       check('1280 滑過預覽顯示', await page.locator('.commander-smart-float').isVisible());
       check('1280 預覽模式字樣',
         (await page.locator('.commander-smart-mode').innerText()).includes('即時預覽'));
+      const formalText = await page.locator('.commander-smart-float').innerText();
+      check('1280 正式格式 judgement 顯示 reason 與中文標籤、不印物件',
+        formalText.includes('假回報判定原因') && formalText.includes('判定：通過')
+          && formalText.includes('未解釋：0') && formalText.includes('反例：假反例一')
+          && !formalText.includes('[object') && !formalText.includes('不應顯示的未知欄位'),
+        formalText.slice(0, 300));
+      const evLinks = await page.evaluate(() =>
+        [...document.querySelectorAll('.commander-smart-evidence a, .commander-smart-evidence button')]
+          .map(el => ({ text: el.textContent.trim(), href: el.getAttribute('href') || '' })));
+      check('1280 證據顯示看板卡/附件編號且可點開',
+        evLinks.some(l => l.text === '看板卡 9001')
+          && evLinks.some(l => l.text === '附件 12345'
+            && l.href.includes('/tasks/9001/attachments/12345')),
+        JSON.stringify(evLinks));
+      await page.evaluate(() => {
+        const b = document.querySelector('.commander-smart-body');
+        const j = [...b.querySelectorAll('.commander-smart-detail b')]
+          .find(el => el.textContent.includes('判定原因'));
+        if (j) b.scrollTop += j.getBoundingClientRect().top
+          - b.getBoundingClientRect().top - 8;
+      });
+      await page.waitForTimeout(150);
+      await shot(page, '1423-1280-formal');
+      await page.evaluate(() => {
+        document.querySelector('.commander-smart-body').scrollTop = 0;
+      });
       await shot(page, '1423-1280-hover');
       // 移入浮窗不消失
       const box = await page.locator('.commander-smart-float').boundingBox();
@@ -254,7 +286,20 @@ async function main() {
         geo.left <= 9 && windowWidthGap(geo, width) && geo.bottom <= 9 && geo.height <= geo.vh * 0.46,
         JSON.stringify(geo));
       check(`${width} 無橫向溢出`, geo.over <= 1, 'over=' + geo.over);
+      const narrowText = await page.locator('.commander-smart-float').innerText();
+      check(`${width} 正式格式浮窗不出現 [object 且證據有標籤`,
+        !narrowText.includes('[object') && narrowText.includes('看板卡 9001')
+          && narrowText.includes('附件 12345'), narrowText.slice(0, 200));
       await shot(page, `1423-${width}-drawer`);
+      await page.evaluate(() => {
+        const b = document.querySelector('.commander-smart-body');
+        const j = [...b.querySelectorAll('.commander-smart-detail b')]
+          .find(el => el.textContent.includes('判定原因'));
+        if (j) b.scrollTop += j.getBoundingClientRect().top
+          - b.getBoundingClientRect().top - 8;
+      });
+      await page.waitForTimeout(150);
+      await shot(page, `1423-${width}-formal`);
       await page.locator('.commander-smart-close').click();
       check(`${width} X 關閉抽屜`, await page.locator('.commander-smart-float').isHidden());
       check(`${width} console/pageerror 0`, errors.length === 0, errors.join(' | '));
