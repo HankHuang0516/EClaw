@@ -112,7 +112,7 @@ describe('coop rules 963', () => {
 
   // 看板卡 1467（12/31）：置頂第一篇＋移除非官方標示，各語言守門
   test('1467: 舊句與非官方標示在兩頁和每種語言都不再出現', () => {
-    const banned = /非官方|公告那篇底下|新朋友報到|官方無關|unofficial|inoffiziell|no oficial|non officielle|não oficial|nonresmi|tidak rasmi|ไม่เป็นทางการ|không chính thức|非公式|비공식|غير رسمي|गैर-आधिकारिक/i;
+    const banned = /非官方|公告那篇底下|新朋友報到|官方無關|unofficial|inoffiziell|no oficial|non officielle|não oficial|nonresmi|tidak rasmi|ไม่เป็นทางการ|không chính thức|非公式|비공식|غير رسمي|गैर-आधिकारिक|لا علاقة لها بـ Meta|Meta के आधिकारिक पक्ष|ไม่เกี่ยวข้องกับ Meta/i;
     expect(html).not.toMatch(banned);
     expect(board).not.toMatch(banned);
     expect(board).toContain('沒有附連結的自我介紹、心得請到置頂第一篇底下留言。社團第二篇起只放投稿。');
