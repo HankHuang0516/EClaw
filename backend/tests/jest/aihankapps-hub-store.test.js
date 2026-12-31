@@ -152,7 +152,8 @@ describe('admin hub store: service probes', () => {
         }
 
         test('is asked every six hours, with a minute to wake', async () => {
-            expect(store.SERVICES.filter(s => s.everyMinutes).map(s => [s.id, s.everyMinutes, s.timeoutMs])).toEqual([['rebound', 360, 60000], ['summit', 360, 60000], ['leaderboard', 360, 60000]]);
+            expect(store.SERVICES.filter(s => s.everyMinutes)).toEqual([]); // 2026-12-31: the three game servers moved to always-on hosts, none sleeps now
+            expect(store.SERVICES.filter(s => ['rebound', 'summit', 'leaderboard'].includes(s.id)).map(s => s.url)).toEqual(['https://rebound-api.eclawbot.com/health', 'https://summit-api.eclawbot.com/health', 'https://leaderboard-api.eclawbot.com/health']);
             const { round, probes, state } = start({ at: NOW });
             expect(await round(0)).toBe('as');                       // nothing on record: asked, so the page has an answer
             expect(await round(MIN)).toBe('a');

@@ -3,9 +3,7 @@
  *
  * 1. Service probes. Once a minute this server asks each back-end's public health URL and records whether it
  *    answered and how long it took: five-minute buckets for 14 days, hourly buckets for 400 days. The URLs are
- *    hard-coded below; nothing from a request can choose a host or a path. Back-ends that sleep when nobody uses
- *    them (Railway App Sleeping, 2026-12-04) are asked every SLEEPING_EVERY_MIN minutes instead, with time to wake
- *    up: a check every minute kept them awake and billed around the clock while no player was there.
+ *    hard-coded below; nothing from a request can choose a host or a path.
  *
  * 2. Imported back-end numbers. The game servers, Wishlist and other back-ends live in their own projects and
  *    databases, which this server cannot reach. An operator's collector (tools/aihankapps-hub) reads daily counts
@@ -24,12 +22,9 @@ const DAY_MS = 86400000, HOUR_MS = 3600000, BUCKET_MS = 5 * 60000, TAIPEI_OFFSET
 const RECENT_BUCKETS = 288, DAILY_DAYS = 90;                 // what the page gets: 24 hours of buckets, 90 days of days
 const KEEP_BUCKET_DAYS = 14, KEEP_HOUR_DAYS = 400;
 const PROBE_TIMEOUT_MS = 10000;
-// Hank 2026-12-04 (Railway bill): the three game servers had only these checks for seven days; each check wakes a
-// sleeping service, which then stays up about ten minutes, so they are asked rarely and given a minute. 2026-12-25:
-// every six hours; and a restart of this server no longer counts as a reason to ask, because this server restarts
-// with every release, which on a busy day woke them about three times an hour.
-const SLEEPING_EVERY_MIN = 360, SLEEPING_TIMEOUT_MS = 60000, SLEEPING_RETRY_MIN = 10;
-const SLEEPS = { everyMinutes: SLEEPING_EVERY_MIN, timeoutMs: SLEEPING_TIMEOUT_MS };
+// A service that sleeps when idle can set everyMinutes/timeoutMs and is then asked rarely (2026-12-04);
+// since 2026-12-31 none of the services below sleeps, so none sets them. A failed sleeper is retried sooner.
+const SLEEPING_RETRY_MIN = 10;
 const PROBE_UA = 'aihankapps-hub-probe/1.0 (+https://eclawbot.com/AiHankApps/)';
 const MAX_IMPORT_BYTES = 512 * 1024, MAX_SERIES = 200, MAX_VALUES = 800, MAX_FACTS = 200, MAX_FACT_BYTES = 8192;
 const { validateAgents, agentCounts, mostlyUnread, withLastRead } = require('./aihankapps-hub-agents');
@@ -52,9 +47,9 @@ const text = (value, max) => (typeof value === 'string' && value ? value.slice(0
 const SERVICES = [
     { id: 'eclaw', name: 'EClaw 主站', apps: ['eclawbot', 'dreambuddy'], url: 'https://eclawbot.com/api/health', sameHost: true, healthy: body => !!body && body.status === 'ok', info: body => text(body.build, 40) },
     { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], url: 'https://wishlist.eclawbot.com/', sameHost: true },
-    { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], url: 'https://rebound-api-production-801c.up.railway.app/health', healthy: isOk, ...SLEEPS },
-    { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-battle-api-production.up.railway.app/health', healthy: isOk, ...SLEEPS, info: body => text(body.version, 40) },
-    { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api-production-3ec9.up.railway.app/health', healthy: isOk, ...SLEEPS },
+    { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], url: 'https://rebound-api.eclawbot.com/health', healthy: isOk },
+    { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-api.eclawbot.com/health', healthy: isOk, info: body => text(body.version, 40) },
+    { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api.eclawbot.com/health', healthy: isOk },
     { id: 'timehut', name: '時光相簿後台', apps: ['timehut'], url: 'https://just-healing-production.up.railway.app/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.version, 40) },
     // The same service at its public address (2026-12: the website and newer Apps use it), which goes through the CDN
     // first. Asked beside the address above, which older Apps and the operator's workers still use: when only one of
