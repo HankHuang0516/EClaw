@@ -61,10 +61,7 @@ Hank 定案：Android 原生外殼（不上架、不上傳、不送審）、記�
    CSP manifest-src/worker-src self、裝置 API 與 badge-count（同 needsHank、附 generatedAt+identity+generation）。
 2. 中樞頁面：index.html manifest 連結＋theme-color、hub-app.js 註冊 sw（不新增 script 檔）、
    「更多 → 我的裝置」清單／記住這台／登出單台／登出全部接 B 段裝置 API。
-3. 圖示真檔：push-files 只收 UTF-8，二進位 PNG 不能直接推；圖示以 .b64 進 repo
-   （hub-app/pwa/icons/、hub-app/android/.../mipmap-xxxhdpi/ 在 assets.decode 白名單
-   hub-app/ 底下；backend/aihankapps-hub/icons/ 不在白名單，伺服器供圖時解 .b64 fallback）。
-   真檔待 pr.merge 流程自動解（assets.decode），本整合不送 pr.merge、不 escalate，順序先看板卡 1422。
+3. 圖示已是真正的 PNG 檔（hub-app/pwa/icons/、hub-app/android/.../mipmap-xxxhdpi/、backend/aihankapps-hub/icons/）。
 4. Dot 四項必修（自動登入接通/登出撤銷生命週期/角標同步防舊覆蓋/worker 快取隔離）
    已實作，隔離測試含真 server+cookie jar 重開流程、worker 實跑 0→3→2→0 與其他 App
    快取不受影響回歸。尚未做：FCM/Web Push 實際送出（Mac 憑證）、實機/模擬器截圖

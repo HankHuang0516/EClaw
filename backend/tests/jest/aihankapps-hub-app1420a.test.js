@@ -90,7 +90,7 @@ describe('hub-app badge state (1420 A)', () => {
     const b = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub-app1420.js'), 'utf8');
     expect(b).toContain('countNeedsHank');
   });
-  test('icon .b64 files decode to PNGs of the declared size (true files await assets.decode)', () => {
+  test('icon files are PNGs of the declared size', () => {
     const icons = [['hub-192.png', 192], ['hub-512.png', 512], ['hub-maskable-512.png', 512], ['hub-180.png', 180]];
     for (const [name, size] of icons) {
       const dir = path.join(__dirname, '../../../hub-app/pwa/icons');
@@ -100,8 +100,8 @@ describe('hub-app badge state (1420 A)', () => {
       expect(body.readUInt32BE(16)).toBe(size);
       expect(body.readUInt32BE(20)).toBe(size);
     }
-    const launcher = Buffer.from(fs.readFileSync(path.join(__dirname,
-      '../../../hub-app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png.b64'), 'utf8').trim(), 'base64');
+    const launcher = fs.readFileSync(path.join(__dirname,
+      '../../../hub-app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png'));
     expect(launcher.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
   });
 });
