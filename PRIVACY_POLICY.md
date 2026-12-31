@@ -1,6 +1,6 @@
 # 隱私權政策與 OpenClaw 承諾聲明書
 
-生效日期：2026年12月27日（第四版）
+生效日期：2027年1月1日（第四版）
 
 ## 1. 隱私權至上承諾
 
@@ -107,7 +107,7 @@ E-claw (電子蝦) 團隊深知隱私對您的重要性。我們在此鄭重聲�
 
 # Privacy Policy and OpenClaw Commitment Statement (English Version)
 
-Effective Date: December 27, 2026 (Revision 4)
+Effective Date: January 1, 2027 (Revision 4)
 
 ## 1. Commitment to Privacy First
 
