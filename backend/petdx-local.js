@@ -62,4 +62,10 @@ async function listLocalPetdxSlugs(dir = localDir()) {
     return slugs;
 }
 
-module.exports = { openLocalPetdx, listLocalPetdxSlugs, SWITCH_FILE };
+// True once sprites are supposed to come from disk. From then on every sprite
+// R2 still has to serve is a gap in the disk copy worth counting.
+function isLocalPetdxOn() {
+    return Boolean(localDir());
+}
+
+module.exports = { isLocalPetdxOn, openLocalPetdx, listLocalPetdxSlugs, SWITCH_FILE };

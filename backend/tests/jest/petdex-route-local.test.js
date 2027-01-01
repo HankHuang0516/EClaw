@@ -15,6 +15,7 @@ describe('petdx sprites on the host disk', () => {
     let dir;
     let r2Keys;
     let app;
+    let fallbacks;
     const get = async (slug, file = 'sprite.webp') => {
         const res = await request(app).get(`/api/petdx/${slug}/${file}`).buffer(true).parse((r, cb) => {
             const parts = [];
@@ -30,6 +31,7 @@ describe('petdx sprites on the host disk', () => {
         fs.writeFileSync(path.join(dir, 'zoro', 'sprite.webp'), 'from-disk');
         process.env.PETDX_LOCAL_DIR = dir;
         r2Keys = [];
+        fallbacks = [];
         const r2 = {
             send: async (cmd) => {
                 r2Keys.push(cmd.input.Key);
@@ -40,7 +42,13 @@ describe('petdx sprites on the host disk', () => {
             },
         };
         app = express();
-        app.use('/api/petdx', createRouter({ r2, bucket: 'b' }));
+        app.use('/api/petdx', createRouter({
+            r2,
+            bucket: 'b',
+            log: (level, category, message) => {
+                if (category === 'petdx_r2_fallback') fallbacks.push(message.split(': ')[1]);
+            },
+        }));
     });
     afterEach(() => { delete process.env.PETDX_LOCAL_DIR; });
 
@@ -51,6 +59,7 @@ describe('petdx sprites on the host disk', () => {
         expect(res.headers['content-length']).toBe('9');
         expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable');
         expect(r2Keys).toEqual([]);
+        expect(fallbacks).toEqual([]);
     });
 
     it('falls back to R2 when the file is missing, empty or a folder', async () => {
@@ -60,6 +69,10 @@ describe('petdx sprites on the host disk', () => {
         for (const slug of ['luffy', 'empty', 'folder']) expect((await get(slug)).body).toBe('from-r2');
         expect((await get('zoro', 'avatar.webp')).body).toBe('from-r2');
         expect((await get('nobody')).status).toBe(404);
+        // one row per image R2 had to serve; a pet nobody has is not a gap
+        expect(fallbacks).toEqual([
+            'luffy/sprite.webp', 'empty/sprite.webp', 'folder/sprite.webp', 'zoro/avatar.webp',
+        ]);
     });
 
     it('the switch file sends everything to R2 and back, without a restart', async () => {
@@ -74,7 +87,9 @@ describe('petdx sprites on the host disk', () => {
         process.env.PETDX_LOCAL_DIR = path.join(dir, 'gone');
         expect((await get('zoro')).body).toBe('from-r2');
         delete process.env.PETDX_LOCAL_DIR;
+        fallbacks = [];
         expect((await get('zoro')).body).toBe('from-r2');
+        expect(fallbacks).toEqual([]);
     });
 
     it('a bad slug never reaches the disk or R2', async () => {

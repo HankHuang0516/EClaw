@@ -22,7 +22,7 @@ const {
     COMMUNITY_SPRITE_HOST,
     COMMUNITY_SLUG_PATTERN,
 } = require('./petdex-bridge');
-const { openLocalPetdx } = require('./petdx-local');
+const { isLocalPetdxOn, openLocalPetdx } = require('./petdx-local');
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,128}$/;
 
@@ -68,6 +68,11 @@ function createRouter({ r2, bucket, log, fetch: fetchImpl } = {}) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
             if (out.ContentLength != null) res.setHeader('Content-Length', String(out.ContentLength));
             if (out.ETag) res.setHeader('ETag', out.ETag);
+            // Silent fallback would hide holes in the disk copy. These rows are
+            // the count that must stay at 0 before the R2 copy may be removed.
+            if (isLocalPetdxOn()) {
+                logger('warn', 'petdx_r2_fallback', `[petdx] not on host disk, served from R2: ${slug}/${filename}`);
+            }
             out.Body.pipe(res);
             out.Body.on('error', (err) => {
                 logger('warn', 'petdex-route', `[petdx] stream ${slug}/${filename} failed: ${err.message}`);
