@@ -819,7 +819,8 @@ async function handling(pool, desk, taskId = null) {
 const presentAction = row => ({ id: numberOf(row.id), at: msOf(row.at), actor: row.actor, role: row.role, action: row.action, taskId: numberOf(row.task_id), lockId: numberOf(row.lock_id),
     seenEvent: numberOf(row.seen_event), latestEvent: numberOf(row.latest_event), basis: row.basis, reason: row.reason, prevId: numberOf(row.prev_id), result: row.result,
     code: row.code, detail: row.detail, eventId: numberOf(row.event_id), commandId: numberOf(row.command_id), spentMs: numberOf(row.spent_ms) });
-const presentEvent = row => ({ id: numberOf(row.id), taskId: numberOf(row.task_id), actor: row.actor, from: row.from_status, to: row.to_status, note: row.note, at: msOf(row.at) });
+const presentEvent = row => ({ id: numberOf(row.id), taskId: numberOf(row.task_id), actor: row.actor, from: row.from_status, to: row.to_status, note: row.note, at: msOf(row.at),
+    ...(row.waiting_on !== undefined ? { waitingOn: row.waiting_on } : {}), ...(row.routine !== undefined ? { routine: row.routine === true } : {}) });
 async function timeline(pool, taskId) {
     await prepare(pool);
     const task = (await pool.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1`, [taskId])).rows[0];
@@ -831,9 +832,12 @@ async function timeline(pool, taskId) {
 async function stats(pool, from, to, shift = SHIFT) {
     await prepare(pool);
     // Routine cards never finish, so they are left out. Events before the window are needed too: a card accepted today may have been waiting since yesterday.
-    const events = (await pool.query(`SELECT id, task_id, actor, from_status, to_status, LEFT(note, 200) AS note, at FROM ${EVENT_TABLE}
-        WHERE at < $2 AND task_id IN (SELECT e.task_id FROM ${EVENT_TABLE} e JOIN ${TASK_TABLE} t ON t.id = e.task_id
-            WHERE e.at >= $1 AND e.at < $2 AND NOT COALESCE(t.routine, FALSE)) ORDER BY id`, [new Date(from), new Date(to)])).rows.map(presentEvent);
+    // waiting_on／routine 一起帶（看板卡 1570 每日數字分等誰、例行卡不算）；waiting_on 是卡現在的值，舊段照這個分。
+    const events = (await pool.query(`SELECT e.id, e.task_id, e.actor, e.from_status, e.to_status, LEFT(e.note, 200) AS note, e.at,
+            t.waiting_on, COALESCE(t.routine, FALSE) AS routine
+        FROM ${EVENT_TABLE} e JOIN ${TASK_TABLE} t ON t.id = e.task_id
+        WHERE e.at < $2 AND e.task_id IN (SELECT e2.task_id FROM ${EVENT_TABLE} e2 JOIN ${TASK_TABLE} t2 ON t2.id = e2.task_id
+            WHERE e2.at >= $1 AND e2.at < $2 AND NOT COALESCE(t2.routine, FALSE)) ORDER BY e.id`, [new Date(from), new Date(to)])).rows.map(presentEvent);
     const actions = (await pool.query(`SELECT * FROM ${ACTION_TABLE} WHERE at >= $1 AND at < $2 ORDER BY id`, [new Date(from), new Date(to)])).rows.map(presentAction);
     return { from, to, ...review.stats(events, actions, from, to, { shift }) };
 }

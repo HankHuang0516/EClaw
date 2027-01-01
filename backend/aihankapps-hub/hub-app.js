@@ -38,6 +38,8 @@
   // 讀不到時 tasksCache.error 為真，總覽寫「讀不到」不顯示 0。
   const TASK_TTL = 5 * 60 * 1000;
   let tasksCache = { at: 0, list: null, error: false, loading: false };
+  // 看板卡 1570 每日數字：今日（台北）卡住兩種分開，讀 /desk/stats 的 blockedSplit；讀不到寫讀不到不寫 0。
+  let dailyCache = { at: 0, split: null, error: false, loading: false };
   const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
   // 兒童 App 遊玩量（#431）：指標／期間的切換狀態，存在 localStorage，重畫後不跳回預設
   const KIDS_APPS = [['chinesewords', '國小認字寫字'], ['bpmf', 'ㄅㄆㄇ']];
@@ -951,6 +953,32 @@
       .catch(() => { tasksCache.loading = false; tasksCache.at = Date.now(); tasksCache.error = true; if (started && S.view === 'overview') render(); });
   }
   const taskList = status => (tasksCache.list || []).filter(t => t.status === status);
+  function loadDailyForOverview() {
+    const now = Date.now();
+    if (dailyCache.loading) return;
+    if (now - dailyCache.at < TASK_TTL && (dailyCache.split || dailyCache.error)) return;
+    dailyCache.loading = true;
+    const day = Math.floor((now + 8 * 3600000) / 86400000) * 86400000 - 8 * 3600000;
+    const span = '?from=' + encodeURIComponent(new Date(day).toISOString()) + '&to=' + encodeURIComponent(new Date(day + 86400000).toISOString());
+    fetch('/api/aihankapps/hub/desk/stats' + span, { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        dailyCache.loading = false; dailyCache.at = Date.now();
+        if (data && data.success === true && data.blockedSplit) { dailyCache.split = data.blockedSplit; dailyCache.error = false; }
+        else dailyCache.error = true;
+        if (started && S.view === 'overview') render();
+      })
+      .catch(() => { dailyCache.loading = false; dailyCache.at = Date.now(); dailyCache.error = true; if (started && S.view === 'overview') render(); });
+  }
+  const dailyWhoText = byWho => {
+    const names = { mac: 'Mac', hank: 'Hank', muse: 'muse', external: '外部', unknown: '未寫' };
+    const parts = Object.keys(names).filter(k => byWho && byWho[k]).map(k => '等 ' + names[k] + ' ' + byWho[k]);
+    return parts.length ? '（' + parts.join('・') + '）' : '';
+  };
+  const dailyRow = (label, part) => '<div class="ov-row ov-daily"><span class="ov-t"><b>' + label + ' ' + part.count + ' 段' +
+    dailyWhoText(part.byWho) + '</b><small>' + [part.medianMin === null ? '中位數 —' : '中位數 ' + part.medianMin + ' 分鐘',
+      part.p90Min === null ? '' : 'p90 ' + part.p90Min + ' 分鐘', '還卡著 ' + part.still + ' 件' + dailyWhoText(part.stillByWho)]
+      .filter(Boolean).join('・') + '</small></span></div>';
   // 收件匣未讀數：問題回饋裡還沒結案（note state 不是 done）的件數
   const inboxOpen = () => {
     const inbox = D.inbox || { feedback: [], notes: [] };
@@ -964,29 +992,39 @@
       '<a class="ov-row" href="' + it.href + '"><span class="ov-ic ' + (it.cls || '') + '">' + ico(it.icon || 'next') + '</span><span class="ov-t"><b>' + esc(it.title) + '</b>' + (it.meta ? '<small>' + esc(it.meta) + '</small>' : '') + '</span>' + ico('next', 'ov-go') + '</a>').join('') + '</div>' +
       (rest > 0 ? '<a class="ov-more" href="' + moreHref + '">還有 ' + rest + ' 件 → ' + moreLabel + '</a>' : '');
   }
-  // 看板卡 1359 Mac 15 點：卡住只算真的卡住的；只是在等排定時間的不列。
-  // blockedReason 第一行「等」後 40 字內提到時刻（HH:MM）或「排程」→ 只是等時間，不算卡住。
-  // 例：「等 22:00」「等 09:18 排程」「等 2026-12-31 排程」。例行載體卡（routine）也不列。
-  // 看板卡 1375：Hank 說緩辦的卡（blockedReason 含「緩辦」，例：看板卡 1209）不算卡住。
-  // 要和 hub-tasks.js 的同一段邏輯保持一致（兩邊數字相同）。
-  const TIME_WAIT_RE = /等[^，。；\n]{0,40}?(?:\d{1,2}:\d{2}|排程)/;
-  const isTimeWait = t => TIME_WAIT_RE.test(String((t && t.blockedReason) || '').split(/\r?\n/)[0] || '');
-  const isHankSlowdown = t => /緩辦/.test(String((t && t.blockedReason) || ''));
-  const isTrulyStuck = t => t && t.status === 'blocked' && !t.routine && !isTimeWait(t) && !isHankSlowdown(t);
+  // 看板卡 1570：卡住分兩種，判定在伺服器（aihankapps-hub-blocked.js），這裡只用 blockedKind。
+  // 排好時間在等＝寫了哪天幾點再看還沒到、或等的卡還沒結案；到期沒動自動變真的卡住。例行卡兩種都不算。
+  const isScheduledWait = t => t && t.status === 'blocked' && !t.routine && t.blockedKind === 'scheduled';
+  const isTrulyStuck = t => t && t.status === 'blocked' && !t.routine && t.blockedKind !== 'scheduled';
+  const byWhoText = list => {
+    const names = { mac: 'Mac', hank: 'Hank', muse: 'muse', external: '外部' }, counts = {};
+    for (const t of list) if (names[t.blockedWho]) counts[t.blockedWho] = (counts[t.blockedWho] || 0) + 1;
+    const parts = Object.keys(names).filter(k => counts[k]).map(k => '等 ' + names[k] + ' ' + counts[k]);
+    return parts.length ? '（' + parts.join('・') + '）' : '';
+  };
   function viewOverview(el) {
     loadTasksForOverview();
+    loadDailyForOverview();
     const need = D.ALERTS.filter(D.needsHank);
-    const blocked = (tasksCache.list || []).filter(isTrulyStuck), awaiting = taskList('awaiting_acceptance');
+    const blocked = (tasksCache.list || []).filter(isTrulyStuck),
+      scheduled = (tasksCache.list || []).filter(isScheduledWait), awaiting = taskList('awaiting_acceptance');
     const tasksOk = !!tasksCache.list;
     const cell = (label, n, unreadable) => '<div class="ov-cell"><b>' + (unreadable ? '<span class="ov-n-unread">讀不到</span>' : n) + '</b><span>' + label + '</span></div>';
     const needRows = need.map(a => ({ href: a.go ? '#' + a.go : '#alerts', icon: 'warn', cls: a.sev === 'crit' ? 'is-crit' : '', title: a.title, meta: waitText(a.since) }));
     const blockedRows = blocked.map(t => ({ href: '#tasks-' + t.id, icon: 'clock', cls: '', title: '看板卡 ' + t.id + '：' + (t.title || ''), meta: [t.blockedReason ? (String(t.blockedReason).split(/\r?\n/)[0] || '') : '', waitText(t.updatedAt || t.createdAt)].filter(Boolean).join('・') }));
+    const scheduledRows = scheduled.map(t => ({ href: '#tasks-' + t.id, icon: 'clock', cls: '', title: '看板卡 ' + t.id + '：' + (t.title || ''),
+      meta: ['等 ' + (t.blockedWhoName || '未寫'), t.blockedWhat || '',
+        t.blockedRecheckAt ? V.fStamp(t.blockedRecheckAt) + ' 再看' : t.blockedWaitingCardId ? '等看板卡 ' + t.blockedWaitingCardId : ''].filter(Boolean).join('・') }));
     const awaitingRows = awaiting.map(t => ({ href: '#tasks-' + t.id, icon: 'checkdoc', cls: '', title: '看板卡 ' + t.id + '：' + (t.title || ''), meta: waitText(t.updatedAt || t.createdAt) }));
     const secTitle = (label, n) => '<h2 class="ov-sec-t">' + label + (n === null ? '' : ' <span>' + n + ' 件</span>') + '</h2>';
     el.innerHTML = head('現在需要處理什麼', '') +
-      '<section class="ov-sum" aria-label="精簡數字">' + cell('待裁決', need.length, false) + cell('卡住', blocked.length, !tasksOk) + cell('待驗收', awaiting.length, !tasksOk) + '</section>' +
+      '<section class="ov-sum" aria-label="精簡數字">' + cell('待裁決', need.length, false) + cell('真的卡住', blocked.length, !tasksOk) + cell('排好時間在等', scheduled.length, !tasksOk) + cell('待驗收', awaiting.length, !tasksOk) + '</section>' +
       secTitle('待裁決', need.length) + '<section class="card ov-sec">' + ovRows(needRows, '沒有要你決定的', '#alerts', '警示') + '</section>' +
-      secTitle('卡住', tasksOk ? blocked.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(blockedRows, '沒有卡住的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
+      secTitle('真的卡住' + (tasksOk ? byWhoText(blocked) : ''), tasksOk ? blocked.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(blockedRows, '沒有真的卡住的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
+      secTitle('排好時間在等' + (tasksOk ? byWhoText(scheduled) : ''), tasksOk ? scheduled.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(scheduledRows, '沒有排好時間在等的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
+      secTitle('今日卡住數字', null) + '<section class="card ov-sec">' + (dailyCache.split
+        ? '<div class="ov-rows">' + dailyRow('真的卡住', dailyCache.split.stuck) + dailyRow('排好時間在等', dailyCache.split.scheduled) + '</div>'
+        : '<p class="ov-empty">' + (dailyCache.error ? '讀不到' : '讀取中') + '</p>') + '</section>' +
       secTitle('待驗收', tasksOk ? awaiting.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(awaitingRows, '沒有等驗收的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
       secTitle('捷徑', null) + '<section class="ov-short" aria-label="捷徑">' +
       [['#commander', 'chat', '指揮官對話', '進獨立聊天室'], ['#board', 'tasks', '任務看板', '任務狀態、排程卡'], ['#gap', 'checkdoc', '每日回歸', '每日報告與品質檢查'], ['#mac', 'mac', 'Mac 排隊', '工作佇列與執行進度']].map(s =>
