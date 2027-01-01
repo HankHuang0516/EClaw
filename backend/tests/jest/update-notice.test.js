@@ -40,10 +40,11 @@ describe('update notice (board 1569)', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/update-notice.js'), 'utf8');
     const langs = ['en', 'zh-Hant', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'ms', 'es', 'fr', 'de', 'pt', 'hi', 'ar'];
     for (const lang of langs) {
-      const block = src.match(new RegExp(`'${lang}': \\{ title: '([^']*)', body: '([^']*)', apps: '([^']*)', discord: '([^']*)' \\}`))
-        || src.match(new RegExp(`'${lang}': \\{ title: "([^"]*)", body: '([^']*)', apps: '([^']*)', discord: '([^']*)' \\}`));
+      // title/body may be double-quoted when the text itself contains apostrophes (en, fr).
+      const block = src.match(new RegExp(`'${lang}': \\{ title: (?:'([^']*)'|"([^"]*)"), body: (?:'([^']*)'|"([^"]*)"), apps: '([^']*)', discord: '([^']*)' \\}`));
       expect(block).not.toBeNull();
-      for (let i = 1; i <= 4; i++) expect(block[i].length).toBeGreaterThan(0);
+      const fields = [block[1] || block[2], block[3] || block[4], block[5], block[6]];
+      for (const field of fields) expect(field.length).toBeGreaterThan(0);
     }
     const apps = JSON.parse(fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/update-notice-apps.json'), 'utf8'));
     expect(Array.isArray(apps)).toBe(true);
