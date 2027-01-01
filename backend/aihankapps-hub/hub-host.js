@@ -471,6 +471,51 @@
       '<h3 class="host-h3">斷線清單</h3>' + list +
       '<h3 class="host-h3">現在值</h3>' + nowRows + '</div>';
   }
+  // 看板卡 1534：Railway 還剩什麼。資料搭 /host 回應的 railway 欄（讀追蹤卡固定格式留言）。
+  // 次數／日期查不到照寫，不變 0；超過 26 小時整塊標「資料停了」變淡。
+  function railwayRowHtml(r, i) {
+    var stuck = r.stuckOn === 'Hank'
+      ? '<span class="pill crit host-railway-hank">卡在 Hank</span>'
+      : '<span class="pill info">卡在 ' + esc(r.stuckOn || '查不到') + '</span>';
+    var date = r.date ? esc(r.date) + (r.estimated ? ' 推估' : '') : '查不到';
+    return '<details class="host-railway-row" data-host-key="railway-' + i + '"' +
+      (detailsOpen['railway-' + i] ? ' open' : '') + '>' +
+      '<summary data-host-key="railway-' + i + '-summary"><b>' + esc(r.name) + '</b> ' + stuck +
+      ' <span class="host-railway-date">最快 ' + date + '</span>' +
+      '<span class="host-railway-next">' + esc(r.next || '') + '</span></summary>' +
+      '<div class="host-railway-detail">' +
+      '<div>用途：' + esc(r.purpose || '查不到') + '</div>' +
+      '<div>近 7 天使用：' + esc(r.usesText == null ? '查不到' : r.usesText) + ' 次</div>' +
+      '<div>刪除條件：' + esc(r.condition || '查不到') + '</div>' +
+      '<div>狀態：' + esc(r.state || '') + '</div></div></details>';
+  }
+  function railwayHtml(r) {
+    var head = '<header class="card-h"><div class="card-t"><h2>Railway 還剩什麼</h2>';
+    if (!r || r.state !== 'ok') {
+      return '<section class="card host-card host-railway">' + head +
+        '<p class="sub">還沒有追蹤資料</p></div></header>' +
+        '<p class="empty">追蹤留言還沒貼上來，這裡先不猜數字。</p></section>';
+    }
+    var stale = r.stale || (r.updatedAt && Date.now() - r.updatedAt > 26 * 3600000);
+    var big = r.unknownDates
+      ? '還剩 ' + r.remainingCount + ' 個，還有 ' + r.unknownDates + ' 個日期不確定'
+      : '還剩 ' + r.remainingCount + ' 個，最快全部刪完：' +
+        (r.allDoneDate ? esc(r.allDoneDate) + (r.allDoneEstimated ? ' 推估' : '') : '查不到');
+    return '<section class="card host-card host-railway' + (stale ? ' is-stale' : '') + '">' + head +
+      '<p class="sub">上次更新 ' + esc(stamp(r.updatedAt)) +
+      (stale ? '・<span class="pill warn">資料停了</span>' : '') + '</p></div></header>' +
+      (stale ? '<p class="host-railway-stale">資料停了：超過 26 小時沒更新，下面是最後一次的紀錄。</p>' : '') +
+      '<p class="host-railway-big">' + big + '</p>' +
+      (r.remaining || []).map(railwayRowHtml).join('') +
+      (r.deletedCount
+        ? '<details class="host-railway-deleted" data-host-key="railway-deleted"' +
+          (detailsOpen['railway-deleted'] ? ' open' : '') + '>' +
+          '<summary data-host-key="railway-deleted-summary">已刪 ' + r.deletedCount + ' 個</summary>' +
+          (r.deleted || []).map(function (d, i) { return railwayRowHtml(d, 'd' + i); }).join('') +
+          '</details>' : '') +
+      '</section>';
+  }
+
   function cardHtml(p, win) {
     var health = healthOf(p), near = nearest(p), big = biggestService(p);
     var h = (p && p.now && p.now.host) || {};
@@ -535,7 +580,7 @@
       detailRow('磁碟等待時間比例', fmtPct(h.pressureIoPct), points, 'pressureIoPct', null, '%') +
       detailRow('系統服務失敗數', h.failedUnitCount == null ? NA : h.failedUnitCount,
         points, 'failedUnits', null, ' 個') +
-      '</details></section>';
+      '</details></section>' + railwayHtml(p && p.railway);
   }
 
   var STATE = { running: ['ok', '運作中'], exited: ['crit', '停了'], dead: ['crit', '當掉了'],
@@ -785,10 +830,10 @@
       if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } }
     }
   }
-  if (typeof module !== 'undefined') module.exports = { level: level, lineHtml: lineHtml, lineOutages: lineOutages, lineSegs: lineSegs, lineNow: lineNow, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml, repaint: repaint };
+  if (typeof module !== 'undefined') module.exports = { level: level, lineHtml: lineHtml, lineOutages: lineOutages, lineSegs: lineSegs, lineNow: lineNow, servicesHtml: servicesHtml, cardHtml: cardHtml, healthOf: healthOf, checksHtml: checksHtml, stripHtml: stripHtml, repaint: repaint, railwayHtml: railwayHtml };
   window.HubHost = { stripHtml: stripHtml, cardHtml: cardHtml,
                      svcSort: function (k) { svcSort = k; document.dispatchEvent(new Event('hub-host-rerender')); },
                      svcToggle: function () { svcAll = !svcAll; document.dispatchEvent(new Event('hub-host-rerender')); },
                      servicesHtml: servicesHtml, checksHtml: checksHtml, repaint: repaint, lineHtml: lineHtml,
-                     healthOf: healthOf, nearest: nearest };
+                     healthOf: healthOf, nearest: nearest, railwayHtml: railwayHtml };
 })();

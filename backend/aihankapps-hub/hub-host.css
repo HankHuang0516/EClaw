@@ -77,3 +77,14 @@
 @media (max-width:700px){
   .host-line-out,.host-line-now{grid-template-columns:1fr;gap:1px}
 }
+/* 看板卡 1534：Railway 還剩什麼 */
+.host-railway-big{font-size:20px;font-weight:700;margin:4px 0 8px;overflow-wrap:anywhere}
+.host-railway-stale{color:var(--warn-ink);font-weight:700;margin:4px 0}
+.host-railway-row{border-top:1px solid var(--line);padding:6px 0}
+.host-railway-row summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;min-height:44px}
+.host-railway-date{font-variant-numeric:tabular-nums;white-space:nowrap}
+.host-railway-next{color:var(--muted,#888);overflow-wrap:anywhere}
+.host-railway-detail{display:grid;gap:2px;padding:4px 0 6px 2px;overflow-wrap:anywhere}
+.host-railway-deleted{border-top:1px solid var(--line);padding:6px 0}
+.host-railway-deleted>summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.host-railway-hank{background:var(--crit);color:var(--on-crit);border-radius:99px;padding:1px 8px;font-weight:700}

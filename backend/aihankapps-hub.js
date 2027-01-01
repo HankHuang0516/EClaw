@@ -1265,7 +1265,7 @@ function createRouters(options) {
     // The last answer of each back-end's health check, from memory: cheap enough to ask every minute.
     api.get('/services', (_req, res) => res.json({ success: true, checkedAt: (options.now || Date.now)(), services: probes.latest() }));
     // 看板卡 1398: 主機（VPS）全部數值，讀 vps-monitor 寫的 now/history 兩檔；頁面打開才讀，不加定時抓取。
-    hubHost.mount(api, { dir: options.hostMonitorDir, now: options.now });
+    hubHost.mount(api, { dir: options.hostMonitorDir, now: options.now, getPool }); // 看板卡 1534
     api.get('/data', async (req, res) => {
         try {
             // 看板 #23: task cards ride the agents share of this answer (no extra request, no new polling).
