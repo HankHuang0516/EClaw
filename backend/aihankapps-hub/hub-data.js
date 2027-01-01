@@ -19,6 +19,10 @@
   // 即時的讀取或健康檢查要連續失敗多久才算數（2026-12-15）。一次失敗多半是那個伺服器換版的幾秒鐘，下一次就好了；
   // 以前一次就發嚴重警示，一天換版十幾次就誤報十幾次。
   const DOWN_AFTER = 90 * 1000;
+  // 我們自己停掉的 Railway 服務（專案／服務，跟 hub-railway.js 的「已停用」同一份名單，測試會比對）。
+  // 只有這張名單上的不發「沒有在跑」警示；名單外的、主機上的照發。重新打開就從這裡拿掉。
+  const RAILWAY_STOPPED = ['活字戰紀與其他遊戲/leaderboard-api', '活字戰紀與其他遊戲/doomsday-score-api', '活字戰紀與其他遊戲/summit-battle-api',
+    '活字戰紀與其他遊戲/elegant-rejoicing', 'REBOUND/rebound-api', '浪浪地圖/api', 'Wishlist.ai/wishlist-app'];
 
   // 指標定義。parts 是組成這個指標的原始數列；type：count 加總、level 取每日平均、ratio 由兩個指標相除。
   // good：1 越高越好、-1 越低越好。plat：可以依平台拆開的原始數列。
@@ -728,8 +732,8 @@
       }
       // 「不在跑」分三種說：有出錯的結束碼才叫當掉；自己結束或被停掉、原因不明的照實寫。note 是主機那邊查好的原因。
       const down = { FAILED: ' 部署失敗', CRASHED: ' 執行中當掉', EXITED: ' 停了（不是當掉）', MISSING: ' 不見了，原因不明' }[st], onHost = row.project === '主機';
-      if (down) add('deploy-' + row.id, 'crit', label + down,
-        row.deploy.note || (onHost ? '這個服務現在沒有在跑。原因查不到：主機沒有附上說明。' : '這個服務最新一次部署的狀態是 ' + st + '，可能沒有在提供服務；到 Railway 看部署紀錄。'), { rule: RULES[11][0], apps: row.apps, since: row.deploy.at, go: 'live', start: row.deploy.at || null,
+      if (down && !(!onHost && RAILWAY_STOPPED.includes(row.project + '/' + row.name))) add('deploy-' + row.id, 'crit', label + down,
+        row.deploy.note || (onHost ? '這個服務現在沒有在跑。原因查不到：主機沒有附上說明。' : '這個服務最新一次部署的狀態是 ' + st + '，可能沒有在提供服務；到 Railway 看部署紀錄。'), { rule: RULES[11][0], apps: row.apps, since: row.deploy.badSince || row.deploy.at, go: 'live', start: row.deploy.badSince || row.deploy.at || null,
           source: onHost ? '主機後台資源（railway 收集來源）' : 'Railway 後台資源（railway 收集來源）', basis: { serviceId: row.id, service: label, deployStatus: st, deployAt: row.deploy.at || null } });
     });
     const collectors = (D.sources.imports && D.sources.imports.collectors) || {};
