@@ -3,6 +3,7 @@
 // now/history 各自判定，整體 state 跟 now 走；回傳只挑列出欄位，不認得的不送。
 const fs = require('fs');
 const path = require('path');
+const railway = require('./aihankapps-hub-railway'); // 看板卡 1534
 
 const STALE_MS = 5 * 60 * 1000;
 const FUTURE_MS = 30 * 1000;
@@ -191,7 +192,18 @@ function hostPayload(dir, nowMs) {
 function mount(api, options = {}) {
   const dir = options.dir || process.env.VPS_MONITOR_DIR || '/var/lib/vps-monitor';
   const now = options.now || Date.now;
-  api.get('/host', (_req, res) => { res.json(hostPayload(dir, now())); });
+  api.get('/host', async (_req, res) => {
+    const payload = hostPayload(dir, now());
+    // 看板卡 1534：Railway 還剩什麼搭同一份回應，不多一次請求；讀不到寫還沒有追蹤資料，不拖垮主機數值。
+    try {
+      payload.railway = options.getPool
+        ? await railway.load(options.getPool(), now())
+        : { state: 'no-card', rows: [], remaining: [], deleted: [], remainingCount: 0, deletedCount: 0, unknownDates: 0, allDoneDate: null };
+    } catch (_) {
+      payload.railway = { state: 'none', rows: [], remaining: [], deleted: [], remainingCount: 0, deletedCount: 0, unknownDates: 0, allDoneDate: null };
+    }
+    res.json(payload);
+  });
 }
 
 module.exports = { mount, hostPayload, readOne, STALE_MS };
