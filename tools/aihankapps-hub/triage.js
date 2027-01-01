@@ -188,13 +188,16 @@ function taipeiClock(now) {
 const MAC_TITLE = 'Mac 處理：';
 const OWNED_RE = /^\s*(?:需要你|正在處理中|(?:Mac|值班)\s*處理|已補上|讓你知道)/;
 const ASKS_HANK_RE = /[？?]|要不要|可以嗎|回「|(?:^|[：:；;。\s／/])[A-DＡ-Ｄ][\s（(：:、.]|請\s*(?:你|選|回|確認|登入|重新登入|按|點|到|在|看|打開|開啟|挑|告訴|填|繳|申請|付|自己|刪|決定)|要你|由你|你(?:本人|決定|登入|按)/;
+// Things only he can do, even when written as a plain statement (money, codes and keys, his approval, what cannot be undone).
+const HANK_ONLY_RE = /驗證碼|簡訊碼|信用卡|付款|扣款|繳費|續訂|漲價|退款|(?:同意|核准|批准|決定|選好|確定)(?:了|以)?(?:之?後|才)|無法復原|不能復原|金鑰(?:被拒|過期|失效)|換[^。；]{0,6}金鑰|身分證|自拍|通行密鑰|passkey/i;
 const NOT_HANK_RE = /^\s*(?:通常)?\s*(?:你|Hank)?\s*(?:不用|不必|不需要)|^\s*(?:請\s*)?Mac(?:\s|[：:])/;   // 只看開頭：題目中間提到「不用」還是在問他
 function withOwner(request, owner) {
     if (request.state !== 'human' || !request.title) return request;
     if (owner !== undefined && owner !== 'hank' && owner !== 'mac') fail('OWNER', 'hank | mac');
     if (!owner && OWNED_RE.test(request.title)) return request;
-    const ask = String(request.ask || ''), hank = owner ? owner === 'hank' : ASKS_HANK_RE.test(ask + '\n' + request.title) && !NOT_HANK_RE.test(ask);
-    return hank ? request : { ...request, title: MAC_TITLE + request.title.replace(/^\s*(?:需要你處理|Mac 處理中?)\s*[：:｜|]\s*/, '') };
+    const ask = String(request.ask || ''), hank = owner ? owner === 'hank' : [ASKS_HANK_RE, HANK_ONLY_RE].some(re => re.test(ask + '\n' + request.title)) && !NOT_HANK_RE.test(ask);
+    const title = owner || !hank ? request.title.replace(/^\s*(?:需要你處理|正在處理中|(?:Mac|值班)\s*處理中?|已補上|讓你知道)\s*[：:｜|]\s*/, '') : request.title;   // an explicit owner replaces whoever the title named
+    return { ...request, title: (hank ? '' : MAC_TITLE) + title };
 }
 const WORKER_AUTO_CODES = ['minimax_quota_exhausted', 'model_timeout', 'media_download_failed', 'model_bad_answer', 'heartbeat_or_poll_not_current', 'server_poll_failed'];
 function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
@@ -460,8 +463,8 @@ async function card(answer, now = Date.now(), options = {}) {
     const cache = readCardsCache(options);
     const created = [], remaining = [];
     const fallbackHuman = (alert, why) => writeNote(alert.id, {
-        state: 'human', title: '問題回饋：' + (cards.classifyFeedback(alert) === 'feature' ? '功能建議' : 'APP 錯誤'),
-        ask: why, note: '規則判為問題回饋（' + taipeiClock(now) + '），這次沒有開看板卡，照原路交給你。',
+        state: 'human', title: cards.classifyFeedback(alert) === 'feature' ? '問題回饋：功能建議' : MAC_TITLE + '問題回饋：APP 錯誤',
+        ask: why, note: '規則判為問題回饋（' + taipeiClock(now) + '），這次沒有開看板卡。',
     }, options);
     for (const skip of plan.skipped) {
         const alert = eligible.find(a => a.id === skip.id);
