@@ -18,6 +18,7 @@ const express = require('express');
 const crypto = require('crypto');
 const safeEqual = require('./safe-equal');
 const registry = require('./shared/route-registry');
+const { schedulePeriodicCleanup } = require('./periodic-cleanup');
 
 const SIG_TTL_DEFAULT_S = 7 * 24 * 3600;   // minted links live a week unless overridden
 const RETENTION_DAYS = 30;                  // approved open-point 2
@@ -36,8 +37,14 @@ function init({ chatPool, devices, jwtSecret }) {
     signingSecret = jwtSecret || process.env.JWT_SECRET || null;
     ensureSchema().catch(err => console.warn('[Redirect] schema init failed:', err.message));
     if (!purgeTimer) {
-        purgeTimer = setInterval(() => purgeOldEvents().catch(() => {}), 24 * 3600 * 1000);
-        if (purgeTimer.unref) purgeTimer.unref();
+        // First purge shortly after startup, then daily; readiness (pool
+        // present) is asked at each attempt instead of only at init.
+        purgeTimer = schedulePeriodicCleanup({
+            intervalMs: 24 * 3600 * 1000,
+            ready: () => !!pool,
+            run: () => purgeOldEvents(),
+            onError: () => {},
+        });
     }
 }
 

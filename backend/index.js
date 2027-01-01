@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { Server: SocketIO } = require('socket.io');
 const db = require('./db');
+const { schedulePeriodicCleanup } = require('./periodic-cleanup');
 const flickr = require('./flickr');
 const { createAssetVersions } = require('./asset-version');
 const gatekeeper = require('./gatekeeper');
@@ -1914,7 +1915,10 @@ function isTestDeviceCheck(deviceId, device) {
     return TEST_DEVICE_PATTERNS.some(p => deviceId.startsWith(p));
 }
 
-setInterval(async () => {
+schedulePeriodicCleanup({
+    intervalMs: CLEANUP_INTERVAL,
+    ready: () => persistenceReady,
+    run: async () => {
     const now = Date.now();
     let testRemoved = 0;
     let zombieRemoved = 0;
@@ -1957,11 +1961,15 @@ setInterval(async () => {
         console.log(`[Cleanup] Removed ${testRemoved} test device(s), ${zombieRemoved} zombie device(s). Remaining: ${Object.keys(devices).length}`);
         await saveData();
     }
-}, CLEANUP_INTERVAL).unref();
+    },
+});
 
 // Subscription expiry cleanup - auto-unbind personal bots not verified in 48h
 const SUBSCRIPTION_EXPIRY_MS = 48 * 60 * 60 * 1000; // 48 hours
-setInterval(async () => {
+schedulePeriodicCleanup({
+    intervalMs: CLEANUP_INTERVAL,
+    ready: () => persistenceReady,
+    run: async () => {
     if (!usePostgreSQL) return;
     try {
         const expired = await db.getExpiredPersonalBindings(SUBSCRIPTION_EXPIRY_MS);
@@ -2001,7 +2009,8 @@ setInterval(async () => {
     } catch (err) {
         console.error('[Borrow Cleanup] Error:', err.message);
     }
-}, CLEANUP_INTERVAL).unref();
+    },
+});
 
 // Graceful shutdown - save data before exit
 async function gracefulShutdown(signal) {
@@ -26695,27 +26704,35 @@ if (require.main === module) {
             console.error('[gRPC] Failed to initialize:', err.message);
         }
 
-        // Entity trash cleanup: purge expired items every 6 hours
-        if (usePostgreSQL) {
-            setInterval(async () => {
+        // Entity trash cleanup: purge expired items every 6 hours.
+        // Registered unconditionally: readiness is asked at each attempt,
+        // because the database is usually still connecting at listen time.
+        schedulePeriodicCleanup({
+            intervalMs: 6 * 60 * 60 * 1000,
+            ready: () => persistenceReady,
+            run: async () => {
                 try {
                     const count = await db.cleanupExpiredTrash();
                     if (count > 0) console.log(`[Trash] Cleaned up ${count} expired trash items`);
                 } catch (err) {
                     console.error('[Trash] Cleanup error:', err.message);
                 }
-            }, 6 * 60 * 60 * 1000);
+            },
+        });
 
-            // Cleanup orphaned pending cross-device messages older than 7 days
-            setInterval(async () => {
+        // Cleanup orphaned pending cross-device messages older than 7 days
+        schedulePeriodicCleanup({
+            intervalMs: 6 * 60 * 60 * 1000,
+            ready: () => persistenceReady,
+            run: async () => {
                 try {
                     const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
                     await db.cleanupExpiredPendingMessages(cutoff);
                 } catch (err) {
                     console.error('[PendingCleanup] Error:', err.message);
                 }
-            }, 6 * 60 * 60 * 1000);
-        }
+            },
+        });
     });
 }
 // Force redeploy Mon Feb 17 2026 - fix startCommand: node index.js (no cd backend)

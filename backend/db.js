@@ -2399,10 +2399,27 @@ async function deleteEntityTrashItem(trashId) {
     await pool.query(`DELETE FROM entity_trash WHERE id = $1`, [trashId]);
 }
 
-async function cleanupExpiredTrash() {
+async function cleanupExpiredTrash(batchSize = 500) {
     if (!pool) return 0;
-    const result = await pool.query(`DELETE FROM entity_trash WHERE expires_at <= NOW()`);
-    return result.rowCount;
+    const size = Math.min(5000, Math.max(1, Math.floor(batchSize) || 500));
+    let total = 0;
+    // Batched so the first run after a long gap does not delete the whole
+    // backlog in one statement. Only expired rows are ever selected;
+    // unexpired rows (the recovery window) are untouched. Deleting the
+    // same row twice (old+new process during a redeploy) is a no-op.
+    for (;;) {
+        const result = await pool.query(
+            `DELETE FROM entity_trash
+              WHERE id IN (SELECT id FROM entity_trash
+                            WHERE expires_at <= NOW()
+                            ORDER BY expires_at, id
+                            LIMIT $1)`,
+            [size]
+        );
+        total += result.rowCount || 0;
+        if (!result.rowCount || result.rowCount < size) break;
+    }
+    return total;
 }
 
 // ── Pending Cross-Device Messages ──────────────────────────────────
@@ -3047,6 +3064,7 @@ module.exports = {
     cleanupExpiredPendingMessages,
     // Debug helper
     _getPool: () => pool,
+    _setPoolForTest: (p) => { pool = p; },
     _shouldUseSsl: shouldUseSsl,
     // Bot Plaza: Community
     setEntityPublic,
