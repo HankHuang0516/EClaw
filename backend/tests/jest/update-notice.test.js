@@ -36,14 +36,14 @@ describe('update notice (board 1569)', () => {
     expect(msg).toContain('https://play.google.com/store/apps/details?id=x');
   });
 
-  test('portfolio banner has all 15 languages with title, body, discord label', () => {
+  test('portfolio banner has all 15 languages with title, body, discord and community labels', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/update-notice.js'), 'utf8');
     const langs = ['en', 'zh-Hant', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'ms', 'es', 'fr', 'de', 'pt', 'hi', 'ar'];
     for (const lang of langs) {
       // title/body may be double-quoted when the text itself contains apostrophes (en, fr).
       const block = src.match(new RegExp(`'${lang}': \\{ title: (?:'([^']*)'|"([^"]*)"), body: (?:'([^']*)'|"([^"]*)"), apps: '([^']*)', discord: '([^']*)' \\}`));
       expect(block).not.toBeNull();
-      const fields = [block[1] || block[2], block[3] || block[4], block[5], block[6]];
+      const fields = [block[1] || block[2], block[3] || block[4], block[5], block[6], block[7]];
       for (const field of fields) expect(field.length).toBeGreaterThan(0);
     }
     const apps = JSON.parse(fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/update-notice-apps.json'), 'utf8'));
