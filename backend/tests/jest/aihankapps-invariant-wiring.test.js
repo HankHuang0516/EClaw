@@ -85,6 +85,41 @@ describe('invariant wiring (board card 1347)', () => {
     expect(bad[0].detail).toContain('19:30 總表寫 24 支');
   });
 
+  // 2027-01-01：總表沒寫總數的那天 reported 是空的，以前整天跳過、unchecked 還是 0，看起來像都對
+  const day = (date, reported, extra = {}) => ({ date, recorded: 5, onCard: 5, reported, uploaded: 0, reportedUploaded: null, diff: 0, why: null, ...extra });
+  const at = (time, days) => videoCheck({ deliveries: [delivery(1, 'waiting')], olderTotals: { uploaded: 0, waiting: 0, dropped: 0 },
+    reconcile: { at: NOW, days } }, Date.parse(`${time}+08:00`));
+
+  test('video: 過了 19:30 還沒有總表支數的那天列成沒核對，不算對也不算差', () => {
+    const out = at('2027-01-01T09:00:00', [day('2026-12-30', 5), day('2026-12-31', null, { why: '讀不到這天 19:30 總表的支數' }), day('2027-01-01', null)]);
+    const skipped = out.rows.filter(r => r.unchecked);
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toMatchObject({ id: 'I1', name: '影片產出 2026-12-31', written: null, computed: 5, diff: null, unchecked: true });
+    expect(skipped[0].detail).toContain('沒核對');
+    expect(skipped[0].detail).toContain('讀不到這天 19:30 總表的支數');
+    expect(out.unchecked).toBe(1);
+    expect(out.ok).toBe(true);
+    expect(out.rows.at(-1).detail).toContain('沒核對 1 項');
+    expect(out.rows.find(r => r.name === '影片對帳 reconcile').detail).toContain('1 天');
+  });
+
+  test('video: 當天 19:30 前不列，到 19:30 才列', () => {
+    expect(at('2027-01-01T19:29:59', [day('2027-01-01', null)]).unchecked).toBe(0);
+    expect(at('2027-01-01T19:30:00', [day('2027-01-01', null)]).unchecked).toBe(1);
+  });
+
+  test('video: 每天都沒有總表支數時，不寫逐日都對', () => {
+    const out = at('2027-01-01T09:00:00', [day('2026-12-30', null), day('2026-12-31', undefined)]);
+    expect(out.unchecked).toBe(2);
+    expect(out.rows.some(r => r.name === '影片對帳 reconcile')).toBe(false);
+  });
+
+  test('video: 沒有總表支數的那天，卡上附件對不上照樣算差', () => {
+    const out = at('2027-01-01T09:00:00', [day('2026-12-31', null, { onCard: 4 })]);
+    expect(out.ok).toBe(false);
+    expect(out.unchecked).toBe(1);
+  });
+
   test('group: 12/29 會員人數錯法（分項加不起來）被寫成一列', () => {
     const out = groupCheck({ total: 10, points: 4, fill: 2, admin: 1, own: 1, unknown: 0, seenTotal: 10 }, 'muse-1', NOW);
     expect(out.ok).toBe(false);

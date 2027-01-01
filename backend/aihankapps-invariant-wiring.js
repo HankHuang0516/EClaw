@@ -48,8 +48,15 @@ function videoCheck(payload, nowMs = Date.now()) {
         // diff 是工作總站用晚交支數算的，後端沒有晚交數、算不回去，不重算（Mac 2026-12-29）：
         // 逐日比 onCard＝recorded、reportedUploaded＝uploaded；總表 reported 大於 recorded 直接不合，
         // 小於 recorded 是總表之後才交的，diff 大於 0 才算不合（說明用 why）。
-        let badDays = 0;
+        // 總表支數是空的：過了那天 19:30 就列成沒核對，不可以跳過（跳過會看起來像都對）；還沒到 19:30 不列。
+        let badDays = 0, compared = 0;
         for (const d of days) {
+            const noReport = d.reported === null || d.reported === undefined;
+            if (!noReport) compared++;
+            else if (nowMs >= Date.parse(`${d.date}T19:30:00+08:00`)) {
+                rows.push({ ...row('I1', `影片產出 ${d.date}`, null, d.recorded, 'muse-30', true,
+                    `沒有 19:30 總表的支數，這天沒核對 recorded=${d.recorded}` + (d.why ? ` ${d.why}` : '')), unchecked: true });
+            }
             if (d.onCard !== null && d.onCard !== undefined && d.onCard !== d.recorded) {
                 badDays++;
                 rows.push(row('I1', `影片卡上附件 ${d.date}`, d.onCard, d.recorded, 'muse-30', false,
@@ -60,15 +67,14 @@ function videoCheck(payload, nowMs = Date.now()) {
                 rows.push(row('I1', `影片已上架 ${d.date}`, d.reportedUploaded, d.uploaded, 'muse-30', false,
                     `reportedUploaded=${d.reportedUploaded} uploaded=${d.uploaded} diff=${d.reportedUploaded - d.uploaded}`));
             }
-            if (d.reported !== null && d.reported !== undefined
-                && (d.reported > d.recorded || (d.reported < d.recorded && d.diff > 0))) {
+            if (!noReport && (d.reported > d.recorded || (d.reported < d.recorded && d.diff > 0))) {
                 badDays++;
                 rows.push(row('I1', `影片產出 ${d.date}`, d.reported, d.recorded, 'muse-30', false,
                     `reported=${d.reported} recorded=${d.recorded} diff=${d.diff}` + (d.why ? ` ${d.why}` : '')));
             }
         }
-        if (badDays === 0) rows.push(row('I1', '影片對帳 reconcile', days.length, days.length, 'muse-30', true,
-            `${days.length} 天 onCard/reportedUploaded/reported 逐日都對`));
+        if (badDays === 0 && compared) rows.push(row('I1', '影片對帳 reconcile', compared, compared, 'muse-30', true,
+            `${compared} 天 onCard/reportedUploaded/reported 逐日都對`));
     }
     return finish(rows, nowMs);
 }
