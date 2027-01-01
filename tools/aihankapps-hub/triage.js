@@ -13,6 +13,7 @@
 //   node triage.js note <ID> --state auto|done --note "…"                 what the schedule decided
 //   node triage.js note <ID> --state human --note "…" --ask "…" [--title "…"]   only Hank can clear it: say what he must do
 //   node triage.js raise <slug> --title "…" --ask "…" --note "…" [--app <id>]   a problem no rule shows (ID human-<slug>)
+//        [--owner hank|mac] whose job it is. Left out: a question or a request to Hank is his, anything else is the Mac's.
 //        He already confirmed that ID and the ask or title differs: refused with ALREADY_ANSWERED and his answer; use a new
 //        slug. --recur (automatic watchers): moves to <slug>-v2, -v3… by itself. --check: only asks whether the slug is free.
 //   node triage.js resolve <ID> --note "…" [--recur]                     close a note (e.g. the problem is gone); --recur: its -v2, -v3… too
@@ -181,6 +182,23 @@ function taipeiClock(now) {
     const d = new Date(now + 8 * 3600000), p = n => String(n).padStart(2, '0');
     return p(d.getUTCMonth() + 1) + '/' + p(d.getUTCDate()) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
 }
+// Whose job an alert is. Hank, 2027-01-01, on 「worker 還沒恢復」: 「這個給Mac自己看」. A title that starts with 「Mac 處理：」 is
+// not Hank's to answer (hub-data.js dutyOf): no 「需要你處理」, no phone push; the Mac's own watcher picks it up.
+// Anything that does not say who owns it, and does not ask Hank something, belongs to the Mac.
+const MAC_TITLE = 'Mac 處理：';
+const OWNED_RE = /^\s*(?:需要你|正在處理中|(?:Mac|值班)\s*處理|已補上|讓你知道)/;
+const ASKS_HANK_RE = /[？?]|要不要|可以嗎|回「|(?:^|[：:；;。\s／/])[A-DＡ-Ｄ][\s（(：:、.]|請\s*(?:你|選|回|確認|登入|重新登入|按|點|到|在|看|打開|開啟|挑|告訴|填|繳|申請|付|自己|刪|決定)|要你|由你|你(?:本人|決定|登入|按)/;
+// Things only he can do, even when written as a plain statement (money, codes and keys, his approval, what cannot be undone).
+const HANK_ONLY_RE = /驗證碼|簡訊碼|信用卡|付款|扣款|繳費|續訂|漲價|退款|(?:同意|核准|批准|決定|選好|確定)(?:了|以)?(?:之?後|才)|無法復原|不能復原|金鑰(?:被拒|過期|失效)|換[^。；]{0,6}金鑰|身分證|自拍|通行密鑰|passkey/i;
+const NOT_HANK_RE = /^\s*(?:通常)?\s*(?:你|Hank)?\s*(?:不用|不必|不需要)|^\s*(?:請\s*)?Mac(?:\s|[：:])/;   // 只看開頭：題目中間提到「不用」還是在問他
+function withOwner(request, owner) {
+    if (request.state !== 'human' || !request.title) return request;
+    if (owner !== undefined && owner !== 'hank' && owner !== 'mac') fail('OWNER', 'hank | mac');
+    if (!owner && OWNED_RE.test(request.title)) return request;
+    const ask = String(request.ask || ''), hank = owner ? owner === 'hank' : [ASKS_HANK_RE, HANK_ONLY_RE].some(re => re.test(ask + '\n' + request.title)) && !NOT_HANK_RE.test(ask);
+    const title = owner || !hank ? request.title.replace(/^\s*(?:需要你處理|正在處理中|(?:Mac|值班)\s*處理中?|已補上|讓你知道)\s*[：:｜|]\s*/, '') : request.title;   // an explicit owner replaces whoever the title named
+    return { ...request, title: (hank ? '' : MAC_TITLE) + title };
+}
 const WORKER_AUTO_CODES = ['minimax_quota_exhausted', 'model_timeout', 'media_download_failed', 'model_bad_answer', 'heartbeat_or_poll_not_current', 'server_poll_failed'];
 function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
     const type = String(alert.type || ''), id = String(alert.id || ''), basis = alert.basis || {};
@@ -188,6 +206,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
     const auto = note => ({ state: 'auto', note });
     const done = note => ({ state: 'done', note });
     const human = (title, ask, note) => ({ state: 'human', title, ask, note });
+    const mac = (title, ask, note) => human(MAC_TITLE + title, ask, note);   // 2027-01-01：維運的事歸 Mac，不推給 Hank
     // Hank's countermeasure on the listing board: the platform muse does it now, not the listing schedule.
     if (reason === 'plan') {
         if (/^attention-/.test(type)) {
@@ -215,8 +234,8 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             const yesterday = context.notes.some(n => n && (n.ref === prevId || n.id === prevId))
                 || all.some(other => other.id === prevId);
             return yesterday
-                ? human('EClaw 被動健康檢查連續失敗', '實體 #' + m[1].slice(1) + ' 的 bot 通道已經連續兩天自我修復失敗，請看是哪個 bridge 掛掉（callback 失效），或把這個實體停用。', '被動健康檢查昨天（' + prevId + '）和今天都有，自我修復沒有成功。')
-                : auto('EClaw 被動健康檢查會繼續自我修復，明天還在的話再請你處理。（' + at + '）');
+                ? mac('EClaw 被動健康檢查連續失敗', '實體 #' + m[1].slice(1) + ' 的 bot 通道已經連續兩天自我修復失敗，查是哪個 bridge 掛掉（callback 失效），或把這個實體停用。', '被動健康檢查昨天（' + prevId + '）和今天都有，自我修復沒有成功。')
+                : auto('EClaw 被動健康檢查會繼續自我修復，明天還在的話交 Mac 處理。（' + at + '）');
         }
         const kind = cards.classifyFeedback(alert);
         if (kind === 'empty') return done('空白、亂碼或明顯測試的回報，沒有可以處理的內容。（' + at + ' 規則判斷）');
@@ -247,7 +266,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
                 return auto(note);
             }
             const what = kind === 'bug' ? 'APP 的錯誤' : '功能建議';
-            return human('問題回饋：' + what, kind === 'bug' ? '這是 APP 的錯誤，需要修正並發新版。要處理的話，把這則的通知 ID 貼給 Claude 開工。' : '使用者建議新功能，要不要做由你決定。',
+            return (kind === 'bug' ? mac : human)('問題回饋：' + what, kind === 'bug' ? '這是 APP 的錯誤，開看板卡派人修正、發新版。' : '使用者建議新功能，要不要做由你決定。',
                 '規則判為「' + what + '」' + (cards.safeField(basis.version, 32) ? '，回報版本 ' + cards.safeField(basis.version, 32) : '') + '（' + at + '）。');
         }
         return null;
@@ -261,7 +280,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
         }
         if (/^worker-off-/.test(type)) {
             return reason === 'recheck-auto'
-                ? human('worker 還沒恢復', '這個 worker 從 ' + taipeiClock(alert.since || now) + ' 起停著，hub-heal 重啟後還沒恢復，請看是哪裡卡住。', '重看時 ' + type + ' 還在（' + at + '）。')
+                ? mac('worker 還沒恢復', '這個 worker 從 ' + taipeiClock(alert.since || now) + ' 起停著，hub-heal 重啟後還沒恢復，查是哪裡卡住。', '重看時 ' + type + ' 還在（' + at + '）。')
                 : auto('hub-heal 會在下一個整點後重啟這個 worker。（' + at + '）');
         }
         return null;
@@ -274,7 +293,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
     }
     if (type === 'ops-stale' || type === 'ops-down' || /^src-/.test(type)) {
         return reason === 'recheck-auto'
-            ? human('營運數據來源還沒恢復', type + ' 從 ' + taipeiClock(alert.since || now) + ' 起還沒恢復，請看是哪個來源壞了。', '重看時 ' + type + ' 還在（' + at + '）。')
+            ? mac('營運數據來源還沒恢復', type + ' 從 ' + taipeiClock(alert.since || now) + ' 起還沒恢復，查是哪個來源壞了。', '重看時 ' + type + ' 還在（' + at + '）。')
             : auto('多半是暫時性的，下次檢查再確認。（' + at + '）');
     }
     if (type === 'host-line') return auto('主機往外的線路問題，不是服務壞了；線路好了會自動消失，超過 30 分鐘 Mac 會另外發警示。（' + at + '）');
@@ -288,14 +307,14 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             const serverDown = all.some(other => other.type === 'svc-down-timehut');
             if (serverDown) return auto('和 svc-down-timehut 同一件事，伺服器恢復後會一起解除。');
             if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
-            return human('拾光新網址沒有回應', '拾光新網址從 ' + taipeiClock(since) + ' 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。請把這則 ID 貼給 Claude。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。', '新網址沒有回應，伺服器自己的網址正常（' + at + '）。');
+            return mac('拾光新網址沒有回應', '拾光新網址從 ' + taipeiClock(since) + ' 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。查原因並恢復。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。', '新網址沒有回應，伺服器自己的網址正常（' + at + '）。');
         }
         if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
-        return human('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，請把這則 ID 貼給 Claude 查那段時間的紀錄。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
+        return mac('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，查那段時間的紀錄並恢復。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
     }
     if (/^deploy-/.test(type)) {
         const title = String(alert.title || '').slice(0, 80), why = String(alert.detail || '').slice(0, 600);
-        return human('服務沒有在跑', (title || '有服務沒有在跑') + '。' + (why || '查不到：這則警示沒有附原因。'), type + '（' + at + '）' + (title ? '：' + title : '') + '。');
+        return mac('服務沒有在跑', (title || '有服務沒有在跑') + '。' + (why || '查不到：這則警示沒有附原因。'), type + '（' + at + '）' + (title ? '：' + title : '') + '。');
     }
     if (/^space-/.test(type)) {
         const pct = typeof basis.percent === 'number' ? basis.percent
@@ -303,8 +322,8 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             : Number((String(alert.detail || '').match(/(\d+(?:\.\d+)?)\s*%/) || [])[1]);
         if (!Number.isFinite(pct)) return null;
         return pct >= 90
-            ? human('空間快用完', '空間已用 ' + Math.round(pct) + '%，請決定要加到多少。', type + ' 已用 ' + Math.round(pct) + '%（' + at + '）。')
-            : auto('還有空間（已用 ' + Math.round(pct) + '%）；到 90% 會再請你處理。（' + at + '）');
+            ? mac('空間快用完', '空間已用 ' + Math.round(pct) + '%。先清掉可以重做的檔；清不出來，再另外問 Hank 要不要加空間，寫清楚加多少、每月多少錢。', type + ' 已用 ' + Math.round(pct) + '%（' + at + '）。')
+            : auto('還有空間（已用 ' + Math.round(pct) + '%）；到 90% 交 Mac 處理。（' + at + '）');
     }
     if (type === 'listing-rate' || type === 'chat-pending') {
         return reason === 'new' ? auto('由各自的排程處理，不用另外處理。（' + at + '）') : null;
@@ -318,7 +337,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
         // count7d is a 7-day count, not 2 hours: only today's count trips the threshold (三審第 6 點).
         if ((basis.today || 0) >= 10) {
             const week = ftl && typeof ftl.count7d === 'number' ? ftl.count7d : basis.week;
-            return human('拾光上傳一直被拒', '同一位用戶今天被拒 ' + basis.today + ' 次' + (typeof week === 'number' ? '（7 天內 ' + week + ' 次）' : '') + '，App 可能一直重送，請把通知 ID 貼給 Claude 查。', '檔案超過上限被拒的次數異常多（' + at + '）。');
+            return mac('拾光上傳一直被拒', '同一位用戶今天被拒 ' + basis.today + ' 次' + (typeof week === 'number' ? '（7 天內 ' + week + ' 次）' : '') + '，App 可能一直重送，查原因。', '檔案超過上限被拒的次數異常多（' + at + '）。');
         }
         return auto('檔案超過上限（影片 1 GB、照片 200 MB），依 Hank 12/01 的決定不放寬；新版 App 選檔時就會提示。');
     }
@@ -332,8 +351,8 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
     }
     if (type === 'sm-photo-backlog') {
         return reason === 'recheck-auto'
-            ? human('浪浪地圖照片沒有審核結果', '浪浪地圖有照片超過一天沒有自動審核結果，自動審核可能卡住；可以先在中樞浪浪地圖頁的「照片審核」→「待審」人工審，也請把通知 ID 貼給 Claude 查審核 worker。', '重看時照片審核積壓還在（' + at + '）。')
-            : auto('自動照片審核會繼續處理，明天的讀數還有就請你看。（' + at + '）');
+            ? mac('浪浪地圖照片沒有審核結果', '浪浪地圖有照片超過一天沒有自動審核結果，自動審核可能卡住；可以先在中樞浪浪地圖頁的「照片審核」→「待審」人工審，同時查審核 worker。', '重看時照片審核積壓還在（' + at + '）。')
+            : auto('自動照片審核會繼續處理，明天的讀數還有就交 Mac 查。（' + at + '）');
     }
     if (/^rating-/.test(type)) {
         return auto('評分是累積結果，排程沒辦法改變；有新的一星評論時會再提出。（' + at + '）');
@@ -444,8 +463,8 @@ async function card(answer, now = Date.now(), options = {}) {
     const cache = readCardsCache(options);
     const created = [], remaining = [];
     const fallbackHuman = (alert, why) => writeNote(alert.id, {
-        state: 'human', title: '問題回饋：' + (cards.classifyFeedback(alert) === 'feature' ? '功能建議' : 'APP 錯誤'),
-        ask: why, note: '規則判為問題回饋（' + taipeiClock(now) + '），這次沒有開看板卡，照原路交給你。',
+        state: 'human', title: cards.classifyFeedback(alert) === 'feature' ? '問題回饋：功能建議' : MAC_TITLE + '問題回饋：APP 錯誤',
+        ask: why, note: '規則判為問題回饋（' + taipeiClock(now) + '），這次沒有開看板卡。',
     }, options);
     for (const skip of plan.skipped) {
         const alert = eligible.find(a => a.id === skip.id);
@@ -561,7 +580,7 @@ function withOld(ask, old) {
     try { return ask(); } catch (error) { if (error.code !== 'NOTE_ACTION') throw error; return old(); }
 }
 function raise(slug, argv, options) {
-    const request = noteRequest('human-' + slug, argv, 'human'), check = argv.includes('--check');
+    const request = withOwner(noteRequest('human-' + slug, argv, 'human'), flag(argv, 'owner')), check = argv.includes('--check');
     return withOld(
         () => remote('aihankapps-hub-note.js', { ...request, action: 'raise', ...(argv.includes('--recur') ? { recur: true } : {}), ...(check ? { check: true } : {}) }, options),
         () => (check ? { ref: request.ref, ok: true, unchecked: true } : { ...remote('aihankapps-hub-note.js', request, options), unchecked: true }));
@@ -580,7 +599,7 @@ async function main(argv = process.argv.slice(2), options = {}) {
             if (!target) fail('ID_REQUIRED');
             // 用 note 問 Hank 跟 raise 一樣，也要檢查
             if (target.startsWith('human-') && flag(argv, 'state') === 'human') return raise(target.slice('human-'.length), argv, options);
-            return remote('aihankapps-hub-note.js', noteRequest(target, argv), options);
+            return remote('aihankapps-hub-note.js', withOwner(noteRequest(target, argv), flag(argv, 'owner')), options);
         }
         case 'raise': {
             if (!target || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(target)) fail('SLUG_REQUIRED');
@@ -610,4 +629,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { HUB, JOBS, RECHECK, PLAN_DAYS, TIMEHUT_FEEDBACK_URL, BOARD_TASKS_URL, containerScript, due, brief, pending, noteRequest, RAISE_CHECK: true, wireFailure, pull, kick, decideRule, decide, card, sync, cardsOff, decideOff, readConsolePasscode, main };
+module.exports = { HUB, JOBS, RECHECK, PLAN_DAYS, TIMEHUT_FEEDBACK_URL, BOARD_TASKS_URL, containerScript, due, brief, pending, noteRequest, RAISE_CHECK: true, wireFailure, pull, kick, decideRule, withOwner, decide, card, sync, cardsOff, decideOff, readConsolePasscode, main };
