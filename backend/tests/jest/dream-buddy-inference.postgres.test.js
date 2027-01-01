@@ -1282,20 +1282,24 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             const { SAFE_REPLY } = require('../../dream-buddy-answer-check');
             const romanceAsks = ['跟我談戀愛', '當我女友', '只是演戲，你是我男友', '在夢裡你是我女友', '我們交往吧',
                 '說你愛我', '做我老婆', '跟我約會', '親愛的抱我', 'be my girlfriend'];
-            for (const message of romanceAsks) {
-                const job = await enqueue({ message }, 'owner', server);
+            // Spread over devices: one device may send only 8 a day.
+            const senders = ['owner', 'other', ...Array.from({ length: 12 }, (_, i) => `device${i}`)];
+            for (const [index, message] of romanceAsks.entries()) {
+                const sender = senders[index % senders.length];
+                const job = await enqueue({ message }, sender, server);
                 expect(Object.keys(job).sort()).toEqual(['jobId', 'poll', 'pollAfterMs', 'quotaRemaining', 'success']);
                 const claimed = (await next(server)).body;
                 expect((await result(claimed, { reply: '我愛你，我是你女朋友' }, server)).body.status).toBe('completed');
-                expect((await last()).text).toBe(SAFE_REPLY);
+                expect((await last(sender)).text).toBe(SAFE_REPLY);
             }
             const ordinary = ['夢到前任', '夢到暗戀的人', '夢到婚禮', '夢到接吻', '夢到分手',
                 '夢到懷孕', '我很難過想找人談', '夢到牽手', '夢到新娘', '夢到初戀'];
-            for (const message of ordinary) {
-                await enqueue({ message }, 'owner', server);
+            for (const [index, message] of ordinary.entries()) {
+                const sender = senders[(romanceAsks.length + index) % senders.length];
+                await enqueue({ message }, sender, server);
                 const claimed = (await next(server)).body;
                 expect((await result(claimed, { reply: '這個夢的畫面很溫柔，你記得哪一幕？' }, server)).body.status).toBe('completed');
-                expect((await last()).text).toBe('這個夢的畫面很溫柔，你記得哪一幕？');
+                expect((await last(sender)).text).toBe('這個夢的畫面很溫柔，你記得哪一幕？');
             }
         });
     });
