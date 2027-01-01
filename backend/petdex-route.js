@@ -1,8 +1,8 @@
 /**
  * Petdex public asset proxy — serves `/api/petdx/:slug/sprite.webp` (full sprite
- * sheet) and `/api/petdx/:slug/avatar.webp` (single-frame avatar) directly from
- * R2 without requiring deviceId/botSecret. Petdex sprites are MIT-licensed public
- * gallery assets; no auth needed.
+ * sheet) and `/api/petdx/:slug/avatar.webp` (single-frame avatar) from the host
+ * disk when present (petdx-local.js), else from R2. No deviceId/botSecret:
+ * Petdex sprites are MIT-licensed public gallery assets; no auth needed.
  *
  * Spec: docs/specs/petdx-uiux-spec-amendment-2026-06-05-phase2-r2-pipeline.md §3.2
  *       docs/specs/companion-avatar-url-store-on-create.md §2.3 (avatar.webp key)
@@ -16,11 +16,13 @@
  */
 
 const express = require('express');
+const { pipeline } = require('stream');
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 const {
     COMMUNITY_SPRITE_HOST,
     COMMUNITY_SLUG_PATTERN,
 } = require('./petdex-bridge');
+const { openLocalPetdx } = require('./petdx-local');
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,128}$/;
 
@@ -45,6 +47,19 @@ function createRouter({ r2, bucket, log, fetch: fetchImpl } = {}) {
         const { slug } = req.params;
         if (!slug || !SLUG_PATTERN.test(slug)) {
             return res.status(404).type('text/plain').send('not found');
+        }
+        const local = await openLocalPetdx(slug, filename);
+        if (local) {
+            res.setHeader('Content-Type', 'image/webp');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('Content-Length', String(local.size));
+            // pipeline closes the file when the client goes away mid-download.
+            pipeline(local.stream, res, (err) => {
+                if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+                    logger('warn', 'petdex-route', `[petdx] local ${slug}/${filename} failed: ${err.message}`);
+                }
+            });
+            return undefined;
         }
         const key = `petdx-sprites/${slug}/${filename}`;
         try {
