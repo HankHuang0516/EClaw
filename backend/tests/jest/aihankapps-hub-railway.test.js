@@ -1,6 +1,6 @@
 'use strict';
 // 看板卡 1534：Railway 追蹤留言解析。假資料，不含真實服務名以外的正式數字。
-const railway = require('../aihankapps-hub-railway');
+const railway = require('../../aihankapps-hub-railway');
 
 const at = Date.parse('2027-01-01T10:00:00+08:00');
 const note = [
