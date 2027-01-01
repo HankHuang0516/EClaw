@@ -160,7 +160,7 @@ const io = new SocketIO(httpServer, {
         origin: (origin, cb) => {
             if (!origin) return cb(null, true);
             if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) return cb(null, true);
-            if (['https://eclawbot.com', 'https://www.eclawbot.com', 'https://eclaw.up.railway.app'].includes(origin)) return cb(null, true);
+            if (['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin)) return cb(null, true);
             cb(null, false);
         },
         credentials: true
@@ -255,16 +255,12 @@ app.use((req, res, next) => {
     next();
 });
 
-// Canonical domain redirect: www → non-www, old Railway domain → custom domain (portal only)
+// Canonical domain redirect: www → non-www
 const CANONICAL_HOST = 'eclawbot.com';
 app.use((req, res, next) => {
     const host = req.hostname;
     // Redirect www.eclawbot.com → eclawbot.com (all requests)
     if (host === 'www.' + CANONICAL_HOST) {
-        return res.redirect(301, `https://${CANONICAL_HOST}${req.originalUrl}`);
-    }
-    // Redirect old Railway domain → custom domain (portal pages only, not API)
-    if (host === 'eclaw.up.railway.app' && req.path.startsWith('/portal')) {
         return res.redirect(301, `https://${CANONICAL_HOST}${req.originalUrl}`);
     }
     next();
@@ -274,7 +270,6 @@ const cookieParser = require('cookie-parser');
 const ALLOWED_ORIGINS = [
     'https://eclawbot.com',
     'https://www.eclawbot.com',
-    'https://eclaw.up.railway.app',
     'https://minigame.eclawbot.com',
     'https://eclw.twopiggyhavefun.chatgpt.site'
 ];

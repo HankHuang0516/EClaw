@@ -151,7 +151,7 @@ fn main() {
                 r#"(function() {
                     var meta = document.createElement('meta');
                     meta.httpEquiv = 'Content-Security-Policy';
-                    meta.content = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://eclawbot.com https://eclaw.up.railway.app";
+                    meta.content = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://eclawbot.com";
                     document.head.appendChild(meta);
                 })()"#,
             )?;
@@ -165,7 +165,7 @@ fn main() {
 **CSP 規則**：
 - `default-src 'self'` — 預設只允許同源
 - `script-src 'self'` — 禁止 inline script，禁止外部 JS
-- `connect-src 'self' https://eclawbot.com https://eclaw.up.railway.app` — 允許連接 EClaw API（必要）
+- `connect-src 'self' https://eclawbot.com` — 允許連接 EClaw API（必要）
 - `img-src 'self' data:` — 允許本地 data URI 圖片
 - `style-src 'self' 'unsafe-inline'` — 允許 inline style（必要，框架標注）
 
@@ -270,7 +270,7 @@ panic = "abort"
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://eclawbot.com https://eclaw.up.railway.app"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://eclawbot.com"
     />
     <title>EClaw Desktop</title>
   </head>
