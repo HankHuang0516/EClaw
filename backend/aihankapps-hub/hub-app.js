@@ -1187,9 +1187,9 @@
       infraTableHtml(live, '後台資源：Railway', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
       '</details>' +
       (unclassified.length ? '<details class="card"><summary>Railway 還沒分類（' + unclassified.length + ' 個）</summary>' + infraTableHtml(unclassified, '還沒分類', '不在名單上，不算仍在運作') + '</details>' : '') +
-      (stopped.length ? '<details class="card"><summary>Railway 已停用，只留資料（' +
+      (stopped.length ? '<details class="card"><summary>Railway 已停用，還沒刪（' +
         stopped.length + ' 個）</summary>' +
-        infraTableHtml(stopped, '已停用服務', '只留資料・12/28 停用，1/4 起可刪') + '</details>' : '');
+        infraTableHtml(stopped, '已停用服務', '1/1 停掉的舊網址，Hank 同意後才刪') + '</details>' : '');
   }
   function drawResponse(el) {
     const host = $('#lv-resp', el), list = D.services;

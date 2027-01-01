@@ -27,6 +27,12 @@ describe('看板卡 1534 Railway 追蹤解析', () => {
     expect(r.allDoneDate).toBe('01/25');
     expect(r.allDoneEstimated).toBe(true);
   });
+  test('已停：還沒刪，照算在還剩，狀態照寫', () => {
+    const r = railway.parse(note + '\n服務戊｜舊網址｜25｜Mac、Hank｜等檢查結果｜01/02推估｜Hank 同意｜已停', at, at);
+    expect(r.remainingCount).toBe(4);
+    expect(r.skipped).toBe(0);
+    expect(r.remaining.find(x => x.name === '服務戊').state).toBe('已停');
+  });
   test('少一欄：整行不算，skipped 記一筆', () => {
     const r = railway.parse(note + '\n服務戊｜用途｜3｜Hank｜下一步｜01/10｜還在跑', at, at);
     expect(r.remainingCount).toBe(3);

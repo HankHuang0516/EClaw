@@ -176,10 +176,10 @@ const css2 = require('fs').readFileSync(require('path').join(__dirname,'hub-host
 eq(/\.host-strip\{[^}]*flex-direction:row/.test(css2), true, 'Mac重拍1 主機條flex-direction row');
 eq(/@media \(max-width:700px\)\{[\s\S]*\.host-svc-tbl/.test(css2), true, 'Mac重拍6 手機服務一塊CSS');
 const rw = require('fs').readFileSync(require('path').join(__dirname,'hub-railway.js'),'utf8');
-eq((rw.match(/stoppedAt: '2026-12-28'/g)||[]).length, 5, 'Mac重拍8 五筆stoppedAt改12/28');
+eq((rw.match(/stoppedAt: '2027-01-01'/g)||[]).length, 7, '1/1 停掉的舊網址七筆');
 eq(rw.includes('Mac 名單') && rw.includes('stoppedSource'), false, 'Mac重拍8 不寫Mac名單');
 const appJs = require('fs').readFileSync(require('path').join(__dirname,'hub-app.js'),'utf8');
-eq(appJs.includes('12/28 停用，1/4 起可刪') && !appJs.includes('停用日期 2026-12-30'), true, 'Mac重拍8 停用日期文字');
+eq(appJs.includes('1/1 停掉的舊網址，Hank 同意後才刪') && !appJs.includes('1/4 起可刪'), true, '停用說明文字');
 
 // ---- Dot 42764 必修（先失敗後修）----
 const d1=fresh(); d1.now.host.diskUsedBytes=850;

@@ -393,10 +393,23 @@ describe('admin hub store: Railway service resources', () => {
         const pool = writePool();
         expect(await store.importEnvelope(pool, envelope({ source: 'railway', series: [], facts: [], infra: [row()] }), { appIds: APPS })).toEqual({ source: 'railway', values: 0, facts: 0, services: 1 });
         const steps = pool.statements.filter(s => !s.sql.includes('CREATE TABLE')).map(s => first(s.sql));
-        expect(steps).toEqual(['BEGIN', 'DELETE FROM aihankapps_hub_facts WHERE source = $1', 'DELETE FROM aihankapps_hub_infra WHERE source = $1',
+        expect(steps).toEqual(['BEGIN', 'DELETE FROM aihankapps_hub_facts WHERE source = $1', 'SELECT id, value FROM aihankapps_hub_infra WHERE source = $1', 'DELETE FROM aihankapps_hub_infra WHERE source = $1',
             'INSERT INTO aihankapps_hub_infra (id, source, value, observed_at) VALUES ($1, $2, $3::jsonb, $4)', 'INSERT INTO aihankapps_hub_sources (id, collected_at, detail) VALUES ($1, $2, $3::jsonb)', 'COMMIT']);
         const insert = pool.statements.find(s => s.sql.startsWith('INSERT INTO aihankapps_hub_infra'));
         expect(insert.values).toEqual([SID, 'railway', JSON.stringify(row()), new Date(NOW)]);
+    });
+
+    test('a service that is down keeps the time it was first seen down', async () => {
+        const saved = async (previous, status) => {
+            const pool = writePool(), run = pool.query, old = new Date(NOW).getTime() - 32 * 3600000;
+            pool.connect = async () => ({ release() {}, query: async (sql, values) => { await run(sql, values); return { rows: sql.startsWith('SELECT id, value') && previous ? [{ id: SID, value: { deploy: previous } }] : [] }; } });
+            await store.importEnvelope(pool, envelope({ source: 'railway', series: [], facts: [], infra: [row({ deploy: { status, at: old } })] }), { appIds: APPS });
+            return JSON.parse(pool.statements.find(s => s.sql.startsWith('INSERT INTO aihankapps_hub_infra')).values[2]).deploy.badSince;
+        };
+        expect(await saved(null, 'CRASHED')).toBe(NOW);
+        expect(await saved({ status: 'SUCCESS', at: 1 }, 'CRASHED')).toBe(NOW);
+        expect(await saved({ status: 'CRASHED', at: 1, badSince: 5000 }, 'FAILED')).toBe(5000);
+        expect(await saved({ status: 'CRASHED', at: 1, badSince: 5000 }, 'SUCCESS')).toBeUndefined();
     });
 
     test('the Railway collector sums traffic per Taipei day, keeps the last 24 hours, and attributes each service to its first app', async () => {

@@ -1186,6 +1186,21 @@ describe('admin hub: the page reads the answer correctly', () => {
         Object.assign(D.infra[0], { project: 'Alpha', deploy: { status: 'SUCCESS', at: NOW - 600000 } });
         D.computeAlerts(before);
         expect(D.ALERTS.filter(a => a.id.startsWith('deploy-'))).toEqual([]);              // running again: the alert goes away
+        // Stopped by us on purpose: only the written list is quiet. The same name on the host, or any other Railway service, still alerts.
+        const stoppedNow = (project, name, status) => { Object.assign(D.infra[0], { project, name, deploy: { status, at: NOW - 600000 } }); D.computeAlerts(before); return D.ALERTS.filter(a => a.id.startsWith('deploy-')).length; };
+        for (const status of ['CRASHED', 'FAILED']) expect(['活字戰紀與其他遊戲', '主機', '時光相簿'].map(project => stoppedNow(project, 'leaderboard-api', status))).toEqual([0, 1, 1]);
+        const list = {}; require('vm').runInNewContext(require('fs').readFileSync(require('path').join(__dirname, '../../aihankapps-hub/hub-railway.js'), 'utf8'), { window: list });
+        const off = list.HubRailway.filter(r => r.kind === '已停用');
+        expect(off.length).toBe(7);
+        for (const r of off) expect([r.service, stoppedNow(r.project, r.service, 'CRASHED')]).toEqual([r.service, 0]);
+        // The alert starts when the service was first seen down, not when that deployment was made.
+        Object.assign(D.infra[0], { project: 'Alpha', name: 'api', deploy: { status: 'CRASHED', at: NOW - 32 * 3600000, badSince: NOW - 600000 } });
+        D.computeAlerts(before);
+        const late = D.ALERTS.find(a => a.id.startsWith('deploy-'));
+        D.infra[0].deploy = { status: 'CRASHED', at: NOW - 600000 };
+        D.computeAlerts(before);
+        expect([late.since, late.id]).toEqual([NOW - 600000, D.ALERTS.find(a => a.id.startsWith('deploy-')).id]);      // the id carries the start time too
+        D.infra[0].deploy = { status: 'SUCCESS', at: NOW - 600000 };
         D.infra[0].volume = { usedMb: 4900, sizeMb: 5000 };
         D.computeAlerts(before);
         expect(D.ALERTS.find(a => a.id.startsWith('space-'))).toMatchObject({ sev: 'crit', title: 'Alpha api 的空間用了 98%' });
