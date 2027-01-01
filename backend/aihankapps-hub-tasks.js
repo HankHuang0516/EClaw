@@ -497,7 +497,7 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         if (missingBlocked.length) {
             fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
                 { missingFields: missingBlocked, example: blockedInfo.EXAMPLE,
-                    hint: '轉卡住缺：' + missingBlocked.join('、') + '。note 照抄範例寫：等誰：Mac；等什麼：錄完音；再看：01/03 09:00（等別的 muse 就寫等誰：muse-N；等外部就寫等誰：外部；等哪張卡就寫等看板卡 N）。' }));
+                    hint: '轉卡住缺：' + missingBlocked.join('、') + '。note 照抄範例寫：等誰：Mac；等什麼：錄完音；再看：01/03 09:00（等別的 muse 就寫等誰：muse-N；等外部就寫等誰：外部；等哪張卡就寫等看板卡 N，再看時間照樣要寫）。' }));
         }
         next.blocked_from = from;
         // 12/24 escalate-4256: #928 only waited on Hank, but the seat holder could not mark it blocked (409), so it kept
@@ -834,7 +834,7 @@ function waitingFor(task, holder = null) {
     if (task.status === 'blocked') return task.waiting_on || task.blocked_by;
     return task.claimed_by;
 }
-function present(task, now, holder = null, actor = null) {
+function present(task, now, holder = null, actor = null, blockedSets = null) {
     const lastEventAt = isoMs(task.last_event_at ?? task.updated_at);
     return {
         id: Number(task.id), title: task.title, requirements: task.requirements, acceptance: task.acceptance,
@@ -856,7 +856,8 @@ function present(task, now, holder = null, actor = null) {
         blockedReason: task.blocked_reason ?? null,
         // 看板卡 1570: 排好時間在等／真的卡住，判定在 aihankapps-hub-blocked.js，畫面只用這組欄位。
         ...(() => { const found = blockedInfo.classify({ status: task.status, routine: task.routine === true,
-            blockedReason: task.blocked_reason, waitingOn: task.waiting_on }, now);
+            blockedReason: task.blocked_reason, waitingOn: task.waiting_on }, now,
+            blockedSets && blockedSets.done, blockedSets && blockedSets.known);
             return found ? { blockedKind: found.kind, blockedWho: found.who, blockedWhoName: found.whoName,
                 blockedWhat: found.what, blockedRecheckAt: found.recheckAt, blockedWaitingCardId: found.waitingCardId }
                 : { blockedKind: null, blockedWho: null, blockedWhoName: null, blockedWhat: null,
@@ -1865,8 +1866,8 @@ const LIST_COLUMNS = ['id', 'title', 'kind', 'repo', 'status', 'claimed_by', 'co
 const LIGHT_BASE = `SELECT ${LIST_COLUMNS.map(column => 't.' + column).join(', ')},
     ${LONG_TEXT.map(column => `CASE WHEN t.status IN (${sqlList(TERMINAL)}) THEN NULL ELSE t.${column} END AS ${column}`).join(', ')},
     ${READ_EXTRAS}`;
-function presentLight(task, now, holder) {
-    const card = present(task, now, holder);
+function presentLight(task, now, holder, blockedSets = null) {
+    const card = present(task, now, holder, null, blockedSets);
     if (!TERMINAL.includes(card.status)) return card;
     for (const key of LONG_TEXT) delete card[key];
     return { ...card, textOmitted: true };
@@ -1882,14 +1883,11 @@ async function list(pool, actor, query, now, holder = null) {
         ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
             t.updated_at DESC, t.id DESC`, [status || null, mine === '1' ? actor : null]);
     const time = now();
-    const cards = result.rows.map(task => (full ? present : presentLight)(task, time, holder));
-    // 等的那張卡已結案、又還沒到再看時間以外的原因，就不再是排好時間在等（看板卡 1570）。
-    const doneIds = new Set(cards.filter(c => TERMINAL.includes(c.status)).map(c => c.id));
-    for (const card of cards) {
-        if (card.blockedKind === 'scheduled' && card.blockedWaitingCardId && doneIds.has(card.blockedWaitingCardId)
-            && !(card.blockedRecheckAt !== null && card.blockedRecheckAt > time)) card.blockedKind = 'stuck';
-    }
-    return cards;
+    // 等的那張卡已結案或不存在，就不再靠它算排好時間在等（看板卡 1570）；篩選狀態時清單不全，
+    // 不存在的判定只在沒篩選（全清單）時給 known，篩選時只認已結案集合裡看得到的。
+    const sets = { done: new Set(result.rows.filter(t => TERMINAL.includes(t.status)).map(t => Number(t.id))),
+        known: status || mine === '1' ? null : new Set(result.rows.map(t => Number(t.id))) };
+    return result.rows.map(task => full ? present(task, time, holder, null, sets) : presentLight(task, time, holder, sets));
 }
 
 async function detail(pool, id, now, holder = null, actor = null) {
@@ -1898,7 +1896,16 @@ async function detail(pool, id, now, holder = null, actor = null) {
         (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM ${EVENT_TABLE} e WHERE e.task_id = t.id) AS events
         FROM ${TASK_TABLE} t WHERE t.id = $1`, [id])).rows[0];
     if (!task) fail('TASK_NOT_FOUND');
-    return { task: present(task, now(), holder, actor), events: task.events.map(presentEvent),
+    // 單卡也要跟清單同判定（看板卡 1570）：等的那張卡查存在與結案狀態，查不到就是不存在。
+    let sets = null;
+    const waitingId = task.status === 'blocked'
+        ? blockedInfo.parse(task.blocked_reason, { waitingOn: task.waiting_on }).waitingCardId : null;
+    if (waitingId) {
+        const waited = (await pool.query(`SELECT status FROM ${TASK_TABLE} WHERE id = $1`, [waitingId])).rows[0];
+        sets = { done: new Set(waited && TERMINAL.includes(waited.status) ? [waitingId] : []),
+            known: new Set(waited ? [waitingId] : []) };
+    }
+    return { task: present(task, now(), holder, actor, sets), events: task.events.map(presentEvent),
         attachments: await listAttachments(pool, id, { clearedVideos: false }),
         clearedVideos: (await pool.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE}
             WHERE task_id = $1 AND mime = '${video.VIDEO_MIME}' AND data IS NULL`, [id])).rows[0].n };

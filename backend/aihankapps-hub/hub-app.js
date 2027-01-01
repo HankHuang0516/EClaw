@@ -38,6 +38,8 @@
   // 讀不到時 tasksCache.error 為真，總覽寫「讀不到」不顯示 0。
   const TASK_TTL = 5 * 60 * 1000;
   let tasksCache = { at: 0, list: null, error: false, loading: false };
+  // 看板卡 1570 每日數字：今日（台北）卡住兩種分開，讀 /desk/stats 的 blockedSplit；讀不到寫讀不到不寫 0。
+  let dailyCache = { at: 0, split: null, error: false, loading: false };
   const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
   // 兒童 App 遊玩量（#431）：指標／期間的切換狀態，存在 localStorage，重畫後不跳回預設
   const KIDS_APPS = [['chinesewords', '國小認字寫字'], ['bpmf', 'ㄅㄆㄇ']];
@@ -951,6 +953,32 @@
       .catch(() => { tasksCache.loading = false; tasksCache.at = Date.now(); tasksCache.error = true; if (started && S.view === 'overview') render(); });
   }
   const taskList = status => (tasksCache.list || []).filter(t => t.status === status);
+  function loadDailyForOverview() {
+    const now = Date.now();
+    if (dailyCache.loading) return;
+    if (now - dailyCache.at < TASK_TTL && (dailyCache.split || dailyCache.error)) return;
+    dailyCache.loading = true;
+    const day = Math.floor((now + 8 * 3600000) / 86400000) * 86400000 - 8 * 3600000;
+    const span = '?from=' + encodeURIComponent(new Date(day).toISOString()) + '&to=' + encodeURIComponent(new Date(day + 86400000).toISOString());
+    fetch('/api/aihankapps/hub/desk/stats' + span, { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        dailyCache.loading = false; dailyCache.at = Date.now();
+        if (data && data.success === true && data.blockedSplit) { dailyCache.split = data.blockedSplit; dailyCache.error = false; }
+        else dailyCache.error = true;
+        if (started && S.view === 'overview') render();
+      })
+      .catch(() => { dailyCache.loading = false; dailyCache.at = Date.now(); dailyCache.error = true; if (started && S.view === 'overview') render(); });
+  }
+  const dailyWhoText = byWho => {
+    const names = { mac: 'Mac', hank: 'Hank', muse: 'muse', external: '外部', unknown: '未寫' };
+    const parts = Object.keys(names).filter(k => byWho && byWho[k]).map(k => '等 ' + names[k] + ' ' + byWho[k]);
+    return parts.length ? '（' + parts.join('・') + '）' : '';
+  };
+  const dailyRow = (label, part) => '<div class="ov-row ov-daily"><span class="ov-t"><b>' + label + ' ' + part.count + ' 段' +
+    dailyWhoText(part.byWho) + '</b><small>' + [part.medianMin === null ? '中位數 —' : '中位數 ' + part.medianMin + ' 分鐘',
+      part.p90Min === null ? '' : 'p90 ' + part.p90Min + ' 分鐘', '還卡著 ' + part.still + ' 件' + dailyWhoText(part.stillByWho)]
+      .filter(Boolean).join('・') + '</small></span></div>';
   // 收件匣未讀數：問題回饋裡還沒結案（note state 不是 done）的件數
   const inboxOpen = () => {
     const inbox = D.inbox || { feedback: [], notes: [] };
@@ -976,6 +1004,7 @@
   };
   function viewOverview(el) {
     loadTasksForOverview();
+    loadDailyForOverview();
     const need = D.ALERTS.filter(D.needsHank);
     const blocked = (tasksCache.list || []).filter(isTrulyStuck),
       scheduled = (tasksCache.list || []).filter(isScheduledWait), awaiting = taskList('awaiting_acceptance');
@@ -993,6 +1022,9 @@
       secTitle('待裁決', need.length) + '<section class="card ov-sec">' + ovRows(needRows, '沒有要你決定的', '#alerts', '警示') + '</section>' +
       secTitle('真的卡住' + (tasksOk ? byWhoText(blocked) : ''), tasksOk ? blocked.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(blockedRows, '沒有真的卡住的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
       secTitle('排好時間在等' + (tasksOk ? byWhoText(scheduled) : ''), tasksOk ? scheduled.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(scheduledRows, '沒有排好時間在等的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
+      secTitle('今日卡住數字', null) + '<section class="card ov-sec">' + (dailyCache.split
+        ? '<div class="ov-rows">' + dailyRow('真的卡住', dailyCache.split.stuck) + dailyRow('排好時間在等', dailyCache.split.scheduled) + '</div>'
+        : '<p class="ov-empty">' + (dailyCache.error ? '讀不到' : '讀取中') + '</p>') + '</section>' +
       secTitle('待驗收', tasksOk ? awaiting.length : null) + (tasksOk ? '<section class="card ov-sec">' + ovRows(awaitingRows, '沒有等驗收的', '#board', '任務看板') + '</section>' : '<section class="card ov-sec"><p class="ov-empty">讀不到</p></section>') +
       secTitle('捷徑', null) + '<section class="ov-short" aria-label="捷徑">' +
       [['#commander', 'chat', '指揮官對話', '進獨立聊天室'], ['#board', 'tasks', '任務看板', '任務狀態、排程卡'], ['#gap', 'checkdoc', '每日回歸', '每日報告與品質檢查'], ['#mac', 'mac', 'Mac 排隊', '工作佇列與執行進度']].map(s =>

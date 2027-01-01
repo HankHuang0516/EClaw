@@ -70,7 +70,7 @@ function holdWithoutDay(note, now = Date.now()) {
     const said = String(note || '').replace(/^\s*(?:【[^】]*】\s*)+/, ''), own = said.replace(/「[^「」]*」/g, ' ');
     return ON_HOLD.test(said) && !AFTER_CARD.test(own) && !namesDay(own, now);
 }
-const HOLD_HINT = '緩辦要寫哪天再看：note 加「緩辦，MM/DD HH:MM 再看」（14 天內，填真的日期），或寫「等看板卡 N 合併」。沒有寫，這張卡會一直扣值班的分。到那天還沒恢復，再寫下一個日期就好';
+const HOLD_HINT = '緩辦要寫哪天再看：note 加「緩辦，MM/DD HH:MM 再看」（14 天內，填真的日期），或寫「等看板卡 N 合併，MM/DD HH:MM 再看」。沒有寫，這張卡會一直扣值班的分。到那天還沒恢復，再寫下一個日期就好';
 
 const TEXT = {
     looks_like: missing => 'Hank 的卡，卡上還缺：' + missing.join('、') + '。補一則留言就好（純修錯的改貼「重現」加截圖）。狀態已經轉好，不用停、不用重送。',
