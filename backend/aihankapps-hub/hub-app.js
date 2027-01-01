@@ -38,7 +38,8 @@
   // 讀不到時 tasksCache.error 為真，總覽寫「讀不到」不顯示 0。
   const TASK_TTL = 5 * 60 * 1000;
   let tasksCache = { at: 0, list: null, error: false, loading: false };
-  // 看板卡 1570 每日數字：今日（台北）卡住兩種分開，讀 /desk/stats 的 blockedSplit；讀不到寫讀不到不寫 0。
+  // 看板卡 1570 每日數字：今日（台北）卡住兩種分開，讀 /desk/blocked-daily 的 blockedSplit
+  // （一般登入席位可讀，只含這兩種數字）；讀不到寫讀不到不寫 0。
   let dailyCache = { at: 0, split: null, error: false, loading: false };
   const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
   // 兒童 App 遊玩量（#431）：指標／期間的切換狀態，存在 localStorage，重畫後不跳回預設
@@ -960,7 +961,7 @@
     dailyCache.loading = true;
     const day = Math.floor((now + 8 * 3600000) / 86400000) * 86400000 - 8 * 3600000;
     const span = '?from=' + encodeURIComponent(new Date(day).toISOString()) + '&to=' + encodeURIComponent(new Date(day + 86400000).toISOString());
-    fetch('/api/aihankapps/hub/desk/stats' + span, { credentials: 'same-origin', cache: 'no-store' })
+    fetch('/api/aihankapps/hub/desk/blocked-daily' + span, { credentials: 'same-origin', cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         dailyCache.loading = false; dailyCache.at = Date.now();

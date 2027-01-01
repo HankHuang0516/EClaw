@@ -841,6 +841,9 @@ async function stats(pool, from, to, shift = SHIFT) {
     const actions = (await pool.query(`SELECT * FROM ${ACTION_TABLE} WHERE at >= $1 AND at < $2 ORDER BY id`, [new Date(from), new Date(to)])).rows.map(presentAction);
     return { from, to, ...review.stats(events, actions, from, to, { shift }) };
 }
+// 看板卡 1570 每日數字：總覽「今日卡住數字」一般登入席位也要看得到（驗的人親核），
+// 只送 blockedSplit 兩種卡住的件數／等誰／中位數；其餘 desk 統計仍只有總指揮和副指揮能看。
+const blockedDailyOf = value => ({ blockedSplit: value && value.blockedSplit ? value.blockedSplit : null });
 
 // Every refused step, newest first: which form, which field, when. Read by the Mac side to find what keeps being refused.
 async function refusals(pool, from, to) {
@@ -939,6 +942,10 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         return [from, to];
     };
     api.get('/desk/stats', guard(async (req, res) => { reader(req); res.json({ success: true, ...await stats(getPool(), ...span(req)) }); }));
+    // enter 已擋未登入；登入席位只讀得到每日卡住兩種數字，不含其他 desk 統計。
+    api.get('/desk/blocked-daily', guard(async (req, res) => {
+        res.json({ success: true, ...blockedDailyOf(await stats(getPool(), ...span(req))) });
+    }));
     api.get('/desk/refusals', guard(async (req, res) => { reader(req); res.json({ success: true, refusals: await refusals(getPool(), ...span(req)) }); }));
     api.get('/desk/daily', guard(async (req, res) => {
         reader(req);
@@ -954,4 +961,4 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 }
 
 module.exports = { SCHEMA, ERRORS, LOCK_MS, OFFER_MS, prepare, current, roleOf, isDeputy, isCommunity, offer, noted, check, snooze, presentDesk, setRoster, metaOf, textOf, guarded, begin, finish, created, saw, sawCards, boardMark,
-    lookOutside, acceptChecks, requireChecks, assertOutsider, queue, next, take, release, pass, audits, daily, handling, timeline, stats, stop, mount };
+    lookOutside, acceptChecks, requireChecks, assertOutsider, queue, next, take, release, pass, audits, daily, handling, timeline, stats, blockedDailyOf, stop, mount };
