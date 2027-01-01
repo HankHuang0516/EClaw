@@ -41,7 +41,7 @@ describe('update notice (board 1569)', () => {
     const langs = ['en', 'zh-Hant', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'ms', 'es', 'fr', 'de', 'pt', 'hi', 'ar'];
     for (const lang of langs) {
       // title/body may be double-quoted when the text itself contains apostrophes (en, fr).
-      const block = src.match(new RegExp(`'${lang}': \\{ title: (?:'([^']*)'|"([^"]*)"), body: (?:'([^']*)'|"([^"]*)"), apps: '([^']*)', discord: '([^']*)' \\}`));
+      const block = src.match(new RegExp(`'${lang}': \\{ title: (?:'([^']*)'|"([^"]*)"), body: (?:'([^']*)'|"([^"]*)"), apps: '([^']*)', discord: '([^']*)', community: '([^']*)' \\}`));
       expect(block).not.toBeNull();
       const fields = [block[1] || block[2], block[3] || block[4], block[5], block[6], block[7]];
       for (const field of fields) expect(field.length).toBeGreaterThan(0);
