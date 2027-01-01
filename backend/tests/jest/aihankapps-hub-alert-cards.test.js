@@ -95,7 +95,7 @@ describe('decide: mechanical rules judge without a model', () => {
         for (const seen of ['new', 'recheck']) expect(rule(line, seen, [line]).state).toBe('auto');
         const pub = alert('svc-down-timehut-public', { since: NOW - 5000 });
         expect(rule(pub, 'new', [pub, alert('svc-down-timehut', { since: NOW - 5000 })]).state).toBe('auto');
-        expect(rule(pub, 'recheck-auto').ask).toContain('Cloudflare');
+        for (const gone of [pub, alert('svc-down-timehut', { since: NOW - 5000 })]) { const { ask } = rule(gone, 'recheck-auto', [gone]); expect(ask).toContain('不要改 DNS'); expect(ask).not.toMatch(/灰雲|Railway|DNS only/); }   // 舊站沒有新資料，不可以叫人直連舊站
         const down = rule(alert('deploy-api', { title: 'api 停了（不是當掉）', detail: '結束碼 0；誰啟動：排程' }));
         expect([down.state, down.ask]).toEqual(['human', 'api 停了（不是當掉）。結束碼 0；誰啟動：排程']);
         expect(rule(alert('deploy-api', { title: '', detail: '' })).ask).toContain('查不到');
@@ -707,7 +707,7 @@ expect(both.note).toContain('同一件事');
 expect(rule(server, 'recheck-auto', [pub, server]).state).toBe('human');
 const alone = rule(pub, 'recheck-auto', [pub]);
 expect(alone.state).toBe('human');
-expect(alone.ask).toContain('伺服器自己的網址正常');
+expect(alone.ask).toContain('先看主機上的拾光和 Tunnel');
 expect(rule(pub, 'new', [pub, server]).state).toBe('auto');
 });
 

@@ -156,6 +156,20 @@
       "mails": 53,
       "claimed": 0,
       "final": false
+    },
+    {
+      "gameId": "rebound",
+      "verifiedAt": "2027-01-01T02:41:35.162Z",
+      "mails": 178,
+      "claimed": 1,
+      "final": true
+    },
+    {
+      "gameId": "typeforge-twin-cities",
+      "verifiedAt": "2027-01-01T02:41:39.016Z",
+      "mails": 60,
+      "claimed": 0,
+      "final": true
     }
   ],
   "approval": {

@@ -52,7 +52,7 @@ const SKIP_TYPES = [/^attention-/, /^muted$/, /^fyi$/];
 // pending, whatever the alert's type, until the schedule has written a note on that ID after it. One that nobody answered
 // in two weeks is left alone.
 const PLAN_DAYS = 14;
-const TIMEHUT_FEEDBACK_URL = 'https://just-healing-production.up.railway.app/api/internal/feedback';
+const TIMEHUT_FEEDBACK_URL = 'https://timehut.eclawbot.com/api/internal/feedback';
 const TIMEHUT_KEY_FILE = path.join(os.homedir(), '.config', 'aihankapps-hub', 'timehut-stats-key');
 // Worker restarts and image mounts stay with hub-heal.cjs (the Wishlist tools' hourly job), which already does them safely.
 const JOBS = { collector: 'tw.aihankapps.hub-collector', 'collector-hourly': 'tw.aihankapps.hub-collector-hourly', 'report-watchdog': 'tw.aihankapps.report-watchdog' };
@@ -199,6 +199,8 @@ function withOwner(request, owner) {
     const title = owner || !hank ? request.title.replace(/^\s*(?:需要你處理|正在處理中|(?:Mac|值班)\s*處理中?|已補上|讓你知道)\s*[：:｜|]\s*/, '') : request.title;   // an explicit owner replaces whoever the title named
     return { ...request, title: (hank ? '' : MAC_TITLE) + title };
 }
+// 2027-01-01 搬家後：舊站只負責轉接，沒有新資料。改 DNS 直連舊站會讓人看到舊資料、把新資料寫錯地方。
+const TIMEHUT_CHECK = '先看主機上的拾光和 Tunnel，再看舊站的轉接。不要改 DNS。';
 const WORKER_AUTO_CODES = ['minimax_quota_exhausted', 'model_timeout', 'media_download_failed', 'model_bad_answer', 'heartbeat_or_poll_not_current', 'server_poll_failed'];
 function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
     const type = String(alert.type || ''), id = String(alert.id || ''), basis = alert.basis || {};
@@ -307,10 +309,10 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             const serverDown = all.some(other => other.type === 'svc-down-timehut');
             if (serverDown) return auto('和 svc-down-timehut 同一件事，伺服器恢復後會一起解除。');
             if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
-            return mac('拾光新網址沒有回應', '拾光新網址從 ' + taipeiClock(since) + ' 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。查原因並恢復。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。', '新網址沒有回應，伺服器自己的網址正常（' + at + '）。');
+            return mac('拾光新網址沒有回應', '拾光新網址從 ' + taipeiClock(since) + ' 起沒有回應：App 和網站會打不開。' + TIMEHUT_CHECK, '新網址沒有回應（' + at + '）。');
         }
         if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
-        return mac('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，查那段時間的紀錄並恢復。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
+        return mac('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，' + (type === 'svc-down-timehut' ? TIMEHUT_CHECK : '查那段時間的紀錄並恢復。'), type + ' 超過 30 分鐘沒有回應（' + at + '）。');
     }
     if (/^deploy-/.test(type)) {
         const title = String(alert.title || '').slice(0, 80), why = String(alert.detail || '').slice(0, 600);

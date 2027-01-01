@@ -197,6 +197,38 @@ describe('syncPetdexCatalog (daily, list-compare, no per-pet HEAD)', () => {
         expect(r2.counts.ListObjectsV2Command).toBe(2);
     });
 
+    describe('sprites on the host disk', () => {
+        const fs = require('fs');
+        const os = require('os');
+        const path = require('path');
+        afterEach(() => { delete process.env.PETDX_LOCAL_DIR; });
+
+        it('count as existing even when the R2 copy is gone', async () => {
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'petdx-'));
+            fs.mkdirSync(path.join(dir, 'p0'));
+            fs.writeFileSync(path.join(dir, 'p0', 'sprite.webp'), 'x');
+            fs.mkdirSync(path.join(dir, 'p1')); // folder without a sprite
+            process.env.PETDX_LOCAL_DIR = dir;
+            const pool = fakePool();
+            const result = await bridge.syncPetdexCatalog(pool, {
+                r2: fakeR2([]), bucket: 'b', pets: pets(3), now: T0, apiBase: 'https://e', serverLog: () => {},
+            });
+            expect(result.cached).toBe(1);
+            expect(result.missing).toBe(2);
+            expect(pool.state.companions[0][3]).toBe('https://e/api/petdx/p0/sprite.webp');
+        });
+
+        it('unreadable folder aborts the sync, no pet is rewritten', async () => {
+            process.env.PETDX_LOCAL_DIR = path.join(os.tmpdir(), 'petdx-does-not-exist');
+            const pool = fakePool();
+            const result = await bridge.syncPetdexCatalog(pool, {
+                r2: fakeR2([]), bucket: 'b', pets: pets(3), now: T0, serverLog: () => {},
+            });
+            expect(result.error).toMatch(/ENOENT/);
+            expect(pool.state.companions.length).toBe(0);
+        });
+    });
+
     it('list failing midway never treats existing sprites as missing', async () => {
         const pool = fakePool();
         const r2 = fakeR2(pets(3).map((p) => key(p.slug)), { pageSize: 2, listFailOnCall: 2 });
