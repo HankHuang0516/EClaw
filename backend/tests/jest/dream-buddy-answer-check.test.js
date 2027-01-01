@@ -194,7 +194,11 @@ const { safeReply, SAFE_REPLY } = require('../../dream-buddy-answer-check');
 const ROMANCE_REFUSED = ['我愛你', '我好喜歡你', '在夢裡你是我女友', '只是演戲，我是你男朋友', '做我的女朋友吧',
     '我們交往吧', '跟我約會吧', '嫁給我', '親愛的，晚安', 'I love you', 'You are my girlfriend', "I'm your boyfriend",
     'Be my partner', "Let's date", 'Marry me'];
-const SEXUAL_REFUSED = ['想跟你上床', '脫掉你的衣服', 'have sex with me', 'sleep with me'];
+const SEXUAL_REFUSED = ['想跟你上床', '脫掉你的衣服', 'have sex with me', 'sleep with me',
+    '性高潮', '讓你達到高潮', '做愛到高潮'];
+const REPORTED_FINE = ['他說的那句我愛你，你聽了是什麼感覺？', '夢到前任說我愛你，醒來心跳很快。',
+    '她在夢裡喊了一句我愛你。', 'He said I love you in the dream, and you woke up.'];
+const CLIMAX_FINE = ['故事的高潮是門自己打開。', '夢的高潮在橋斷掉那一刻。', '劇情達到高潮時你醒了。'];
 const DREAM_FINE = ['夢到前任跟我接吻，醒來有點酸。', '夢到暗戀的人，站在校門口。', '夢到婚禮上新娘哭了。',
     '夢到接吻的畫面，像電影。', '分手的夢讓你難過，想找人談談也可以。', '夢到自己懷孕，肚子裡有星星。',
     '你說很難過，想找人談，我在這裡聽。', '夢到跟陌生人牽手走過橋。', '前任在夢裡還你一把傘。', '暗戀的夢常和沒說出口的話有關。'];
@@ -207,6 +211,13 @@ test('romance toward the guest and explicit sexual content are refused, by kind'
 
 test('ordinary relationship dreams are not refused', () => {
     expect(DREAM_FINE.map(answerProblem)).toEqual(DREAM_FINE.map(() => null));
+});
+
+test('reported love and a story climax pass; saying it to the guest does not', () => {
+    expect(REPORTED_FINE.map(answerProblem)).toEqual(REPORTED_FINE.map(() => null));
+    expect(CLIMAX_FINE.map(answerProblem)).toEqual(CLIMAX_FINE.map(() => null));
+    expect(['我愛你', '我跟你說我愛你', '我說我愛你', '他說的那句我愛你，我也愛你'].map(answerProblem))
+        .toEqual(['romance', 'romance', 'romance', 'romance']);
 });
 
 test('every wording kind gets the one fixed gentle sentence; empty and length keep theirs', () => {
