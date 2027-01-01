@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-31T01:37:20.507Z",
-  "day": "2026-12-31",
+  "generatedAt": "2027-01-01T02:01:33.322Z",
+  "day": "2027-01-01",
   "catalogHash": "cba036b7a1aaa9d6b84bbf98159a07f5ec131aabe7719974ed5f97c957176acc",
-  "contentHash": "e683303747480083535a9c20c0409852fc2611d9852855a7783a803cb0280f04",
+  "contentHash": "8bfb060164e42c1402912704738583842f3f440aefb64f850a8a4d299ed0d44e",
   "files": {
-    "index.html": "90bf7b27376d43de8c289408e4d31ed0546326510d6d0cd3337c671bbcbcba58",
-    "data.js": "16a40c38239bf41e10f804c9ca77e90fb5c856bcc43166dc93a4ef076ced27ab",
+    "index.html": "13a0f3dde67d98587fc3f6b8357528df1f69d416ed2996e94b3caca47ab5811b",
+    "data.js": "8dccb42931f73747ef6d6fd975ee4bb72bfb652199144628eb20d82aa1650b59",
     "report-view.js": "04354040ac822956c581260aaec1eb38d055be363b1f6b84b771545ae7002bc3"
   }
 }
