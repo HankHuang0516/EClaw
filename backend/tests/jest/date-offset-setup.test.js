@@ -12,19 +12,20 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 test('the worker clock carries the requested DATE_OFFSET_DAYS shift', () => {
     const requested = Number(process.env.DATE_OFFSET_DAYS || 0);
-    expect(global.__DATE_OFFSET_DAYS__).toBe(Number.isFinite(requested) ? requested : 0);
+    const expectedDays = Number.isFinite(requested) ? requested : 0;
+
+    // Compare against a clock the setup file does not shift:
+    // performance.timeOrigin + performance.now() is the real (unshifted) now.
+    // Deriving "unshifted" from the shifted Date instead would pass even if
+    // the shift never reached this worker.
+    const unshiftedNow = performance.timeOrigin + performance.now();
+    expect(Math.abs((Date.now() - unshiftedNow) - expectedDays * DAY_MS))
+        .toBeLessThan(5000);
+
+    expect(global.__DATE_OFFSET_DAYS__).toBe(expectedDays);
 
     // Date.now() and new Date() agree with each other under the shift.
     expect(Math.abs(new Date().getTime() - Date.now())).toBeLessThan(1000);
-
-    if (requested) {
-        // The shifted "now" is that many days away from the real today:
-        // it must not still read as the unshifted date.
-        const shifted = new Date();
-        const unshiftedApprox = new Date(shifted.getTime() - requested * DAY_MS);
-        expect(Math.abs(shifted.getTime() - unshiftedApprox.getTime()))
-            .toBe(Math.abs(requested) * DAY_MS);
-    }
 });
 
 test('explicit dates keep their meaning under the shift', () => {
