@@ -123,7 +123,8 @@
       .update-notice-body { margin: 10px 0 0; line-height: 1.6; }
       .update-notice-apps { margin: 6px 0 0; padding-inline-start: 20px; line-height: 1.7; }
       .update-notice-discord { margin: 10px 0 2px; }
-      .portfolio-discord-entry { display: inline-block; margin-top: 10px; font-weight: 600; }
+      .portfolio-discord-entry { margin-inline-start: auto; white-space: nowrap; text-decoration: none; border: 1px solid var(--line); background: #fbf7ee; color: #3d3a35; border-radius: 999px; padding: 8px 14px; font-size: 0.9rem; transition: transform 0.2s ease, background 0.2s ease; }
+      .portfolio-discord-entry:hover { transform: translateY(-1px); }
       .hero {
         display: grid;
         gap: 14px;
@@ -194,6 +195,7 @@
         border-color: rgba(88, 117, 95, 0.5);
       }
 
+      .portfolio-traffic-summary > span { white-space: nowrap; }
       .portfolio-traffic-summary { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin-top: 18px; color: #425849; font-size: 14px; }
       .portfolio-traffic-summary strong { display: inline-block; min-width: 1.9em; }
       .portfolio-traffic-summary strong[data-total] { min-width: 3.3em; }
@@ -590,14 +592,13 @@
     <div class="grain" aria-hidden="true"></div>
     <main class="wrap">
       <div class="update-notice" id="updateNotice"></div>
-      <a class="portfolio-discord-entry" href="https://discord.gg/NsWTjBVSkf" target="_blank" rel="noopener">Discord</a>
       <header>
         <div class="hero">
           <section>
             <h1>我的APP作品集</h1>
             <div class="chips" id="categoryChips"></div>
             <!-- 瀏覽次數由 portfolio-analytics.js 填。先放在這裡、佔好最長那句的高度，讀到、讀不到或很慢，下面都不會被推動 -->
-            <div class="portfolio-traffic-summary" id="portfolio-traffic-summary"><span><span data-today-label>今日瀏覽</span> <strong data-today>--</strong></span><span><span data-total-label>累計瀏覽</span> <strong data-total>--</strong></span><small><span data-size aria-hidden="true">台灣時間 {date} · 瀏覽次數，非不重複人數</span><span data-note>統計載入中</span></small></div>
+            <div class="portfolio-traffic-summary" id="portfolio-traffic-summary"><span><span data-today-label>今日瀏覽</span> <strong data-today>--</strong></span><span><span data-total-label>累計瀏覽</span> <strong data-total>--</strong></span><a class="portfolio-discord-entry" href="https://discord.gg/NsWTjBVSkf" target="_blank" rel="noopener">Discord 社群</a><small><span data-size aria-hidden="true">台灣時間 {date} · 瀏覽次數，非不重複人數</span><span data-note>統計載入中</span></small></div>
           </section>
           <section>
             <section class="stats" id="stats"></section>
