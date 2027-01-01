@@ -23,7 +23,7 @@
       "publicApple": true,
       "googleStoreName": "浪浪地圖",
       "iosStoreName": "浪浪地圖 Stray Map",
-      "iosVersion": "1.2.7",
+      "iosVersion": "1.2.8",
       "checkedAt": "2026-11-02T01:06:15.225Z",
       "webUrl": "https://eclawbot.com/AiHankApps/stray-map/",
       "publicWeb": true,
@@ -248,7 +248,7 @@
       "checkedAt": "2026-11-02T01:06:15.225Z",
       "guide": "https://rebound-tactical-archive.twopiggyhavefun.chatgpt.site/",
       "guideLabel": "完整攻略",
-      "iosVersion": "1.1.1",
+      "iosVersion": "1.1.2",
       "aliases": "Elemental Fighter 350 REBOUND：元素戰機 元素戰機350"
     },
     {
@@ -295,7 +295,7 @@
       "publicApple": true,
       "googleStoreName": "活字戰紀：雙城烽火",
       "iosStoreName": "活字戰紀：雙城烽火",
-      "iosVersion": "1.2.35",
+      "iosVersion": "1.2.40",
       "checkedAt": "2026-11-02T01:06:15.225Z",
       "iconHasWatermark": true,
       "iconCheckedAt": "2026-11-15T01:10:27.154070Z"
