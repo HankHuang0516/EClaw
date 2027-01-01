@@ -91,18 +91,15 @@ describe('admin hub store: service probes', () => {
         expect(page.body.cancel).toHaveBeenCalled();
     });
 
-    test('拾光 is asked at both of its addresses, each judged by its own answer: one failing alone says which side is broken', async () => {
+    test('拾光 is asked at its public address under both of its IDs, and only its own healthy answer counts', async () => {
         const [direct, viaCdn] = ['timehut', 'timehut-public'].map(id => store.SERVICES.find(s => s.id === id));
-        expect([new URL(direct.url).pathname, viaCdn.url]).toEqual(['/health', 'https://timehut.eclawbot.com/health']);
-        expect(new URL(viaCdn.url).host).not.toBe(new URL(direct.url).host);
+        expect([direct.url, viaCdn.url]).toEqual(['https://timehut.eclawbot.com/health', 'https://timehut.eclawbot.com/health']);   // moved 2027-01-01: the old address only forwards
         expect([viaCdn.apps, viaCdn.everyMinutes, viaCdn.timeoutMs]).toEqual([direct.apps, undefined, undefined]);
-        // the CDN cannot reach the service (its own error page, not JSON) while the service itself is well
-        const fetchImpl = async url => (url === viaCdn.url ? reply(522, null, { json: false }) : reply(200, { status: 'ok', version: 'v'.repeat(60) }));
-        const answers = await Promise.all([direct, viaCdn].map(service => store.probeOne(service, { fetchImpl, now: () => NOW })));
-        expect(answers.map(a => [a.id, a.ok, a.status, a.info])).toEqual([['timehut', true, 200, 'v'.repeat(40)], ['timehut-public', false, 522, null]]);
+        // the CDN cannot reach the service: its own error page, not JSON
+        for (const service of [direct, viaCdn]) expect(await store.probeOne(service, { fetchImpl: async () => reply(522, null, { json: false }), now: () => NOW })).toMatchObject({ id: service.id, ok: false, status: 522, info: null });
         // 200 through the CDN counts only with the service's own healthy body
         const through = body => store.probeOne(viaCdn, { fetchImpl: async () => body, now: () => NOW });
-        expect(await through(reply(200, { status: 'ok', version: '9.9.9' }))).toMatchObject({ id: 'timehut-public', ok: true, status: 200, info: '9.9.9' });
+        expect(await through(reply(200, { status: 'ok', version: 'v'.repeat(60) }))).toMatchObject({ id: 'timehut-public', ok: true, status: 200, info: 'v'.repeat(40) });
         expect((await through(reply(200, { status: 'maintenance' }))).ok).toBe(false);
         expect((await through(reply(200, null, { json: false }))).ok).toBe(false);       // a challenge or an error page answered with 200
         expect((await through(reply(301, {}))).ok).toBe(false);
@@ -511,12 +508,12 @@ describe('admin hub store: Railway service resources', () => {
         const answer = (status, body) => async (url, init) => { calls.push({ url, init }); return /admin-stats$/.test(url) ? { status: 404, json: async () => ({}) } : { status, json: async () => body }; };
         const readKey = () => ({ key: KEY });
         const ok = await collect.collectTimehut({ readKey, fetchImpl: answer(200, { total: 7, last7d: 1, last30d: 3, deleted: 2, asOf: '2026-11-11T07:00:00.000Z' }) });
-        expect(calls[0].url).toBe('https://just-healing-production.up.railway.app/api/internal/account-stats');
+        expect(calls[0].url).toBe('https://timehut.eclawbot.com/api/internal/account-stats');
         expect(calls[0].init.headers.Authorization).toBe('Bearer ' + KEY);
         expect(calls[0].init.redirect).toBe('error');
         expect(ok.value.facts.map(f => [f.app, f.key, f.value.value])).toEqual([['timehut', 'accountsTotal', 7], ['timehut', 'accountsNew7d', 1], ['timehut', 'accountsNew30d', 3], ['timehut', 'accountsDeleted', 2]]);
         expect(ok.value.notes).toEqual(['時光相簿伺服器還沒有用戶明細（後端 1.0.118 起才有）']);
-        expect(calls[1].url).toBe('https://just-healing-production.up.railway.app/api/internal/admin-stats');
+        expect(calls[1].url).toBe('https://timehut.eclawbot.com/api/internal/admin-stats');
         expect(calls[1].init.headers.Authorization).toBe('Bearer ' + KEY);
         const timehut = collect.SOURCES.find(b => b.id === 'timehut');
         const built = collect.toEnvelope(timehut, ok, { now: Date.now() });
