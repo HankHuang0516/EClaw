@@ -104,10 +104,12 @@ describe('看板卡 1570 卡住分兩種', () => {
             expect(text).toContain('blockedKind');
             expect(text).not.toContain('TIME_WAIT_RE');
         }
-        // 每日數字有畫面消費處：總覽今日卡住數字讀 blockedSplit
+        // 每日數字有畫面消費處：總覽今日卡住數字讀 blockedSplit，走一般席位可讀的新讀取，
+        // 不再讀只有總指揮／副指揮能看的 /desk/stats（驗的人會回 403 顯示讀不到）
         expect(app).toContain('今日卡住數字');
         expect(app).toContain('blockedSplit');
-        expect(app).toContain('/desk/stats');
+        expect(app).toContain('/desk/blocked-daily');
+        expect(app).not.toContain('/desk/stats');
     });
 
     test('每日數字分兩種再分等誰，舊的卡住中位數算法不變', () => {
@@ -144,5 +146,23 @@ describe('看板卡 1570 卡住分兩種', () => {
         expect(s2.blockedSplit.scheduled.count).toBe(3);
         expect(s2.blockedSplit.scheduled.byWho).toMatchObject({ mac: 2, hank: 1, unknown: 0 });
         expect(s2.blockedSplit.scheduled.still).toBe(0);
+    });
+
+    test('每日數字一般席位可讀，只送 blockedSplit，其他 desk 統計不外送', () => {
+        const deputy = require('../../aihankapps-hub-deputy');
+        const split = { scheduled: { count: 7 }, stuck: { count: 16 } };
+        // 負控：等驗收、被擋、決策等其他統計塞進來也不出現在回應
+        const out = deputy.blockedDailyOf({ blockedSplit: split, waitingAcceptance: { count: 3 },
+            refused: { DESK_FORBIDDEN: 1 }, decisions: { 'muse-11': { accept: 2 } }, from: 1, to: 2 });
+        expect(out).toEqual({ blockedSplit: split });
+        expect(JSON.stringify(out)).not.toContain('waitingAcceptance');
+        expect(deputy.blockedDailyOf(null)).toEqual({ blockedSplit: null });
+        expect(deputy.blockedDailyOf({})).toEqual({ blockedSplit: null });
+        // 新讀取不經 reader（一般登入席位可讀）；/desk/stats 權限不變
+        const src = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub-deputy.js'), 'utf8');
+        expect(src).toContain("api.get('/desk/blocked-daily'");
+        expect(src).toContain("api.get('/desk/stats', guard(async (req, res) => { reader(req);");
+        const dailyRoute = src.slice(src.indexOf("api.get('/desk/blocked-daily'"));
+        expect(dailyRoute.slice(0, dailyRoute.indexOf('}));'))).not.toContain('reader(req)');
     });
 });
