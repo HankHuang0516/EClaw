@@ -47,10 +47,10 @@ const taipeiToday = (now = Date.now()) => new Date(now + 8 * 3600000).toISOStrin
 
 // 時光相簿 account counts (Hank 2026-11-11). The answer is { total, last7d, last30d, deleted, asOf }: counts only.
 // total leaves out deleted accounts; last7d / last30d are null when the server cannot tell (then they are not sent).
-const TIMEHUT_STATS_URL = 'https://just-healing-production.up.railway.app/api/internal/account-stats';
+const TIMEHUT_STATS_URL = 'https://timehut.eclawbot.com/api/internal/account-stats';
 // 每個帳戶的明細（Hank 2026-11-13「每個用戶的辨識的詳細數據…相簿照片影片總數量／上傳or下載使用了多少流量」「要用成智慧互動UX」）：
 // 時光相簿 1.0.118 起同一把金鑰可讀 /api/internal/admin-stats。舊版伺服器回 401／404 時只少了明細，帳號總數照常匯入。
-const TIMEHUT_ADMIN_URL = 'https://just-healing-production.up.railway.app/api/internal/admin-stats';
+const TIMEHUT_ADMIN_URL = 'https://timehut.eclawbot.com/api/internal/admin-stats';
 const TIMEHUT_DETAIL_BUDGET = 45 * 1024; // 整包信封上限 60 KB，明細最多用這麼多，超過就先略過最不活躍的人
 const TIMEHUT_KEY_FILE = path.join(os.homedir(), '.config', 'aihankapps-hub', 'timehut-stats-key');
 function readTimehutKey(file = TIMEHUT_KEY_FILE) {
