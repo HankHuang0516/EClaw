@@ -64,7 +64,8 @@ describe('schedulePeriodicCleanup', () => {
     test('a slow run never overlaps the next one', async () => {
         const timers = fakeTimers();
         let release;
-        const run = jest.fn(() => new Promise(r => { release = r; }));
+        let calls = 0;
+        const run = jest.fn(() => (++calls === 1 ? new Promise(r => { release = r; }) : Promise.resolve()));
         const handle = schedulePeriodicCleanup({ intervalMs: 1000, firstDelayMs: 10, run, ...timers });
         const advancing = timers.advance(10);
         await Promise.resolve();

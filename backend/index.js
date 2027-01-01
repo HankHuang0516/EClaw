@@ -1915,10 +1915,7 @@ function isTestDeviceCheck(deviceId, device) {
     return TEST_DEVICE_PATTERNS.some(p => deviceId.startsWith(p));
 }
 
-schedulePeriodicCleanup({
-    intervalMs: CLEANUP_INTERVAL,
-    ready: () => persistenceReady,
-    run: async () => {
+async function cleanupIdleDevices() {
     const now = Date.now();
     let testRemoved = 0;
     let zombieRemoved = 0;
@@ -1961,7 +1958,12 @@ schedulePeriodicCleanup({
         console.log(`[Cleanup] Removed ${testRemoved} test device(s), ${zombieRemoved} zombie device(s). Remaining: ${Object.keys(devices).length}`);
         await saveData();
     }
-    },
+}
+
+schedulePeriodicCleanup({
+    intervalMs: CLEANUP_INTERVAL,
+    ready: () => persistenceReady,
+    run: cleanupIdleDevices,
 });
 
 // Subscription expiry cleanup - auto-unbind personal bots not verified in 48h
@@ -27002,6 +27004,7 @@ module.exports._publicCodeIndex = publicCodeIndex;
 module.exports._deletedPublicCodes = deletedPublicCodes;
 module.exports._classifyPublisher = classifyPublisher;
 module.exports._MONITORING_THRESHOLDS = MONITORING_THRESHOLDS;
+module.exports._cleanupIdleDevices = cleanupIdleDevices;
 module.exports._requireAdmin = requireAdmin;
 module.exports._createDefaultEntity = createDefaultEntity;
 module.exports._getCharacterDefaultAvatar = getCharacterDefaultAvatar;
