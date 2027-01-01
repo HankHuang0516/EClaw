@@ -246,7 +246,7 @@ describe('#1205 畫面', () => {
         const { el } = await view(e => { api = H.mount(e); return api; });
         expect(el.querySelector('.so-hero').textContent).toContain('現在沒有人在等');
         expect(el.querySelector('.so-trouble').textContent).toContain('接力沒有紀錄 2 棒');
-        expect(el.querySelectorAll('tr')).toHaveLength(6);
+        expect(el.querySelectorAll('tr')).toHaveLength(7); // 標題列＋Threads、IG、臉書、X、YouTube、TikTok
         facts.waiting = [{ kind: 'join', who: '申請者 B', platform: '臉書', since: NOW - 10 * MIN, card: 954 }];
         api.setCoop({ members: 3, busy: true, submissions: [], appeals: [], pending: [{ at: new Date(NOW - 40 * MIN).toISOString(), displayName: '假社員' }] });
         expect(el.querySelectorAll('.so-w').map(n => n.textContent)).toEqual(['假社員回饋等給點40 分', '申請者 B入社申請10 分']);

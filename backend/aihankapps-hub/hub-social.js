@@ -15,6 +15,8 @@
   const FINE = new RegExp('(?:沒有?|無|未見)[^，、；。]{0,4}' + TROUBLE + '|' + TROUBLE + '[^，、；。]{0,4}(?:解除|消失|沒了|恢復)', 'g');
   const isTrouble = note => !!note && new RegExp(TROUBLE).test(note.replace(FINE, ''));
   const PLATFORMS = [['Threads', 'th', 'threads'], ['IG', 'ig', 'ig'], ['臉書', 'fb', 'fb'], ['YouTube', 'yt', 'yt'], ['TikTok', 'tt', 'tt']];
+  // X 不在接力裡看通知，只有海巡和發文，所以只放在「今天做了多少」
+  const TABLE = [...PLATFORMS.slice(0, 3), ['X', 'x', 'x'], ...PLATFORMS.slice(3)];
   const NS = 'http://www.w3.org/2000/svg';
   // 自己畫的簡單線條，不用平台的商標圖檔
   const PATHS = {
@@ -23,6 +25,7 @@
     fb: 'M14.8 7h-1.3c-1.2 0-1.8.7-1.8 1.9V18M9.2 11.8h5',
     yt: 'M7 7h10a2.5 2.5 0 0 1 2.5 2.5v5A2.5 2.5 0 0 1 17 17H7a2.5 2.5 0 0 1-2.5-2.5v-5A2.5 2.5 0 0 1 7 7zM10.7 10l3.4 2-3.4 2z',
     tt: 'M12.8 6v8.7a2.5 2.5 0 1 1-2.5-2.5M12.8 6c.2 2 1.5 3.3 3.7 3.5',
+    x: 'M6.5 6l11 12M17.5 6l-11 12',
     wait: 'M12 5.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM12 8.5V12l2.3 1.7', ok: 'M7 12.3l3.3 3.2L17 8.7', bad: 'M8 8l8 8M16 8l-8 8', warn: 'M12 6.5 18.5 18h-13zM12 11v3M12 15.9v.01',
     reply: 'M10 7 5.5 11.5 10 16M5.5 11.5h8a5 5 0 0 1 5 5', patrol: 'M11 6a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM14.7 14.7 18.5 18.5', dm: 'M18.5 5.5 5.5 10.8l5 2.2 2.2 5z', post: 'M12 6v12M6 12h12', pending: 'M8 5.5h8v13H8zM10.3 9h3.4M10.3 12h3.4', join: 'M10.5 6.5a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4zM5.5 18c.3-3 2.2-4.5 5-4.5 1.3 0 2.4.3 3.2 1M17 13.5v5M14.5 16h5',
     star: 'M12 6.8a2 2 0 1 0 0 .01M6 12a6 3 0 1 0 12 0 6 3 0 1 0-12 0', sum: 'M6 17V11M10 17V7M14 17v-4M18 17V9', flow: 'M5.5 8h5v3.5h-5zM13.5 12.5h5V16h-5zM10.5 9.8H16v2.7', relay: 'M6 9h10l-2.5-2.5M18 15H8l2.5 2.5', cal: 'M6 7h12v11H6zM6 10.5h12M9 5v3M15 5v3', group: 'M9 8a2 2 0 1 0 0 .01M15.5 9.5a1.7 1.7 0 1 0 0 .01M5 17c.2-2.6 1.7-4 4-4s3.8 1.4 4 4M14.5 13.2c2.5-.4 4.2 1 4.5 3.3', grid: 'M5.5 6h13v12h-13zM5.5 10h13M5.5 14h13M10 6v12', gift: 'M6 10.5h12V18H6zM12 7.5V18M5.5 8h13v2.5h-13z', kid: 'M12 6.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM10 11v.01M14 11v.01M9.8 13.5c1.2 1.3 3.2 1.3 4.4 0', cat: 'M7 7l2.5 2h5L17 7v7a5 5 0 0 1-10 0zM10 12.5v.01M14 12.5v.01', cart: 'M5 6.5h2l1.7 8h7.6l1.5-5.5H8M10 17.5v.01M15.5 17.5v.01', shop: 'M6.5 10v8h11v-8M5.5 6.5h13l.5 3.5H5zM10.5 18v-4h3v4', key: 'M9 9.5a3 3 0 1 0 0 .01M11.5 11.5 18 18M15.5 15.5l1.5-1.5'
@@ -39,7 +42,7 @@
     p.setAttribute('d', PATHS[name] || PATHS.star); s.append(p);
     return s;
   }
-  const keyOf = name => (PLATFORMS.find(p => p[0] === name) || [])[1] || 'group';
+  const keyOf = name => (TABLE.find(p => p[0] === name) || [])[1] || 'group';
   const badge = name => { const b = h('span', 'so-pf so-pf-' + keyOf(name), svg(keyOf(name))); b.title = name; return b; };
 
   // ---- 時間 -------------------------------------------------------------------------------------------
@@ -82,14 +85,14 @@
       const checked = !!seen && seen.n !== null && !(row && row.unchecked);
       return { name, key, checked, row: row || null };
     });
-    const active = rows.filter(r => r.checked);
+    const active = rows.filter(r => r.checked), has = k => rows.reduce((n, r) => n + ((r.row || {})[k] || 0), 0);
     const agg = {};
-    for (const [k] of DONE_LABELS) agg[k] = !active.length ? '－' : active.some(r => !r.row || r.row[k] === null || r.row[k] === undefined) ? '未填' : active.reduce((s, r) => s + r.row[k], 0);
-    agg.total = !active.length ? '－' : DONE_LABELS.reduce((s, [k]) => s + (typeof agg[k] === 'number' ? agg[k] : active.reduce((x, r) => x + ((r.row || {})[k] || 0), 0)), 0);
+    for (const [k] of DONE_LABELS) agg[k] = !active.length && !has(k) ? '－' : active.some(r => !r.row || r.row[k] === null || r.row[k] === undefined) ? '未填' : has(k);
+    agg.total = !active.length && !DONE_LABELS.some(([k]) => has(k)) ? '－' : DONE_LABELS.reduce((n, [k]) => n + has(k), 0);
     return { rows, agg };
   }
-  const doneCell = (label, value) => h('span', 'so-done-n' + (value === '未填' ? ' is-missing' : value === 0 ? ' is-zero' : ''), label + value);
-  function doneGrid(slots) {
+  const doneCell = (label, value, bad) => h('span', 'so-done-n' + (value === '未填' || bad ? ' is-missing' : value === 0 ? ' is-zero' : ''), label + value);
+  function doneGrid(slots, now) {
     const grid = h('div', 'so-done-grid');
     grid.setAttribute('aria-label', '每一格已做海巡、私訊、留言與合計次數');
     for (const s of slots) {
@@ -98,7 +101,8 @@
       const card = h('div', 'so-done-card is-' + s.state,
         h('div', 'so-done-h', h('b', '', hm(s.at)), h('i', 'so-c is-' + s.state)),
         h('div', 'so-done-tag', '已做'),
-        d ? h('div', 'so-done-ns', doneCell('海巡', d.agg.patrol), doneCell('私訊', d.agg.dm), doneCell('留言', d.agg.comment), doneCell('合計', d.agg.total))
+        d ? h('div', 'so-done-ns', doneCell('海巡', d.agg.patrol), doneCell('私訊', d.agg.dm), doneCell('留言', d.agg.comment), doneCell('合計', d.agg.total, d.agg.total === 0 && s.state === 'ok' && now - s.at >= 15 * MIN))
+          : s.state === 'now' ? h('div', 'so-done-ns', h('span', 'so-done-n', '還在做')) // 還沒交，不是沒填
           : h('div', 'so-done-ns', doneCell('海巡', '未填'), doneCell('私訊', '未填'), doneCell('留言', '未填'), doneCell('合計', '未填')));
       card.dataset.at = s.at;
       grid.append(card);
@@ -109,9 +113,10 @@
     const d = doneOf(baton); if (!d) return null;
     const box = h('div', 'so-done-detail', h('b', '', '已做次數（逐平台）'));
     for (const r of d.rows) {
-      const vals = !r.checked ? '－' : DONE_LABELS.map(([k, label]) => label + (!r.row || r.row[k] === null || r.row[k] === undefined ? '未填' : r.row[k])).join('｜')
-        + '｜合計' + DONE_LABELS.reduce((s, [k]) => s + (((r.row || {})[k]) || 0), 0)
-        + '｜回覆' + (!r.row || r.row.reply === null || r.row.reply === undefined ? '未填' : r.row.reply);
+      const num = k => (r.row || {})[k], sum = DONE_LABELS.reduce((n, [k]) => n + (num(k) || 0), 0), gap = r.checked && DONE_LABELS.some(([k]) => num(k) === null || num(k) === undefined);
+      // 一棒只做 1～3 篇：別的平台有做，這個平台就寫「這棒沒輪到」，不寫 0，也不藏起來。整棒都是 0 才照寫 0。
+      const idle = !sum && !gap && !num('reply') && (d.agg.total > 0 || !r.checked);
+      const vals = idle ? '這棒沒輪到' : DONE_LABELS.map(([k, label]) => label + (num(k) ?? (r.checked ? '未填' : 0))).join('｜') + '｜合計' + sum + '｜回覆' + (num('reply') ?? (r.checked ? '未填' : 0));
       box.append(h('div', 'so-done-row', h('span', '', r.name), h('span', vals.includes('未填') ? 'is-missing' : '', vals)));
     }
     return box;
@@ -138,7 +143,7 @@
     strip.setAttribute('role', 'img');
     strip.setAttribute('aria-label', '今天的接力：做了 ' + tally + ' 棒，沒有紀錄 ' + r.missed.length + ' 棒' + (r.missed.length ? '（' + r.missed.map(s => hm(s.at) + ' ' + s.who).join('、') + '）' : ''));
     box.append(strip, h('div', 'so-key', ...[['ok', '做了 ' + tally], ['bad', '沒有紀錄 ' + r.missed.length], ['now', '進行中'], ['next', '還沒到']].map(([k, t]) => h('span', '', h('i', 'so-c is-' + k), t))));
-    box.append(doneGrid(r.slots));
+    box.append(doneGrid(r.slots, now));
     if (short) return box;
     // 點哪一格就看那一棒寫了什麼；左右鈕一次走一棒
     const detail = h('div', 'so-pick'), list = r.slots.filter(s => s.state !== 'none' && s.state !== 'next');
@@ -234,16 +239,19 @@
   function matrix(f, now) {
     const head = h('tr', '', h('th', '', h('span', 'so-sr', '平台')), COLS.map(([, icon, name]) => { const c = h('th', '', svg(icon), h('span', '', name)); c.scope = 'col'; return c; }));
     const open = kind => f.waiting.filter(w => w.kind === kind).length;
-    const rows = PLATFORMS.map(([name, , key]) => {
+    const red = new Map((f.dayNotices || []).map(n => [n.platform, n.reason]));
+    const rows = TABLE.map(([name, , key]) => {
+      const acts = name === 'X' ? ['patrol', 'posts'].map(k => (f.today[k].X || {}).at).filter(Boolean) : [], did = acts.length ? Math.max(...acts) : 0, zero = red.get(name);
       const seen = lastSeen(f, key), bad = troubleOf(f, key), t = f.today;
-      const th = h('th', '', badge(name), h('span', 'so-pn', h('b', '', name), h('small', bad ? 'is-bad' : !seen ? '' : now - seen.at > (SEEN_OLD_OF[key] || SEEN_OLD) ? 'is-warn' : 'is-ok', bad ? '有問題' : seen ? span(now - seen.at) + '前看' : '還沒看')));
+      const th = h('th', '', badge(name), h('span', 'so-pn', h('b', '', name), h('small', bad || zero ? 'is-bad' : name === 'X' ? (did ? 'is-ok' : '') : !seen ? '' : now - seen.at > (SEEN_OLD_OF[key] || SEEN_OLD) ? 'is-warn' : 'is-ok', bad ? '有問題' : zero ? zero : name === 'X' ? (did ? span(now - did) + '前做' : '今天還沒做') : seen ? span(now - seen.at) + '前看' : '還沒看')));
       th.scope = 'row'; if (bad) th.title = bad.note;
       const only = (key2, kind) => { const s = lastSeen(f, key2); return s ? { n: Math.max(s.seen[key2].n, open(kind)), at: s.at } : open(kind) ? { n: open(kind) } : null; };
-      return h('tr', bad ? 'is-bad' : '', th, COLS.map(([col, , label]) => {
+      return h('tr', bad || zero ? 'is-bad' : '', th, COLS.map(([col, , label]) => {
         const o = { name: name + ' ' + label };
         if (col === 'pending' || col === 'join') return name === '臉書' ? cell(only(col, col === 'join' ? 'join' : 'post'), now, { ...o, hot: true, href: '#tasks-954' }) : h('td', 'is-na');
-        if (col === 'patrol' && !t.patrol[name]) return h('td', 'is-na');
-        if (col === 'dm' && !t.dm[name]) return h('td', 'is-na');
+        // YouTube、TikTok 不主動海巡也不私訊；X 只有海巡和發文
+        if ((col === 'patrol' || col === 'dm') && ['yt', 'tt'].includes(key)) return h('td', 'is-na');
+        if ((col === 'dm' || col === 'replied') && key === 'x') return h('td', 'is-na');
         const v = t[col][name] || null; return cell(v, now, { ...o, href: v && v.card ? '#tasks-' + v.card : null });
       }));
     });
@@ -344,8 +352,9 @@
     if (wait.length > 6) hero.append(h('p', 'so-sub', '還有 ' + (wait.length - 6) + ' 位'));
     const relayBox = h('section', 'so-card', h('h3', '', svg('relay'), h('span', '', '15 分鐘接力'), (() => { const a = link('#agents', '看每一棒'); a.className = 'so-more'; a.addEventListener('click', () => { window.HubSocial.goTo = 'relay'; }); return a; })()), relayNode(f.relay, now, true));
     top.append(hero, relayBox);
-    const relayAlerts = (f.relayNotices || []).map(n => ({ icon: 'warn', name: '警示檢討 ' + n.platform + ' ' + hm(n.hourStart), text: n.slots.map(hm).join('、') + ' ' + [...new Set(n.reasons)].join('、') }));
-    const problems = [...platformBad.map(x => ({ icon: keyOf(x.name), name: x.name, text: x.bad.note })), ...relayAlerts, ...(r.missed.length ? [{ icon: 'relay', name: '接力沒有紀錄 ' + r.missed.length + ' 棒', text: r.missed.slice(-3).map(s => hm(s.at)).join('、') }] : []), ...fails.map(x => ({ icon: x.icon, name: x.title, text: x.text, key: x.key }))];
+    const dayAlerts = (f.dayNotices || []).map(n => ({ icon: keyOf(n.platform), name: n.platform, text: n.reason }));
+    const relayAlerts = (f.relayNotices || []).map(n => ({ icon: 'warn', name: n.kind === 'zero' ? '整棒沒做事 ' + n.slots.length + ' 棒' : '接力次數沒填 ' + n.slots.length + ' 棒', text: n.slots.map(hm).join('、') + ' ' + (n.kind === 'zero' ? '合計0' : [...new Set(n.reasons.flatMap(t => t.split('；')).map(t => t.split(' ')[0]))].join('、') + '未填') }));
+    const problems = [...platformBad.map(x => ({ icon: keyOf(x.name), name: x.name, text: x.bad.note })), ...dayAlerts, ...relayAlerts, ...(r.missed.length ? [{ icon: 'relay', name: '接力沒有紀錄 ' + r.missed.length + ' 棒', text: r.missed.slice(-3).map(s => hm(s.at)).join('、') }] : []), ...fails.map(x => ({ icon: x.icon, name: x.title, text: x.text, key: x.key }))];
     const trouble = problems.length ? h('section', 'so-card so-trouble', h('h3', '', svg('warn'), h('span', '', h('strong', '', String(problems.length)), ' 處有問題')), h('div', 'so-chips', problems.map(p => { const a = link('#agents', svg(p.icon), h('b', '', p.name), h('small', '', p.text)); a.addEventListener('click', () => { if (p.key) window.HubSchedules.openTopic(p.key); window.HubSocial.goTo = p.key ? 'topic:' + p.key : 'relay'; }); return a; }))) : null;
     const table = h('section', 'so-card', h('h3', '', svg('grid'), h('span', '', '今天做了多少'), h('small', '', '斜線後面是一天上限')), matrix(f, now)); table.id = 'so-today';
     const soon = key => { const x = sched && sched.byGroup[key]; return x && x.nextAt ? '下一次 ' + when(x.nextAt, now) : null; };
