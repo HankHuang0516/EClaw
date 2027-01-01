@@ -1477,9 +1477,14 @@ function filterForActor(report, actor, currentPermissions, reader, sha) {
     return next;
 }
 
-/** 讀取時核實目前權限：主實體、證據附件或 payload 附件已不存在／已移除
- *  的卡即時降為無權限占位（不回私密摘要與附件引用），不只相信儲存當時
- *  的 scope/state；權限查詢資料庫失敗明示無法核實、全卡占位，不照舊放行。 */
+/** 讀取時核實目前權限（看板卡 1424 Dot 唯一必修）：主實體、證據附件、
+ *  payload 主附件與全部次要素材（cover／caption／media／before／after／
+ *  target／screenshot）讀取當下逐件重核正式附件表——存在、未移除、
+ *  歸屬與宣告一致、類型符合、版本＝快照版本、雜湊對上正式 sha256；
+ *  任一無法核實或已失效（移除、權限喪失、版本／雜湊不符、查無、舊
+ *  裸編號欄位）整卡即時降為無權限占位，不再顯示成正式成品，也不回
+ *  私密摘要與附件引用，不只相信儲存當時的 scope/state 與寫入時核實；
+ *  權限查詢資料庫失敗明示無法核實、全卡占位，不照舊放行。 */
 async function filterForActorLive(pool, report, actor, reader, sha) {
     if (!stampMatches(report, sha)) return unverifiedPlaceholder();
     if (report.state === 'missing' || report.state === 'unverified'
@@ -1497,17 +1502,27 @@ async function filterForActorLive(pool, report, actor, reader, sha) {
         }
         if (isObj(item.payload) && posInt(item.payload.attachmentId))
             attachmentIds.add(item.payload.attachmentId);
+        // 次要素材一併查正式附件表，讀取時逐件重核（Dot 唯一必修）
+        if (isObj(item.payload)) {
+            for (const f of Object.keys(ASSET_FIELDS))
+                if (isObj(item.payload[f]) && posInt(item.payload[f].attachmentId))
+                    attachmentIds.add(item.payload[f].attachmentId);
+            for (const m of Array.isArray(item.payload.media) ? item.payload.media : [])
+                if (isObj(m) && posInt(m.attachmentId)) attachmentIds.add(m.attachmentId);
+        }
         for (const ev of Array.isArray(item.evidence) ? item.evidence : [])
             if (isObj(ev) && ev.kind === 'attachment' && posInt(ev.id)) attachmentIds.add(ev.id);
     }
-    const alive = new Set();
+    const alive = new Set(), attachmentRows = new Map();
     try {
         if (taskIds.size) for (const r of (await pool.query(
             'SELECT id, status FROM aihankapps_hub_tasks WHERE id = ANY($1::bigint[])', [[...taskIds]])).rows)
             alive.add(`board-task:${Number(r.id)}`);
         if (attachmentIds.size) for (const r of (await pool.query(
-            'SELECT id, task_id, filename, mime, size, sha256, removed_at FROM aihankapps_hub_task_attachments WHERE id = ANY($1::bigint[])', [[...attachmentIds]])).rows)
+            'SELECT id, task_id, filename, mime, size, sha256, removed_at FROM aihankapps_hub_task_attachments WHERE id = ANY($1::bigint[])', [[...attachmentIds]])).rows) {
+            attachmentRows.set(Number(r.id), r);
             if (!r.removed_at) alive.add(`attachment:${Number(r.id)}`);
+        }
         if (decisionIds.size) for (const r of (await pool.query(
             'SELECT id, task_id, title, question, options, status FROM aihankapps_hub_decisions WHERE id = ANY($1::bigint[])', [[...decisionIds]])).rows)
             alive.add(`decision:${Number(r.id)}`);
@@ -1531,9 +1546,63 @@ async function filterForActorLive(pool, report, actor, reader, sha) {
         }
         if (isObj(item.payload) && posInt(item.payload.attachmentId)
             && !alive.has(`attachment:${item.payload.attachmentId}`)) gone = true;
-        for (const ev of Array.isArray(item.evidence) ? item.evidence : [])
-            if (isObj(ev) && ev.kind === 'attachment' && posInt(ev.id)
-                && !alive.has(`attachment:${ev.id}`)) gone = true;
+        // 主附件讀取時重核歸屬／類型／雜湊（有宣告才核，缺宣告不放寬）
+        if (isObj(item.payload) && posInt(item.payload.attachmentId)) {
+            const row = attachmentRows.get(item.payload.attachmentId);
+            const claimedHash = item.payload.sha256 || item.payload.hash;
+            if (row && ((isObj(e) && posInt(e.taskId) && Number(row.task_id) !== e.taskId)
+                || (ATTACHMENT_MIME[item.type] && !ATTACHMENT_MIME[item.type].test(row.mime || ''))
+                || (claimedHash !== undefined && (!row.sha256
+                    || String(claimedHash).toLowerCase() !== String(row.sha256).toLowerCase()))))
+                gone = true;
+        }
+        // 次要素材讀取時逐件重核：任一失效整卡安全降級，不顯示正式成品
+        if (isObj(item.payload)) {
+            const declaredTaskId = (isObj(e) && posInt(e.taskId)) ? e.taskId
+                : (isObj(e) && e.kind === 'board-task' && posInt(e.sourceId)) ? e.sourceId
+                : posInt(item.payload.taskId) ? item.payload.taskId : null;
+            const assetAlive = (asset, mimeRe) => {
+                if (!isObj(asset) || !posInt(asset.attachmentId)) return false;
+                if (!posInt(asset.taskId) || !declaredTaskId || asset.taskId !== declaredTaskId)
+                    return false;
+                if (!nonEmpty(asset.version) || !isObj(item.snapshot)
+                    || asset.version !== item.snapshot.version) return false;
+                if (!nonEmpty(asset.sha256)) return false;
+                const row = attachmentRows.get(asset.attachmentId);
+                if (!row || row.removed_at) return false;
+                if (Number(row.task_id) !== asset.taskId) return false;
+                if (mimeRe && !mimeRe.test(row.mime || '')) return false;
+                return !!row.sha256
+                    && String(asset.sha256).toLowerCase() === String(row.sha256).toLowerCase();
+            };
+            for (const f of LEGACY_ASSET_FIELDS)
+                if (item.payload[f] !== undefined) gone = true;
+            for (const [f, spec] of Object.entries(ASSET_FIELDS)) {
+                if (item.payload[f] === undefined) continue;
+                if (!spec.types.includes(item.type) || !assetAlive(item.payload[f], spec.mime))
+                    gone = true;
+            }
+            if (item.payload.media !== undefined) {
+                if (item.type !== 'post' || !Array.isArray(item.payload.media)
+                    || item.payload.media.length < 1 || item.payload.media.length > 10)
+                    gone = true;
+                else for (const m of item.payload.media)
+                    if (!isObj(m) || !MEDIA_MIME[m.kind] || !assetAlive(m, MEDIA_MIME[m.kind]))
+                        gone = true;
+            }
+            if (item.payload.uiFormal === true
+                && (item.payload.before === undefined || item.payload.after === undefined))
+                gone = true;
+        }
+        for (const ev of Array.isArray(item.evidence) ? item.evidence : []) {
+            if (!isObj(ev) || ev.kind !== 'attachment' || !posInt(ev.id)) continue;
+            if (!alive.has(`attachment:${ev.id}`)) gone = true;
+            const row = attachmentRows.get(ev.id);
+            const claimedHash = ev.sha256 || ev.hash;
+            if (row && claimedHash !== undefined && (!row.sha256
+                || String(claimedHash).toLowerCase() !== String(row.sha256).toLowerCase()))
+                gone = true;
+        }
         if (gone) overrides[item.cardId] = { state: 'no-permission' };
     }
     return filterForActor(report, actor, overrides, reader, sha);
