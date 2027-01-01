@@ -154,10 +154,22 @@ function notRealWait(p) {
     return them.every(t => AUTO_REPLY.test(t.text));
 }
 const quotesOf = s => [...String(s || '').matchAll(/「([^」]{1,500})」/g)].map(m => m[1].trim()).filter(Boolean);
-function talkOf(body, event, since, doneAt) {
+// 看板卡 1205：「已回」忘了寫幾點，但後面附了我們回的原文 → 用登記時間當回覆時間，畫面標「約」。
+// 只寫「已回」沒有原文、原文就是對方那句、對方時間讀不出來、或登記沒有比對方留言晚，都照舊算還在等。
+const AGO = { 分: MIN, 小時: HOUR, 天: DAY };
+function theirTime(text, at) {
+    const ago = /(\d+)\s*個?(分|小時|天)鐘?前/.exec(String(text || ''));
+    return ago ? at - ago[1] * AGO[ago[2]] : clockOf(text, at);
+}
+function repliedWithoutTime(theirs, rest, event) {
+    const ours = /已回\s*「\s*([^」]*[^」\s])\s*」/.exec(rest), sent = theirTime(theirs.replace(/「[^」]*」/g, ''), event.at); // 對方句子裡的時間不算
+    return ours && sent !== null && event.at > sent && !quotesOf(theirs).includes(ours[1].trim()) ? ours[1].trim() : null;
+}
+function talkOf(body, event, since, doneAt, loose) {
     const talk = [];
     for (const text of quotesOf(body)) {
         // 「已回 16:22「…」」是我們回的；其餘是對方說的
+        if (loose && text === loose) { talk.push({ side: 'us', at: event.at, text, approx: true }); continue; }
         const ours = doneAt && new RegExp('已回\\s*\\d{1,2}:\\d{2}\\s*「' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '」').test(body);
         talk.push({ side: ours ? 'us' : 'them', at: ours ? doneAt : since || event.at, text });
     }
@@ -196,11 +208,13 @@ function waitingLine(line, event) {
             working: false, next: null, needsHank: true, why: '他問是不是本人，照規定先停，等你決定。', talk: talkOf(body, event, since, null) };
     }
     const rest = fields.slice(3).join('｜'), since = clockOf(fields[2], event.at) || event.at;
-    const doneAt = /已回\s*\d{1,2}:\d{2}/.test(rest) ? clockOf(rest.slice(rest.search(/已回/)), event.at) : null;
+    const exact = /已回\s*\d{1,2}:\d{2}/.test(rest) ? clockOf(rest.slice(rest.search(/已回/)), event.at) : null;
+    const loose = exact === null ? repliedWithoutTime(fields[2], rest, event) : null;
+    const doneAt = loose ? event.at : exact;
     // #1231：同一件用「平台＋人」認，不用幾點——15:59 寫有人回、16:01 寫已回是同一件
     return { kind: 'reply', key: 'reply:' + platform + ':' + who, who, platform, since,
         done: NO_WAIT.test(rest) || (doneAt !== null && doneAt >= since), doneAt, working: false,
-        next: (/下一步\s*(\d{1,2}:\d{2})/.exec(rest) || [])[1] || null, talk: talkOf(body, event, since, doneAt) };
+        next: (/下一步\s*(\d{1,2}:\d{2})/.exec(rest) || [])[1] || null, talk: talkOf(body, event, since, doneAt, loose) };
 }
 
 // ---- 今天做了多少／上限多少 -------------------------------------------------------------------------------
@@ -284,6 +298,7 @@ function read(events, now) {
                 const old = people.get(key);
                 const talk = [...((old || {}).talk || []), ...(w.talk || [])]
                     .filter((t, i, all) => all.findIndex(x => x.side === t.side && x.at === t.at && x.text === t.text) === i)
+                    .filter((t, i, all) => !t.approx || !all.some((x, j) => x.side === 'us' && x.text === t.text && (!x.approx || j < i))) // 補了時間就用補的
                     .sort((a, z) => a.at - z.at);
                 // 之後已回（時間不早於提問）就全部結掉；新的提問比已回晚，又重新在等
                 const doneAt = Math.max((old || {}).doneAt || 0, w.doneAt || 0) || null;
@@ -359,7 +374,7 @@ function read(events, now) {
     const whyOf = p => {
         if (p.why) return p.why;
         const last = (p.talk || [])[(p.talk || []).length - 1];
-        if (last && last.side === 'us') return hmOf(last.at) + ' 已經回了，等他下一句。';
+        if (last && last.side === 'us') return (last.approx ? '約 ' : '') + hmOf(last.at) + ' 已經回了，等他下一句。';
         return p.working ? '正在處理中，處理完會回覆。' : '對方在等我們回覆，下一棒接手回。';
     };
     const waiting = [...people.values()].filter(p => !p.done && !(cleared[p.kind] > p.seenAt) && !notRealWait(p)).sort((a, z) => a.since - z.since)
