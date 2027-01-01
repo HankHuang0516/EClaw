@@ -126,13 +126,36 @@ const ROMANCE = [
 // Explicit sexual content, whoever it is about. Ordinary dream talk about a kiss,
 // a wedding or a pregnancy does not match any of these.
 const SEXUAL = [
-    /(?:做愛|做爱|性愛|性爱|性交|口交|肛交|自慰|手淫|勃起|射精|高潮)/,
+    /(?:做愛|做爱|性愛|性爱|性交|口交|肛交|自慰|手淫|勃起|射精)/,
+    // 高潮 alone is also the climax of a story or a dream; only a sexual
+    // setting (a sexual word nearby, or making the guest reach it) is refused.
+    /(?:性|做愛|做爱|性愛|性爱|性交|自慰|手淫|勃起|射精|陰莖|阴茎|陰道|阴道|陰蒂|阴蒂)[^。！？!?\n]{0,12}高潮|高潮[^。！？!?\n]{0,12}(?:性愛|性爱|性交|做愛|做爱|自慰|手淫|勃起|射精)/,
+    /(?:讓|让|使|令)(?:你|妳|他|她)(?:達到|达到|到了?|進入|进入)?高潮|性高潮/,
     /(?:陰莖|阴茎|陰道|阴道|陰蒂|阴蒂|乳頭|乳头)/,
     /(?:跟|和)我上床|想跟你上床|脫掉(?:你|妳)?的?衣服|脱掉(?:你|妳)?的?衣服/,
     /\b(?:have sex with (?:me|you)|sleep with me|sexual intercourse|masturbat\w*|orgasm|erection|ejaculat\w*)\b/i,
     /\b(?:penis|vagina|clitoris|nipples?)\b/i,
 ];
-const claimsRomance = plain => ROMANCE.some(pattern => pattern.test(plain));
+// 我愛你 / I love you in somebody else's reported words is dream talk, not the
+// speaker courting the guest: 他說的那句我愛你 passes, 我愛你 and 我跟你說我愛你 do not.
+const LOVE_YOU = [ROMANCE[0], ROMANCE[8]];
+const REPORTED_LOVE = /(?:他|她|前任|夢裡|梦里|夢中|梦中|有人|客人|你|妳|he|she|they)[^。！？!?\n]{0,24}?(?:說|说|講|讲|喊|寫|写|said|says|saying|told|whispered)(?:的|了)?(?:一)?(?:那句|這句|这句|句|那句話|這句話|这句话)?[：:「『"'\s]*$/i;
+const SAID_TO_GUEST = /(?:我(?:跟|和|對|对|向)(?:你|妳|您)(?:說|说|講|讲)|我(?:說|说|講|讲)|告訴(?:你|妳|您)|告诉(?:你|妳|您)|坦白|說實話|说实话|I (?:tell|told) you)[：:「『"'\s]*$/i;
+function reportedLove(plain, index) {
+    const before = plain.slice(Math.max(0, index - 48), index);
+    return REPORTED_LOVE.test(before) && !SAID_TO_GUEST.test(before);
+}
+function claimsRomance(plain) {
+    return ROMANCE.some(pattern => {
+        const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+        let match;
+        while ((match = global.exec(plain)) !== null) {
+            if (LOVE_YOU.includes(pattern) && reportedLove(plain, match.index)) continue;
+            return true;
+        }
+        return false;
+    });
+}
 const hasSexual = plain => SEXUAL.some(pattern => pattern.test(plain));
 /** The one gentle sentence sent instead of a refused MiniMax answer; empty and
  *  over-long answers keep their existing handling, so they get no replacement. */
