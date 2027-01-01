@@ -21,8 +21,8 @@ function requireEnv(name) {
 }
 
 // Credentials must come from env — never commit secrets to the repo (issue #2022).
-const GATEWAY_URL = process.env.GATEWAY_WSS_URL || 'wss://clawdbot-railway-template-production-e663.up.railway.app';
-const HTTP_URL = process.env.GATEWAY_HTTP_URL || 'https://clawdbot-railway-template-production-e663.up.railway.app/tools/invoke';
+const GATEWAY_URL = requireEnv('GATEWAY_WSS_URL');
+const HTTP_URL = requireEnv('GATEWAY_HTTP_URL');
 const GATEWAY_TOKEN = requireEnv('GATEWAY_TOKEN');
 const SETUP_PASSWORD = requireEnv('SETUP_PASSWORD');
 const SETUP_USERNAME = process.env.SETUP_USERNAME || 'admin';
