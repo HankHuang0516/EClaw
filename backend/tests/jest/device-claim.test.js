@@ -38,10 +38,8 @@ async function fakeQuery(sql, params = []) {
 }
 
 beforeAll(() => {
-    const timers = jest.spyOn(global, 'setInterval');
     app = require('../../index');
-    cleanup = timers.mock.calls.map(c => c[0]).find(fn => String(fn).includes('ZOMBIE_DEVICE_MAX_AGE'));
-    timers.mockRestore();
+    cleanup = app._cleanupIdleDevices;
     // restoreMocks forgets these before the first test
     pools = require('pg').Pool.mock.results.map(r => r.value).filter(Boolean);
 });
