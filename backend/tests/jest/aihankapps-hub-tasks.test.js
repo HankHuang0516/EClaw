@@ -63,6 +63,13 @@ function fakePool(initial = {}) {
         if (sql.startsWith('SELECT note FROM aihankapps_hub_task_events WHERE task_id = $1 AND note ~ $2::text')) {
             return rows(events.filter(event => event.task_id === args[0] && new RegExp(args[1]).test(event.note || '')).map(event => ({ note: event.note })));
         }
+        // 看板卡 1539: the checker's latest 未解釋 count note, newest first
+        if (sql.startsWith('SELECT note FROM aihankapps_hub_task_events WHERE task_id = $1 AND actor = $2 AND note ~ $3')) {
+            if (!sql.includes('ORDER BY id DESC LIMIT 1')) throw new Error('Expected latest check note only');
+            const hit = events.filter(event => event.task_id === args[0] && event.actor === args[1] &&
+                new RegExp(args[2]).test(event.note || '')).at(-1);
+            return rows(hit ? [{ note: hit.note }] : []);
+        }
         // 12/29 escalate-6762: a PR the writer or the console only wrote in a note
         if (sql.startsWith('SELECT 1 FROM aihankapps_hub_task_events WHERE task_id = $1 AND actor = $2 AND note ~ $3')) {
             return rows(events.some(event => event.task_id === args[0] && event.actor === args[1] && new RegExp(args[2]).test(event.note || '')) ? [{}] : []);
@@ -2727,6 +2734,57 @@ describe('看板卡 1539: checker submit and on-behalf submit do not deadlock ac
         const stuck = await move(client, 2, HOLDER, 'accepted').expect(403);
         expect(stuck.body.detail.whoCanAccept).toBe('要 Mac');
         expect(stuck.body.detail.hint).toContain('要 Mac');
+    });
+
+    test('executor is the holder: on-behalf submit keeps claimed_by, holder cannot accept own work', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { title: '核對卡', kind: 'ops', acceptance: '核對通過',
+            requirements: '執行：' + HOLDER + '｜核對：' + CHECKER + '\n做事' }).expect(201);
+        await claim(client, 1, HOLDER).expect(200);
+        await note(client, 1, CHECKER, '逐條核對，未解釋 0').expect(200);
+        const done = await move(client, 1, HOLDER, 'awaiting_acceptance',
+            { evidence: '核對人未解釋 0，值班代轉', submittedFor: CHECKER }).expect(200);
+        expect(done.body.task).toMatchObject({ status: 'awaiting_acceptance', submittedBy: CHECKER, claimedBy: HOLDER });
+        const refused = await move(client, 1, HOLDER, 'accepted').expect(403);
+        expect(refused.body.detail.whoCanAccept).toBe('要 Mac');
+    });
+
+    test('executor is the holder: checker submitting themself also keeps claimed_by', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { title: '核對卡', kind: 'verify', acceptance: '核對通過',
+            requirements: '執行：' + HOLDER + '｜核對：' + CHECKER + '\n做事' }).expect(201);
+        await claim(client, 1, HOLDER).expect(200);
+        const done = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '逐條核對，未解釋 0' }).expect(200);
+        expect(done.body.task).toMatchObject({ status: 'awaiting_acceptance', submittedBy: CHECKER, claimedBy: HOLDER });
+        const refused = await move(client, 1, HOLDER, 'accepted').expect(403);
+        expect(refused.body.detail.whoCanAccept).toBe('要 Mac');
+    });
+
+    test('no executor named: on-behalf submit keeps claimed_by, holder cannot accept', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { title: '核對卡', kind: 'ops', acceptance: '核對通過',
+            requirements: '核對：' + CHECKER + '\n做事' }).expect(201);
+        await claim(client, 1, HOLDER).expect(200);
+        await note(client, 1, CHECKER, '逐條核對，未解釋 0').expect(200);
+        const done = await move(client, 1, HOLDER, 'awaiting_acceptance',
+            { evidence: '核對人未解釋 0，值班代轉', submittedFor: CHECKER }).expect(200);
+        expect(done.body.task).toMatchObject({ status: 'awaiting_acceptance', submittedBy: CHECKER, claimedBy: HOLDER });
+        const refused = await move(client, 1, HOLDER, 'accepted').expect(403);
+        expect(refused.body.detail.whoCanAccept).toBe('要 Mac');
+    });
+
+    test('on-behalf submit reads the checker latest 未解釋 count, not any earlier 0', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', card('ops')).expect(201);
+        await claim(client, 1, HOLDER).expect(200);
+        await note(client, 1, CHECKER, '先核，未解釋 0').expect(200);
+        await note(client, 1, CHECKER, '再核，未解釋 1').expect(200);
+        await move(client, 1, HOLDER, 'awaiting_acceptance',
+            { evidence: '值班代轉', submittedFor: CHECKER }).expect(409);
+        await note(client, 1, CHECKER, '修好再核，未解釋 0').expect(200);
+        await move(client, 1, HOLDER, 'awaiting_acceptance',
+            { evidence: '值班代轉', submittedFor: CHECKER }).expect(200);
+        await move(client, 1, HOLDER, 'accepted').expect(200);
     });
 
     test('checker who checked cannot accept even as holder; refusal names 要 Mac', async () => {

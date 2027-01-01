@@ -741,16 +741,21 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // Record this round's submitter identity (the assignee/coder the guard checks), apart from
         // claimed_by/coder themselves: a later reassign must not let the submitter accept their own card.
         // Restoring from blocked keeps the original submission; it is not a new round.
+        // 看板卡 1539 (Mac 再核): clear the seat from claimed_by only when the card names
+        // somebody else as executor (執行／指定) — then the seat was only dispatching, and
+        // keeping it would block accepting the checker's submission. When the executor is
+        // the seat themself, or nobody is named, claimed_by stays: the seat may have done
+        // the work, so it still cannot accept its own card.
+        const executor = designated(task);
+        const seatOnlyDispatching = who => !!who && task.claimed_by === who && !!executor && executor !== who;
         if (submittedFor) {
             next.submitted_by = submittedFor;
             next.submitted_coder = coder;
-            // The seat was only dispatching this card; keeping it as claimed_by would still
-            // block the seat from accepting the checker's submission (看板卡 1539).
-            if (task.claimed_by === actor) next.claimed_by = null;
+            if (seatOnlyDispatching(actor)) next.claimed_by = null;
         } else if (['ops', 'verify'].includes(task.kind) && isReviewer && actor !== task.claimed_by) {
             next.submitted_by = actor;
             next.submitted_coder = coder;
-            if (holder && task.claimed_by === holder) next.claimed_by = null;
+            if (seatOnlyDispatching(holder)) next.claimed_by = null;
         } else {
             next.submitted_by = task.claimed_by;
             next.submitted_coder = coder;
@@ -1179,13 +1184,18 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         if (input.submittedFor) {
-            // 看板卡 1539: on-behalf submission needs the checker's own 未解釋 0 on the card first;
-            // naming someone with no check record is refused, whoever asks.
-            const checked = (await client.query(`SELECT 1 FROM ${EVENT_TABLE} WHERE task_id = $1 AND actor = $2 AND note ~ $3 LIMIT 1`,
-                [task.id, input.submittedFor, '未解釋\\s*(數|項)?\\s*([:：=]|為|是)?\\s*0([^0-9.]|$)'])).rows.length;
-            if (!checked) fail('TASK_TRANSITION', transitionDetail(task, input.to, 'submitted_for_no_check_record', holder,
+            // 看板卡 1539: on-behalf submission needs the checker's own check on the card first,
+            // and (Mac 再核) it is the checker's LATEST 未解釋 count that counts — an earlier
+            // 0 followed by a 1 must not pass. Naming someone with no check record is refused.
+            const latest = (await client.query(`SELECT note FROM ${EVENT_TABLE} WHERE task_id = $1 AND actor = $2 AND note ~ $3 ORDER BY id DESC LIMIT 1`,
+                [task.id, input.submittedFor, '未解釋\\s*(數|項)?\\s*([:：=]|為|是)?\\s*[0-9]+'])).rows[0];
+            const counts = latest ? [...String(latest.note || '').matchAll(/未解釋\s*(?:數|項)?\s*(?:[:：=]|為|是)?\s*(\d+)/g)] : [];
+            const lastCount = counts.length ? Number(counts[counts.length - 1][1]) : null;
+            if (lastCount !== 0) fail('TASK_TRANSITION', transitionDetail(task, input.to, 'submitted_for_no_check_record', holder,
                 { whoCanTransition: [task.reviewer].filter(Boolean),
-                  hint: '代交要替有核對紀錄的人交：' + input.submittedFor + ' 還沒有在卡上貼「未解釋 0」，請先請他貼，或由他自己轉等驗收' }));
+                  hint: '代交要替核對通過的人交：' + input.submittedFor + (lastCount === null
+                      ? ' 還沒有在卡上貼「未解釋 0」'
+                      : ' 最後一次貼的是「未解釋 ' + lastCount + '」') + '，請先請他核到未解釋 0，或由他自己轉等驗收' }));
         }
         const action = deskAction(desk, actor, task, input.to), asDeputy = !!action && (deputy.isDeputy(desk, actor) || deputy.isCommunity(desk, actor));
         if (asDeputy) await deputy.assertOutsider(client, desk, actor, withNamedRoles(task));
