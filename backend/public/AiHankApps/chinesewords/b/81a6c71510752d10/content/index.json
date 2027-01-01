@@ -1932,8 +1932,8 @@
   {
    "grade": 4,
    "open": true,
-   "lessonCount": 52,
-   "charCount": 761,
+   "lessonCount": 56,
+   "charCount": 821,
    "terms": [
     {
      "term": "上",
@@ -2225,6 +2225,54 @@
        "icon": "🎻",
        "file": "content/hanlin-g4-a-l12.json",
        "publisher": "hanlin"
+      },
+      {
+       "id": "kangxuan-g4-a-l01",
+       "term": "上",
+       "lesson": 1,
+       "title": "水陸小高手",
+       "chars": "泳串般姿溜耳鷹滑遨緩陀螺轉躍煩",
+       "ready": false,
+       "theme": "水裡陸上都靈活：游泳、溜冰、陀螺轉圈",
+       "icon": "🏊",
+       "file": "content/kangxuan-g4-a-l01.json",
+       "publisher": "kangxuan"
+      },
+      {
+       "id": "kangxuan-g4-a-l02",
+       "term": "上",
+       "lesson": 2,
+       "title": "放學後",
+       "chars": "招湯拋糧姐爭警偷則繩依捨束暫幸",
+       "ready": false,
+       "theme": "放學後的點心、報紙和公園遊戲",
+       "icon": "🎒",
+       "file": "content/kangxuan-g4-a-l02.json",
+       "publisher": "kangxuan"
+      },
+      {
+       "id": "kangxuan-g4-a-l03",
+       "term": "上",
+       "lesson": 3,
+       "title": "我的籃球夢",
+       "chars": "社邀與遙投熟巧彈曾揮彼秒喧優弧",
+       "ready": false,
+       "theme": "加入籃球社，練習投籃實現夢想",
+       "icon": "🏀",
+       "file": "content/kangxuan-g4-a-l03.json",
+       "publisher": "kangxuan"
+      },
+      {
+       "id": "kangxuan-g4-a-l04",
+       "term": "上",
+       "lesson": 4,
+       "title": "永遠的馬偕",
+       "chars": "偕醫命奉獻療衛藥治翻嶺捐宿堂濃",
+       "ready": false,
+       "theme": "馬偕在臺灣行醫辦學的故事",
+       "icon": "🏥",
+       "file": "content/kangxuan-g4-a-l04.json",
+       "publisher": "kangxuan"
       }
      ]
     },
