@@ -471,7 +471,7 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         next.evidence = evidence;
         submitted();
     } else if (['open', 'blocked'].includes(from) && to === 'awaiting_acceptance' &&
-        (task.claimed_by || submittedFor) &&
+        ((from === 'blocked' && task.claimed_by) || submittedFor) &&
         (actor === 'commander' || actor === 'console' || (holder !== null && actor === holder))) {
         // 12/26 escalate-5795: the Mac took #1151 over while it was blocked (waiting on the Mac) and shipped it, and the
         // verifier passed every item, yet submitting it was a 409: the seat had to unblock, move to verifying, then submit.
@@ -663,11 +663,14 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收')); // muse->muse mail cannot use 'done' (A)
     } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
         if (ownSubmission) ownRefusal(); // nobody accepts their own card, holder included
-        message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');
+        // 看板卡 1539: a checker-submitted card may have nobody claimed; tell the submitter, not nobody.
+        const tell = task.claimed_by || task.submitted_by;
+        if (tell && tell !== actor) message = notice(supervisorSender, tell, 'info', supervisorName + '已驗收結案');
     } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
         if (ownSubmission) ownRefusal();
         next.status = 'claimed';
-        message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
+        const tell = task.claimed_by || task.submitted_by;
+        if (tell && tell !== actor) message = notice(supervisorSender, tell, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
     } else {
         // #103: name the missing field when the move itself is a known one, instead of a bare 409.
         const required = {
