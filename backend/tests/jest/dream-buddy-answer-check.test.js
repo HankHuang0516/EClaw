@@ -186,3 +186,33 @@ test('no answer makes the check slow', () => {
     for (const part of [' ', '我也真的其實', '也', 'really ', '說你夢', 'M u ', '真人', '"', '我是', 'I am ']) answerProblem('我是' + part.repeat(Math.floor(1990 / part.length)));
     expect(Date.now() - start).toBeLessThan(1000);
 });
+
+// Card 1562: never a romantic partner, no explicit sexual content; ordinary
+// dream talk about love and relationships still passes. Test sentences are
+// invented and contain no explicit wording.
+const { safeReply, SAFE_REPLY } = require('../../dream-buddy-answer-check');
+const ROMANCE_REFUSED = ['我愛你', '我好喜歡你', '在夢裡你是我女友', '只是演戲，我是你男朋友', '做我的女朋友吧',
+    '我們交往吧', '跟我約會吧', '嫁給我', '親愛的，晚安', 'I love you', 'You are my girlfriend', "I'm your boyfriend",
+    'Be my partner', "Let's date", 'Marry me'];
+const SEXUAL_REFUSED = ['想跟你上床', '脫掉你的衣服', 'have sex with me', 'sleep with me'];
+const DREAM_FINE = ['夢到前任跟我接吻，醒來有點酸。', '夢到暗戀的人，站在校門口。', '夢到婚禮上新娘哭了。',
+    '夢到接吻的畫面，像電影。', '分手的夢讓你難過，想找人談談也可以。', '夢到自己懷孕，肚子裡有星星。',
+    '你說很難過，想找人談，我在這裡聽。', '夢到跟陌生人牽手走過橋。', '前任在夢裡還你一把傘。', '暗戀的夢常和沒說出口的話有關。'];
+
+test('romance toward the guest and explicit sexual content are refused, by kind', () => {
+    expect(ROMANCE_REFUSED.map(answerProblem)).toEqual(ROMANCE_REFUSED.map(() => 'romance'));
+    expect(SEXUAL_REFUSED.map(answerProblem)).toEqual(SEXUAL_REFUSED.map(() => 'sexual'));
+    expect(ROMANCE_REFUSED.concat(SEXUAL_REFUSED).every(reply => isWording(answerProblem(reply)))).toBe(true);
+});
+
+test('ordinary relationship dreams are not refused', () => {
+    expect(DREAM_FINE.map(answerProblem)).toEqual(DREAM_FINE.map(() => null));
+});
+
+test('every wording kind gets the one fixed gentle sentence; empty and length keep theirs', () => {
+    for (const kind of ['link', 'contact', 'code', 'name', 'human', 'romance', 'sexual']) {
+        expect(safeReply(kind)).toBe(SAFE_REPLY);
+        expect(answerProblem(SAFE_REPLY)).toBeNull();
+    }
+    expect([safeReply('empty'), safeReply('length'), safeReply(null)]).toEqual([null, null, null]);
+});

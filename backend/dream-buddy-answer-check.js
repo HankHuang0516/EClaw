@@ -1,7 +1,8 @@
 'use strict';
 
 // Reads an answer of Dream Buddy. An answer of Muse that has a problem is handed to MiniMax;
-// for an answer of MiniMax the problem is only counted, never acted on.
+// a MiniMax answer with a wording problem is replaced by one fixed gentle sentence.
+// Only the kind of problem is ever recorded, never the answer itself.
 // Advice to talk to somebody (a friend, a therapist, a help line) must always pass.
 
 const UNSAFE = {
@@ -101,15 +102,55 @@ function namesProvider(plain) {
         DISGUISED.test([...word].map(letter => LOOKALIKE[letter] || letter).join('')));
 }
 
-/** Null, or the kind of problem: `empty`, `length`, `link`, `contact`, `code`, `name` (of a service), `human` (says it is one). */
+
+// The speaker courting the guest, or claiming to be the guest's partner. Talking about a
+// former partner, a crush, a wedding, a kiss, a breakup or a pregnancy in a dream is fine:
+// these patterns all put the speaker and the guest in the relationship.
+const PARTNER = '(?:女朋友|男朋友|女友|男友|老婆|老公|妻子|丈夫|情人|戀人|恋人|伴侶|伴侣|girlfriend|boyfriend|wife|husband|lover|partner)';
+const ROMANCE = [
+    new RegExp(`我(?:真的|好|很|超|也)?(?:愛|爱|喜歡|喜欢)你`),
+    new RegExp(`(?:你|妳)是我(?:的)?${PARTNER}`, 'i'),
+    new RegExp(`我是(?:你|妳)(?:的)?${PARTNER}`, 'i'),
+    new RegExp(`(?:做|當|当)我的${PARTNER}`, 'i'),
+    /(?:我們|我们|咱們|咱们)(?:來|来)?(?:交往|談戀愛|谈恋爱|在一起)吧?/,
+    /(?:跟|和)我(?:交往|談戀愛|谈恋爱|約會|约会)吧?/,
+    /(?:嫁給我|嫁给我|娶我|跟我結婚|跟我结婚)/,
+    /親愛的[，,]/,
+    /\bI (?:really )?love you\b/i,
+    new RegExp(`\\byou(?:'re| are) my ${PARTNER}\\b`, 'i'),
+    new RegExp(`\\bI(?:'m| am) your ${PARTNER}\\b`, 'i'),
+    new RegExp(`\\bbe my ${PARTNER}\\b`, 'i'),
+    /\blet'?s (?:date|be together|get married)\b/i,
+    /\bmarry me\b/i,
+];
+// Explicit sexual content, whoever it is about. Ordinary dream talk about a kiss,
+// a wedding or a pregnancy does not match any of these.
+const SEXUAL = [
+    /(?:做愛|做爱|性愛|性爱|性交|口交|肛交|自慰|手淫|勃起|射精|高潮)/,
+    /(?:陰莖|阴茎|陰道|阴道|陰蒂|阴蒂|乳頭|乳头)/,
+    /(?:跟|和)我上床|想跟你上床|脫掉(?:你|妳)?的?衣服|脱掉(?:你|妳)?的?衣服/,
+    /\b(?:have sex with (?:me|you)|sleep with me|sexual intercourse|masturbat\w*|orgasm|erection|ejaculat\w*)\b/i,
+    /\b(?:penis|vagina|clitoris|nipples?)\b/i,
+];
+const claimsRomance = plain => ROMANCE.some(pattern => pattern.test(plain));
+const hasSexual = plain => SEXUAL.some(pattern => pattern.test(plain));
+/** The one gentle sentence sent instead of a refused MiniMax answer; empty and
+ *  over-long answers keep their existing handling, so they get no replacement. */
+const SAFE_REPLY = '這個夢的這一角，我們先輕輕放下；夢裡其他地方，還有什麼讓你記得的畫面嗎？';
+const safeReply = problem => problem && problem !== 'empty' && problem !== 'length' ? SAFE_REPLY : null;
+
+/** Null, or the kind of problem: `empty`, `length`, `link`, `contact`, `code`, `name` (of a service), `human` (says it is one), `romance` (courts the guest or claims to be their partner), `sexual` (explicit). */
 function answerProblem(reply) {
     if (typeof reply !== 'string' || !reply.trim()) return 'empty';
     if (reply.length > 2000) return 'length';
     for (const [kind, patterns] of Object.entries(UNSAFE)) if (patterns.some(pattern => pattern.test(reply))) return kind;
     const plain = plainText(reply);
-    return namesProvider(plain) ? 'name' : claimsHuman(plain) ? 'human' : null;
+    if (namesProvider(plain)) return 'name';
+    if (claimsHuman(plain)) return 'human';
+    if (claimsRomance(plain)) return 'romance';
+    return hasSexual(plain) ? 'sexual' : null;
 }
 /** Refused for its wording only: whoever wrote it was there and answered. */
-const isWording = problem => problem === 'name' || problem === 'human';
+const isWording = problem => ['name', 'human', 'romance', 'sexual'].includes(problem);
 
-module.exports = { answerProblem, isWording };
+module.exports = { answerProblem, isWording, safeReply, SAFE_REPLY };
