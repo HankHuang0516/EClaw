@@ -142,6 +142,8 @@ const ALLOWLIST = new Map([
     ['entity-status.js:ms', 'sweeper clamped to at most 60s default'],
     ['idempotency-keys.js:ms', 'sweeper clamped to 5 minute default'],
     ['aihankapps-hub-drops.js:sweepMs', 'first sweep 1 minute after startup, retries each minute until DB ready'],
+    ['aihankapps-coop-admin949.js:intervalMs', 'tick() runs at startup before the 6h interval'],
+    ['aihankapps-hub-app1420.js:intervalMs', 'tick() runs at startup; interval defaults to 60s'],
 ]);
 
 function evalNumeric(expr, consts) {
