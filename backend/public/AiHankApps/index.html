@@ -116,6 +116,14 @@
         bottom: -90px;
       }
 
+
+      .update-notice { margin: 0 0 18px; }
+      .update-notice-box { border: 1px solid rgba(146,64,14,.45); background: #fff7e8; border-radius: 14px; padding: 12px 16px; }
+      .update-notice-title { cursor: pointer; font-weight: 700; color: #7c2d12; }
+      .update-notice-body { margin: 10px 0 0; line-height: 1.6; }
+      .update-notice-apps { margin: 6px 0 0; padding-inline-start: 20px; line-height: 1.7; }
+      .update-notice-discord { margin: 10px 0 2px; }
+      .portfolio-discord-entry { display: inline-block; margin-top: 10px; font-weight: 600; }
       .hero {
         display: grid;
         gap: 14px;
@@ -581,6 +589,8 @@
   <body>
     <div class="grain" aria-hidden="true"></div>
     <main class="wrap">
+      <div class="update-notice" id="updateNotice"></div>
+      <a class="portfolio-discord-entry" href="https://discord.gg/NsWTjBVSkf" target="_blank" rel="noopener">Discord</a>
       <header>
         <div class="hero">
           <section>
@@ -1523,6 +1533,7 @@
       renderGrid();
       document.addEventListener('coop-lang-change', () => { renderUpdated(); renderChips(); renderGrid(); });
     </script>
+    <script src="update-notice.js?v=1569"></script>
     <script src="gift-campaigns.js?v=d6860fbf1906"></script>
     <script src="gift-sidebar.js?v=gift-store-links-20261225-i18n1069d"></script>
     <script src="community-v6.js?v=1226c"></script>
