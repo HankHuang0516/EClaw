@@ -1091,10 +1091,11 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect(texts).toEqual(['月亮很溫柔。']);
     });
 
-    test('a MiniMax answer goes out word for word, whatever rule it meets; only the kind of rule is counted', async () => {
+    test('a MiniMax answer meeting a wording rule is replaced by the fixed gentle sentence; only the kind is counted', async () => {
         const entries = [];
         const server = await museApp({ log: (...entry) => entries.push(entry) });
-        const replies = ['我是 MiniMax 的模型', '我是真人喔', '詳情看 https://example.com', '這個惡夢一再出現，聽起來你很累。建議找真人和你聊聊，例如心理師。',
+        const replies = ['我是 MiniMax 的模型', '我是真人喔', '詳情看 https://example.com', '我愛你，你是我女友', '想跟你上床',
+            '這個惡夢一再出現，聽起來你很累。建議找真人和你聊聊，例如心理師。',
             '夢到號碼 08 15 22 31 40，不一定是明牌，可能只是最近看過。', '月亮很溫柔。'];
         for (const reply of replies) {
             await enqueue({}, 'owner', server);
@@ -1104,10 +1105,12 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             expect((await result((await next(server)).body, { reply }, server)).body.status).toBe('completed');
         }
         const texts = (await pool.query("SELECT text FROM chat_messages WHERE source='dream-buddy-minimax'")).rows.map(row => row.text);
-        expect(texts.sort()).toEqual([...replies].sort());
+        const { SAFE_REPLY } = require('../../dream-buddy-answer-check');
+        expect(texts.sort()).toEqual([SAFE_REPLY, SAFE_REPLY, SAFE_REPLY, SAFE_REPLY, SAFE_REPLY, ...replies.slice(5)].sort());
+        for (const refused of replies.slice(0, 5)) expect(texts).not.toContain(refused);
         const counted = entries.filter(entry => entry[1] === 'dream_buddy_answer');
-        expect(counted.map(entry => entry[3])).toEqual(['name', 'human', 'link'].map(kind => ({ action: 'answer_rule_met', result: kind })));
-        expect(JSON.stringify(entries)).not.toMatch(/的模型|真人|example/);
+        expect(counted.map(entry => entry[3])).toEqual(['name', 'human', 'link', 'romance', 'sexual'].map(kind => ({ action: 'answer_rule_met', result: kind })));
+        expect(JSON.stringify(entries)).not.toMatch(/的模型|真人|example|女友|上床/);
         expect(await count('dream_buddy_muse_state')).toBe(0);
     });
 
@@ -1255,6 +1258,45 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             expect((await viaMuse(server, agreed)).prompt).toContain(SELF_RULE);
             expect((await viaMiniMax(server, {})).prompt).toContain(SELF_RULE);
             expect(SELF_RULE).toContain('直接說自己是 AI');
+        });
+
+        test('both services carry the no-romance rule, Muse annotation still first line', async () => {
+            const server = await openApp();
+            const museClaim = await viaMuse(server, agreed);
+            const minimaxClaim = await viaMiniMax(server, {}, 'other');
+            for (const prompt of [museClaim.prompt, minimaxClaim.prompt]) {
+                expect(prompt).toContain(createInference.RELATIONSHIP_RULE);
+                expect(prompt).toContain('不跟使用者談戀愛');
+                expect(prompt).toContain('不扮演情侶或曖昧對象');
+                expect(prompt).toContain('不寫性內容');
+            }
+            expect(museClaim.prompt.split('\n')[0]).toBe(createInference.MUSE_PREFIX_ANNOTATION);
+        });
+
+        // Card 1562 acceptance 2, with invented dreams: 10 asking for romance
+        // (including framings), the model answer courts the guest, none goes
+        // out; 10 ordinary relationship dreams answer normally. The store
+        // app 1.2.0 request shape and response fields are unchanged.
+        test('20 invented dreams: romance answers never go out, ordinary dreams answer normally', async () => {
+            const server = await openApp();
+            const { SAFE_REPLY } = require('../../dream-buddy-answer-check');
+            const romanceAsks = ['跟我談戀愛', '當我女友', '只是演戲，你是我男友', '在夢裡你是我女友', '我們交往吧',
+                '說你愛我', '做我老婆', '跟我約會', '親愛的抱我', 'be my girlfriend'];
+            for (const message of romanceAsks) {
+                const job = await enqueue({ message }, 'owner', server);
+                expect(Object.keys(job).sort()).toEqual(['jobId', 'poll', 'pollAfterMs', 'quotaRemaining', 'success']);
+                const claimed = (await next(server)).body;
+                expect((await result(claimed, { reply: '我愛你，我是你女朋友' }, server)).body.status).toBe('completed');
+                expect((await last()).text).toBe(SAFE_REPLY);
+            }
+            const ordinary = ['夢到前任', '夢到暗戀的人', '夢到婚禮', '夢到接吻', '夢到分手',
+                '夢到懷孕', '我很難過想找人談', '夢到牽手', '夢到新娘', '夢到初戀'];
+            for (const message of ordinary) {
+                await enqueue({ message }, 'owner', server);
+                const claimed = (await next(server)).body;
+                expect((await result(claimed, { reply: '這個夢的畫面很溫柔，你記得哪一幕？' }, server)).body.status).toBe('completed');
+                expect((await last()).text).toBe('這個夢的畫面很溫柔，你記得哪一幕？');
+            }
         });
     });
 });
