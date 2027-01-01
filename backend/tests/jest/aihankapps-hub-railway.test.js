@@ -42,11 +42,11 @@ describe('看板卡 1534 Railway 追蹤解析', () => {
     const r = railway.parse(note, at, at);
     expect(r.rows.find(x => x.name === '服務丙').date).toBeNull();
   });
-  test('沒有留言：parse 回 null、load 回 none／no-card', async () => {
+  test('沒有留言：parse 回 null、load 回 none（追蹤卡 1536）', async () => {
     expect(railway.parse('一般留言', at, at)).toBeNull();
     const pool = { query: async () => ({ rows: [] }) };
     expect((await railway.load(pool, at, 9999)).state).toBe('none');
-    expect((await railway.load(pool, at, null)).state).toBe('no-card');
+    expect((await railway.load(pool, at, null)).state).toBe('none');
   });
   test('超過 26 小時：stale', () => {
     const updatedAt = railway.parse(note, at, at).updatedAt;
@@ -56,5 +56,30 @@ describe('看板卡 1534 Railway 追蹤解析', () => {
   test('網址與位址不進畫面資料', () => {
     const r = railway.parse('【Railway 追蹤】01/01 09:30\n服務甲｜看 https://example.invalid/x 與 10.0.0.1｜1｜Hank｜下一步｜01/10｜條件｜還在跑', at, at);
     expect(JSON.stringify(r)).not.toMatch(/example\.invalid|10\.0\.0\.1/);
+  });
+
+  test('Mac 5點：磁碟另計、大字只算服務、全部刪完算兩種最晚', () => {
+    const r = railway.parse(note + '\n服務甲的磁碟｜資料｜0｜無｜等消失｜02/01｜服務刪了就消失｜等消失\n服務乙的磁碟｜資料｜查不到｜Mac｜確認｜01/15｜條件｜還在跑', at, at);
+    expect(r.remainingCount).toBe(3);
+    expect(r.diskCount).toBe(2);
+    expect(r.diskVanishing).toBe(1);
+    expect(railway.TRACK_CARD).toBe(1536);
+  });
+  test('Mac 5點：卡在誰多名，第一個 Hank 才 firstHank，排序 Hank 最前再照日期', () => {
+    const n = ['【Railway 追蹤】01/01 09:30',
+      '服務乙｜用途｜1｜Mac、Hank｜下一步｜01/05｜條件｜還在跑',
+      '服務甲｜用途｜1｜Hank、Mac｜下一步｜01/20｜條件｜還在跑',
+      '服務丙｜用途｜1｜muse-1｜下一步｜01/03｜條件｜還在跑'].join('\n');
+    const r = railway.parse(n, at, at);
+    expect(r.remaining.map(x => x.name)).toEqual(['服務甲', '服務丙', '服務乙']);
+    expect(r.remaining[0].firstHank).toBe(true);
+    expect(r.remaining[2].firstHank).toBe(false);
+    expect(r.remaining[2].laterHank).toBe(true);
+  });
+  test('Mac 5點：只認 commander 的留言', async () => {
+    let sql = '';
+    const pool = { query: async q => { sql = q; return { rows: [] }; } };
+    await railway.load(pool, at, 1536);
+    expect(sql).toContain("actor = 'commander'");
   });
 });

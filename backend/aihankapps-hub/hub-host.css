@@ -88,3 +88,5 @@
 .host-railway-deleted{border-top:1px solid var(--line);padding:6px 0}
 .host-railway-deleted>summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .host-railway-hank{background:var(--crit);color:var(--on-crit);border-radius:99px;padding:1px 8px;font-weight:700}
+.host-railway-skipped{color:var(--warn-ink);font-weight:700;margin:2px 0 6px}
+.host-railway-later{color:var(--muted,#888)}

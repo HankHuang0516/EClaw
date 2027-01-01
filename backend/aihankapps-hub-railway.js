@@ -7,7 +7,7 @@
 // 名稱｜用途｜近 7 天還有幾次使用｜卡在誰｜下一步｜最快日期｜刪除條件｜狀態
 // 狀態只有還在跑／等消失／已刪。次數、日期不知道寫「查不到」，不可以變成 0。
 const EVENT_TABLE = 'aihankapps_hub_task_events';
-const TRACK_CARD = null; // 等 Mac 貼追蹤卡號
+const TRACK_CARD = 1536; // Mac 2027-01-01 指定追蹤卡
 const STALE_MS = 26 * 3600000;
 const TZ = 8 * 3600000, DAY = 24 * 3600000;
 const STATES = ['還在跑', '等消失', '已刪'];
@@ -45,9 +45,12 @@ function rowOf(line) {
   if (f.length !== 8 || !f[0] || !STATES.includes(f[7])) return null; // 少一欄／狀態不對：整行不算
   const usesKnown = /^\d+$/.test(f[2]);
   const d = dateOf(f[5]);
+  const stuckList = clean(f[3], 120).split(/[、,，/]/).map(x => x.trim()).filter(Boolean);
   return {
     name: clean(f[0], 60), purpose: clean(f[1]), uses: usesKnown ? +f[2] : null,
-    usesText: usesKnown ? f[2] : '查不到', stuckOn: clean(f[3], 60), next: clean(f[4]),
+    usesText: usesKnown ? f[2] : '查不到', stuckOn: clean(f[3], 60), stuckList,
+    firstHank: stuckList[0] === 'Hank', laterHank: stuckList.slice(1).includes('Hank'),
+    disk: f[0].includes('的磁碟'), next: clean(f[4]),
     date: d.date, estimated: d.estimated, ord: d.ord || null,
     condition: clean(f[6]), state: f[7],
   };
@@ -65,13 +68,20 @@ function parse(note, eventAt, now) {
     const row = rowOf(line);
     if (row) rows.push(row); else skipped.n++;
   }
-  const remaining = rows.filter(r => r.state !== '已刪');
-  const deleted = rows.filter(r => r.state === '已刪');
-  const unknownDates = remaining.filter(r => !r.date).length;
-  const latest = remaining.filter(r => r.date).sort((a, z) => z.ord - a.ord)[0] || null;
+  const services = rows.filter(r => !r.disk);
+  const disks = rows.filter(r => r.disk);
+  const byStuckThenDate = (a, z) => (z.firstHank - a.firstHank)
+    || ((a.ord || 9999) - (z.ord || 9999)) || a.name.localeCompare(z.name);
+  const remaining = services.filter(r => r.state !== '已刪').sort(byStuckThenDate);
+  const deleted = services.filter(r => r.state === '已刪');
+  const liveDisks = disks.filter(r => r.state !== '已刪').sort(byStuckThenDate);
+  const allLive = [...remaining, ...liveDisks];
+  const unknownDates = allLive.filter(r => !r.date).length;
+  const latest = allLive.filter(r => r.date).sort((a, z) => z.ord - a.ord)[0] || null;
   return {
     state: 'ok', updatedAt, stale: now - updatedAt > STALE_MS,
-    rows, remaining, deleted, skipped: skipped.n,
+    rows, remaining, deleted, disks: liveDisks, diskCount: liveDisks.length,
+    diskVanishing: liveDisks.filter(r => r.state === '等消失').length, skipped: skipped.n,
     remainingCount: remaining.length, deletedCount: deleted.length,
     unknownDates, allDoneDate: unknownDates ? null : (latest ? latest.date : null),
     allDoneEstimated: !unknownDates && latest ? latest.estimated : false,
@@ -83,7 +93,7 @@ async function load(pool, now, cardId) {
   if (!card) return { state: 'no-card', updatedAt: null, stale: false, rows: [],
     remaining: [], deleted: [], remainingCount: 0, deletedCount: 0, unknownDates: 0, allDoneDate: null };
   const row = (await pool.query(
-    `SELECT note, at FROM ${EVENT_TABLE} WHERE task_id = $1 AND note LIKE '【Railway 追蹤】%' ORDER BY id DESC LIMIT 1`,
+    `SELECT note, at FROM ${EVENT_TABLE} WHERE task_id = $1 AND actor = 'commander' AND note LIKE '【Railway 追蹤】%' ORDER BY id DESC LIMIT 1`,
     [card])).rows[0];
   if (!row) return { state: 'none', updatedAt: null, stale: false, rows: [],
     remaining: [], deleted: [], remainingCount: 0, deletedCount: 0, unknownDates: 0, allDoneDate: null };

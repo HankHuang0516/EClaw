@@ -474,9 +474,10 @@
   // 看板卡 1534：Railway 還剩什麼。資料搭 /host 回應的 railway 欄（讀追蹤卡固定格式留言）。
   // 次數／日期查不到照寫，不變 0；超過 26 小時整塊標「資料停了」變淡。
   function railwayRowHtml(r, i) {
-    var stuck = r.stuckOn === 'Hank'
+    var stuck = r.firstHank
       ? '<span class="pill crit host-railway-hank">卡在 Hank</span>'
-      : '<span class="pill info">卡在 ' + esc(r.stuckOn || '查不到') + '</span>';
+      : '<span class="pill info">卡在 ' + esc(r.stuckOn || '查不到') + '</span>' +
+        (r.laterHank ? ' <span class="host-railway-later">之後還要 Hank 同意</span>' : '');
     var date = r.date ? esc(r.date) + (r.estimated ? ' 推估' : '') : '查不到';
     return '<details class="host-railway-row" data-host-key="railway-' + i + '"' +
       (detailsOpen['railway-' + i] ? ' open' : '') + '>' +
@@ -506,7 +507,15 @@
       (stale ? '・<span class="pill warn">資料停了</span>' : '') + '</p></div></header>' +
       (stale ? '<p class="host-railway-stale">資料停了：超過 26 小時沒更新，下面是最後一次的紀錄。</p>' : '') +
       '<p class="host-railway-big">' + big + '</p>' +
+      (r.skipped ? '<p class="host-railway-skipped">有 ' + r.skipped + ' 行讀不懂，數量可能不準</p>' : '') +
       (r.remaining || []).map(railwayRowHtml).join('') +
+      (r.diskCount
+        ? '<details class="host-railway-deleted" data-host-key="railway-disks"' +
+          (detailsOpen['railway-disks'] ? ' open' : '') + '>' +
+          '<summary data-host-key="railway-disks-summary">另有 ' + r.diskCount + ' 個磁碟，' +
+          (r.diskVanishing || 0) + ' 個會自己消失</summary>' +
+          (r.disks || []).map(function (d, i) { return railwayRowHtml(d, 'k' + i); }).join('') +
+          '</details>' : '') +
       (r.deletedCount
         ? '<details class="host-railway-deleted" data-host-key="railway-deleted"' +
           (detailsOpen['railway-deleted'] ? ' open' : '') + '>' +
