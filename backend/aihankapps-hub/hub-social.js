@@ -296,7 +296,7 @@
     const close = h('button', 'so-wait-close', '關閉'); close.type = 'button';
     close.addEventListener('click', () => closeWait(false));
     const talk = (w.talk || []).length
-      ? h('div', 'so-talk', w.talk.map(t => h('div', 'so-bubble is-' + t.side, h('p', '', t.text), h('small', '', (t.side === 'us' ? '我們' : '對方') + '・' + when(t.at, now)))))
+      ? h('div', 'so-talk', w.talk.map(t => h('div', 'so-bubble is-' + t.side, h('p', '', t.text), h('small', '', (t.side === 'us' ? '我們' : '對方') + '・' + (t.approx ? '約 ' : '') + when(t.at, now)))))
       : h('p', 'so-dim', '這則沒有記下對話');
     const nextKids = [h('b', '', nextReplyText(f, w, now))];
     if (w.needsHank) { const a = link('#alerts', '去警示頁決定'); a.className = 'so-wait-alert'; a.addEventListener('click', () => closeWait(true)); nextKids.push(a); }
