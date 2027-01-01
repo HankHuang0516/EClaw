@@ -1,8 +1,10 @@
 /** @type {import('jest').Config} */
 module.exports = {
     testEnvironment: 'node',
-    // Set required env vars before any test module loads
-    setupFiles: ['./tests/jest/helpers/env-setup.js'],
+    // Set required env vars before any test module loads.
+    // date-offset-setup is a no-op unless DATE_OFFSET_DAYS is set; it shifts
+    // the worker clock for +45/+400-day time-bomb runs (board 1584).
+    setupFiles: ['./tests/jest/helpers/env-setup.js', './tests/jest/helpers/date-offset-setup.js'],
     testMatch: ['**/tests/jest/**/*.test.js'],
     // Constrain search to backend/ only — without this, testMatch globs into
     // parent-dir worktrees (6000+ stale files) despite testPathIgnorePatterns.
