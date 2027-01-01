@@ -18,30 +18,30 @@ describe('看板卡 1401 已做次數解析', () => {
     });
 });
 
-describe('看板卡 1401 警示檢討', () => {
+describe('看板卡 1401 警示檢討（Hank 12/31：每棒 1～3 篇，整棒合計 0 才紅）', () => {
     const now = at('18:00');
-    test('正常有數字（單類 0、合計大於 0）不上警示', () => {
-        expect(social.relayNotices([baton('16:00', { Threads: { patrol: 3, dm: 0, comment: 0, reply: 2 } })], now)).toEqual([]);
+    const none = { patrol: 0, dm: 0, comment: 0, reply: 0 };
+    test('一個平台有做，其他平台 0 不上警示', () => {
+        const seen = { threads: { n: 0 }, ig: { n: 0 }, fb: { n: 0 }, tt: { n: 0 } };
+        expect(social.relayNotices([baton('16:00', { Threads: { ...none, patrol: 1 }, IG: none, 臉書: none, TikTok: none }, seen)], now)).toEqual([]);
     });
-    test('任一類未填上警示並寫明哪一類', () => {
+    test('整棒合計 0 上警示；只回覆在等的人也算 0', () => {
+        const out = social.relayNotices([baton('16:00', { Threads: { ...none, reply: 2 } })], now);
+        expect(out).toHaveLength(1);
+        expect(out[0]).toMatchObject({ kind: 'zero', slots: [at('16:00')], reasons: ['整棒合計0'] });
+    });
+    test('有看的平台沒填次數上警示，寫明哪個平台哪一類', () => {
         const out = social.relayNotices([baton('16:00', { Threads: { patrol: null, dm: 1, comment: 0 } })], now);
         expect(out).toHaveLength(1);
-        expect(out[0].reasons).toEqual(['海巡未填']);
+        expect(out[0]).toMatchObject({ kind: 'missing', reasons: ['Threads 海巡未填'] });
     });
-    test('合計 0 上警示', () => {
-        const out = social.relayNotices([baton('16:00', { Threads: { patrol: 0, dm: 0, comment: 0 } })], now);
-        expect(out).toHaveLength(1);
-        expect(out[0].reasons).toEqual(['合計0']);
+    test('沒看的平台「－」不用填；整棒什麼都沒做照樣紅', () => {
+        expect(social.relayNotices([baton('16:00', { Threads: { ...none, patrol: 1 }, IG: { unchecked: true } }, { threads: { n: 0 }, ig: { n: null } })], now)).toEqual([]);
+        expect(social.relayNotices([baton('16:00', {}, { threads: { n: null } })], now)[0].reasons).toEqual(['整棒合計0']);
     });
-    test('不查「－」不上警示', () => {
-        expect(social.relayNotices([baton('16:00', {}, { threads: { n: null } })], now)).toEqual([]);
-        expect(social.relayNotices([baton('16:00', { Threads: { unchecked: true } })], now)).toEqual([]);
-    });
-    test('同一平台同一小時去重，下一小時再上新一則', () => {
-        const out = social.relayNotices([baton('16:00', {}), baton('16:15', {}), baton('17:00', {})], now);
-        expect(out).toHaveLength(2);
-        expect(out[0].slots).toHaveLength(2);
-        expect(out[1].slots).toHaveLength(1);
+    test('同一小時去重，下一小時再上新一則', () => {
+        const out = social.relayNotices([baton('16:00', { Threads: none }), baton('16:15', { Threads: none }), baton('17:00', { Threads: none })], now);
+        expect(out.map(n => n.slots.length)).toEqual([2, 1]);
     });
     test('進行中不判', () => {
         expect(social.relayNotices([baton('17:45', {})], at('17:50'))).toEqual([]);

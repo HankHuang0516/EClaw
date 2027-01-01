@@ -27,9 +27,8 @@ describe('看板卡 1480 已登記次數彙進接力格', () => {
             relay('16:30'),
             sent(3, '【muse-1 12/31 IG 海巡第 2/3 則｜已送】', '16:29'),
         ], at('18:00'));
-        const ig = f.relayNotices.filter(n => n.platform === 'IG');
-        expect(ig).toHaveLength(1);
-        expect(ig[0].reasons).toEqual(['私訊、留言未填']);
+        expect(f.relayNotices).toHaveLength(1);
+        expect(f.relayNotices[0].reasons[0]).toContain('IG 私訊、留言未填');
     });
     test('核對複述與未送不重複計，同一序號只算一次', () => {
         const f = social.read([
@@ -47,7 +46,7 @@ describe('看板卡 1480 已登記次數彙進接力格', () => {
             sent(3, '【muse-1 12/31 IG 海巡第 2/3 則｜已送】', '16:29'),
         ], at('18:00'));
         expect(f.relay.batons[0].done.IG).toMatchObject({ patrol: 1, dm: 2, comment: 0 });
-        expect(f.relayNotices.filter(n => n.platform === 'IG')).toEqual([]);
+        expect(f.relayNotices.flatMap(n => n.reasons).join()).not.toContain('IG');
     });
 });
 
@@ -107,17 +106,17 @@ describe('看板卡 1485 讀取上限隨卡數放大', () => {
         for (let i = 0; i < fillers; i++) rows.push({ id: 100 + i, task_id: cards[i % cards.length], actor: 'muse-1', at: new Date(at('11:00') + i * 1000), note: '一般留言 ' + i });
         return rows;
     };
-    test('7 張卡合計超過 600 則不漏讀較舊登記', async () => {
-        expect(Object.values(social.CARDS)).toHaveLength(7);
-        expect(social.rowsMaxFor(7)).toBe(4200);
+    test('8 張卡合計超過 600 則不漏讀較舊登記', async () => {
+        expect(Object.values(social.CARDS)).toHaveLength(8);
+        expect(social.rowsMaxFor(8)).toBe(4800);
         const { body } = await social.load(poolOf(seed(650)), at('18:00'));
         expect(body.relay.batons).toHaveLength(1);
         expect(body.relay.batons[0].done.IG.patrol).toBe(1);
         expect(body.readWarning).toBeNull();
     });
     test('超過放大後上限記 readWarning，不靜默少算', async () => {
-        const { body } = await social.load(poolOf(seed(4300)), at('18:00'));
-        expect(body.readWarning).toMatchObject({ truncated: true, limit: 4200, cards: 7 });
+        const { body } = await social.load(poolOf(seed(4900)), at('18:00'));
+        expect(body.readWarning).toMatchObject({ truncated: true, limit: 4800, cards: 8 });
         expect(body.readWarning.message).toContain('合計可能偏少');
     });
 });

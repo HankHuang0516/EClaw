@@ -30,7 +30,7 @@
 .so .is-ok,.ags .is-ok{color:var(--so-ok)}.so .is-bad,.so .so-w .is-bad{color:var(--so-bad)}.so .is-warn{color:var(--so-warn)}
 /* 平台圖示 */
 .so-pf{display:inline-grid;place-items:center;width:32px;height:32px;flex:none;border-radius:10px;background:var(--so-bg2);color:var(--so-ink)}
-.so-pf-th{background:#1d1d1f;color:#fff}.so-pf-ig{background:#c2347f;color:#fff}.so-pf-fb{background:#2f6fd6;color:#fff}.so-pf-yt{background:#cc2f2a;color:#fff}.so-pf-tt{background:#0f6b73;color:#fff}
+.so-pf-th{background:#1d1d1f;color:#fff}.so-pf-ig{background:#c2347f;color:#fff}.so-pf-fb{background:#2f6fd6;color:#fff}.so-pf-x{background:#3b3f46;color:#fff}.so-pf-yt{background:#cc2f2a;color:#fff}.so-pf-tt{background:#0f6b73;color:#fff}
 .ags .so-pf-th{background:#e9eef5;color:#10151c}
 /* 接力 */
 .so-legs{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}

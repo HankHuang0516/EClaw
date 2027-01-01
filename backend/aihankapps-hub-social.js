@@ -6,8 +6,10 @@ const crypto = require('crypto');
 const invariantWiring = require('./aihankapps-invariant-wiring'); // 看板卡 1347：社團人數更新時跑 I3
 
 const EVENT_TABLE = 'aihankapps_hub_task_events';
-const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77, groupPatrol: 1402, kids: 727 });
-const PLATFORMS = Object.freeze(['Threads', 'IG', '臉書', 'YouTube', 'TikTok']);
+const CARDS = Object.freeze({ relay: 950, coop: 954, outreach: 971, posts: 974, welfare: 77, groupPatrol: 1402, kids: 727, share: 1396 });
+const PLATFORMS = Object.freeze(['Threads', 'IG', '臉書', 'X', 'YouTube', 'TikTok']);
+// 會主動出去做事的平台；YouTube、TikTok 只看有沒有人留言，不主動海巡
+const OUTREACH = Object.freeze(['Threads', 'IG', '臉書', 'X']);
 const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR, TZ = 8 * HOUR;
 const WINDOW = 2 * DAY, NOTE_MAX = 20000;
 // 看板卡 1485：讀取上限是每張卡 600 則、隨查的卡數放大（7 張＝4200），不是全部卡合計 600。
@@ -21,7 +23,7 @@ const RELAY = Object.freeze({ since: Date.parse('2026-12-27T13:30:00+08:00'), fr
 const dayStart = t => Math.floor((t + TZ) / DAY) * DAY - TZ;
 const clean = (s, max = 80) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
 const platformOf = s => (/threads/i.test(s) ? 'Threads' : /^\s*(IG|Instagram)/i.test(s) || /\bIG\b/.test(s) ? 'IG'
-    : /臉書|粉專|messenger/i.test(s) ? '臉書' : /YouTube|YT/i.test(s) ? 'YouTube' : /TikTok/i.test(s) ? 'TikTok' : null);
+    : /臉書|粉專|messenger|\bFB/i.test(s) ? '臉書' : /^\s*X(?![a-z])/i.test(s) ? 'X' : /YouTube|YT/i.test(s) ? 'YouTube' : /TikTok/i.test(s) ? 'TikTok' : null);
 
 // 「11:44」「12/26 15:49」「約 19:23」→ 毫秒。只有時分的，用留言那天；比留言還晚就是前一天。
 function clockOf(text, at) {
@@ -84,12 +86,20 @@ function relayLine(line, event) {
 // 1402 FB 社團海巡（本輪則數）、727 Threads 留言。核對、失敗、未送、跳過不算；
 // 同卡同平台同類同序號去重。送出時間取標題／內文的 HH:MM，沒有就用留言時間。
 const REG_KINDS = [['patrol', '海巡'], ['dm', '私訊'], ['comment', '留言']];
-function registrationOf(line, note, event) {
-    if (/核對|失敗|未送|還沒送|跳過/.test(line)) return null;
+const X_LINK = /https:\/\/(?:x|twitter)\.com\/\w+\/status\/\d+/;
+function registrationOf(rawLine, note, event) {
+    // 「交 muse-3 核對」是交件的人自己寫的，不是核對的人在複述
+    const line = rawLine.replace(/[，,]?\s*(?:已送)?[交請]\s*muse-\d+\s*核對?/g, m => (/已送/.test(m) ? '已送' : ''));
+    if (/核對|補核|失敗|未送|還沒送|跳過/.test(line)) return null;
     const sentAt = text => { const m = /(\d{1,2}:\d{2})\s*（台北）\s*送出/.exec(text) || /(\d{1,2}:\d{2})[^\n]{0,12}送出/.exec(text); return (m && clockOf(m[1], event.at)) || null; };
     const make = (platform, kind, at, ordinal, n = 1) => ({ platform, kind, at: at || event.at, n,
         key: ordinal ? event.card + ':' + platform + ':' + kind + ':' + ordinal + ':' + dayStart(at || event.at) : 'event:' + event.id });
-    if (event.card === CARDS.groupPatrol) {
+    if (event.card === CARDS.groupPatrol || event.card === CARDS.share) {
+        // X 海巡寫在 1402：要有留言連結才算；補截圖那則沒有連結，不重複算
+        if (/^(?:【[^】]*)?X\s*海巡/.test(line) && /留言|已送|已做/.test(line) && X_LINK.test(note)) {
+            const nth = /第\s*(\d+)\s*[/／則]/.exec(line), many = /(?:補|做了?)\s*(\d+)\s*則/.exec(line);
+            return make('X', 'patrol', sentAt(note), nth ? nth[1] : X_LINK.exec(note)[0], many ? +many[1] : 1);
+        }
         const m = /^【FB社團海巡第(\d+)輪｜[^】]*?(\d{1,2}:\d{2})[^】]*已做】/.exec(line);
         if (!m) return null;
         const per = /本輪[^）)]*?(\d+)\s*則/.exec(note);
@@ -108,12 +118,24 @@ function registrationOf(line, note, event) {
     }
     const threads = /^Threads海巡\S*\s+(\d{1,2}:\d{2})已(?:按愛心)?回覆/.exec(line);
     if (threads) return make('Threads', 'patrol', clockOf(threads[1], event.at), 't' + threads[1]);
-    if (!/^【muse-\d+/.test(line) || (!/已送/.test(line) && !sentAt(note))) return null;
+    // 「臉書私訊大森08:18已送」一行式，和「【臉書私訊 某某 已送】」：都是 muse-1 自己寫的送出紀錄
+    const sent = /^(Threads|IG|臉書|X)\s*私訊.{0,40}?(\d{1,2}:\d{2})\s*已送/i.exec(line);
+    if (sent) return make(platformOf(sent[1]), 'dm', clockOf(sent[2], event.at), 'd' + sent[2]);
+    const titled = /^【(?:Threads|IG|臉書|X)\s*私訊[^】]*已送】/i.test(line);
+    if (!titled && (!/^【muse-\d+/.test(line) || (!/已送/.test(line) && !sentAt(note)))) return null;
     const platform = platformOf(line);
     const kind = (REG_KINDS.find(([, label]) => line.includes(label)) || [])[0];
     if (!platform || !kind) return null;
     const ordinal = (/第\s*(\d+)\s*[/／]/.exec(line) || [])[1] || null;
-    return make(platform, kind, sentAt(note), ordinal);
+    const cap = (/第\s*\d+\s*[/／]\s*(\d+)\s*[位則]/.exec(line) || [])[1];
+    return { ...make(platform, kind, sentAt(note), ordinal), ...(cap ? { cap: +cap } : {}) };
+}
+// 1396 推廣文：「【muse-1｜12/31 Threads第1篇已發布，…】」「X今晚圖文已發 <連結>」
+function shareOf(line) {
+    if (/未發|失敗/.test(line)) return null;
+    const m = /^【muse-\d+[｜|][^】]*?(Threads|IG|臉書|X)\s*第\s*\d+\s*篇已發布/i.exec(line);
+    if (m) return platformOf(m[1]);
+    return /^X[^，。]{0,20}已發(?!布排程)/.test(line) && X_LINK.test(line) ? 'X' : null;
 }
 
 // ---- 有人在等 --------------------------------------------------------------------------------------------
@@ -219,7 +241,7 @@ function groupLine(line, event) {
 
 // events：舊到新，{ id, card, actor, note, at }
 function read(events, now) {
-    const today = dayStart(now), relay = new Map(), people = new Map(), done = {}, caps = {}, posts = {}, registrations = new Map();
+    const today = dayStart(now), relay = new Map(), people = new Map(), done = {}, caps = {}, posts = {}, registrations = new Map(), stated = {};
     let heart = null, lastId = 0, group = null;
     const cleared = { join: 0, post: 0 };
     for (const event of events) {
@@ -235,7 +257,11 @@ function read(events, now) {
                     ? { ...group, invariantCheck: split.invariantCheck } : split;
                 continue;
             }
-            if ([CARDS.outreach, CARDS.groupPatrol, CARDS.kids].includes(event.card)) { const reg = registrationOf(line, note, event); if (reg && !registrations.has(reg.key)) registrations.set(reg.key, reg); }
+            if ([CARDS.outreach, CARDS.groupPatrol, CARDS.kids].includes(event.card) && /^muse-\d+$/.test(event.actor)) { const reg = registrationOf(line, note, event); if (reg && !registrations.has(reg.key)) registrations.set(reg.key, { ...reg, by: event.actor, seenAt: event.at, card: event.card }); }
+            if (event.card === CARDS.share && event.at >= today) { const p = shareOf(line); if (p) posts[p] = { n: (posts[p] ? posts[p].n : 0) + 1, at: event.at, card: event.card }; }
+            // 「今天 Threads 海巡留言共 4 則」：接力時間以外做的也在裡面，比加起來多就用它
+            const say = event.card === CARDS.outreach && event.at >= today ? /今[日天]\s*(Threads|IG|臉書|X)\s*海巡留言共\s*(\d+)\s*則/i.exec(line) : null;
+            if (say) stated[platformOf(say[1])] = { n: +say[2], at: event.at, card: event.card };
             if (line[0] !== '【' || line.length < 6) { if (event.card === CARDS.outreach) counts(line, event, event.at >= today ? done : caps); continue; }
             const baton = event.card === CARDS.relay ? relayLine(line, event) : null;
             if (baton) {
@@ -282,30 +308,48 @@ function read(events, now) {
     const batons = [...relay.values()].sort((a, z) => a.slot - z.slot);
     // 看板卡 1480：已登記次數彙進送出時間所在的那一格；寫的人填的數字較大時不倒退，填 0 但有登記以登記為準。
     // 其他類別沒填仍是未填，警示照舊（relayNotices 不變、平台＋小時去重不變）。
-    const regCounts = new Map();
-    for (const reg of registrations.values()) {
+    // 同一件事只算一次：那個人自己的接力行已經寫進數字的，不再加；沒寫到的才補進那一格。
+    const claimed = new Map(), loose = [];
+    const rowOf = (b, platform) => b.done[platform] || (b.done[platform] = { patrol: null, dm: null, comment: null, reply: null, unchecked: false });
+    for (const reg of [...registrations.values()].sort((a, z) => a.at - z.at)) {
+        let left = reg.n || 1;
+        for (const b of batons) {
+            if (!left) break;
+            if (b.by !== reg.by || b.at < reg.at || b.slot - reg.at > 30 * MIN) continue;
+            const key = b.slot + ':' + reg.platform + ':' + reg.kind, row = b.done[reg.platform];
+            const free = ((row && row[reg.kind]) || 0) - (claimed.get(key) || 0), take = Math.min(left, Math.max(0, free));
+            if (take) { claimed.set(key, (claimed.get(key) || 0) + take); left -= take; }
+        }
+        if (!left || reg.at < today) continue;
         // 接力棒在格結束後寫（16:29 做的事記進 16:30 那一棒），所以往上歸到下一個格界，整點整分歸本格。
-        const slot = dayStart(reg.at) + Math.ceil((reg.at - dayStart(reg.at)) / (15 * MIN)) * 15 * MIN;
-        const key = slot + ':' + reg.platform + ':' + reg.kind;
-        regCounts.set(key, (regCounts.get(key) || 0) + (reg.n || 1));
+        const slot = dayStart(reg.at) + Math.ceil((reg.at - dayStart(reg.at)) / (15 * MIN)) * 15 * MIN, b = batons.find(x => x.slot === slot);
+        if (!b) { loose.push({ ...reg, n: left }); continue; } // 接力時間以外做的，或那一棒還沒寫：一天的總數照算
+        const row = rowOf(b, reg.platform), key = slot + ':' + reg.platform + ':' + reg.kind;
+        row[reg.kind] = (row[reg.kind] || 0) + left;
+        row.fromRegistry = true;
+        claimed.set(key, (claimed.get(key) || 0) + left);
     }
-    for (const b of batons) {
-        for (const [key, n] of regCounts) {
-            const [slot, platform, kind] = key.split(':');
-            if (+slot !== b.slot) continue;
-            const row = b.done[platform] || (b.done[platform] = { patrol: null, dm: null, comment: null, reply: null, unchecked: false });
-            if (row.unchecked) continue;
-            row[kind] = Math.max(row[kind] || 0, n);
-            row.fromRegistry = true;
+    // 一天的總數：每一棒的平台數字加起來。舊格式只寫「海巡 1」沒分平台的，照舊算 Threads。
+    for (const kind of ['patrol', 'dm']) {
+        for (const p of OUTREACH) {
+            const key = kind + ':' + p, base = done[key]; // base：卡上寫的「今日共好圈海巡留言 6/12」
+            const rows = batons.filter(b => !base || b.at > base.at).map(b => {
+                const own = ((b.done[p] || {})[kind]), split = Object.values(b.done).some(r => r[kind] !== null && r[kind] !== undefined);
+                return { at: b.at, n: own ?? (kind === 'patrol' && p === 'Threads' && !split && b.seen.patrol ? b.seen.patrol.n : null) };
+            }).filter(r => r.n !== null && r.n !== undefined);
+            const more = loose.filter(x => x.kind === kind && x.platform === p && (!base || x.at > base.at));
+            const regs = [...registrations.values()].filter(x => x.kind === kind && x.platform === p), cap = regs.filter(x => x.cap && x.at >= today).map(x => x.cap).pop() || (base || caps[key] || {}).cap || null;
+            const say = kind === 'patrol' ? stated[p] : null;
+            if (!rows.length && !more.length && !say) { if (!base && cap && !caps[key]) caps[key] = { cap }; continue; }
+            const sum = (base ? base.n : 0) + [...rows, ...more].reduce((t, r) => t + r.n, 0), last = Math.max(...[...rows, ...more].map(r => r.at), say ? say.at : 0);
+            done[key] = { ...(base || {}), n: Math.max(sum, say ? say.n : 0), cap, at: last, card: kind === 'dm' ? CARDS.outreach : p === 'X' ? CARDS.groupPatrol : CARDS.relay };
         }
     }
-    // 海巡：卡上最後一次寫的總數，加上那之後每一棒寫的則數
-    const base = done['patrol:Threads'], extra = batons.filter(b => !base || b.at > base.at).reduce((sum, b) => sum + ((b.seen.patrol || {}).n || 0), 0);
-    if (extra || (!base && batons.some(b => b.seen.patrol && b.seen.patrol.n !== null))) done['patrol:Threads'] = { ...(base || {}), n: (base ? base.n : 0) + extra, cap: base ? base.cap : (caps['patrol:Threads'] || {}).cap ?? null, at: batons[batons.length - 1].at, card: CARDS.relay };
     const replied = {};
     for (const [key, name] of [['threads', 'Threads'], ['ig', 'IG'], ['fb', '臉書'], ['yt', 'YouTube'], ['tt', 'TikTok']]) {
         const rows = batons.filter(b => b.seen[key] && b.seen[key].n !== null);
-        if (rows.length) replied[name] = { n: rows.filter(b => /回/.test(b.seen[key].note || '')).reduce((s, b) => s + b.seen[key].n, 0), at: rows[rows.length - 1].at, card: CARDS.relay };
+        const wrote = batons.reduce((s, b) => s + ((b.done[name] || {}).reply || 0), 0);
+        if (rows.length) replied[name] = { n: Math.max(wrote, rows.filter(b => /回/.test(b.seen[key].note || '')).reduce((s, b) => s + b.seen[key].n, 0)), at: rows[rows.length - 1].at, card: CARDS.relay };
     }
     for (const p of people.values()) if (p.kind === 'reply' && p.done && p.doneAt >= today) {
         const same = [...people.values()].filter(x => x.kind === 'reply' && x.platform === p.platform && x.done && x.doneAt >= today).length;
@@ -322,7 +366,8 @@ function read(events, now) {
         .map(p => ({ kind: p.kind, who: p.who, platform: p.platform, since: p.since, working: p.working, next: p.next, card: p.card, by: p.by, seenAt: p.seenAt,
             talk: p.talk || [], why: whyOf(p), overdue: overdueOf({ ...p, talk: p.talk || [] }, now), ...(p.needsHank ? { needsHank: true } : {}) }));
     const work = kind => Object.fromEntries(PLATFORMS.filter(p => done[kind + ':' + p] || caps[kind + ':' + p]).map(p => [p, done[kind + ':' + p] || { n: null, cap: caps[kind + ':' + p].cap }]));
-    return { day: today, lastId, relay: { ...RELAY, batons }, relayNotices: relayNotices(batons, now), waiting, overdueNotices: overdueNotices(waiting, now), today: { patrol: work('patrol'), dm: work('dm'), posts, replied }, welfare: heart, group };
+    const totals = { patrol: work('patrol'), dm: work('dm'), posts, replied };
+    return { day: today, lastId, relay: { ...RELAY, batons }, relayNotices: relayNotices(batons, now), dayNotices: dayNotices(totals, batons, now, today), waiting, overdueNotices: overdueNotices(waiting, now), today: totals, welfare: heart, group };
 }
 
 // Hank #576（#1231）：等我們回覆超過 1 小時通知值班介入、超過 2 小時值班發警示通知 Mac。
@@ -348,29 +393,49 @@ function overdueNotices(waiting, now) {
     return out;
 }
 
-// 看板卡 1401 警示檢討：格結束才判。該查平台（seen 有數字、不是「－」）任一類未填，或三數合計 0，就上警示；
-// 不查（seen 為「－」或已做寫「－」）不上。去重：同一平台同一小時只 1 則，後續格累計進同一則；下一小時再上新一則。
+// 看板卡 1401 警示檢討：格結束才判。Hank 12/31：每棒 1～3 篇就好，整棒合計 0 才紅，不是每個平台各自算。
+// 有看的平台沒填次數也上（不知道有沒有做）；不查（「－」）不上。同一小時、同一種問題只 1 則，後續格累計進同一則。
+const THREE = DONE_KEYS.slice(0, 3);
+function batonSum(b) {
+    const missing = [];
+    for (const [seenKey, platform] of Object.entries(PLATFORM_KEYS)) {
+        const seen = b.seen[seenKey], row = (b.done || {})[platform];
+        if (!seen || seen.n === null || (row && row.unchecked)) continue;
+        const gap = THREE.filter(([k]) => !row || row[k] === null || row[k] === undefined).map(([, label]) => label);
+        if (gap.length) missing.push(platform + ' ' + gap.join('、') + '未填');
+    }
+    const total = Object.values(b.done || {}).reduce((sum, row) => sum + THREE.reduce((s, [k]) => s + (row[k] || 0), 0), 0);
+    return { missing, total };
+}
 function relayNotices(batons, now) {
     const byKey = new Map();
     for (const b of batons || []) {
         if (b.slot + 15 * MIN > now || b.slot < RELAY.since) continue; // 進行中不判
-        for (const [seenKey, platform] of Object.entries(PLATFORM_KEYS)) {
-            const seen = b.seen[seenKey];
-            if (!seen || seen.n === null) continue; // 沒查／不查
-            const row = (b.done || {})[platform];
-            if (row && row.unchecked) continue;
-            const missing = DONE_KEYS.slice(0, 3).filter(([k]) => !row || row[k] === null || row[k] === undefined).map(([, label]) => label);
-            const total = row ? DONE_KEYS.slice(0, 3).reduce((s, [k]) => s + (row[k] || 0), 0) : 0;
-            if (!missing.length && total > 0) continue;
-            const hour = Math.floor((b.slot + TZ) / HOUR);
-            const key = platform + ':' + hour;
-            const hit = byKey.get(key) || { key, platform, hourStart: hour * HOUR - TZ, slots: [], reasons: [] };
-            hit.slots.push(b.slot);
-            hit.reasons.push(missing.length ? missing.join('、') + '未填' : '合計0');
-            byKey.set(key, hit);
-        }
+        const { missing, total } = batonSum(b);
+        if (!missing.length && total > 0) continue;
+        const kind = missing.length ? 'missing' : 'zero', hour = Math.floor((b.slot + TZ) / HOUR), key = kind + ':' + hour;
+        const hit = byKey.get(key) || { key, kind, hourStart: hour * HOUR - TZ, slots: [], reasons: [] };
+        hit.slots.push(b.slot);
+        hit.reasons.push(missing.length ? missing.join('；') : '整棒合計0');
+        byKey.set(key, hit);
     }
-    return [...byKey.values()].sort((a, z) => a.hourStart - z.hourStart || a.platform.localeCompare(z.platform));
+    return [...byKey.values()].sort((a, z) => a.hourStart - z.hourStart || a.key.localeCompare(z.key));
+}
+// 某個平台一整天到晚上都是 0（X 曾經整天是 0 沒人發現）：20:00 起亮紅。
+// YouTube、TikTok 不主動海巡，看的是今天有沒有人去看過。
+const DAY_CHECK_HOUR = 20;
+function dayNotices(totals, batons, now, today) {
+    if (now < today + DAY_CHECK_HOUR * HOUR || today + DAY_CHECK_HOUR * HOUR < RELAY.since) return [];
+    const out = [];
+    for (const platform of OUTREACH) {
+        const n = ['patrol', 'dm', 'posts', 'replied'].reduce((s, k) => s + ((totals[k][platform] || {}).n || 0), 0)
+            + batons.reduce((s, b) => s + (((b.done || {})[platform] || {}).comment || 0), 0);
+        if (!n) out.push({ key: 'day:' + platform, platform, reason: '今天到現在都是0' });
+    }
+    for (const [seenKey, platform] of [['yt', 'YouTube'], ['tt', 'TikTok']]) {
+        if (!batons.some(b => b.seen[seenKey] && b.seen[seenKey].n !== null)) out.push({ key: 'day:' + platform, platform, reason: '今天還沒有人看過' });
+    }
+    return out;
 }
 
 const cache = new WeakMap();
@@ -398,4 +463,4 @@ async function load(pool, now, listing = async () => null) {
     return { body, tag: '"' + crypto.createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"' };
 }
 
-module.exports = { CARDS, PLATFORMS, RELAY, ROWS_PER_CARD, rowsMaxFor, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices, registrationOf };
+module.exports = { CARDS, PLATFORMS, RELAY, ROWS_PER_CARD, rowsMaxFor, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices, dayNotices, registrationOf };
