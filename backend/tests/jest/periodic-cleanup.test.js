@@ -141,6 +141,7 @@ const ALLOWLIST = new Map([
     ['api_refs.js:SCAN_INTERVAL_MS', '5 minute default, initial scan at start'],
     ['entity-status.js:ms', 'sweeper clamped to at most 60s default'],
     ['idempotency-keys.js:ms', 'sweeper clamped to 5 minute default'],
+    ['aihankapps-hub-drops.js:sweepMs', 'first sweep 1 minute after startup, retries each minute until DB ready'],
 ]);
 
 function evalNumeric(expr, consts) {
