@@ -3,7 +3,9 @@
 const crypto = require('crypto');
 
 // Owner decision 2026-12-23: hub screenshots stay in the database for 3 days, then live on Flickr
-// for 90 days, then they are removed. This module does the first step (database -> Flickr) and
+// for 90 days, then they are removed. Since 2027-01-01 a busy card does not wait 3 days: only its newest
+// 80 pictures and newest 20 MB stay here, the ones behind them move once they are an hour old. A card could
+// fill its 150 places within 3 days, with nothing old enough to move, and then refused every new picture. This module does the first step (database -> Flickr) and
 // reads archived pictures back; the removal runs outside this server, because the Flickr grant
 // held here can upload but cannot delete, and it stays that way: the same Flickr account holds
 // personal photos.
@@ -23,6 +25,9 @@ const crypto = require('crypto');
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_IN_DB_DAYS = 3;
+const KEEP_PER_CARD = 80; // newest pictures of one card that stay
+const KEEP_BYTES_PER_CARD = 20 * 1024 * 1024; // and their total size
+const FRESH_MS = 60 * 60 * 1000; // a picture sent within the hour never moves for being too many
 const VIDEO_MIME = 'video/mp4';
 const TAG = 'aihankapps-hub-attachment';
 const LOCK_KEY = 888120231; // pg advisory lock: one mover at a time, also across overlapping deploys
@@ -96,7 +101,18 @@ async function download(url, fetchImpl = fetch) {
     return data;
 }
 
-// Move up to `limit` pictures older than `days`. Stops after `maxFailures` failures in a row
+// What this round moves, decided once at its start: pictures past `days`, and pictures behind the newest
+// KEEP_PER_CARD or KEEP_BYTES_PER_CARD of their own card. The fullest card goes first, oldest picture first.
+const DUE_SQL = `SELECT id FROM (
+        SELECT id, created_at, ROW_NUMBER() OVER newest AS place, SUM(size) OVER newest AS bytes_so_far,
+            COUNT(*) OVER (PARTITION BY task_id) AS card_count, SUM(size) OVER (PARTITION BY task_id) AS card_bytes
+        FROM ${ATTACHMENT_TABLE} WHERE data IS NOT NULL AND mime <> '${VIDEO_MIME}'
+        WINDOW newest AS (PARTITION BY task_id ORDER BY id DESC)
+    ) p
+    WHERE created_at < $1 OR (created_at < $2 AND (place > $3 OR bytes_so_far > $4))
+    ORDER BY GREATEST(card_count / $3::numeric, card_bytes / $4::numeric) DESC, id LIMIT $5`;
+
+// Move up to `limit` pictures that are due. Stops after `maxFailures` failures in a row
 // (Flickr down, grant revoked), leaving the bytes where they are.
 async function archiveOldAttachments(pool, {
     flickr, sharp = require('sharp'), fetchImpl = fetch, now = Date.now(), days = KEEP_IN_DB_DAYS,
@@ -111,15 +127,15 @@ async function archiveOldAttachments(pool, {
         locked = (await client.query('SELECT pg_try_advisory_lock($1) AS ok', [LOCK_KEY])).rows[0].ok === true;
         if (!locked) return { ...result, stopped: 'already_running' };
         for (const sql of ARCHIVE_SCHEMA) await client.query(sql);
-        const cutoff = new Date(now - days * DAY_MS);
-        let afterId = 0, streak = 0;
-        for (let n = 0; n < limit; n++) {
+        const due = (await client.query(DUE_SQL,
+            [new Date(now - days * DAY_MS), new Date(now - FRESH_MS), KEEP_PER_CARD, KEEP_BYTES_PER_CARD, limit])).rows;
+        let streak = 0;
+        for (const [n, { id }] of due.entries()) {
+            if (n > 0 && delayMs > 0) await sleep(delayMs);
             const row = (await client.query(
                 `SELECT id, mime, size, data, archive_id, archive_sha256 FROM ${ATTACHMENT_TABLE}
-                 WHERE data IS NOT NULL AND mime <> '${VIDEO_MIME}' AND created_at < $1 AND id > $2 ORDER BY id LIMIT 1`, [cutoff, afterId])).rows[0];
-            if (!row) break;
-            afterId = Number(row.id);
-            if (n > 0 && delayMs > 0) await sleep(delayMs);
+                 WHERE id = $1 AND data IS NOT NULL AND mime <> '${VIDEO_MIME}'`, [id])).rows[0];
+            if (!row) continue; // gone since the round started
             try {
                 const original = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data);
                 let { archive_id: photoId, archive_sha256: sent } = row;
@@ -219,4 +235,4 @@ function startArchiver(pool, flickr, {
 }
 
 module.exports = { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, md5, archiveTitle,
-    ARCHIVE_SCHEMA, ATTACHMENT_TABLE, KEEP_IN_DB_DAYS, VIDEO_MIME, TAG };
+    ARCHIVE_SCHEMA, ATTACHMENT_TABLE, KEEP_IN_DB_DAYS, KEEP_PER_CARD, KEEP_BYTES_PER_CARD, FRESH_MS, DUE_SQL, VIDEO_MIME, TAG };

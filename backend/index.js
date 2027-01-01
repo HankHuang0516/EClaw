@@ -139,6 +139,7 @@ function requireAdmin(req, opts = {}) {
 const { isProductionRuntime } = require('./lib/runtime-env');
 const { isRentedOut, ownerMessage } = require('./lib/rental-view');
 const { readOwnLogLines, RENTAL_REPLY } = require('./lib/own-log-lines');
+const { callerName, oncePer } = require('./lib/caller-name');
 const app = express();
 app.disable('x-powered-by');  // hide server technology from crawlers/attackers
 if (isProductionRuntime()) app.set('env', 'production'); // Express default error page: short message only
@@ -879,6 +880,10 @@ const dreamBuddyInference = require('./dream-buddy-inference')({
     getPool: () => db._getPool(),
     isReady: () => persistenceReady,
     getPersona,
+    log: (level, category, text, details) => {
+        console.warn(`[${category}] ${text}`); // the host's log, readable without an admin login
+        serverLog(level, category, text, details);
+    },
 });
 app.use('/api/app-bot/inference', dreamBuddyInference.router);
 
@@ -5455,13 +5460,27 @@ nodeCron.schedule('23 4 * * *', async () => {
 // Petdx upstream-recovery monitor — spec §4 (Phase 3) / card_05aa3f9226b3.
 // Sweeps companions WHERE needs_recovery=TRUE every 30 minutes. For each
 // orphan slug whose upstream raillyhugo asset is back online, the run
-// fetchAndUploadSprite-mirrors it into R2 and clears the flag. Idempotent
-// (fetchAndUploadSprite HEAD-checks R2 before downloading), so re-running
+// fetchAndUploadSprite-mirrors it into R2 and clears the flag. Only
+// needs_recovery rows are fetched, so re-running
 // against an already-mirrored row is a no-op. Acceptance is a 24h prod
 // observation of railway logs showing `[PetdexRecoverCron]` rows with
 // non-zero `promoted` counts as upstream slugs come back.
 const petdexRouter = companionModule.router || companionModule;
+const { isPetdexAutoUploadEnabled } = require('./petdex-bridge');
+let petdexRecoverSkipLoggedDay = null;
 nodeCron.schedule('*/30 * * * *', async () => {
+    // Board card 1486: same auto-upload switch as the daily sync and the
+    // manual route. Off = skip entirely (no upstream fetch, no R2 write),
+    // logging at most one line per day instead of every 30 minutes.
+    if (!isPetdexAutoUploadEnabled()) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (petdexRecoverSkipLoggedDay !== today) {
+            petdexRecoverSkipLoggedDay = today;
+            serverLog('info', 'companion',
+                '[PetdexRecoverCron] skipped: PETDEX_AUTO_UPLOAD_SPRITES is off');
+        }
+        return;
+    }
     if (typeof petdexRouter._runPetdexRecovery !== 'function') {
         serverLog('warn', 'companion', '[PetdexRecoverCron] helper not exported — skipping');
         return;
@@ -20378,6 +20397,15 @@ app.get('/api/bot/push-status', async (req, res) => {
     res.json(result);
 });
 
+// Name the calling program (no ids, no IP) at most once an hour, so a broken poller can be found.
+const badPollDue = oncePer(60 * 60 * 1000);
+function noteBadPoll(req, reason) {
+    const caller = callerName(req.get('user-agent'));
+    if (badPollDue(`${reason} ${caller}`)) {
+        serverLog('warn', 'pending_messages', `[Poll] 400 ${reason} from ${caller}`);
+    }
+}
+
 /**
  * POST /api/bot/pending-messages
  * Bot polls for pending messages (alternative to webhook push).
@@ -20390,11 +20418,13 @@ app.post('/api/bot/pending-messages', async (req, res) => {
     const { deviceId, entityId, botSecret } = req.body;
 
     if (!deviceId) {
+        noteBadPoll(req, 'deviceId required');
         return res.status(400).json({ success: false, message: "deviceId required" });
     }
 
     const eId = parseInt(entityId) ?? 0;
     if (eId < 0) {
+        noteBadPoll(req, 'invalid entityId');
         return res.status(400).json({ success: false, message: "Invalid entityId" });
     }
 
@@ -20404,6 +20434,7 @@ app.post('/api/bot/pending-messages', async (req, res) => {
     }
 
     if (!isValidEntityId(device, eId)) {
+        noteBadPoll(req, 'invalid entityId');
         return res.status(400).json({ success: false, message: "Invalid entityId" });
     }
 
@@ -26052,9 +26083,11 @@ app.delete('/api/device/files/:fileId', async (req, res) => {
 // ============================================
 // CHAT MEDIA UPLOAD (Flickr for photos, DB for voice and files)
 // ============================================
+// Cloudflare refuses a request over 100 MB with a page of its own, so ours is lower. chat.html has the same number.
+const CHAT_MEDIA_MAX_MB = 90;
 const mediaUpload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 100 * 1024 * 1024 }, // 100MB max
+    limits: { fileSize: CHAT_MEDIA_MAX_MB * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
         const imageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
         // Bug #160 (GH#2861): browser/WebView MediaRecorder tags the blob with a
@@ -26320,7 +26353,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
  * POST /api/chat/upload-media
  * Upload photo (→ Flickr), voice or file (→ DB) for chat messages
  * Body (multipart): file, deviceId, deviceSecret, mediaType ("photo" | "voice" | "file")
- * Max file size: 100MB
+ * Max file size: 90MB (CHAT_MEDIA_MAX_MB)
  */
 // Bug #160 (GH#2861): wrap multer so a fileFilter rejection or size-limit error
 // returns a clean { success:false } JSON body (+ diagnostic server log) instead of
@@ -26334,11 +26367,13 @@ function mediaUploadSingle(req, res, next) {
         const mediaType = (req.body && req.body.mediaType) || 'unknown';
         const status = (isMulterErr && err.code === 'LIMIT_FILE_SIZE') ? 413 : (err.status || 400);
         console.error(`[Upload] Rejected ${mediaType} upload: ${err.code || ''} ${err.message}`);
+        // A chat page from before this limit shows `error` as it is.
+        const tooLarge = status === 413 && isMulterErr && `檔案超過上限 ${CHAT_MEDIA_MAX_MB} MB，請改傳小一點的檔案 (File too large, max ${CHAT_MEDIA_MAX_MB} MB)`;
         return res.status(status).json({
             success: false,
-            error: 'upload_rejected',
+            error: tooLarge || 'upload_rejected',
             code: isMulterErr ? err.code : 'UNSUPPORTED_MEDIA',
-            message: err.message,
+            message: tooLarge || err.message,
         });
     });
 }
@@ -26639,7 +26674,7 @@ if (require.main === module) {
 
         // Initialize Flickr client
         flickr.initFlickr();
-        // Hub screenshots older than 3 days move from the database to Flickr
+        // Hub screenshots past 3 days, or too many on one card, move from the database to Flickr
         // (asked on every round: the database is usually still connecting at this point)
         require('./hub-attachment-archive').startArchiver(chatPool, flickr, { ready: () => usePostgreSQL });
 

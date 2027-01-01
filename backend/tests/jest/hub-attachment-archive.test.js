@@ -1,7 +1,7 @@
 'use strict';
 // Hub screenshots: 3 days in the database, then on Flickr. Synthetic pictures only.
 const sharp = require('sharp');
-const { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, md5, ARCHIVE_SCHEMA } = require('../../hub-attachment-archive');
+const { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, md5, ARCHIVE_SCHEMA, DUE_SQL } = require('../../hub-attachment-archive');
 
 const DAY = 86400000;
 const NOW = Date.UTC(2026, 11, 24);
@@ -13,11 +13,23 @@ function fakeDb(rows, { locked = false } = {}) {
         if (sql.includes('pg_try_advisory_lock')) return { rows: [{ ok: !locked }] };
         if (sql.includes('pg_advisory_unlock')) { state.unlocked++; return { rows: [] }; }
         if (ARCHIVE_SCHEMA.includes(sql)) { state.schema++; return { rows: [] }; }
-        if (sql.startsWith('SELECT id, mime')) {
-            const [cutoff, afterId] = params;
-            const noClips = sql.includes("mime <> 'video/mp4'"); // only when the real SQL says so
-            return { rows: state.rows.filter(r => r.data && r.created_at < cutoff && r.id > afterId && !(noClips && r.mime === 'video/mp4')).sort((a, b) => a.id - b.id).slice(0, 1).map(r => ({ ...r })) };
+        const noClips = sql.includes("mime <> 'video/mp4'"); // only when the real SQL says so
+        const here = r => r.data && !(noClips && r.mime === 'video/mp4');
+        if (sql === DUE_SQL) {
+            // The same choice as the SQL, which was also run against a real PostgreSQL with these cases.
+            state.lists = (state.lists || 0) + 1;
+            const [old, fresh, keep, keepBytes, limit] = params, cards = new Map();
+            for (const r of state.rows.filter(here).sort((a, b) => b.id - a.id)) {
+                const c = cards.get(r.task_id) || { n: 0, bytes: 0, rows: [] }; cards.set(r.task_id, c);
+                c.n++; c.bytes += r.size; c.rows.push({ r, place: c.n, bytes: c.bytes });
+            }
+            const due = [];
+            for (const c of cards.values()) for (const { r, place, bytes } of c.rows) {
+                if (r.created_at < old || (r.created_at < fresh && (place > keep || bytes > keepBytes))) due.push({ id: r.id, full: Math.max(c.n / keep, c.bytes / keepBytes) });
+            }
+            return { rows: due.sort((a, b) => b.full - a.full || a.id - b.id).slice(0, limit).map(({ id }) => ({ id })) };
         }
+        if (sql.startsWith('SELECT id, mime')) return { rows: state.rows.filter(r => r.id === params[0] && here(r)).map(r => ({ ...r })) };
         if (sql.includes('SET archive_id = $1')) {
             const r = state.rows.find(x => x.id === params[3]);
             if (sql.includes('md5(data) = $5') && !(r.data && md5(r.data) === params[4])) return { rowCount: 0 };
@@ -71,6 +83,50 @@ test('older than 3 days moves and leaves the database only after the copy was re
     f.store.set(await f.originalUrl('1001'), await picture('#000000', 'png'));
     await expect(readArchived(db.state.rows[1], { flickr: f, fetchImpl: f.fetchImpl })).rejects.toThrow('archive content');
     expect([db.state.unlocked, db.state.released]).toEqual([1, 1]);
+});
+
+// 2027-01-01: five cards reached 122 to 150 pictures within 3 days; none was old enough to move, so uploads were refused.
+const HOUR = 3600000;
+const many = (from, count, over = {}) => Array.from({ length: count }, (_, i) => ({ id: from + i, task_id: 1, mime: 'image/webp', size: 1000, created_at: new Date(NOW - 2 * DAY + i * 1000), ...over }));
+const left = (db, card) => db.state.rows.filter(r => r.task_id === card && r.data).map(r => r.id);
+describe('a card with too many pictures does not wait 3 days', () => {
+    let data; beforeAll(async () => { data = await picture('#ff8800'); });
+    test('keeps its newest 80; another card is left alone; the list is read once', async () => {
+        const db = fakeDb([...many(1, 150, { data }), ...many(501, 80, { data, task_id: 2 })]);
+        expect(await run(db, fakeFlickr())).toMatchObject({ moved: 70, failed: 0, stopped: null });
+        expect(left(db, 1)).toEqual(Array.from({ length: 80 }, (_, i) => 71 + i));
+        expect(left(db, 2)).toHaveLength(80);
+        expect(db.state.lists).toBe(1);
+        expect(await run(db, fakeFlickr())).toMatchObject({ moved: 0 });
+    });
+    test('keeps the newest 20 MB when the pictures are big', async () => {
+        const db = fakeDb(many(1, 15, { data, size: 2 * 1024 * 1024 }));
+        expect(await run(db, fakeFlickr())).toMatchObject({ moved: 5 });
+        expect(left(db, 1)).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    });
+    test('a picture sent within the hour stays, however many there are', async () => {
+        const db = fakeDb([...many(1, 5, { data }), ...many(6, 140, { data, created_at: new Date(NOW - HOUR + 1000) })]);
+        expect(await run(db, fakeFlickr())).toMatchObject({ moved: 5 });
+        expect(left(db, 1)).toHaveLength(140);
+    });
+    test('clips neither move nor count', async () => {
+        const db = fakeDb([...many(1, 80, { data }), ...many(81, 60, { data: Buffer.from('movie'), mime: 'video/mp4' })]);
+        expect(await run(db, fakeFlickr())).toMatchObject({ moved: 0 });
+        expect(left(db, 1)).toHaveLength(140);
+    });
+    test('the fullest card goes first and one round moves at most its limit', async () => {
+        const db = fakeDb([...many(1, 90, { data, task_id: 1 }), ...many(201, 120, { data, task_id: 2 })]), f = fakeFlickr();
+        expect(await run(db, f, { limit: 45 })).toMatchObject({ moved: 45 });
+        expect([left(db, 2).length, left(db, 1).length]).toEqual([80, 85]);
+        expect(await run(db, f, { limit: 45 })).toMatchObject({ moved: 5 });
+    });
+    test('a picture exchanged while it is being moved keeps its new bytes; one gone since the list was made is skipped', async () => {
+        const db = fakeDb(many(1, 82, { data })), f = fakeFlickr(), after = await picture('#336699');
+        const g = { ...f, uploadPrivate: async (...a) => { const out = await f.uploadPrivate(...a); if (f.uploads.length === 1) { db.state.rows[0].data = after; db.state.rows[1].data = null; } return out; } };
+        expect(await run(db, g)).toMatchObject({ moved: 0, failed: 1 });
+        expect(db.state.rows[0]).toMatchObject({ data: after, archive_id: null, replaced_archive_ids: ['1000'] });
+        expect(f.uploads).toHaveLength(1);
+    });
 });
 
 test('a copy that differs keeps the original and is uploaded again next time', async () => {

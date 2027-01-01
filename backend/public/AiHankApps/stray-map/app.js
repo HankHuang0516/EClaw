@@ -4,7 +4,7 @@
 (() => {
     'use strict';
     const API = '/api/aihankapps/stray-map/cards';
-    const MEDIA = 'https://api-production-8bc1.up.railway.app';
+    const MEDIA = 'https://straymap.eclawbot.com';
     const LEAFLET_CSS = ['https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css', 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='];
     const LEAFLET_JS = ['https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='];
     const ID = /^photo_[a-f0-9]{32}$/;

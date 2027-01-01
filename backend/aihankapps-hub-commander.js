@@ -267,7 +267,7 @@ function maskSecrets(value) {
 // path), key prefixes and phone numbers. Mask to those rules first so a real emergency is stored, not 503'd.
 function maskForAlert(value) {
     return maskSecrets(value)
-        .replace(/[A-Za-z0-9_\-+/]{40,}={0,2}/g, '[遮罩]')
+        .replace(/[A-Za-z0-9_\-+/]{40,}={0,2}/g, run => (inbox.collapseRuns(run).length < 40 ? run : '[遮罩]'))
         .replace(/\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9]{12,}/gi, '[遮罩]')
         .replace(/\b09\d{2}[- ]?\d{3}[- ]?\d{3}\b/g, '[遮罩]');
 }
@@ -1398,6 +1398,17 @@ async function readChat(pool, actor, id) {
     if (!msg) fail('COMMANDER_NOT_FOUND');
     return presentChat(msg, await chatEditCounts(pool, [id]));
 }
+// 12/31: a reply to Hank showed up four times, 4 seconds apart: a sender whose own script tried again after the message was
+// already in. The same words from the same author within 10 minutes are one message; the first one is returned with
+// duplicate: true (still 201, so a retry loop stops). Hank's own messages and pictures are always kept,
+// and so is the same short answer to something he said in between.
+const CHAT_SAME_MS = 10 * 60 * 1000;
+async function sameChat(client, author, text, quoteId, at) {
+    return (await client.query(`SELECT ${CHAT_COLUMNS} FROM ${CHAT_TABLE} AS mine
+        WHERE author = $1 AND created_at >= $2 AND body = $3 AND image_type IS NULL AND quote_id IS NOT DISTINCT FROM $4
+            AND NOT EXISTS (SELECT 1 FROM ${CHAT_TABLE} AS his WHERE his.author = 'hank' AND his.id > mine.id)
+        ORDER BY id LIMIT 1`, [author, new Date(at - CHAT_SAME_MS), text, quoteId])).rows[0] || null;
+}
 async function createChat(pool, actor, body, { now = Date.now, imageBytes = null } = {}) {
     shape(body, ['body', 'image', 'quoteId']);
     const row = await seatRow(pool);
@@ -1411,6 +1422,8 @@ async function createChat(pool, actor, body, { now = Date.now, imageBytes = null
         : author === 'commander' ? CHAT_LIMITS.commander : CHAT_LIMITS.holder;
     const created = await transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(29424732)');
+        const same = author !== 'hank' && !image ? await sameChat(client, author, cleaned, quoteId, now()) : null;
+        if (same) return { ...same, duplicate: true };
         const recent = (await client.query(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM ${CHAT_TABLE}
             WHERE author = $1 AND created_at >= $2`, [author, new Date(now() - HOUR_MS)])).rows[0];
         if (recent.n >= limit) {
@@ -1432,7 +1445,7 @@ async function createChat(pool, actor, body, { now = Date.now, imageBytes = null
             [seq, author, cleaned, new Date(now()), image ? image.bytes : null, image ? image.type : null,
                 quote ? quote.id : null, quote ? quote.author : null, quote ? quote.excerpt : null])).rows[0];
     });
-    return presentChat(created, new Map());
+    return created.duplicate ? { ...presentChat(created, await chatEditCounts(pool, [Number(created.id)])), duplicate: true } : presentChat(created, new Map());
 }
 async function createChatImage(pool, actor, bodyText, bytes, declaredType, { now = Date.now, quoteId = null } = {}) {
     if (typeof bodyText !== 'string' || bodyText.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');

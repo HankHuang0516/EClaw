@@ -1332,7 +1332,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app).toContain("const read = S.live ? D.liveRead() : 'ok', lost = read === 'lost', failed = read === 'failed';");
             expect(app).toContain("failed ? '伺服器回錯誤，稍後重讀'");
             expect(app).toContain("p.classList.toggle('is-lost', lost || failed);");
-            expect(app).toContain('(D.hubAt || Date.now()) - q.at > QUOTA_STALE');
+            expect(app).toContain('ageMs > QUOTA_STALE');
         });
         test('#301 alerts page defaults to the firing filter, not all, and does not remember the last filter', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
@@ -1696,7 +1696,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             { id: 'summit', collected_at: collected, imported_at: collected, detail: { values: 3, facts: 1, notes: [] } }] }) });
         expect(page.D.quota()).toEqual({ plan: null, windows: quota.windows, at: collected.getTime() });
         expect(page.D.sources.imports.collectors.summit.quota).toBeUndefined();
-        expect(page.D.sourceRows().find(r => r.name === 'Claude 用量')).toMatchObject({ freq: '每小時', state: 'ok', note: '由這台 Mac 的 Claude CLI 本機指令讀出，不呼叫模型、不耗 token' });
+        expect(page.D.sourceRows().find(r => r.name === 'Claude 用量')).toMatchObject({ freq: '每小時', state: 'ok', note: '由 Mac 送來，約每小時更新一次' });
         expect((await loadPage()).D.quota()).toBeNull();           // never imported: no battery
     });
 

@@ -1,5 +1,5 @@
 // 2026-12-29：Hank 在警示只回「B」，轉給值班的只有這個字母，值班把「全部留著」猜成「其餘停用」。
-const { choiceOf, NO_MATCH } = require('../../aihankapps-hub-answer');
+const { choiceOf, withOptions, NO_MATCH } = require('../../aihankapps-hub-answer');
 const inbox = require('../../aihankapps-hub-inbox');
 const triage = require('../../../tools/aihankapps-hub/triage');
 
@@ -29,6 +29,17 @@ describe('他回的字母、數字，換成那個選項的原文', () => {
     test.each(['全部留著', '可以', '刪', 'Mac去處理', '3 天後再說', ''])('他自己寫的話照原樣，不加解釋：%s', plan => { expect(choiceOf(ASK, plan)).toBeNull(); });
 });
 
+// 2026-12-31：題目只寫「請選 A 或 B：…嗎？」，選項寫在下面的說明，回「A」變成對不上
+const BARE = '請選 A 或 B：位置聲明照附圖填嗎？', NOTE = '要勾的功能有兩個。\nA（建議）照這樣填，由我送出。\nB 先不要送，你想改內容。';
+describe('選項只寫在說明裡', () => {
+    test.each([['A', 'Hank 選 A＝照這樣填，由我送出'], ['ｂ', 'Hank 選 B＝先不要送，你想改內容'], ['C', NO_MATCH], ['可以', null]])('回 %s', (plan, want) => { expect(choiceOf(withOptions(BARE, NOTE), plan)).toBe(want); });
+    test.each([
+        ['題目自己有選項，不看說明', ASK, NOTE], ['好幾題的不補', MANY, NOTE],
+        ['說明有兩組', BARE, 'A 紅\nB 藍\n另外：\nA 大\nB 小'], ['只有一個', BARE, 'A 照這樣填'], ['從 B 開始', BARE, 'B 甲\nC 乙'], ['別處還有選項', BARE, '上次問的是 A 紅／B 藍。\nA 大\nB 小'],
+        ['A 那行又提到 B，會讀錯', BARE, 'A 用 B 方案\nB 都不要'], ['沒有說明', BARE, null], ['說明沒選項', BARE, '圖正在掛上。'],
+    ])('%s', (_, ask, note) => { expect(withOptions(ask, note)).toBe(ask); });
+});
+
 describe('選項原文跟著他的回覆走', () => {
     const pool = note => { const saved = []; return { saved, async query(sql, values) {
         if (/FROM aihankapps_hub_notes WHERE ref/.test(sql)) return { rows: note ? [note] : [] };
@@ -41,6 +52,13 @@ describe('選項原文跟著他的回覆走', () => {
         const done = pool({ state: 'done', ask: null, note: '處理好了', updated_at: new Date(500), history: [{ ask: ASK, state: 'human' }, { state: 'done' }] });
         expect((await inbox.setAck(done, { ref: 'human-x', title: 't', plan: 'B' })).closed).toEqual({ at: 500, note: '處理好了' });
         expect(done.saved[0][3]).toBe(ASK);
+        // 選項寫在說明裡：跟問題一起存；已結案的用當時那一則的說明，不用結案說明
+        const full = withOptions(BARE, NOTE), noted = pool({ state: 'human', ask: BARE, note: NOTE, updated_at: new Date(500), history: [{ ask: BARE, note: '圖正在掛上。' }] });
+        await inbox.setAck(noted, { ref: 'human-x', title: 't', plan: 'A' });
+        expect(noted.saved[0][3]).toBe(full);
+        const late = pool({ state: 'done', ask: null, note: '處理好了\nA 別的\nB 事情', updated_at: new Date(500), history: [{ ask: BARE, note: NOTE, state: 'human' }, { state: 'done' }] });
+        await inbox.setAck(late, { ref: 'human-x', title: 't', plan: 'A' });
+        expect(late.saved[0][3]).toBe(full);
         // 只按確認、沒寫字：不存
         await inbox.setAck(open, { ref: 'human-x', title: 't' });
         expect(open.saved[1][3]).toBeNull();

@@ -1360,6 +1360,37 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         expect(pool.data.attachments).toHaveLength(0);
     });
 
+    // #1518: the 400 says which of the three things is wrong, in words.
+    test('a refused upload names its category: unsupported format, extension mismatch, or not an image', async () => {
+        const { client, pool } = await claimedCard();
+        const refused = async body => (await upload(client, 1, OWN, body).expect(400)).body;
+        const txt = await refused(shot(Buffer.from('hello'), 'note.txt', 'text/plain'));
+        expect(txt.error).toBe('TASK_ATTACHMENT_TYPE');
+        expect(txt.detail).toMatchObject({ reason: 'unsupported_format', category: '格式不支援', contentType: 'text/plain', extension: '.txt' });
+        expect(txt.detail.hint).toMatch(/格式不支援.*text\/plain.*txt 不收/);
+        for (const [mime, wording] of [['application/octet-stream', /octet-stream 送法不支援/],
+            ['application/json', /base64 送法不支援/], ['multipart/form-data', /表單.*送法不支援/]]) {
+            const sent = await refused(shot(png, 'shot.png', mime));
+            expect(sent.detail).toMatchObject({ reason: 'unsupported_format', category: '格式不支援', contentType: mime });
+            expect(sent.detail.hint).toMatch(wording);
+        }
+        const renamed = await refused(shot(png, 'shot.jpg', 'image/png'));
+        expect(renamed.detail).toMatchObject({ reason: 'extension_mismatch', category: '副檔名不符',
+            contentType: 'image/png', extension: '.jpg', expectedExtensions: ['.png'] });
+        expect(renamed.detail.hint).toMatch(/副檔名不符.*\.jpg.*\.png/);
+        const fake = await refused(shot(Buffer.from('not an image')));
+        expect(fake.detail).toMatchObject({ reason: 'content_not_image', category: '內容不是圖片',
+            contentType: 'image/png', detectedFormat: null });
+        expect(fake.detail.hint).toMatch(/內容不是圖片/);
+        const mismatched = await refused(shot(jpeg, 'shot.png', 'image/png'));
+        expect(mismatched.detail).toMatchObject({ reason: 'content_not_image', category: '內容不是圖片',
+            contentType: 'image/png', detectedFormat: 'image/jpeg' });
+        expect(mismatched.detail.hint).toMatch(/不一致/);
+        expect(pool.data.attachments).toHaveLength(0);
+        await upload(client, 1, OWN, shot()).expect(201);
+        await upload(client, 1, OWN, shot(jpeg, 'a.jpg', 'image/jpeg')).expect(201);
+    });
+
     test('raw upload survives a global express.json() ahead of the hub router (production index.js shape)', async () => {
         const { client } = await claimedCard({ globalJson: true });
         const big = Buffer.alloc(Math.floor(1.5 * 1024 * 1024));
@@ -1388,7 +1419,9 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         await fillPictures(client, pool, tasks.ATTACHMENT_MAX_COUNT);
         const full = (await upload(client, 1, OWN, shot()).expect(409)).body;
         expect(full.error).toBe('TASK_ATTACHMENT_LIMIT');
-        expect(full.detail.hint).toMatch(/3 天/);
+        expect(full.detail.hint).toMatch(/最新的 80 張.*20 MB.*1 小時.*連結照常打得開/); // same numbers as the mover's
+        const { KEEP_PER_CARD, KEEP_BYTES_PER_CARD, FRESH_MS } = require('../../hub-attachment-archive');
+        expect([KEEP_PER_CARD, KEEP_BYTES_PER_CARD, FRESH_MS]).toEqual([80, 20 * 1024 * 1024, 3600000]);
     });
 
     test('#371: pictures already moved to Flickr do not use up the per-card cap', async () => {
@@ -1461,8 +1494,8 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
                 [film(Buffer.from(whole.filter(byte => byte !== 0))), 'incomplete_mp4'], // what curl -d @clip.mp4 sends
                 [film(Buffer.concat([box('ftyp', Buffer.from('isom\0\0\0\0')), box('mdat', Buffer.from('frames'))])), 'incomplete_mp4'],
                 [film(whole, 'clip.mov'), 'video_filename'],
-                [film(whole, 'clip.mp4', 'video/quicktime'), 'unsupported_type'],
-                [film(whole, 'clip.mp4', 'application/octet-stream'), 'unsupported_type'],
+                [film(whole, 'clip.mp4', 'video/quicktime'), 'unsupported_format'],
+                [film(whole, 'clip.mp4', 'application/octet-stream'), 'unsupported_format'],
             ];
             for (const [body, reason] of cases) {
                 const [code, detail] = await errorOf(upload(client, 1, OWN, body), 400);

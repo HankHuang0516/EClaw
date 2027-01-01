@@ -100,12 +100,13 @@ Primary CLI behavior: [MiniMax Code](https://github.com/MiniMax-AI/minimax-code)
 documents lightweight mode without tools, workspace instructions, Skills or memory;
 the official `mcode-tools-host` package documents host-owned OAuth leases.
 
-## Muse narrow entry (#988 step 2, default off, test devices only)
+## Muse narrow entry (#988 step 2, default off)
 
 The entry is intentionally inert until the separate privacy and execution
 gates have passed. `DREAM_BUDDY_MUSE_ENABLED=1`, one identity, and a nonempty
-exact `DREAM_BUDDY_MUSE_TEST_DEVICES` allowlist are required. No wildcard, no
-all-device enable path. Do not put credentials or real device IDs into source,
+exact `DREAM_BUDDY_MUSE_TEST_DEVICES` allowlist are required, unless
+`DREAM_BUDDY_MUSE_AUDIENCE` opens it (see below). The allowlist itself takes no
+wildcard. Do not put credentials or real device IDs into source,
 prompts, board, PR or logs.
 
 The identity is `DREAM_BUDDY_MUSE_AGENT=muse-N`: that one agent claims and
@@ -136,7 +137,8 @@ worker keeps running as fallback.
   external relay decision, not an installed cloud wake service. No agent
   should execute on an empty count.
 - `GET /api/app-bot/inference/muse/next` — dedicated identity only, one
-  active Muse lease globally across replicas, 60s from actual claim, raw
+  active Muse lease globally across replicas, one deadline from when the guest
+  sent the dream (see "Time limits" below), raw
   timestamps for measurement. Only jobs created while eligible are routed
   to Muse. The prompt starts with the fixed prefix annotation above; the
   guest text is JSON-encoded inside distinct data delimiters, so literal
@@ -145,11 +147,11 @@ worker keeps running as fallback.
   original format/size for the existing runner.
 - `POST /api/app-bot/inference/muse/jobs/:jobId/result` — dedicated
   identity only, same lease and provider required. The reply must pass the
-  answer check (`validateMuseReply`): at most 2000 characters, no URL, no
+  answer check (`answerProblem`, `dream-buddy-answer-check.js`): at most 2000 characters, no URL, no
   contact details, no key-like string, no code; a reply that fails is never
   written and the job falls back to MiniMax (`status:"requeued"`,
   `reason:"invalid_reply"`). Same
-  lease completed replay is idempotent. If a claim is not obtained in 60s,
+  lease completed replay is idempotent. If a claim is not obtained in time,
   a Muse lease times out, Muse reports failure, the device is removed or
   the switch is disabled, the job becomes MiniMax-only, never Muse again.
   No extra charge or refund at fallback; if the fallback ultimately
@@ -160,6 +162,90 @@ worker keeps running as fallback.
   authenticated maintenance operation. The existing Mac worker must not
   be stopped or removed. Neither guest dreams nor replies are logged or
   transmitted to board/PR/ordinary agent conversations.
+
+### Opening Muse to guests who agreed, and going back
+
+| Variable | Value | Effect |
+| --- | --- | --- |
+| `DREAM_BUDDY_MUSE_AUDIENCE` | unset or anything else | Only the listed test devices (default) |
+| | `all` | Every guest whose app sends the current agreement |
+| `DREAM_BUDDY_MUSE_ENABLED` | `0` or unset | MiniMax only, for everybody. A dream already with Muse is handed back to MiniMax |
+
+Over: `DREAM_BUDDY_MUSE_AUDIENCE=all` (with `DREAM_BUDDY_MUSE_ENABLED=1`).
+Back: `DREAM_BUDDY_MUSE_ENABLED=0`. No code release is needed; the host restarts
+the service to apply a changed variable.
+
+- The app shows a first-use window with an unticked box. Once ticked, it sends
+  `consentVersion` with every `POST /api/app-bot/chat`. Only the exact value of
+  `CONSENT_VERSION` counts, per message. No app released before that window
+  sends the field, so those guests always get MiniMax; there is no server
+  setting that moves them over.
+- `GET /connection` returns the current `consentVersion`. The app shows the window
+  again when it differs from the one agreed to. Raise `CONSENT_VERSION` only when
+  the terms change in substance; until a guest agrees again MiniMax answers.
+- Taking the agreement back means the app stops sending the field.
+- `dream_buddy_ai_consents` keeps device, version and the first time it arrived.
+- The chat never names a service: both prompts carry `SELF_RULE`, which also
+  tells the model to say it is an AI when asked whether it is a person.
+
+### Time limits
+
+The 1.1 client stops waiting 45s after sending, so the limits are counted back
+from there. They are the same for test devices and guests, and both count from
+the moment the dream was sent.
+
+| Variable (milliseconds) | Default | Meaning |
+| --- | --- | --- |
+| `DREAM_BUDDY_MUSE_CLAIM_MS` | `15000` | Muse has to have picked the dream up |
+| `DREAM_BUDDY_MUSE_DEADLINE_MS` | `25000` | Muse has to have answered: 45s - 18s for MiniMax - 2s margin |
+
+Accepted are 1000 to 45000; anything else means the default. Passing either limit
+hands the dream to MiniMax once and for good; a later Muse answer gets 409 and is
+never written, so the guest never sees two.
+
+Where the 18s come from (2026-12-27): 64 answers to made-up dreams through the
+worker's own runner plus the 3 production answers since 12-26 took 7s in the
+median, 12.2s at the 95th percentile and 18.9s at most. The worker asks for work
+every 3s, which adds up to 3s, and the rest is rounded up. It is not a guarantee:
+on the evenings of 12-24 and 12-25, with that Mac overloaded, production answers
+took up to 47.6s. If such times return, lower `DREAM_BUDDY_MUSE_DEADLINE_MS`
+(17000 covers the 95th percentile with those evenings included).
+
+- One dream at a time can be with Muse. While it has one, claimed or not, the
+  next guest goes straight to MiniMax.
+- Three dreams in a row that Muse left unanswered (not picked up, picked up and not
+  answered in time, failed, or refused for a link, a contact, code or length) pause it for 10 minutes;
+  only a written answer starts the count again. While paused, everything goes
+  straight to MiniMax. The first dream after that is the one trial; missing it
+  starts the next pause. The count is in `dream_buddy_muse_state`, so it holds
+  across restarts and replicas. Each pause and the return are written to
+  `server_logs` (category `dream_buddy_muse`, action `muse_paused` or
+  `muse_resumed`), without dream or device.
+- With the MiniMax worker away a paused Muse is still asked, instead of refusing
+  the guest.
+- The answer check also refuses a reply that names a company or a model, or claims to
+  be a person. A word that is also something else (Gemini, muse, Meta, Google) counts
+  only as what the speaker is or who made it; quotes, questions and what the dream says
+  are not claims. Such a refusal hands the dream to MiniMax but is no miss: Muse was there.
+- A MiniMax answer is never changed or held back. Which rule it would have met is counted
+  in the operations record (`dream_buddy_answer`, action `answer_rule_met`, result = the
+  kind of rule), without its text, to know the real share before anything is decided.
+- Advice to talk to a person, a therapist or a help line always passes the check.
+- Who answered: `chat_messages.source` is `dream-buddy-muse` or
+  `dream-buddy-minimax`.
+  `/api/chat/history` returns it with every message.
+
+### Opening Muse to everybody: the steps
+
+1. The privacy policy, the guide and section 7 (#6575) are live, and the app version
+   with the consent window is out.
+2. The answer check holds on a fresh list: of 60 fine answers at most 3 refused, of 46
+   others at most 3 let through. Muse itself was asked the six questions about who it is.
+3. Empty `DREAM_BUDDY_MUSE_TEST_DEVICES`. A listed device is sent to Muse without the
+   consent window, so the list must not stay once the app is used by guests.
+4. Set `DREAM_BUDDY_MUSE_AUDIENCE=all` and restart.
+5. Check with a new device: without agreeing MiniMax answers, after agreeing Muse does.
+6. Way back: `DREAM_BUDDY_MUSE_ENABLED=0`; dreams already handed over return to MiniMax.
 
 ### Wake feasibility and rollout gate
 

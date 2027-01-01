@@ -46,7 +46,7 @@ const ctx = {
     metricValue: source => source === 'attachments:total' ? 35 : null,
 };
 
-function pool({ tasks = [1422], attachments = [1, 2, 3], alerts = ['human-demo-1230'], decisions = [{ id: 42, task_id: 1422, question: '示意問題？', options: '["A","B"]', status: 'open' }], fail = false, failHourly = false } = {}) {
+function pool({ tasks = [1422], attachments = [1, 2, 3], attachmentRows = {}, alerts = ['human-demo-1230'], decisions = [{ id: 42, task_id: 1422, question: '示意問題？', options: '["A","B"]', status: 'open' }], fail = false, failHourly = false } = {}) {
     const history = new Map(), refusals = new Map();
     const state = { hourly: null };
     const query = async (sql, args = []) => {
@@ -63,7 +63,7 @@ function pool({ tasks = [1422], attachments = [1, 2, 3], alerts = ['human-demo-1
             return { rows: decisions.filter(d => args[0].includes(d.id)) };
         }
         if (sql.includes('FROM aihankapps_hub_task_attachments')) {
-            return { rows: attachments.filter(id => args[0].includes(id)).map(id => ATTACH[id] || { id, task_id: 1422, mime: 'image/png' }) };
+            return { rows: attachments.filter(id => args[0].includes(id)).map(id => attachmentRows[id] || ATTACH[id] || { id, task_id: 1422, mime: 'image/png' }) };
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly_smart_history')) {
             if (history.has(args[0])) return { rows: [] };
@@ -1645,5 +1645,143 @@ describe('Mac 定版 2026-12-31（寫入蓋章、讀取認章、占位常數）'
             now: Date.parse('2026-12-31T09:05:00+08:00'), report: legal, storedCards: legal });
         expect(again.sha).toBe(first.sha);
         expect(again.saved.smart_cards_sha).toBe(first.sha);
+    });
+});
+
+describe('看板卡 1424 次要素材契約（封面/字幕/多素材/UI 前後圖）', () => {
+    const ASSETS = { ...ATTACH,
+        4: { id: 4, task_id: 1422, mime: 'image/png', sha256: 'dd' },
+        5: { id: 5, task_id: 1422, mime: 'text/vtt', sha256: 'ee' },
+        6: { id: 6, task_id: 9999, mime: 'image/png', sha256: 'ff' },
+        7: { id: 7, task_id: 1422, mime: 'image/png', sha256: 'gg', removed_at: '2026-12-31' } };
+    const actx = { ...ctx, attachmentInfo: id => ASSETS[id] || null };
+    const asset = (attachmentId, sha256, over = {}) =>
+        ({ attachmentId, taskId: 1422, version: 'v2', sha256, ...over });
+    const video = payload => report([base({ cardId: 'a-video', type: 'video', keyword: '影片成品',
+        entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true },
+        snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' },
+        evidence: [{ kind: 'attachment', id: 3, version: 'v2', sha256: 'cc' }],
+        payload: { attachmentId: 3, durationSec: 60, version: 'v2', sha256: 'cc', ...payload } })]);
+    test('正例：封面+字幕宣告物件經核實通過', () => {
+        const r = validateReport(video({ cover: asset(4, 'dd'), caption: asset(5, 'ee') }), actx);
+        expect(r).toEqual({ ok: true, legacy: false, gaps: [] });
+    });
+    test('負控缺件：封面附件查無被擋', () => {
+        const r = validateReport(video({ cover: asset(404, 'dd') }), actx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'payload.cover' && g.reason.includes('缺件'))).toBe(true);
+    });
+    test('負控錯版：字幕版本與快照不一致、雜湊不符被擋', () => {
+        const r = validateReport(video({ caption: asset(5, 'ee', { version: 'v9' }) }), actx);
+        expect(r.gaps.some(g => g.field === 'payload.caption.version')).toBe(true);
+        const r2 = validateReport(video({ caption: asset(5, 'zz') }), actx);
+        expect(r2.gaps.some(g => g.field === 'payload.caption.sha256')).toBe(true);
+    });
+    test('負控歸屬/類型/有效性：別卡附件、字幕是圖、已移除被擋', () => {
+        const r = validateReport(video({ cover: asset(6, 'ff') }), actx);
+        expect(r.gaps.some(g => g.field === 'payload.cover.taskId')).toBe(true);
+        const r2 = validateReport(video({ caption: asset(4, 'dd') }), actx);
+        expect(r2.gaps.some(g => g.field === 'payload.caption' && g.reason.includes('類型'))).toBe(true);
+        const r3 = validateReport(video({ cover: asset(7, 'gg') }), actx);
+        expect(r3.gaps.some(g => g.reason.includes('過期移除'))).toBe(true);
+    });
+    test('負控裸編號舊欄位未核實被擋', () => {
+        const r = validateReport(video({ coverAttachmentId: 4, captionAttachmentId: 5 }), actx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'payload.coverAttachmentId')).toBe(true);
+        expect(r.gaps.some(g => g.field === 'payload.captionAttachmentId')).toBe(true);
+    });
+    test('貼文多素材逐件核實；kind 與實際類型不符被擋', () => {
+        const post = media => report([base({ cardId: 'a-post', type: 'post', keyword: '貼文草稿',
+            evidence: [{ kind: 'attachment', id: 1, version: 'v2', sha256: 'aa' }],
+            snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' },
+            payload: { platform: 'instagram', copy: '文案', status: '待審', version: 'v2', media } })]);
+        const ok = validateReport(post([{ ...asset(4, 'dd'), kind: 'image' },
+            { ...asset(3, 'cc'), kind: 'video' }]), actx);
+        expect(ok.ok).toBe(true);
+        const bad = validateReport(post([{ ...asset(4, 'dd'), kind: 'video' }]), actx);
+        expect(bad.ok).toBe(false);
+        expect(bad.gaps.some(g => g.field === 'payload.media[0]')).toBe(true);
+    });
+    test('UI 前後圖核實；宣稱正式缺 After 被擋', () => {
+        const task = payload => report([base({ cardId: 'a-task', keyword: '智慧卡契約',
+            snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' },
+            evidence: [{ kind: 'attachment', id: 1, version: 'v2', sha256: 'aa' }],
+            payload: { status: 'reviewing', ...payload } })]);
+        expect(validateReport(task({ before: asset(4, 'dd'), after: asset(1, 'aa'),
+            uiFormal: true }), actx).ok).toBe(true);
+        const bad = validateReport(task({ before: asset(4, 'dd'), uiFormal: true }), actx);
+        expect(bad.gaps.some(g => g.field === 'payload.uiFormal')).toBe(true);
+    });
+    test('負控失權：no-permission 卡帶素材 payload 被擋', () => {
+        const r = validateReport(report([base({ cardId: 'a-video', type: 'video', keyword: '影片成品',
+            entity: { kind: 'attachment', sourceId: 3, taskId: 1422, verified: true },
+            permission: { scope: 'hank-only', state: 'no-permission' },
+            payload: { attachmentId: 3, durationSec: 60, version: 'v1', cover: asset(4, 'dd') } })]), actx);
+        expect(r.ok).toBe(false);
+        expect(r.gaps.some(g => g.field === 'payload')).toBe(true);
+    });
+
+    // Dot 唯一必修：寫入時核實通過的次要素材，讀取時失效要安全降級，
+    // 不再顯示成正式成品（整卡無權限占位、不回 payload 與素材引用）。
+    const livePool = rows => pool({ attachments: Object.keys(rows).map(Number),
+        attachmentRows: rows });
+    const readLive = async (rep, rows) =>
+        cards.filterForActorLive(livePool(rows), rep, 'muse-17', undefined, cards.stampOf(rep));
+    test('讀取正例：封面+字幕仍有效，照常顯示正式成品', async () => {
+        const rep = video({ cover: asset(4, 'dd'), caption: asset(5, 'ee') });
+        const out = await readLive(rep, ASSETS);
+        expect(out.items[0].permission).toEqual({ scope: 'hub', state: 'ok' });
+        expect(out.items[0].payload.cover.attachmentId).toBe(4);
+        expect(out.items[0].payload.caption.attachmentId).toBe(5);
+    });
+    test('讀取負控：封面寫入後被移除，整卡降級不顯示成品', async () => {
+        const rep = video({ cover: asset(4, 'dd'), caption: asset(5, 'ee') });
+        const rows = { ...ASSETS, 4: { ...ASSETS[4], removed_at: '2027-01-01' } };
+        const out = await readLive(rep, rows);
+        expect(out.items[0].permission.state).toBe('no-permission');
+        expect(out.items[0].payload).toBeUndefined();
+        expect(JSON.stringify(out)).not.toContain('"attachmentId":4');
+    });
+    test('讀取負控：字幕雜湊已變更（版本不符）降級', async () => {
+        const rep = video({ cover: asset(4, 'dd'), caption: asset(5, 'ee') });
+        const rows = { ...ASSETS, 5: { ...ASSETS[5], sha256: 'changed' } };
+        const out = await readLive(rep, rows);
+        expect(out.items[0].permission.state).toBe('no-permission');
+        expect(out.items[0].payload).toBeUndefined();
+    });
+    test('讀取負控：素材查無／歸屬被改到別卡降級', async () => {
+        const rep = video({ cover: asset(4, 'dd') });
+        const missing = { ...ASSETS }; delete missing[4];
+        expect((await readLive(rep, missing)).items[0].permission.state)
+            .toBe('no-permission');
+        const moved = { ...ASSETS, 4: { ...ASSETS[4], task_id: 9999 } };
+        expect((await readLive(rep, moved)).items[0].permission.state)
+            .toBe('no-permission');
+    });
+    test('讀取負控：貼文多素材一件移除、UI After 移除、舊裸編號欄位降級', async () => {
+        const post = report([base({ cardId: 'a-post', type: 'post', keyword: '貼文草稿',
+            evidence: [{ kind: 'attachment', id: 1, version: 'v2', sha256: 'aa' }],
+            snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' },
+            payload: { platform: 'instagram', copy: '文案', status: '待審', version: 'v2',
+                media: [{ ...asset(4, 'dd'), kind: 'image' },
+                    { ...asset(3, 'cc'), kind: 'video' }] } })]);
+        const postRows = { ...ASSETS, 3: { ...ASSETS[3], removed_at: '2027-01-01' } };
+        expect((await readLive(post, postRows)).items[0].permission.state)
+            .toBe('no-permission');
+        expect((await readLive(post, ASSETS)).items[0].payload.media).toHaveLength(2);
+        const task = report([base({ cardId: 'a-task', keyword: '智慧卡契約',
+            snapshot: { at: '2026-12-30T21:00:00+08:00', version: 'v2' },
+            evidence: [{ kind: 'attachment', id: 1, version: 'v2', sha256: 'aa' }],
+            payload: { status: 'reviewing', before: asset(4, 'dd'),
+                after: asset(1, 'aa'), screenshot: asset(4, 'dd'),
+                target: asset(4, 'dd'), uiFormal: true } })]);
+        expect((await readLive(task, ASSETS)).items[0].payload.uiFormal).toBe(true);
+        const afterGone = { ...ASSETS, 1: { ...ASSETS[1], removed_at: '2027-01-01' } };
+        expect((await readLive(task, afterGone)).items[0].permission.state)
+            .toBe('no-permission');
+        const legacy = video({ coverAttachmentId: 4 });
+        expect((await readLive(legacy, ASSETS)).items[0].permission.state)
+            .toBe('no-permission');
     });
 });

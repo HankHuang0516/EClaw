@@ -94,15 +94,24 @@ describe('hub-app badge state (1420 A)', () => {
     const icons = [['hub-192.png', 192], ['hub-512.png', 512], ['hub-maskable-512.png', 512], ['hub-180.png', 180]];
     for (const [name, size] of icons) {
       const dir = path.join(__dirname, '../../../hub-app/pwa/icons');
-      let body; try { body = fs.readFileSync(path.join(dir, name)); }
-      catch (_) { body = Buffer.from(fs.readFileSync(path.join(dir, name + '.b64'), 'utf8').trim(), 'base64'); }
+      const body = fs.readFileSync(path.join(dir, name));
+      // 正式站實際送出的那一份要和原稿同一張
+      expect(body.equals(fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/icons', name)))).toBe(true);
+      expect(fs.existsSync(path.join(dir, name + '.b64'))).toBe(false);
       expect(body.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
       expect(body.readUInt32BE(16)).toBe(size);
       expect(body.readUInt32BE(20)).toBe(size);
     }
-    const launcher = fs.readFileSync(path.join(__dirname,
-      '../../../hub-app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png'));
+    const launcherDir = path.join(__dirname, '../../../hub-app/android/app/src/main/res/mipmap-xxxhdpi');
+    const launcher = fs.readFileSync(path.join(launcherDir, 'ic_launcher.png'));
     expect(launcher.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    // 中字口封口＋金點移入中央80%安全圓版（Dot 複審）：512 與 launcher 同版雜湊鎖定，
+    // 換圖須連同此雜湊一起更新並交 muse-36/Dot 親看。
+    const crypto = require('crypto');
+    const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+    const icon512 = fs.readFileSync(path.join(__dirname, '../../../hub-app/pwa/icons/hub-512.png'));
+    expect(sha(icon512)).toBe('86e747cb0a86773395563664f1cad19c47cd0932cf87306f335c9f73c333aa56');
+    expect(sha(launcher)).toBe(sha(icon512));
   });
 });
 

@@ -14,7 +14,7 @@
 // 3) 私人角標狀態（身分/世代/待裁決數）存 IndexedDB 專用 store（登出清除），
 //    不進 Cache Storage；Cache Storage 只留公開靜態殼。舊版 badge 快取啟用時刪除。
 const CACHE_PREFIX = 'aihankapps-hub-';
-const CACHE = CACHE_PREFIX + 'shell-v2';
+const CACHE = CACHE_PREFIX + 'shell-v4';
 const LEGACY_CACHES = ['hub-shell-v1', CACHE_PREFIX + 'badge-v1']; // 本 worker 舊版快取名（自己的），一併清掉
 const PUBLIC_SHELL = [
   '/AiHankApps/hub/manifest.webmanifest',
@@ -229,6 +229,13 @@ self.addEventListener('push', (e) => {
     if (current === undefined) return;
     if (current === null) { await clearBadge(); return; }
     if (current.identity !== data.identity || current.generation !== data.generation) return;
+    if (data.test) {
+      await self.registration.showNotification('中樞通知測試', {
+        body: '這台裝置的通知已開啟，待裁決事項會通知你。', tag: 'hub-test', renotify: true,
+        data: { url: '/AiHankApps/hub/#devices' },
+      });
+      return;
+    }
     await establishBadge(current, true);
     await applyBadge({ count: data.count, generatedAt: data.generatedAt,
       identity: data.identity, generation: data.generation });
@@ -236,5 +243,5 @@ self.addEventListener('push', (e) => {
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(clients.openWindow('/AiHankApps/hub/#alerts'));
+  e.waitUntil(clients.openWindow((e.notification.data && e.notification.data.url) || '/AiHankApps/hub/#alerts'));
 });

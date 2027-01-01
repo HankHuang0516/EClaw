@@ -34,7 +34,7 @@
  */
 
 'use strict';
-const { choiceOf, options } = require('./aihankapps-hub-answer');
+const { choiceOf, options, withOptions } = require('./aihankapps-hub-answer');
 
 const DAY_MS = 86400000;
 const FEEDBACK_DAYS = 30;
@@ -113,7 +113,10 @@ const SENSITIVE = [/[A-Za-z0-9_\-+/]{40,}={0,2}/, /\b09\d{2}[- ]?\d{3}[- ]?\d{3}
 // with a link failed NOTE_SENSITIVE. Links are now checked part by part (path segments, query values): a long random
 // segment such as a signed file token still counts, an ordinary path does not.
 const linkParts = text => String(text).replace(/https?:\/\/[^\s<>"'）」]+/g, url => url.split(/[/?&=#]/).join(' '));
-const sensitive = text => SENSITIVE.some(re => re.test(linkParts(text)));
+// 12/31: a divider line (the same mark typed 8 times or more, e.g. 62 hyphens) is not a token; shortened before the check, so
+// a real key next to one is still refused.
+const collapseRuns = text => String(text).replace(/([-=_*·~.#+/—─━…])\1{7,}/g, (_, mark) => mark.repeat(3));
+const sensitive = text => { const plain = linkParts(collapseRuns(text)); return SENSITIVE.some(re => re.test(plain)); };
 
 // ---- reading (inside the hub answer's read-only transaction) ---------------------------------------------------------
 async function exists(query, table) {
@@ -196,13 +199,15 @@ function validateAck(input) {
     if (input.plan !== undefined && input.plan !== null && (typeof input.plan !== 'string' || input.plan.length > PLAN_MAX)) fail('ACK_PLAN');
     return { ref: input.ref, title: clean(input.title, 200) || null, plan: clean(input.plan, PLAN_MAX) || null };
 }
-// The question he answered: the note's ask, or, when the alert was closed a moment before, the last one it carried.
+// The question he answered: the note's ask, or, when the alert was closed a moment before, the last one it carried;
+// options that stood only in that same entry's explanation come with it.
 // closed: he answered from a page that still showed an alert already dealt with; the page tells him when that was.
 async function askedFor(pool, ref) {
     const n = (await pool.query('SELECT state, note, ask, updated_at, history FROM aihankapps_hub_notes WHERE ref = $1', [ref])).rows[0];
     if (!n) return { ask: null, closed: null };
     const last = (Array.isArray(n.history) ? n.history : []).filter(h => h && h.ask).pop();
-    return { ask: n.ask || (last && last.ask) || null, closed: n.state === 'done' ? { at: ms(n.updated_at), note: n.note || null } : null };
+    const at = n.ask ? n : last;
+    return { ask: at ? withOptions(at.ask, at.note) : null, closed: n.state === 'done' ? { at: ms(n.updated_at), note: n.note || null } : null };
 }
 async function setAck(pool, input) {
     const a = validateAck(input);
@@ -403,6 +408,6 @@ async function submitParentFeedback(pool, input) {
     return { received: true, stored: r.rows.length > 0 };
 }
 
-module.exports = { SCHEMA, FEEDBACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive,
+module.exports = { SCHEMA, FEEDBACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive, collapseRuns,
     validateMute, setMute, removeMute, UNMUTABLE, validateAck, setAck, removeAck, ACK_DAYS, PLAN_MAX,
     validateParentFeedback, submitParentFeedback, PARENT_FEEDBACK_CATEGORIES };

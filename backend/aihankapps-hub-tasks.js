@@ -34,7 +34,7 @@ const ATTACHMENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024; // raw upload cap before c
 // card now gets the count routine cards had. Database space is held by the total bytes below, not by the count.
 const ATTACHMENT_MAX_COUNT = 150;
 const ATTACHMENT_MAX_TOTAL_BYTES = 40 * 1024 * 1024; // per-card total cap (看板 #97)
-const PICTURE_LIMIT_HINT = '這張卡的圖片滿了。滿 3 天的舊圖會自動搬走並空出位置；要馬上交，請把幾張畫面拼成一張再上傳。';
+const PICTURE_LIMIT_HINT = '這張卡的圖片滿了。每張卡留最新的 80 張（最多 20 MB），更早的圖傳上來滿 1 小時後會自動搬走、空出位置，原本的連結照常打得開。約 10 分鐘搬一輪，請晚點再傳；要馬上交，請把幾張畫面拼成一張再上傳。';
 const ATTACHMENT_TYPES = {
     'image/png': ['.png'],
     'image/jpeg': ['.jpg', '.jpeg'],
@@ -124,7 +124,8 @@ const SCHEMA = [
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_task_attachments_task ON ${ATTACHMENT_TABLE} (task_id, id)`,
-    // Pictures older than 3 days live on Flickr; the row keeps the link (hub-attachment-archive.js).
+    // Pictures past 3 days, or behind the newest ones of a busy card, live on Flickr; the row keeps the link
+    // (hub-attachment-archive.js).
     ...ARCHIVE_SCHEMA,
     // Routine cards also take finished clips (hub-task-video.js).
     ...video.VIDEO_SCHEMA(`mime IN (${sqlList(Object.keys(ATTACHMENT_TYPES))}) AND size <= ${ATTACHMENT_MAX_BYTES}`),
@@ -1526,6 +1527,7 @@ function presentAttachment(row) {
         id: Number(row.id), taskId: Number(row.task_id), filename: row.filename, mime: row.mime,
         size: Number(row.size), uploadedBy: row.uploaded_by, createdAt: isoMs(row.created_at),
         url: '/api/aihankapps/hub/tasks/' + Number(row.task_id) + '/attachments/' + Number(row.id),
+        ...(row.mime !== video.VIDEO_MIME && row.archived ? { archived: true } : {}), // takes no place on the card any more
         ...(row.mime === video.VIDEO_MIME && row.removed_at ? { removedAt: isoMs(row.removed_at) } : {}),
     };
 }
@@ -1547,16 +1549,47 @@ function attachmentName(value) {
     if (/[/\\]/.test(filename) || filename === '.' || filename === '..') fail('TASK_SHAPE');
     return filename;
 }
+// #1518: a refused upload says which of the three things is wrong — the format itself,
+// the filename extension, or the bytes — instead of a bare TASK_ATTACHMENT_TYPE.
+// Only a plain mime / extension shape is echoed back; anything else reads as unreadable.
+const safeMime = mime => (typeof mime === 'string' && mime.length <= 100 &&
+    /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(mime) ? mime : null);
+const extensionOf = filename => {
+    const dot = typeof filename === 'string' ? filename.lastIndexOf('.') : -1;
+    const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
+    return /^\.[a-z0-9]{1,10}$/.test(extension) ? extension : '';
+};
+function unsupportedAttachment(mime, filename) {
+    const contentType = safeMime(mime);
+    const sending = contentType === 'multipart/form-data' ? '表單（multipart/form-data）送法不支援'
+        : contentType === 'application/json' ? 'JSON／base64 送法不支援'
+        : contentType === 'application/octet-stream' ? 'application/octet-stream 送法不支援'
+        : '這個格式不支援' + (contentType ? '（Content-Type: ' + contentType + '）' : '');
+    fail('TASK_ATTACHMENT_TYPE', { reason: 'unsupported_format', category: '格式不支援',
+        contentType, extension: extensionOf(filename) || null,
+        hint: '格式不支援：' + sending + '。圖片只收 png、jpg、webp，請送原始位元組並寫對應的 Content-Type（image/png、image/jpeg 或 image/webp），不要用表單、base64 或 octet-stream；例行卡另外收 .mp4 影片（Content-Type: video/mp4）。txt 不收。' });
+}
 function attachmentInput(filenameValue, mime, data) {
     const filename = attachmentName(filenameValue);
-    if (typeof mime !== 'string' || !ATTACHMENT_TYPES[mime]) fail('TASK_ATTACHMENT_TYPE');
-    const dot = filename.lastIndexOf('.');
-    const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
-    if (!ATTACHMENT_TYPES[mime].includes(extension)) fail('TASK_ATTACHMENT_TYPE');
+    if (typeof mime !== 'string' || !ATTACHMENT_TYPES[mime]) unsupportedAttachment(mime, filename);
+    const extension = extensionOf(filename);
+    if (!ATTACHMENT_TYPES[mime].includes(extension)) {
+        fail('TASK_ATTACHMENT_TYPE', { reason: 'extension_mismatch', category: '副檔名不符',
+            contentType: mime, extension: extension || null, expectedExtensions: ATTACHMENT_TYPES[mime],
+            hint: '副檔名不符：Content-Type 是 ' + mime + '，檔名副檔名卻是 ' + (extension || '（沒有副檔名）') +
+                '，應該是 ' + ATTACHMENT_TYPES[mime].join(' 或 ') + '。請把檔名改成跟真正格式一致再傳。' });
+    }
     if (!Buffer.isBuffer(data) || !data.length) fail('TASK_SHAPE');
     if (data.length > ATTACHMENT_UPLOAD_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
     // The declared mime and extension are not trusted: HTML renamed to .png dies here.
-    if (!isImageBytes(mime, data)) fail('TASK_ATTACHMENT_TYPE');
+    if (!isImageBytes(mime, data)) {
+        const detected = Object.keys(ATTACHMENT_TYPES).find(type => isImageBytes(type, data)) || null;
+        fail('TASK_ATTACHMENT_TYPE', { reason: 'content_not_image', category: '內容不是圖片',
+            contentType: mime, extension, detectedFormat: detected,
+            hint: detected
+                ? '內容不是圖片：Content-Type 寫 ' + mime + '，檔案內容看起來卻是 ' + detected + '，兩邊不一致。請寫跟檔案一致的 Content-Type 和副檔名再傳。'
+                : '內容不是圖片：Content-Type 寫 ' + mime + '，但檔案內容不是 png、jpg 或 webp 圖片。請傳真正的圖片檔，不要把文字或網頁改名成圖片。' });
+    }
     return { filename, mime, data };
 }
 
@@ -1620,7 +1653,7 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
         const isVideo = upload.mime === video.VIDEO_MIME;
-        if (!isVideo && !ATTACHMENT_TYPES[upload.mime]) fail('TASK_ATTACHMENT_TYPE', { reason: 'unsupported_type', hint: video.HINTS.unsupported });
+        if (!isVideo && !ATTACHMENT_TYPES[upload.mime]) unsupportedAttachment(upload.mime, upload.filename);
         const input = isVideo ? videoInput(task, upload)
             : await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
         let replaces = null;
@@ -1704,7 +1737,7 @@ async function listAttachments(pool, id, { clearedVideos = true } = {}) {
     await prepare(pool);
     const task = (await pool.query(`SELECT 1 FROM ${TASK_TABLE} WHERE id = $1`, [id])).rows[0];
     if (!task) fail('TASK_NOT_FOUND');
-    const rows = (await pool.query(`SELECT id, task_id, filename, mime, size, uploaded_by, created_at, removed_at
+    const rows = (await pool.query(`SELECT id, task_id, filename, mime, size, uploaded_by, created_at, removed_at, data IS NULL AS archived
         FROM ${ATTACHMENT_TABLE} WHERE task_id = $1${clearedVideos ? '' : ` AND (mime <> '${video.VIDEO_MIME}' OR data IS NOT NULL)`}
         ORDER BY id`, [id])).rows;
     return rows.map(presentAttachment);
