@@ -36,6 +36,7 @@ const STRAY_TYPES = new Set(('cat dog bird rabbit hamster guinea_pig mouse rat f
 const STRAY_STATUSES = new Set(['recently_seen', 'not_seen_recently', 'cared_for', 'adopted', 'hospitalized', 'deceased', 'unknown']);
 // Per-service resources from the Railway collector (2026-11-11): traffic, CPU, memory, space, latest deployment.
 const MAX_INFRA = 80, INFRA_FIELDS = ['netInMb', 'netOutMb', 'cpu', 'memMb'];
+const DOWN_STATES = ['FAILED', 'CRASHED', 'EXITED', 'MISSING'];
 const DEPLOY_STATES = ['SUCCESS', 'FAILED', 'CRASHED', 'BUILDING', 'DEPLOYING', 'INITIALIZING', 'QUEUED', 'WAITING', 'REMOVED', 'REMOVING', 'SLEEPING', 'SKIPPED',
     'EXITED', 'MISSING'];    // a service that should be running and is not: it ended by itself or was stopped / nothing says why
 const SERVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -453,8 +454,14 @@ async function importEnvelope(pool, envelope, { appIds } = {}) {
             [fact.app, fact.key, JSON.stringify(fact.value), clean.source, new Date(clean.collectedAt)]);
         }
         if (clean.infra) {
+            // When a service was first seen down. Railway only says when the deployment was made, which can be days before.
+            const before = new Map((await client.query('SELECT id, value FROM aihankapps_hub_infra WHERE source = $1', [clean.source])).rows.map(r => [r.id, r.value]));
             await client.query('DELETE FROM aihankapps_hub_infra WHERE source = $1', [clean.source]);
             for (const row of clean.infra) {
+                if (row.deploy && DOWN_STATES.includes(row.deploy.status)) {
+                    const was = (before.get(row.id) || {}).deploy;
+                    row.deploy.badSince = was && DOWN_STATES.includes(was.status) ? was.badSince || was.at || clean.collectedAt : clean.collectedAt;
+                }
                 await client.query(`INSERT INTO aihankapps_hub_infra (id, source, value, observed_at) VALUES ($1, $2, $3::jsonb, $4)
                     ON CONFLICT (id) DO UPDATE SET source = EXCLUDED.source, value = EXCLUDED.value, observed_at = EXCLUDED.observed_at`,
                 [row.id, clean.source, JSON.stringify(row), new Date(clean.collectedAt)]);
