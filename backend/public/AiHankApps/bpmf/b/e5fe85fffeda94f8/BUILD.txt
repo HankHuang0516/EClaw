@@ -1,3 +1,0 @@
-source: chinesewords-web bpmf/main e5fe85fff
-built: 2026-12-30 07:26 +0800
-release: bpmf shared e5fe85fffe05ab9df2fc886f4597890cecff7745 e5fe85fffeda94f8
