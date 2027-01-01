@@ -24,6 +24,8 @@
  *   failed/waiting/running/review.
  */
 
+const { listLocalPetdxSlugs } = require('./petdx-local');
+
 const MANIFEST_URL = 'https://petdex.crafter.run/api/manifest';
 const R2_KEY_PREFIX = 'petdx-sprites';
 const PROXY_PATH_PREFIX = '/api/petdx';
@@ -458,6 +460,11 @@ async function syncPetdexCatalog(pool, options = {}) {
         const pets = options.pets || await fetchPetdexManifest();
         result.total = pets.length;
         const existing = await listExistingSpriteKeys(r2, bucket);
+        // Sprites served from the host disk count as existing too. Without this,
+        // emptying the R2 copy would flip every pet back to the upstream URL.
+        for (const slug of await listLocalPetdxSlugs()) {
+            existing.keys.add(`${R2_KEY_PREFIX}/${slug}/sprite.webp`);
+        }
         result.listCalls = existing.listCalls;
         result.existingBytes = existing.existingBytes;
 
