@@ -1549,16 +1549,47 @@ function attachmentName(value) {
     if (/[/\\]/.test(filename) || filename === '.' || filename === '..') fail('TASK_SHAPE');
     return filename;
 }
+// #1518: a refused upload says which of the three things is wrong — the format itself,
+// the filename extension, or the bytes — instead of a bare TASK_ATTACHMENT_TYPE.
+// Only a plain mime / extension shape is echoed back; anything else reads as unreadable.
+const safeMime = mime => (typeof mime === 'string' && mime.length <= 100 &&
+    /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(mime) ? mime : null);
+const extensionOf = filename => {
+    const dot = typeof filename === 'string' ? filename.lastIndexOf('.') : -1;
+    const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
+    return /^\.[a-z0-9]{1,10}$/.test(extension) ? extension : '';
+};
+function unsupportedAttachment(mime, filename) {
+    const contentType = safeMime(mime);
+    const sending = contentType === 'multipart/form-data' ? '表單（multipart/form-data）送法不支援'
+        : contentType === 'application/json' ? 'JSON／base64 送法不支援'
+        : contentType === 'application/octet-stream' ? 'application/octet-stream 送法不支援'
+        : '這個格式不支援' + (contentType ? '（Content-Type: ' + contentType + '）' : '');
+    fail('TASK_ATTACHMENT_TYPE', { reason: 'unsupported_format', category: '格式不支援',
+        contentType, extension: extensionOf(filename) || null,
+        hint: '格式不支援：' + sending + '。圖片只收 png、jpg、webp，請送原始位元組並寫對應的 Content-Type（image/png、image/jpeg 或 image/webp），不要用表單、base64 或 octet-stream；例行卡另外收 .mp4 影片（Content-Type: video/mp4）。txt 不收。' });
+}
 function attachmentInput(filenameValue, mime, data) {
     const filename = attachmentName(filenameValue);
-    if (typeof mime !== 'string' || !ATTACHMENT_TYPES[mime]) fail('TASK_ATTACHMENT_TYPE');
-    const dot = filename.lastIndexOf('.');
-    const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
-    if (!ATTACHMENT_TYPES[mime].includes(extension)) fail('TASK_ATTACHMENT_TYPE');
+    if (typeof mime !== 'string' || !ATTACHMENT_TYPES[mime]) unsupportedAttachment(mime, filename);
+    const extension = extensionOf(filename);
+    if (!ATTACHMENT_TYPES[mime].includes(extension)) {
+        fail('TASK_ATTACHMENT_TYPE', { reason: 'extension_mismatch', category: '副檔名不符',
+            contentType: mime, extension: extension || null, expectedExtensions: ATTACHMENT_TYPES[mime],
+            hint: '副檔名不符：Content-Type 是 ' + mime + '，檔名副檔名卻是 ' + (extension || '（沒有副檔名）') +
+                '，應該是 ' + ATTACHMENT_TYPES[mime].join(' 或 ') + '。請把檔名改成跟真正格式一致再傳。' });
+    }
     if (!Buffer.isBuffer(data) || !data.length) fail('TASK_SHAPE');
     if (data.length > ATTACHMENT_UPLOAD_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
     // The declared mime and extension are not trusted: HTML renamed to .png dies here.
-    if (!isImageBytes(mime, data)) fail('TASK_ATTACHMENT_TYPE');
+    if (!isImageBytes(mime, data)) {
+        const detected = Object.keys(ATTACHMENT_TYPES).find(type => isImageBytes(type, data)) || null;
+        fail('TASK_ATTACHMENT_TYPE', { reason: 'content_not_image', category: '內容不是圖片',
+            contentType: mime, extension, detectedFormat: detected,
+            hint: detected
+                ? '內容不是圖片：Content-Type 寫 ' + mime + '，檔案內容看起來卻是 ' + detected + '，兩邊不一致。請寫跟檔案一致的 Content-Type 和副檔名再傳。'
+                : '內容不是圖片：Content-Type 寫 ' + mime + '，但檔案內容不是 png、jpg 或 webp 圖片。請傳真正的圖片檔，不要把文字或網頁改名成圖片。' });
+    }
     return { filename, mime, data };
 }
 
@@ -1622,7 +1653,7 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
         const isVideo = upload.mime === video.VIDEO_MIME;
-        if (!isVideo && !ATTACHMENT_TYPES[upload.mime]) fail('TASK_ATTACHMENT_TYPE', { reason: 'unsupported_type', hint: video.HINTS.unsupported });
+        if (!isVideo && !ATTACHMENT_TYPES[upload.mime]) unsupportedAttachment(upload.mime, upload.filename);
         const input = isVideo ? videoInput(task, upload)
             : await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
         let replaces = null;
