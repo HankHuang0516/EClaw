@@ -15,6 +15,7 @@ const regression = require('./aihankapps-hub-regression');
 const deputy = require('./aihankapps-hub-deputy');
 const friendly = require('./aihankapps-hub-friendly');
 const flow = require('./aihankapps-hub-desk-flow');
+const blockedInfo = require('./aihankapps-hub-blocked');
 const { isSocial } = require('./aihankapps-hub-desk-social');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
 // claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
@@ -491,6 +492,13 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
             fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
                 { missingFields: ['note'], example: { to, note: '緩辦，MM/DD HH:MM 再看。原因：…' }, hint: flow.HOLD_HINT }));
         }
+        // 看板卡 1570: 轉卡住一定要填等誰、等什麼、哪天幾點再看（或等哪張卡），少一項退回並寫缺哪一項。
+        const missingBlocked = blockedInfo.parse(note, { waitingOn: input.waitingOn }).missing;
+        if (missingBlocked.length) {
+            fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: missingBlocked, example: blockedInfo.EXAMPLE,
+                    hint: '轉卡住缺：' + missingBlocked.join('、') + '。note 照抄範例寫：等誰：Mac；等什麼：錄完音；再看：01/03 09:00（等別的 muse 就寫等誰：muse-N；等外部就寫等誰：外部；等哪張卡就寫等看板卡 N）。' }));
+        }
         next.blocked_from = from;
         // 12/24 escalate-4256: #928 only waited on Hank, but the seat holder could not mark it blocked (409), so it kept
         // muse-1's slot and #941 could not be claimed. A supervisor may block it too; the card still belongs to the person
@@ -790,7 +798,8 @@ function transitionOptions(task, actor, holder = null) {
             for (const name of [].concat(detail.whoCanTransition || [])) if (name) who.add(name);
             if (detail.reason === 'missing_fields' && Array.isArray(detail.missingFields) && detail.missingFields.length) {
                 conditional.push({ to, missingFields: detail.missingFields,
-                    example: { to, ...Object.fromEntries(detail.missingFields.map(f => [f, f === 'mergeSha' ? '<合併後的 commit SHA>' : '…'])) } });
+                    example: to === 'blocked' ? blockedInfo.EXAMPLE
+                        : { to, ...Object.fromEntries(detail.missingFields.map(f => [f, f === 'mergeSha' ? '<合併後的 commit SHA>' : '…'])) } });
             }
         }
     }
@@ -845,6 +854,13 @@ function present(task, now, holder = null, actor = null) {
         submittedBy: task.submitted_by ?? null, submittedCoder: task.submitted_coder ?? null,
         routine: task.routine === true,
         blockedReason: task.blocked_reason ?? null,
+        // 看板卡 1570: 排好時間在等／真的卡住，判定在 aihankapps-hub-blocked.js，畫面只用這組欄位。
+        ...(() => { const found = blockedInfo.classify({ status: task.status, routine: task.routine === true,
+            blockedReason: task.blocked_reason, waitingOn: task.waiting_on }, now);
+            return found ? { blockedKind: found.kind, blockedWho: found.who, blockedWhoName: found.whoName,
+                blockedWhat: found.what, blockedRecheckAt: found.recheckAt, blockedWaitingCardId: found.waitingCardId }
+                : { blockedKind: null, blockedWho: null, blockedWhoName: null, blockedWhat: null,
+                    blockedRecheckAt: null, blockedWaitingCardId: null }; })(),
         fromHank: flow.isHankCard(task),
         ...(actor ? transitionOptions(task, actor, holder) : {}),
     };
@@ -1866,7 +1882,14 @@ async function list(pool, actor, query, now, holder = null) {
         ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
             t.updated_at DESC, t.id DESC`, [status || null, mine === '1' ? actor : null]);
     const time = now();
-    return result.rows.map(task => (full ? present : presentLight)(task, time, holder));
+    const cards = result.rows.map(task => (full ? present : presentLight)(task, time, holder));
+    // 等的那張卡已結案、又還沒到再看時間以外的原因，就不再是排好時間在等（看板卡 1570）。
+    const doneIds = new Set(cards.filter(c => TERMINAL.includes(c.status)).map(c => c.id));
+    for (const card of cards) {
+        if (card.blockedKind === 'scheduled' && card.blockedWaitingCardId && doneIds.has(card.blockedWaitingCardId)
+            && !(card.blockedRecheckAt !== null && card.blockedRecheckAt > time)) card.blockedKind = 'stuck';
+    }
+    return cards;
 }
 
 async function detail(pool, id, now, holder = null, actor = null) {

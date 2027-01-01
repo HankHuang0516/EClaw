@@ -18,7 +18,7 @@ const WAITS = { mac: 'mac', hank: 'hank' };
 const EXAMPLES = {
     create: { title: '範例標題', requirements: '執行：muse-1｜核對：muse-2\n要做的事', acceptance: '怎樣算完成', kind: 'ops', priority: 'P2' },
     createCode: { title: '範例標題', requirements: '要改的地方', acceptance: '怎樣算完成', kind: 'code', repo: 'HankHuang0516/EClaw', coder: 'muse-1', reviewer: 'muse-2' },
-    move: { to: 'blocked', waitingOn: 'mac', note: '在等什麼、等到了誰接手' },
+    move: { to: 'blocked', waitingOn: 'mac', note: '等誰：Mac；等什麼：錄完音；再看：01/03 09:00' },
     assign: { assignee: 'muse-1', reason: '為什麼換人' },
     assignCode: { coder: 'muse-1', reviewer: 'muse-2', reason: '為什麼換人' },
 };

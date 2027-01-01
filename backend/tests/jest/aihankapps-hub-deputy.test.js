@@ -796,14 +796,14 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         // Blocked: 「等誰」 written under the printed name is what waitingOn means; the reason becomes the note.
         const id = made.task.id;
         await q("UPDATE aihankapps_hub_tasks SET status = 'claimed', claimed_by = 'muse-9' WHERE id = $1", [id]);
-        const stuck = await send('post', '/tasks/' + id + '/transition', { to: 'blocked', waitingFor: 'Mac', blockedReason: '等 Mac 錄音' });
-        expect(stuck.body).toMatchObject({ task: { status: 'blocked', waitingOn: 'mac', blockedReason: '等 Mac 錄音' } });
+        const stuck = await send('post', '/tasks/' + id + '/transition', { to: 'blocked', waitingFor: 'Mac', blockedReason: '等 Mac 錄音；等誰：Mac；等什麼：處理；再看：01/03 09:00' });
+        expect(stuck.body).toMatchObject({ task: { status: 'blocked', waitingOn: 'mac', blockedReason: '等 Mac 錄音；等誰：Mac；等什麼：處理；再看：01/03 09:00' } });
         expect(stuck.body.ignoredFields).toBeUndefined();
         expect((await send('patch', '/tasks/' + id, { waitingFor: 'hank', reason: '改等 Hank' })).body.task).toMatchObject({ waitingOn: 'hank' });
         const swapped = await send('patch', '/tasks/' + id, { assignee: 'muse-8', waitingFor: 'muse-8', reason: '換人' });
         expect(swapped.body).toMatchObject({ task: { claimedBy: 'muse-8' }, ignoredFields: { waitingFor: expect.stringContaining('note') } });
         expect(await bad('patch', '/tasks/' + id, { waitingFor: 'muse-7', reason: '等他' })).toMatchObject({ reason: 'nothing_to_change', fix: expect.stringContaining('waitingOn') });
-        expect((await bad('post', '/tasks/' + id + '/transition', { to: 'blocked', note: 'x', waitingOn: 'muse-7' })).fix).toContain('note');
+        expect((await bad('post', '/tasks/' + id + '/transition', { to: 'blocked', note: 'x；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'muse-7' })).fix).toContain('note');
         expect((await bad('post', '/tasks/' + id + '/transition', { to: 'claimed', note: 'x', coder: 'muse-7' })).fix).toContain('PATCH');
         const list = (await get('commander', '/desk/refusals?from=' + encodeURIComponent(new Date(now() - 5 * M).toISOString()))).body.refusals;
         expect(list.filter(x => x.action === 'create' && x.code === 'TASK_SHAPE').every(x => x.detail.reason && x.detail.field)).toBe(true);
@@ -832,7 +832,7 @@ const url = process.env.HUB_DEPUTY_TEST_DATABASE_URL;
         expect((await read('muse-5', plain)).body.task.reminders).toBeUndefined();
         await done(plain);
 
-        const wait = async (title, note, status = 'claimed', kind = 'code') => { const id = await make(title, status, kind), t = await move('muse-5', id, { to: 'blocked', note, waitingOn: 'mac' }); await done(id); return [id, (t.reminders || []).map(r => r.code)]; };
+        const wait = async (title, note, status = 'claimed', kind = 'code') => { const id = await make(title, status, kind), t = await move('muse-5', id, { to: 'blocked', note: note + '；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }); await done(id); return [id, (t.reminders || []).map(r => r.code)]; };
         const [asked1, codes] = await wait('改中樞警示頁', '接了，等處理');
         expect(codes).toEqual(['mac_work']);
         expect((await wait('改中樞登入頁', '等 Mac'))[1]).toEqual([]);

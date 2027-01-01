@@ -82,7 +82,9 @@
     b.addEventListener('click', fn);
     return b;
   };
-  const blockedText = t => t.waitingOn && t.waitingLabel ? '卡住，在等 ' + t.waitingLabel : '卡住';
+  // 看板卡 1570：排好時間在等／真的卡住，判定在伺服器，這裡只用 blockedKind。
+  const blockedText = t => (t.routine ? '卡住' : t.blockedKind === 'scheduled' ? '排好時間在等' : '真的卡住')
+    + (t.blockedWhoName ? '，等 ' + t.blockedWhoName : t.waitingOn && t.waitingLabel ? '，等 ' + t.waitingLabel : '');
   const colOf = task => task.status === 'blocked' ? task.blockedFrom : task.status;
   const priorityOf = t => priorities.includes(t.priority) ? t.priority : 'P2';
 
@@ -234,7 +236,7 @@
     const toolbar = node('div','task-toolbar'), search = node('input'), filter = node('select');
     search.type='search'; search.placeholder='搜尋標題或任務編號'; search.setAttribute('aria-label',search.placeholder);
     filter.setAttribute('aria-label','篩選任務');
-    const options=[['','全部任務'],['dot','Dot'],['blocked','卡住'],['stale','停滯超過 6 小時'],...Array.from({length:30},(_,i)=>['muse-'+(i+1),'Muse '+(i+1)+' 號'])];
+    const options=[['','全部任務'],['dot','Dot'],['blocked','真的卡住'],['scheduled','排好時間在等'],['stale','停滯超過 6 小時'],...Array.from({length:30},(_,i)=>['muse-'+(i+1),'Muse '+(i+1)+' 號'])];
     for(const [value,label] of options) {const o=node('option','',label);o.value=value;filter.append(o);}
     const cancelLabel=node('label','task-toggle'), cancelled=node('input');
     cancelled.type='checkbox';
@@ -268,15 +270,9 @@
     // 一次性看板排除同一批卡，兩區不重複、加總=未結案總數。默認收合。
     let schedCollapsed=true, me=null;
     const isRoutineOpen=t=>t.routine===true && !['accepted','cancelled'].includes(t.status);
-    // 看板卡 1359 Mac 15 點：卡住只算真的卡住的；只是在等排定時間的不列。
-    // blockedReason 第一行「等」後 40 字內提到時刻（HH:MM）或「排程」→ 只是等時間，不算卡住。
-    // 例：「等 22:00」「等 09:18 排程」「等 2026-12-31 排程」。
-    // 看板卡 1375：Hank 說緩辦的卡（blockedReason 含「緩辦」，例：看板卡 1209）不算卡住。
-    // 要和 hub-app.js 總覽的同一段邏輯保持一致（兩邊數字相同）。
-    const TIME_WAIT_RE=/等[^，。；\n]{0,40}?(?:\d{1,2}:\d{2}|排程)/;
-    const isTimeWait=t=>TIME_WAIT_RE.test(String((t&&t.blockedReason)||'').split(/\r?\n/)[0]||'');
-    const isHankSlowdown=t=>/緩辦/.test(String((t&&t.blockedReason)||''));
-    const isTrulyStuck=t=>t&&t.status==='blocked'&&!t.routine&&!isTimeWait(t)&&!isHankSlowdown(t);
+    // 看板卡 1570：兩種卡住的判定在伺服器（blockedKind），和總覽同一份數字。
+    const isScheduledWait=t=>t&&t.status==='blocked'&&!t.routine&&t.blockedKind==='scheduled';
+    const isTrulyStuck=t=>t&&t.status==='blocked'&&!t.routine&&t.blockedKind!=='scheduled';
     const schedHead=node('div','task-schedule-head');
     const schedCount=node('span','task-schedule-count','');
     const schedToggle=button('展開',()=>{
@@ -442,7 +438,7 @@
         if(t.status==='accepted' && Date.now()-t.updatedAt>7*86400000) return false;
         if(t.status==='cancelled' && !cancelled.checked) return false;
         if(q && !String(t.title||'').toLowerCase().includes(q) && !String(t.id).includes(q)) return false;
-        return !f || (f==='blocked'?isTrulyStuck(t):f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
+        return !f || (f==='blocked'?isTrulyStuck(t):f==='scheduled'?isScheduledWait(t):f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
       });
       // #881 退回修復：狀態列兩區數字必須是未結案數且加總=未結案總數；
       // shown 含近 7 天已結案且受搜尋/篩選影響，只能另列為看板顯示數。
@@ -455,7 +451,7 @@
       const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
       for(const [i,[id,label]] of activeStatuses.entries()){
         const list=shown.filter(t=>colOf(t)===id);
-        const stuck=list.filter(isTrulyStuck).length;
+        const stuck=list.filter(isTrulyStuck).length, scheduled=list.filter(isScheduledWait).length;
         const col=node('section','task-board-column');
         col.dataset.status=id;
         col.classList.toggle('mobile-current',id===selected);
@@ -463,7 +459,8 @@
         h.id='task-status-'+id;
         const counts = node('span','task-board-count');
         counts.append(node('span','',list.length+' 件'));
-        if (stuck) counts.append(node('span','task-blocked-count','卡住 '+stuck+' 件'));
+        if (stuck) counts.append(node('span','task-blocked-count','真的卡住 '+stuck+' 件'));
+        if (scheduled) counts.append(node('span','task-blocked-count','排好時間在等 '+scheduled+' 件'));
         h.append(counts);
         col.setAttribute('aria-labelledby',h.id);
         col.append(h,node('p','task-board-meta',actors[i] || ''));

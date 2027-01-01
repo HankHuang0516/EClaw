@@ -4,6 +4,7 @@
 // (aihankapps-hub-deputy.js), so the days before the trial, which have events only, are counted the same way.
 
 const MINUTE = 60000;
+const blockedInfo = require('./aihankapps-hub-blocked');
 const SAME_MOMENT = 10 * MINUTE; // two people doing the same thing to a card this close together = done twice
 const FLIP = 60 * MINUTE;
 const NEXT = { open: '等人來接', claimed: '接手的人做', coding: '寫程式的人做', reviewing: '等總指揮合併', verifying: '驗的人做', awaiting_acceptance: '等總指揮或副指揮驗收',
@@ -100,6 +101,12 @@ function stats(events, actions, from, to, { shift = [0, 24] } = {}) {
     const acts = new Map();
     for (const a of actions) if (a.taskId) { if (!acts.has(a.taskId)) acts.set(a.taskId, []); acts.get(a.taskId).push(a); }
     const waited = { awaiting_acceptance: [], blocked: [] }, still = { awaiting_acceptance: 0, blocked: 0 };
+    // 看板卡 1570: 每日數字把卡住分兩種（排好時間在等／真的卡住），再分等誰。
+    // 解開的那段照進卡住時寫的再看時間分：還沒到就解開算排好時間在等，到期還沒解開的那段算真的卡住
+    // （從再看時間起算）；沒寫再看時間的整段算真的卡住。還卡著的照窗口結束那一刻分。
+    const split = { scheduled: [], stuck: [] }, splitStill = { scheduled: 0, stuck: 0 };
+    const splitByWho = { scheduled: { mac: 0, hank: 0, muse: 0, external: 0, unknown: 0 },
+        stuck: { mac: 0, hank: 0, muse: 0, external: 0, unknown: 0 } };
     // Finished cards by who they went to first: a deputy (offered), or straight to the holder; nights apart, deputies are off then.
     const offers = new Map(actions.filter(a => a.action === 'offer' && a.detail).map(a => [a.detail.event, a])), first = { deputy: [], holder: [], night: [] };
     let byDeputy = 0;
@@ -107,12 +114,24 @@ function stats(events, actions, from, to, { shift = [0, 24] } = {}) {
     const samples = [];
     for (const [id, list] of cards) {
         for (const status of Object.keys(waited)) {
-            let since = null, entry = null;
+            let since = null, entry = null, entryNote = null;
             for (const e of list) {
-                if (e.to === status && e.from !== status) { since = e.at; entry = e.id; }
+                if (e.to === status && e.from !== status) { since = e.at; entry = e.id; entryNote = e.note; }
                 else if (since !== null && e.from === status && e.to !== status) {
                     if (inside(e.at)) {
                         waited[status].push(e.at - since);
+                        if (status === 'blocked') {
+                            const parsed = blockedInfo.parse(entryNote, { now: since });
+                            const who = parsed.who || 'unknown';
+                            if (parsed.recheckAt !== null && parsed.recheckAt > since && e.at <= parsed.recheckAt) {
+                                split.scheduled.push(e.at - since); splitByWho.scheduled[who] += 1;
+                            } else if (parsed.recheckAt !== null && parsed.recheckAt > since) {
+                                split.scheduled.push(parsed.recheckAt - since); splitByWho.scheduled[who] += 1;
+                                split.stuck.push(e.at - parsed.recheckAt); splitByWho.stuck[who] += 1;
+                            } else if (parsed.waitingCardId !== null && parsed.recheckAt === null) {
+                                split.scheduled.push(e.at - since); splitByWho.scheduled[who] += 1;
+                            } else { split.stuck.push(e.at - since); splitByWho.stuck[who] += 1; }
+                        }
                         if (status === 'awaiting_acceptance') {
                             const offer = offers.get(entry), hour = hourOf(since);
                             first[offer ? 'deputy' : hour < shift[0] || hour >= shift[1] ? 'night' : 'holder'].push(e.at - since);
@@ -122,7 +141,13 @@ function stats(events, actions, from, to, { shift = [0, 24] } = {}) {
                     since = null;
                 }
             }
-            if (since !== null) still[status] += 1;
+            if (since !== null) {
+                still[status] += 1;
+                if (status === 'blocked') {
+                    const found = blockedInfo.classify({ status: 'blocked', routine: false, blockedReason: entryNote }, to);
+                    splitStill[found.kind] += 1; splitByWho[found.kind][found.who || 'unknown'] += 1;
+                }
+            }
         }
         const found = clashes(decisionsOf(list, acts.get(id) || []), list);
         for (const [kind, pairs] of [['重複處理', found.twice], ['互相矛盾', found.against]]) for (const [a, b] of pairs.filter(([, b_]) => inside(b_.at))) {
@@ -154,6 +179,8 @@ function stats(events, actions, from, to, { shift = [0, 24] } = {}) {
     const spent = {};
     for (const a of done) if (a.spentMs !== null) (spent[a.actor] || (spent[a.actor] = [])).push(a.spentMs);
     return { waitingAcceptance: { ...spread(waited.awaiting_acceptance), stillWaiting: still.awaiting_acceptance }, blocked: { ...spread(waited.blocked), stillBlocked: still.blocked },
+        blockedSplit: { scheduled: { ...spread(split.scheduled), still: splitStill.scheduled, byWho: splitByWho.scheduled },
+            stuck: { ...spread(split.stuck), still: splitStill.stuck, byWho: splitByWho.stuck } },
         doneTwice: twice, contradictions: against, samples, decisions: people, refused, refusedBy, desk,
         firstTo: { deputy: { ...spread(first.deputy), decidedByDeputy: byDeputy }, holder: spread(first.holder), night: spread(first.night) },
         audits: { checked: audited.length, wrong, wrongPct: audited.length ? Math.round(wrong / audited.length * 1000) / 10 : null }, timePerDecision: Object.fromEntries(Object.entries(spent).map(([who, list]) => [who, spread(list)])) };

@@ -1,0 +1,109 @@
+'use strict';
+
+// 看板卡 1570：排好時間在等／真的卡住分開，轉卡住三項必填，每日數字分兩種再分等誰。
+const fs = require('fs');
+const path = require('path');
+const blocked = require('../../aihankapps-hub-blocked');
+const review = require('../../aihankapps-hub-desk-review');
+const tasks = require('../../aihankapps-hub-tasks');
+
+const NOW = Date.parse('2027-01-01T18:00:00+08:00');
+const card = (note, extra = {}) => ({ status: 'blocked', routine: false, blockedReason: note, waitingOn: null, ...extra });
+
+describe('看板卡 1570 卡住分兩種', () => {
+    test('三項齊全才過，少一項寫缺哪一項', () => {
+        expect(blocked.parse('等誰：Mac；等什麼：錄完音；再看：01/03 09:00', { now: NOW }).missing).toEqual([]);
+        expect(blocked.parse('等 Mac 錄音', { now: NOW }).missing).toEqual(['哪天幾點再看']);
+        expect(blocked.parse('01/03 09:00 再看', { now: NOW }).missing).toEqual(['等誰', '等什麼']);
+        expect(blocked.parse('等誰：Mac；再看：01/03 09:00', { now: NOW }).missing).toEqual(['等什麼']);
+        expect(blocked.parse('x', { now: NOW }).missing).toEqual(['等誰', '等什麼', '哪天幾點再看']);
+        // waitingOn 算等誰；等哪張卡算再看時間那一項
+        expect(blocked.parse('等錄音，01/03 09:00 再看', { waitingOn: 'mac', now: NOW }).missing).toEqual([]);
+        expect(blocked.parse('等看板卡 1423 合併', { now: NOW }).missing).toEqual([]);
+    });
+
+    test('還沒到是排好時間在等，到期沒動自動變真的卡住', () => {
+        expect(blocked.classify(card('等 Mac 錄音，01/03 09:00 再看'), NOW).kind).toBe('scheduled');
+        expect(blocked.classify(card('等 Mac 錄音，12/31 09:00 再看'), NOW).kind).toBe('stuck');
+        expect(blocked.classify(card('等 22:00 排程'), NOW).kind).toBe('scheduled');
+        expect(blocked.classify(card('等 09:00 排程'), NOW).kind).toBe('stuck');
+        expect(blocked.classify(card('緩辦，01/02 09:00 再看'), NOW)).toMatchObject({ kind: 'scheduled', who: 'hank' });
+        expect(blocked.classify(card('等商店審查，01/05 09:00 再看'), NOW)).toMatchObject({ kind: 'scheduled', who: 'external' });
+        expect(blocked.classify(card('等 muse-5 核對，01/02 09:00 再看'), NOW)).toMatchObject({ kind: 'scheduled', who: 'muse', whoName: 'muse-5' });
+        // 等的那張卡結案了就不再是排好時間在等；例行卡兩種都不算
+        expect(blocked.classify(card('等看板卡 1423 合併'), NOW, new Set([1423])).kind).toBe('stuck');
+        expect(blocked.classify(card('等看板卡 1423 合併'), NOW, new Set()).kind).toBe('scheduled');
+        expect(blocked.classify(card('等 Mac 錄音，01/03 09:00 再看', { routine: true }), NOW)).toBeNull();
+        expect(blocked.classify({ status: 'claimed', blockedReason: '等 Mac' }, NOW)).toBeNull();
+    });
+
+    test('兩種數字分開，再分等誰', () => {
+        const list = [
+            { id: 1, ...card('等 Mac 錄音，01/03 09:00 再看') },
+            { id: 2, ...card('等 Hank 選版，01/03 09:00 再看') },
+            { id: 3, ...card('等 Mac 錄音，12/31 09:00 再看') },
+            { id: 4, ...card('舊卡沒寫') },
+            { id: 5, status: 'accepted' },
+        ];
+        expect(blocked.summarize(list, NOW)).toEqual({
+            scheduled: { count: 2, byWho: { mac: 1, hank: 1, muse: 0, external: 0, unknown: 0 } },
+            stuck: { count: 2, byWho: { mac: 1, hank: 0, muse: 0, external: 0, unknown: 1 } },
+        });
+    });
+
+    test('轉卡住少一項被退回，訊息寫缺哪一項並給範例', () => {
+        const task = { id: 1570, kind: 'ops', status: 'claimed', claimed_by: 'muse-24', coder: null, reviewer: 'muse-32' };
+        let error;
+        try {
+            tasks.decideTransition(task, 'muse-24', { to: 'blocked', note: '等 Mac 錄音', waitingOn: 'mac' });
+        } catch (e) { error = e; }
+        expect(error.code).toBe('TASK_TRANSITION');
+        expect(error.detail).toMatchObject({ reason: 'missing_fields', missingFields: ['哪天幾點再看'] });
+        expect(error.detail.hint).toContain('缺：哪天幾點再看');
+        expect(error.detail.example.note).toContain('等誰：');
+        const ok = tasks.decideTransition(task, 'muse-24',
+            { to: 'blocked', note: '等誰：Mac；等什麼：錄完音；再看：01/03 09:00', waitingOn: 'mac' });
+        expect(ok.next.status).toBe('blocked');
+    });
+
+    test('present 帶分類欄位，畫面只用 blockedKind', () => {
+        const row = { id: 9, title: 't', requirements: '', acceptance: '', kind: 'ops', status: 'blocked',
+            claimed_by: 'muse-24', coder: null, reviewer: null, pr_urls: [], blocked_from: 'claimed',
+            blocked_by: 'muse-24', waiting_on: 'mac', routine: false,
+            blocked_reason: '等 Mac 錄音，01/03 09:00 再看', created_at: new Date(NOW), updated_at: new Date(NOW) };
+        expect(tasks.present(row, NOW)).toMatchObject({ blockedKind: 'scheduled', blockedWho: 'mac',
+            blockedWhoName: 'Mac', blockedRecheckAt: Date.parse('2027-01-03T09:00:00+08:00') });
+        expect(tasks.present({ ...row, blocked_reason: '等 Mac 錄音，12/31 09:00 再看' }, NOW).blockedKind).toBe('stuck');
+        const app = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-app.js'), 'utf8');
+        const board = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-tasks.js'), 'utf8');
+        for (const text of [app, board]) {
+            expect(text).toContain('真的卡住');
+            expect(text).toContain('排好時間在等');
+            expect(text).toContain('blockedKind');
+            expect(text).not.toContain('TIME_WAIT_RE');
+        }
+    });
+
+    test('每日數字分兩種再分等誰，舊的卡住中位數算法不變', () => {
+        const day = Date.parse('2027-01-01T00:00:00+08:00'), H = 3600000;
+        const ev = (taskId, from, to, at, note) => ({ id: taskId * 10 + at / H, taskId, actor: 'muse-5', from, to, at, note });
+        const events = [
+            // 排好時間在等：01/03 再看，01/01 就解開
+            ev(1, 'claimed', 'blocked', day + 1 * H, '等 Mac 錄音，01/03 09:00 再看'),
+            ev(1, 'blocked', 'claimed', day + 3 * H, null),
+            // 到期還沒解開：12/31 09:00 再看，01/01 05:00 解開，真的卡住從再看時間起算
+            ev(2, 'claimed', 'blocked', day - 20 * H, '等 Hank 選版，12/31 09:00 再看'),
+            ev(2, 'blocked', 'claimed', day + 5 * H, null),
+            // 沒寫再看時間：整段真的卡住，還沒解開
+            ev(3, 'claimed', 'blocked', day + 2 * H, '等 muse-5 核對'),
+        ];
+        const s = review.stats(events, [], day, day + 24 * H);
+        expect(s.blocked.count).toBe(2);
+        expect(s.blockedSplit.scheduled).toMatchObject({ count: 2, still: 0 });
+        expect(s.blockedSplit.scheduled.byWho).toMatchObject({ mac: 1, hank: 1 });
+        expect(s.blockedSplit.stuck).toMatchObject({ count: 1, still: 1 });
+        expect(s.blockedSplit.stuck.byWho).toMatchObject({ hank: 1, muse: 1 });
+        // 真的卡住那段：12/31 09:00 → 01/01 05:00 = 20 小時
+        expect(s.blockedSplit.stuck.medianMin).toBe(1200);
+    });
+});

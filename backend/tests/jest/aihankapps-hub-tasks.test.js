@@ -377,7 +377,7 @@ describe('task board transition graph', () => {
         // #138: the verifier (here the assignee, no explicit reviewer) returns thin evidence.
         ['awaiting_acceptance', 'verifying', OWN, 'verifying', null],
     ];
-    const input = to => ({ to, note: '原因', evidence: '驗證', prUrl: PR, mergeSha: SHA });
+    const input = to => ({ to, note: '等誰：Mac；等什麼：原因；再看：01/03 09:00', evidence: '驗證', prUrl: PR, mergeSha: SHA });
     test.each(rows)('%s → %s by %s', (from, to, actor, status, message) => {
         const result = tasks.decideTransition({ ...task, status: from }, actor, input(to));
         expect(result.next.status).toBe(status);
@@ -477,17 +477,19 @@ describe('task board transition graph', () => {
         expect(() => go(waits, HOLDER, 'awaiting_acceptance')).not.toThrow();   // restoring where it came from, as before
         expect(() => go(batch, OWN, 'awaiting_acceptance')).toThrow('TASK_TRANSITION');
         // Done with this batch: blocked again with a new reason, and the next batch opens the same way.
-        const again = go(batch, HOLDER, 'blocked', '等剩下 5 支，01/01 18:00 再看').next;
+        const again = go(batch, HOLDER, 'blocked', '等誰：Mac；等什麼：剩下 5 支；再看：01/01 18:00').next;
         expect(again).toMatchObject({ status: 'blocked', blocked_from: 'coding' });
     });
-    test('a second batch replaces the blocked reason; the answer says when a date is missing (escalate-8600)', async () => {
+    test('a second batch replaces the blocked reason; blocking without a recheck day is refused naming it (escalate-8600, 看板卡 1570)', async () => {
         const HOLDER = 'muse-10', { client } = await setup({ holder: HOLDER });
         await create(client, 'commander', { ...BODY, coder: OWN, reviewer: OTHER }).expect(201);
         await claim(client, 1, OWN).expect(200);
         await move(client, 1, OWN, 'coding').expect(200);
         await move(client, 1, OWN, 'reviewing', { prUrl: PR }).expect(200);
-        const bare = await move(client, 1, HOLDER, 'blocked', { note: '等 Mac 錄音', waitingOn: 'mac' }).expect(200);
-        expect(bare.body.task.reminders).toContainEqual(expect.objectContaining({ code: 'no_date', text: expect.stringContaining('哪天再看') }));
+        const bare = await move(client, 1, HOLDER, 'blocked', { note: '等 Mac 錄音', waitingOn: 'mac' }).expect(409);
+        expect(bare.body.detail).toMatchObject({ reason: 'missing_fields', missingFields: ['哪天幾點再看'] });
+        expect(bare.body.detail.hint).toContain('缺：哪天幾點再看');
+        await move(client, 1, HOLDER, 'blocked', { note: '等 Mac 錄音；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }).expect(200);
         expect((await move(client, 1, OWN, 'coding', { note: '本批：650 句' }).expect(409)).body.detail.whoCanTransition).toEqual([HOLDER]);
         const asked = await move(client, 1, HOLDER, 'coding').expect(409);
         expect(asked.body.detail).toMatchObject({ missingFields: ['note'], example: { to: 'coding', note: expect.stringContaining('本批：') } });
@@ -557,7 +559,7 @@ describe('task board HTTP API with synthetic identities', () => {
     test('a card nobody claimed goes blocked → verifying → accepted, held by its verifier (#1333)', async () => {
         const { client } = await setup();
         const id = (await create(client, 'commander', { ...BODY, kind: 'code', coder: 'muse-1', reviewer: 'muse-2' }).expect(201)).body.task.id;
-        await move(client, id, 'commander', 'blocked', { note: '等 Mac 寫' }).expect(200);
+        await move(client, id, 'commander', 'blocked', { note: '等 Mac 寫；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         const sent = await move(client, id, 'commander', 'verifying', { mergeSha: SHA }).expect(200);
         expect(sent.body.task).toMatchObject({ status: 'verifying', claimedBy: 'muse-2', waitingFor: 'muse-2' });
         await move(client, id, 'muse-2', 'awaiting_acceptance', { evidence: '逐條驗過，未解釋 0' }).expect(200);
@@ -678,7 +680,7 @@ describe('task board HTTP API with synthetic identities', () => {
         expect(answers.find(answer => answer.status === 409).body.error).toBe('CODER_BUSY');
         const won = answers.find(answer => answer.status === 200).body.task;
         const lose = won.id === 1 ? 2 : 1;
-        await move(client, won.id, 'dot', 'blocked', { note: '等待本機' }).expect(200);
+        await move(client, won.id, 'dot', 'blocked', { note: '等待本機；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         await move(client, lose, lose === 1 ? OWN : OTHER, 'coding').expect(200);
         const blocked = await move(client, won.id, 'dot', 'coding').expect(409);
         expect(blocked.body.error).toBe('CODER_BUSY');
@@ -823,7 +825,7 @@ test('live hub router admits Bearer writes before the generic same-origin gate a
     expect(noted.body.events.slice(-2).map(event => event.actor)).toEqual(['admin', OWN]);
     expect(read.headers['cache-control']).toContain('no-store');
     await move(client, id, 'dot', 'blocked', { note: '尚未指派給 Dot' }).expect(409);
-    await move(client, id, OWN, 'blocked', { note: '暫停驗證' }).expect(200);
+    await move(client, id, OWN, 'blocked', { note: '暫停驗證；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
     await client.post(API + '/' + id + '/transition')
         .set({ 'x-test-admin': '1', Origin: 'https://example.invalid' }).send({ to: 'claimed' }).expect(401);
     await move(client, id, 'admin', 'claimed').expect(200);
@@ -1041,16 +1043,16 @@ describe('V2 priority and same-status notes', () => {
         const { client, pool } = await setup({ now: () => clock });
         await create(client).expect(201);
         await claim(client, 1).expect(200);
-        await move(client, 1, OWN, 'blocked', { note: '第一個原因' }).expect(200);
+        await move(client, 1, OWN, 'blocked', { note: '第一個原因；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         await move(client, 1, OWN, 'claimed').expect(200);
-        await move(client, 1, OWN, 'blocked', { note: '第二個原因' }).expect(200);
+        await move(client, 1, OWN, 'blocked', { note: '第二個原因；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         clock = pool.data.events.at(-1).at.getTime() + tasks.STALE_MS + 1;
-        expect((await detail(client, 1).expect(200)).body.task).toMatchObject({ stale: true, blockedReason: '第二個原因' });
+        expect((await detail(client, 1).expect(200)).body.task).toMatchObject({ stale: true, blockedReason: '第二個原因；等誰：Mac；等什麼：處理；再看：01/03 09:00' });
         const r = await note(client, 1, OWN, { note: '處理進度' }).expect(200);
-        expect(r.body.task).toMatchObject({ status: 'blocked', stale: false, waitingFor: OWN, blockedReason: '第二個原因',
+        expect(r.body.task).toMatchObject({ status: 'blocked', stale: false, waitingFor: OWN, blockedReason: '第二個原因；等誰：Mac；等什麼：處理；再看：01/03 09:00',
             lastEventAt: EPOCH + 5, updatedAt: EPOCH + 5 });
-        expect((await detail(client, 1).expect(200)).body.task.blockedReason).toBe('第二個原因');
-        expect((await client.get(API).set(bearer(OWN)).expect(200)).body.tasks[0].blockedReason).toBe('第二個原因');
+        expect((await detail(client, 1).expect(200)).body.task.blockedReason).toBe('第二個原因；等誰：Mac；等什麼：處理；再看：01/03 09:00');
+        expect((await client.get(API).set(bearer(OWN)).expect(200)).body.tasks[0].blockedReason).toBe('第二個原因；等誰：Mac；等什麼：處理；再看：01/03 09:00');
         await move(client, 1, OWN, 'claimed').expect(200);
         expect((await detail(client, 1).expect(200)).body.task.blockedReason).toBeNull();
         expect(pool.data.mail).toHaveLength(0);
@@ -1773,7 +1775,7 @@ describe('#62 muse coder / muse reviewer roles', () => {
         await move(client, 2, CODER, 'coding').expect(200);
         await claim(client, 3, CODER).expect(200);
         expect((await move(client, 3, CODER, 'coding').expect(409)).body.error).toBe('CODER_BUSY');
-        await move(client, 3, CODER, 'blocked', { note: '等 Dot' }).expect(200);
+        await move(client, 3, CODER, 'blocked', { note: '等 Dot；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         await create(client).expect(201);
         await claim(client, 4, CODER).expect(200);                                            // blocked: free
     });
@@ -1787,8 +1789,8 @@ describe('#62 muse coder / muse reviewer roles', () => {
         expect((await claim(client, 2, OWN).expect(409)).body.error).toBe('TASK_LIMIT');
         await move(client, 1, OTHER, 'blocked', { note: '不相干的人' }).expect(409);
         await move(client, 1, HOLDER, 'blocked').expect(409);                                  // no reason given
-        const held = await move(client, 1, HOLDER, 'blocked', { note: '等本人處理' }).expect(200);
-        expect(held.body.task).toMatchObject({ status: 'blocked', blockedFrom: 'claimed', blockedBy: OWN, claimedBy: OWN, blockedReason: '等本人處理' });
+        const held = await move(client, 1, HOLDER, 'blocked', { note: '等本人處理；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
+        expect(held.body.task).toMatchObject({ status: 'blocked', blockedFrom: 'claimed', blockedBy: OWN, claimedBy: OWN, blockedReason: '等本人處理；等誰：Mac；等什麼：處理；再看：01/03 09:00' });
         await claim(client, 2, OWN).expect(200);
         expect((await move(client, 1, OWN, 'claimed').expect(200)).body.task.status).toBe('claimed');
     });
@@ -2057,7 +2059,7 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         const { client } = await setup({ holder: HOLDER });
         await create(client, 'commander', { ...BODY, coder: 'dot', reviewer: HOLDER }).expect(201);
         await claim(client, 1, 'muse-8').expect(200);
-        await move(client, 1, 'muse-8', 'blocked', { note: '等外部' }).expect(200);
+        await move(client, 1, 'muse-8', 'blocked', { note: '等外部；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
         expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', blockedBy: 'muse-2', waitingFor: 'muse-2' });
         await move(client, 1, 'muse-8', 'claimed').expect(409);
@@ -2092,7 +2094,7 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         const res = await patch(client, 1, HOLDER, { assignee: 'muse-26', reason: 'muse-13 剩 3%' }).expect(200);
         expect(res.body.task).toMatchObject({ claimedBy: 'muse-26', coder: null, waitingFor: 'muse-26' });
         await move(client, 1, 'muse-13', 'blocked', { note: '舊人' }).expect(409);
-        await move(client, 1, 'muse-26', 'blocked', { note: '新人' }).expect(200);
+        await move(client, 1, 'muse-26', 'blocked', { note: '新人；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         const sync = (await detail(client, 1, 'commander').expect(200)).body.events
             .find(e => e.note && e.note.includes('執行: muse-13→muse-26'));
         expect(sync.note).toContain('muse-13 剩 3%');
@@ -2848,7 +2850,7 @@ describe('12/29 escalate-6762: a code card without a PR is submitted by its chec
 
     test('a PR the writer only wrote in a note still counts', async () => {
         const client = await started();
-        await move(client, 1, WRITER, 'blocked', { note: 'PR 在 ' + PR + ' 等 Mac' }).expect(200);
+        await move(client, 1, WRITER, 'blocked', { note: 'PR 在 ' + PR + ' 等 Mac；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         await move(client, 1, WRITER, 'claimed').expect(200);
         const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
         expect(refused.body.detail).toMatchObject({ reason: 'pr_not_attached', pr: PR });
@@ -2864,7 +2866,7 @@ describe('12/29 escalate-6762: a code card without a PR is submitted by its chec
 
     test('#1162 replay: blocked on the Mac, the checker is told the two steps, and they work', async () => {
         const client = await started();
-        await move(client, 1, WRITER, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        await move(client, 1, WRITER, 'blocked', { note: '等 Mac；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }).expect(200);
         const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: CLEAN }).expect(409);
         expect(refused.body.detail.hint).toContain('先轉回 claimed');
         await move(client, 1, CHECKER, 'claimed').expect(200);
@@ -3048,7 +3050,7 @@ describe('急件 3436：改派前查名額、撞到 TASK_LIMIT 直接給替代�
         // #3 要改派的寫程式卡：muse-16 接著、卡在 blocked（ACTIVE）
         await create(client, 'commander', { ...BODY, coder: 'muse-16', reviewer: 'muse-9', title: '要改派的卡' }).expect(201);
         await claim(client, 3, 'muse-16').expect(200);
-        await move(client, 3, 'muse-16', 'blocked', { note: '影片額度用完' }).expect(200);
+        await move(client, 3, 'muse-16', 'blocked', { note: '影片額度用完；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         // muse-30 最近有動靜、手上沒卡（在一張卡上留言）；muse-11 是值班（不列替代）
         await client.post(API + '/2/note').set(auth('muse-30')).send({ note: '我有空' }).expect(200);
         await client.post(API + '/2/note').set(auth(HOLDER)).send({ note: '值班巡檢' }).expect(200);
@@ -3276,21 +3278,21 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
 
     test('轉卡住時帶 waitingOn：「等」變成 Mac，名額空出來；解除卡住後回到接卡的人', async () => {
         const { client } = await board();
-        const blocked = (await move(client, 1, OWN, 'blocked', { note: '等 Mac 錄完音', waitingOn: 'mac' }).expect(200)).body.task;
-        expect(blocked).toMatchObject({ waitingFor: 'mac', waitingLabel: 'Mac', waitingOn: 'mac', blockedBy: OWN, claimedBy: OWN, blockedReason: '等 Mac 錄完音' });
+        const blocked = (await move(client, 1, OWN, 'blocked', { note: '等 Mac 錄完音；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }).expect(200)).body.task;
+        expect(blocked).toMatchObject({ waitingFor: 'mac', waitingLabel: 'Mac', waitingOn: 'mac', blockedBy: OWN, claimedBy: OWN, blockedReason: '等 Mac 錄完音；等誰：Mac；等什麼：處理；再看：01/03 09:00' });
         for (const query of ['', '?full=1']) expect((await client.get(API + query).set(auth(OWN)).expect(200)).body.tasks[0].waitingFor).toBe('mac');
         await create(client, 'commander', { ...BODY, kind: 'ops', title: '下一張' }).expect(201);
         await claim(client, 2).expect(200);
         const back = (await move(client, 1, OWN, 'claimed').expect(200)).body.task;
         expect(back).toMatchObject({ waitingFor: OWN, waitingLabel: null, waitingOn: null });
-        expect((await move(client, 1, OWN, 'blocked', { note: '又卡住' }).expect(200)).body.task).toMatchObject({ waitingFor: OWN, waitingOn: null });
+        expect((await move(client, 1, OWN, 'blocked', { note: '又卡住；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200)).body.task).toMatchObject({ waitingFor: OWN, waitingOn: null });
     });
 
     test('已經卡住的卡用 PATCH 改成等 Mac／Hank／改回接卡的人；卡住原因不變，事件寫清楚', async () => {
         const { client, pool } = await board();
-        await move(client, 1, OWN, 'blocked', { note: '等錄音' }).expect(200);
+        await move(client, 1, OWN, 'blocked', { note: '等錄音；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         const mac = (await patch(client, 1, 'commander', { waitingOn: 'mac', reason: 'Mac 在錄' }).expect(200)).body.task;
-        expect(mac).toMatchObject({ status: 'blocked', waitingFor: 'mac', blockedReason: '等錄音', claimedBy: OWN, blockedBy: OWN });
+        expect(mac).toMatchObject({ status: 'blocked', waitingFor: 'mac', blockedReason: '等錄音；等誰：Mac；等什麼：處理；再看：01/03 09:00', claimedBy: OWN, blockedBy: OWN });
         expect(pool.data.events.at(-1).note).toBe('在等的人：' + OWN + '→Mac 原因：Mac 在錄');
         const count = pool.data.events.length;
         await patch(client, 1, OWN, { waitingOn: 'mac', reason: '重送' }).expect(200);
@@ -3301,7 +3303,7 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
 
     test('卡住時改派：在等的人不變；取消就清掉', async () => {
         const { client, pool } = await board();
-        await move(client, 1, OWN, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        await move(client, 1, OWN, 'blocked', { note: '等 Mac；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }).expect(200);
         expect((await patch(client, 1, 'muse-11', { assignee: OTHER, reason: '換人' }).expect(200)).body.task).toMatchObject({ claimedBy: OTHER, waitingFor: 'mac' });
         await move(client, 1, 'commander', 'cancelled', { note: '不做了' }).expect(200);
         expect(pool.data.tasks[0].waiting_on).toBeNull();
@@ -3311,7 +3313,7 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         for (const [who, proof, evidence] of [['muse-11', { evidence: '已上線：七項全過' }, '已上線：七項全過'],
             ['commander', { mergeSha: SHA }, '已合併：' + SHA], ['console', { mergeSha: SHA, note: '正式站已換版' }, '正式站已換版']]) {
             const { client, pool } = await board();
-            await move(client, 1, OWN, 'blocked', { note: 'Mac 整件接手', waitingOn: 'mac' }).expect(200);
+            await move(client, 1, OWN, 'blocked', { note: 'Mac 整件接手；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }).expect(200);
             const bare = (await move(client, 1, who, 'awaiting_acceptance', { note: '好了' }).expect(409)).body.detail;
             expect(bare).toMatchObject({ reason: 'missing_fields', missingFields: ['evidence'], allowedTransitions: who === 'console' ? [] : ['claimed', 'cancelled'] });
             expect(bare.conditionalTransitions.map(c => c.to)).toEqual(expect.arrayContaining(['verifying', 'awaiting_acceptance']));
@@ -3326,17 +3328,17 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
 
     test('卡住直接轉等驗收：其他身分照舊 409；沒人接的卡不行；要截圖的卡沒附圖照樣擋', async () => {
         const { client } = await board();
-        await move(client, 1, OWN, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        await move(client, 1, OWN, 'blocked', { note: '等 Mac；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }).expect(200);
         for (const actor of [OWN, OTHER, 'dot', 'admin']) {
             const refused = (await move(client, 1, actor, 'awaiting_acceptance', { evidence: '已上線', mergeSha: SHA }).expect(409)).body;
             expect([actor, refused.error, refused.detail.hint]).toEqual([actor, 'TASK_TRANSITION', expect.stringContaining('只限值班席位現任')]);
         }
         await create(client, 'commander', { ...BODY, kind: 'ops', title: '沒人接' }).expect(201);
-        await move(client, 2, 'commander', 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        await move(client, 2, 'commander', 'blocked', { note: '等 Mac；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }).expect(200);
         expect((await move(client, 2, 'muse-11', 'awaiting_acceptance', { evidence: '已上線' }).expect(409)).body.detail.hint).toContain('還沒有人接');
         await create(client, 'commander', { ...BODY, kind: 'ops', title: '要截圖', acceptance: '附截圖' }).expect(201);
         await claim(client, 3, OTHER).expect(200);
-        await move(client, 3, OTHER, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        await move(client, 3, OTHER, 'blocked', { note: '等 Mac；等誰：Mac；等什麼：處理；再看：01/03 09:00', waitingOn: 'mac' }).expect(200);
         expect((await move(client, 3, 'muse-11', 'awaiting_acceptance', { evidence: '已上線' }).expect(409)).body.detail.reason).toBe('screenshots_not_attached');
         await move(client, 3, 'muse-11', 'awaiting_acceptance', { evidence: '已上線，附件 14467' }).expect(200);
     });
@@ -3348,7 +3350,7 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
             await create(ctx.client, 'commander', { ...BODY, coder: 'dot', reviewer: OTHER }).expect(201);
             await claim(ctx.client, 1).expect(200);
             await move(ctx.client, 1, OWN, 'coding').expect(200);
-            await move(ctx.client, 1, 'dot', 'blocked', { note: '等 Mac 套回原 PR', ...(waitingOn ? { waitingOn } : {}) }).expect(200);
+            await move(ctx.client, 1, 'dot', 'blocked', { note: '等 Mac 套回原 PR；等誰：Mac；等什麼：處理；再看：01/03 09:00', ...(waitingOn ? { waitingOn } : {}) }).expect(200);
             return ctx;
         };
         test('接卡的人、驗的人解得開；不相干的人照舊 409；別的狀態不能跳', async () => {
@@ -3373,7 +3375,7 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         expect((await patch(client, 1, 'commander', { waitingOn: 'mac', reason: 'x' }).expect(409)).body.detail.reason).toBe('waiting_on_requires_blocked');
         expect((await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '好了', waitingOn: 'mac' }).expect(400)).body.detail.reason).toBe('waiting_on_requires_blocked');
         expect((await move(client, 1, OWN, 'blocked', { note: 'x', waitingOn: 'muse-3' }).expect(400)).body.detail.reason).toBe('unknown_waiting_on');
-        await move(client, 1, OWN, 'blocked', { note: 'x' }).expect(200);
+        await move(client, 1, OWN, 'blocked', { note: 'x；等誰：Mac；等什麼：處理；再看：01/03 09:00' }).expect(200);
         expect((await move(client, 1, OWN, 'blocked', { waitingOn: 'mac' }).expect(409)).body.detail.hint).toContain('PATCH /tasks/1');
         await patch(client, 1, OTHER, { waitingOn: 'mac', reason: 'x' }).expect(403);
         await patch(client, 1, OWN, { waitingOn: 'mac' }).expect(400);

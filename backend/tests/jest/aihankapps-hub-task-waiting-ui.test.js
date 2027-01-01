@@ -29,7 +29,7 @@ describe('a stuck card shows who it waits on', () => {
     test('waiting on the Mac: the card and its detail both say so, not the person who holds it', async () => {
         const { tab, root } = await board(stuck(MAC));
         const card = root.querySelector('.task-board-card');
-        expect(card.querySelector('.task-reason').textContent).toBe('卡住，在等 Mac：錄音等下一批');
+        expect(card.querySelector('.task-reason').textContent).toBe('真的卡住，等 Mac：錄音等下一批');
         expect(card.querySelector('.task-wait').textContent).toBe('等 Mac');
         tab.window.HubTasks.openTask(809);
         await settle();
@@ -38,13 +38,13 @@ describe('a stuck card shows who it waits on', () => {
 
     test('nobody else named: same words as before', async () => {
         const { root } = await board(stuck());
-        expect(root.querySelector('.task-reason').textContent).toBe('卡住：錄音等下一批');
+        expect(root.querySelector('.task-reason').textContent).toBe('真的卡住：錄音等下一批');
         expect(root.querySelector('.task-wait').textContent).toBe('等 Muse 21 號');
     });
 
     test('a routine card says it in the schedule list', async () => {
         const { root } = await board(stuck({ ...MAC, waitingFor: 'hank', waitingLabel: 'Hank', waitingOn: 'hank', routine: true }));
-        expect(root.querySelector('.task-schedule-pill').textContent).toBe('卡住，在等 Hank');
+        expect(root.querySelector('.task-schedule-pill').textContent).toBe('卡住，等 Hank');
     });
 });
 
