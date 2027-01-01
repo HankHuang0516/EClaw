@@ -82,6 +82,37 @@ const REPLY = {
     done: '✅ 這則回報已處理完成，謝謝你的回報！如果問題還在，直接在這篇回覆就好。',
 };
 
+// 看板 1569：舊版連不上說明，開關預設關（AIHANKAPPS_DISCORD_UPDATE_NOTICE=1 才開），
+// Mac 確認受影響名單後才打開；state 記住已發，重新啟動不重發。
+const UPDATE_NOTICE = [
+    '**舊版 App 連不上？請更新到最新版**',
+    '我們在 2027 年 1 月把伺服器搬到新主機，舊版 App 用的網址會停用。請到 App Store 或 Google Play 更新到最新版，更新後就能正常使用。更新後還是連不上，請到 Discord 的問題回報告訴我們。',
+].join('\n');
+function updateNoticeEnabled(env = process.env) {
+    return env.AIHANKAPPS_DISCORD_UPDATE_NOTICE === '1';
+}
+function readUpdateNoticeApps(file = path.join(PORTFOLIO, 'update-notice-apps.json')) {
+    try { const apps = JSON.parse(fs.readFileSync(file, 'utf8')); return Array.isArray(apps) ? apps : []; }
+    catch { return []; }
+}
+function updateNoticeMessage(apps = readUpdateNoticeApps()) {
+    if (!apps.length) return UPDATE_NOTICE;
+    const lines = apps.map(a => {
+        const links = [a.appStoreUrl && `App Store: ${a.appStoreUrl}`, a.googlePlayUrl && `Google Play: ${a.googlePlayUrl}`].filter(Boolean);
+        return `- ${a.name}${links.length ? ' ' + links.join(' · ') : ''}`;
+    });
+    return UPDATE_NOTICE + '\n\n受影響的 App：\n' + lines.join('\n');
+}
+async function postUpdateNoticeOnce(client, channelId, state, { enabled = updateNoticeEnabled(), apps } = {}) {
+    if (!enabled) return { posted: false, reason: 'disabled' };
+    if (!channelId) return { posted: false, reason: 'no-channel' };
+    if (state && state.updateNotice && state.updateNotice.messageId) return { posted: false, reason: 'already-posted' };
+    const message = await client.request('POST', `/channels/${channelId}/messages`,
+        { content: updateNoticeMessage(apps), allowed_mentions: { parse: [] } });
+    await client.request('PUT', `/channels/${channelId}/pins/${message.id}`).catch(() => {});
+    return { posted: true, state: { messageId: message.id, at: Date.now() } };
+}
+
 const SCHEMA = [`CREATE TABLE IF NOT EXISTS aihankapps_discord_state (
     key TEXT PRIMARY KEY, value JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`];
 
@@ -351,6 +382,8 @@ function createBot({ token, guildId = DEFAULT_GUILD_ID, getPool, isReady = () =>
                 const gifts = giftMessages(campaigns(), state.gifts, now);
                 if (channels.gifts) for (const m of gifts.messages) await post(client, channels.gifts, m);
                 if (channels.gifts || !state.gifts) await saveState(pool, 'gifts', gifts.seen);
+                const notice = await postUpdateNoticeOnce(client, channels.releases, state);
+                if (notice.posted) await saveState(pool, 'updateNotice', notice.state);
                 status.lastAnnounce = { at: now, releases: releases.messages.length, gifts: gifts.messages.length };
             });
         } catch (error) {
@@ -373,4 +406,5 @@ function createBot({ token, guildId = DEFAULT_GUILD_ID, getPool, isReady = () =>
 }
 
 module.exports = { createBot, createClient, forumTags, reportFromThread, releaseMessages, giftMessages, runSetup, syncReplies, snowflakeTime,
+    updateNoticeEnabled, updateNoticeMessage, postUpdateNoticeOnce, UPDATE_NOTICE,
     APP_TAGS, STATUS_TAGS, REPLY, RULES, SETUP_VERSION, DEFAULT_GUILD_ID };
