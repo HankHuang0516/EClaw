@@ -671,6 +671,12 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         next.status = 'claimed';
         const tell = task.claimed_by || task.submitted_by;
         if (tell && tell !== actor) message = notice(supervisorSender, tell, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
+    } else if (from === 'awaiting_acceptance' && to === 'accepted' && ownSubmission) {
+        // 看板卡 1539: a non-supervisor who did/checked/submitted it gets the same answer as the
+        // seat does — who can close it now, or 要 Mac — not a bare transition_not_allowed.
+        fail('TASK_TRANSITION', transitionDetail(task, to, 'own_submission', holder,
+            { whoCanAccept, hint: '自己做、自己核對或自己交的卡不能自己結。現在誰可以結：' +
+                (Array.isArray(whoCanAccept) ? whoCanAccept.join('、') : whoCanAccept) }));
     } else {
         // #103: name the missing field when the move itself is a known one, instead of a bare 409.
         const required = {
@@ -1176,7 +1182,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             // 看板卡 1539: on-behalf submission needs the checker's own 未解釋 0 on the card first;
             // naming someone with no check record is refused, whoever asks.
             const checked = (await client.query(`SELECT 1 FROM ${EVENT_TABLE} WHERE task_id = $1 AND actor = $2 AND note ~ $3 LIMIT 1`,
-                [task.id, input.submittedFor, '未解釋[[:space:]]*(數|項)?[[:space:]]*([:：=]|為|是)?[[:space:]]*0([^0-9.]|$)'])).rows.length;
+                [task.id, input.submittedFor, '未解釋\\s*(數|項)?\\s*([:：=]|為|是)?\\s*0([^0-9.]|$)'])).rows.length;
             if (!checked) fail('TASK_TRANSITION', transitionDetail(task, input.to, 'submitted_for_no_check_record', holder,
                 { whoCanTransition: [task.reviewer].filter(Boolean),
                   hint: '代交要替有核對紀錄的人交：' + input.submittedFor + ' 還沒有在卡上貼「未解釋 0」，請先請他貼，或由他自己轉等驗收' }));
