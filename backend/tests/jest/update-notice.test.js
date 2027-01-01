@@ -49,4 +49,27 @@ describe('update notice (board 1569)', () => {
     const apps = JSON.parse(fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/update-notice-apps.json'), 'utf8'));
     expect(Array.isArray(apps)).toBe(true);
   });
+
+  test('discord entry survives coop-lang-change rebuild of traffic summary', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/portfolio-analytics.js'), 'utf8');
+    const handler = src.slice(src.indexOf("addEventListener('coop-lang-change'"));
+    expect(handler).toContain("querySelector('.portfolio-discord-entry')");
+    expect(handler).toContain('insertBefore(discordEntry');
+    const html = fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/index.html'), 'utf8');
+    expect(html).toContain('portfolio-analytics.js?v=1569-discord-entry');
+  });
+
+  test('notice says address already retired; web and discord zh-Hant identical', () => {
+    const zh = '我們在 2027 年 1 月把伺服器搬到新主機，舊版 App 用的網址已經停用。請到 App Store 或 Google Play 更新到最新版，更新後就能正常使用。更新後還是連不上，請到 Discord 的問題回報告訴我們。';
+    const web = fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/update-notice.js'), 'utf8');
+    const discord = fs.readFileSync(path.join(__dirname, '../../aihankapps-discord.js'), 'utf8');
+    expect(web).toContain(zh);
+    expect(discord).toContain(zh);
+    for (const future of ['會停用','会停用','will be retired','停止します','중단됩니다','จะถูกปิด','sẽ ngừng','akan dihentikan','dejará de funcionar','sera retirée','wird abgeschaltet','será desativado','बंद कर दिया जाएगा','وسيتوقف']) {
+      expect(web).not.toContain(future);
+    }
+    expect(discord).not.toContain('會停用');
+    const html = fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/index.html'), 'utf8');
+    expect(html).toContain('update-notice.js?v=1569-retired');
+  });
 });

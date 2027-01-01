@@ -175,8 +175,13 @@
       document.querySelectorAll('.portfolio-traffic').forEach((box) => box.remove());
       displays.clear();
       const summary = document.getElementById('portfolio-traffic-summary');
+      const discordEntry = summary ? summary.querySelector('.portfolio-discord-entry') : null;
       if (summary) summary.remove();
       enhance();
+      if (discordEntry) {
+        const rebuilt = document.getElementById('portfolio-traffic-summary');
+        if (rebuilt) rebuilt.insertBefore(discordEntry, rebuilt.querySelector('small'));
+      }
     });
   }
   function click(event) {

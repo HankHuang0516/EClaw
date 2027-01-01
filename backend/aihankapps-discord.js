@@ -86,7 +86,7 @@ const REPLY = {
 // Mac 確認受影響名單後才打開；state 記住已發，重新啟動不重發。
 const UPDATE_NOTICE = [
     '**舊版 App 連不上？請更新到最新版**',
-    '我們在 2027 年 1 月把伺服器搬到新主機，舊版 App 用的網址會停用。請到 App Store 或 Google Play 更新到最新版，更新後就能正常使用。更新後還是連不上，請到 Discord 的問題回報告訴我們。',
+    '我們在 2027 年 1 月把伺服器搬到新主機，舊版 App 用的網址已經停用。請到 App Store 或 Google Play 更新到最新版，更新後就能正常使用。更新後還是連不上，請到 Discord 的問題回報告訴我們。',
 ].join('\n');
 function updateNoticeEnabled(env = process.env) {
     return env.AIHANKAPPS_DISCORD_UPDATE_NOTICE === '1';
