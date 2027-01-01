@@ -49,4 +49,13 @@ describe('update notice (board 1569)', () => {
     const apps = JSON.parse(fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/update-notice-apps.json'), 'utf8'));
     expect(Array.isArray(apps)).toBe(true);
   });
+
+  test('discord entry survives coop-lang-change rebuild of traffic summary', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/portfolio-analytics.js'), 'utf8');
+    const handler = src.slice(src.indexOf("addEventListener('coop-lang-change'"));
+    expect(handler).toContain("querySelector('.portfolio-discord-entry')");
+    expect(handler).toContain('insertBefore(discordEntry');
+    const html = fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/index.html'), 'utf8');
+    expect(html).toContain('portfolio-analytics.js?v=1569-discord-entry');
+  });
 });
