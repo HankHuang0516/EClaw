@@ -1630,8 +1630,10 @@ async function withLiveState(pool, report, now = Date.now()) {
         }
         if (decisionIds.length) {
             const rows = (await pool.query(
-                'SELECT id, status FROM aihankapps_hub_decisions WHERE id = ANY($1::bigint[])', [decisionIds])).rows;
-            for (const r of rows) byKey.set(`decision:${Number(r.id)}`, r.status);
+                'SELECT id, status, updated_at FROM aihankapps_hub_decisions WHERE id = ANY($1::bigint[])', [decisionIds])).rows;
+            // 看板卡 1425：作答帶目前版本，問題更新過就衝突不誤裁決。
+            for (const r of rows) byKey.set(`decision:${Number(r.id)}`,
+                { status: r.status, version: r.updated_at ? new Date(r.updated_at).getTime() : null });
         }
         if (alertIds.length) {
             const rows = (await pool.query(
@@ -1644,9 +1646,11 @@ async function withLiveState(pool, report, now = Date.now()) {
         if (!isObj(item) || !isObj(item.entity)) continue;
         const key = item.entity.kind === 'decision' ? `decision:${decisionIdOf(item.entity.sourceId)}`
             : `${item.entity.kind}:${item.entity.sourceId}`;
-        const status = byKey.get(key);
+        const live = byKey.get(key);
+        const status = live && typeof live === 'object' ? live.status : live;
         if (status) current[item.cardId] = {
             fetchedAt: new Date(now).toISOString(), status,
+            ...(live && typeof live === 'object' && live.version != null ? { version: live.version } : {}),
             source: item.entity.kind === 'decision' ? 'aihankapps_hub_decisions'
                 : item.entity.kind === 'alert' ? 'aihankapps_hub_notes' : 'aihankapps_hub_tasks' };
     }

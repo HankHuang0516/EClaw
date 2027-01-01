@@ -82,7 +82,11 @@ const mac = (r.kind || 'decision') === 'mac-escalation';
 const escalation = mac && overdue ? '逾時升級：已等逾 1 小時，提醒值班與 Mac；下一手：' +
 (meta && meta.macStatus === 'returned' ? '值班接回處理或重送急件' : 'Mac 回報 received/processing/done/returned，值班追蹤') : null;
 return { id: Number(r.id), taskId: Number(r.task_id), title: r.title, question: r.question,
-options: r.options || null, status: r.status, createdBy: r.created_by, answer: r.answer || null,
+options: r.options || null, status: r.status,
+// 看板卡 1425：智慧卡作答的版本＝最後更新時間；state 給畫面分辨待回答／已回答。
+version: r.updated_at ? new Date(r.updated_at).getTime() : null,
+state: r.status === 'open' ? 'pending' : 'answered',
+createdBy: r.created_by, answer: r.answer || null,
 createdAt: r.created_at? new Date(r.created_at).getTime(): null,
 updatedAt: r.updated_at? new Date(r.updated_at).getTime(): null,
 answeredAt: r.answered_at? new Date(r.answered_at).getTime(): null,
@@ -159,9 +163,18 @@ throw error;
 if (client !== pool && client.release) client.release();
 }
 }
+// 看板卡 1425：智慧卡開啟／衝突時讀最新一版（問題、選項、版本、狀態、已答內容），
+// 已撤回（查無此列）明確 404，不拿回報快照假裝最新。
+async function getDecision(pool, id) {
+const row = (await pool.query(`SELECT * FROM ${TABLE} WHERE id = $1`, [id])).rows[0];
+if (!row) fail('DECISION_NOT_FOUND', 404);
+return present(row);
+}
 async function replyDecision(pool, id, input) {
 const answer = clean(input && input.answer, 2000);
-if (!answer || Object.keys(input || {}).some(k => k!== 'answer')) fail('DECISION_SHAPE', 400);
+const expectedVersion = input && input.expectedVersion !== undefined ? input.expectedVersion : null;
+if (!answer || Object.keys(input || {}).some(k => !['answer', 'expectedVersion'].includes(k))
+|| (expectedVersion !== null && !Number.isSafeInteger(expectedVersion))) fail('DECISION_SHAPE', 400);
 if (sensitive(answer)) fail('DECISION_SENSITIVE', 400);
 await prepare(pool);
 const client = typeof pool.connect === 'function'? await pool.connect(): pool;
@@ -170,8 +183,22 @@ if (client!== pool) await client.query('BEGIN');
 const row = (await client.query(`SELECT d.*, t.status AS task_status FROM ${TABLE} d
 JOIN aihankapps_hub_tasks t ON t.id = d.task_id WHERE d.id = $1 FOR UPDATE OF d`, [id])).rows[0];
 if (!row) fail('DECISION_NOT_FOUND', 404);
-if (row.status!== 'open') fail('DECISION_ALREADY_DECIDED', 409);
 const mac = row.kind === 'mac-escalation';
+if (row.status!== 'open') {
+// 防重複提交：同一答案重送回同一張回執，不再寫一則事件；不同答案不覆寫。
+if (!mac && row.answer === answer) {
+if (client!== pool) await client.query('COMMIT');
+return { ...present(row), duplicate: true };
+}
+const e = new Error('DECISION_ALREADY_DECIDED');
+e.code = 'DECISION_ALREADY_DECIDED'; e.status = 409; e.decision = present(row); throw e;
+}
+// 版本守門：卡上看到的版本與現在不同（問題已更新）不誤裁決，回最新一版讓畫面顯示。
+if (expectedVersion !== null && row.updated_at
+&& new Date(row.updated_at).getTime() !== expectedVersion) {
+const e = new Error('DECISION_VERSION_CONFLICT');
+e.code = 'DECISION_VERSION_CONFLICT'; e.status = 409; e.decision = present(row); throw e;
+}
 const updated = mac
 ? (await client.query(`UPDATE ${TABLE} SET meta = $2::jsonb, updated_at = NOW() WHERE id = $1 RETURNING *`,
 [id, JSON.stringify({ ...(row.meta || {}), hankReply: answer, hankReplyAt: new Date().toISOString() })])).rows[0]
@@ -397,7 +424,7 @@ const reply = (res, status, error) => res.status(status).json({ success: false, 
 const guard = work => async (req, res) => {
 try { return await work(req, res);}
 catch (error) {
-if (error.code && error.status) return reply(res, error.status, error.code);
+if (error.code && error.status) return res.status(error.status).json({ success: false, error: error.code, ...(error.decision ? { decision: error.decision } : {}) });
 log.error('[AiHankAppsHub] decision request failed');
 return reply(res, 503, 'DECISION_UNAVAILABLE');
 }
@@ -443,6 +470,13 @@ if (!isReady()) return reply(res, 503, 'DECISION_UNAVAILABLE');
 try { return res.status(201).json({ success: true, decision: await macEscalationAlert(getPool(), actor, req.body) }); }
 catch (error) { log.error('[AiHankAppsHub] mac-escalation alert failed, notify duty'); throw error; }
 }));
+api.get('/:id', guard(async (req, res) => {
+const actor = actorOf(req);
+if (!actor && !(await isAdmin?.(req))) return reply(res, 401, 'DECISION_UNAUTHORIZED');
+const id = Number(req.params.id);
+if (!Number.isSafeInteger(id) || id < 1) return reply(res, 400, 'DECISION_SHAPE');
+return res.json({ success: true, decision: await getDecision(getPool(), id) });
+}));
 api.post('/:id/reply', guard(async (req, res) => {
 // Hank 本人（管理者 session）才能裁決；muse 通行碼一律拒絕，不能偽造 Hank 回答。
 if (!(await isAdmin?.(req))) return reply(res, 403, 'DECISION_FORBIDDEN');
@@ -453,4 +487,4 @@ return res.json({ success: true, decision: await replyDecision(getPool(), id, re
 router.use('/decisions', api);
 }
 
-module.exports = { SCHEMA, prepare, prepareSchema, validateCreate, validateProtected, questionKey, createDecision, listDecisions, replyDecision, closeDecision, protectedPrAlert, validateMac, macEscalationAlert, mount};
+module.exports = { SCHEMA, prepare, prepareSchema, validateCreate, validateProtected, questionKey, createDecision, listDecisions, getDecision, replyDecision, closeDecision, protectedPrAlert, validateMac, macEscalationAlert, mount};
