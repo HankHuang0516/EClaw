@@ -342,7 +342,7 @@ function safeWaitingOn(value) {
     return value;
 }
 function transitionInput(body) {
-    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence', 'waitingOn', 'seenEvent', 'basis'], friendly.EXAMPLES.move);
+    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence', 'waitingOn', 'seenEvent', 'basis', 'submittedFor'], friendly.EXAMPLES.move);
     if (!STATUSES.includes(body.to) && body.to !== 'reopened') {
         fail('TASK_TRANSITION', { reason: 'unknown_status',
             targetStatus: typeof body.to === 'string' && /^[a-z_]{1,30}$/.test(body.to) ? body.to : null,
@@ -355,12 +355,19 @@ function transitionInput(body) {
     if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) {
         fail('TASK_SHAPE', { reason: 'invalid_value', field: 'mergeSha', fix: 'mergeSha 是合併後的 commit 編號，7 到 40 個 0-9a-f 字元；沒有就不要帶', example: { to: 'verifying', mergeSha: 'abcdef123' } });
     }
+    // 看板卡 1539: the seat submitting on the checker's behalf names who it submits for, so the
+    // submitter recorded is the checker — not the seat, who then could not accept the card.
+    const submittedFor = body.submittedFor == null ? null : body.submittedFor;
+    if (submittedFor !== null && (!isMuse(submittedFor) || body.to !== 'awaiting_acceptance')) {
+        fail('TASK_SHAPE', { reason: 'invalid_value', field: 'submittedFor',
+            fix: 'submittedFor 只在轉 awaiting_acceptance 時填核對人的 muse-N', example: { to: 'awaiting_acceptance', evidence: '…', submittedFor: 'muse-5' } });
+    }
     const waitingOn = safeWaitingOn(body.waitingOn);
     if (waitingOn && body.to !== 'blocked') {
         fail('TASK_SHAPE', { reason: 'waiting_on_requires_blocked', field: 'waitingOn',
             example: { to: 'blocked', waitingOn, note: '等 Mac 錄完音' } });
     }
-    return { to: body.to, note, evidence, prUrl, mergeSha, waitingOn };
+    return { to: body.to, note, evidence, prUrl, mergeSha, waitingOn, submittedFor };
 }
 
 // 12/29 escalate-6762: #1326 was a code card the Mac finished without a PR. Its checker had verified everything, yet every move
@@ -382,6 +389,7 @@ const batchResume = (task, from, to) => from === 'blocked' && to === 'coding' &&
 function decideTransition(task, actor, input, holder = null, asDeputy = false) {
     task = withNamedRoles(task);
     const { to, note, evidence, prUrl, mergeSha } = input;
+    const submittedFor = input.submittedFor || null;
     const from = task.status;
     const owner = isMuse(actor) && actor === task.claimed_by;
     // #62 roles: an unspecified coder is dot (old behaviour); an unspecified reviewer is the assignee.
@@ -396,8 +404,14 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
     const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder) || asDeputy;
     // Nobody accepts/reopens their own submission — including after a role reassign overwrote
     // claimed_by/coder, which is why the submitter identity is stored separately (#92).
-    const ownSubmission = actor === task.claimed_by || actor === coder ||
+    const ownSubmission = actor === task.claimed_by || actor === coder || actor === task.reviewer ||
         actor === task.submitted_by || actor === task.submitted_coder;
+    // 看板卡 1539: a refusal to accept must say who can close the card now, or that it needs the Mac.
+    const ownIdentities = [task.claimed_by, coder, task.reviewer, task.submitted_by, task.submitted_coder];
+    const whoCanAccept = holder && !ownIdentities.includes(holder) ? [holder] : '要 Mac';
+    const ownRefusal = () => fail('TASK_FORBIDDEN', transitionDetail(task, to, 'own_submission', holder,
+        { whoCanAccept, hint: '自己做、自己核對或自己交的卡不能自己結。現在誰可以結：' +
+            (Array.isArray(whoCanAccept) ? whoCanAccept.join('、') : whoCanAccept) }));
     // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
     const supervisorSender = actor === 'admin' ? 'hank' : actor;
     const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : asDeputy ? '副指揮（' + actor + '）' : '總指揮';
@@ -409,6 +423,13 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
     const actorName = actor === 'console' ? '工作總站（合併後自動）' : worker && !maySupervise ? actor : supervisorName;
     const toCoder = action => (!coder || coder === actor ? null
         : isMuse(actor) || actor === 'dot' ? roleNotice(actor, coder, action) : notice(supervisorSender, coder, 'info', supervisorName + action));
+    if (submittedFor && !(maySupervise && !asDeputy && ['ops', 'verify'].includes(task.kind) &&
+        submittedFor === task.reviewer && submittedFor !== actor && evidence)) {
+        fail('TASK_TRANSITION', transitionDetail(task, to, 'submitted_for_not_checker', holder,
+            { whoCanTransition: [task.reviewer, holder || 'commander'].filter(Boolean),
+              hint: '代交只限值班替核對人交：submittedFor 要寫卡面核對人 ' + (task.reviewer || '（這張卡沒有核對人）') +
+                '，並附 evidence；核對人也可以自己轉等驗收' }));
+    }
     const submitted = () => {
         // Evidence in: ask the seat to accept (from a worker), or tell the assignee (from a supervisor).
         if (worker && !(maySupervise && !owner && !isCoder && !isReviewer)) {
@@ -442,7 +463,15 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         next.submitted_by = null;   // a new round: whoever submits this batch is recorded again
         next.submitted_coder = null;
         message = toCoder('這一批可以做了，範圍請看任務紀錄');
-    } else if (from === 'blocked' && to === 'awaiting_acceptance' && task.claimed_by &&
+    } else if (['open', 'blocked'].includes(from) && to === 'awaiting_acceptance' &&
+        ['ops', 'verify'].includes(task.kind) && evidence && CHECKED_CLEAN.test(evidence) &&
+        isReviewer && actor !== task.claimed_by) {
+        // 看板卡 1539 (1495): the checker had posted 未解釋 0 but the card was open, so only the seat
+        // could submit it — and then the seat was recorded as submitter and could not accept it.
+        next.evidence = evidence;
+        submitted();
+    } else if (['open', 'blocked'].includes(from) && to === 'awaiting_acceptance' &&
+        (task.claimed_by || submittedFor) &&
         (actor === 'commander' || actor === 'console' || (holder !== null && actor === holder))) {
         // 12/26 escalate-5795: the Mac took #1151 over while it was blocked (waiting on the Mac) and shipped it, and the
         // verifier passed every item, yet submitting it was a 409: the seat had to unblock, move to verifying, then submit.
@@ -590,13 +619,13 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         }
     } else if (from === 'awaiting_acceptance' && to === 'claimed' && maySupervise && note && !coder) {
         // #141: acceptance return on a non-code card goes back to the executor, not to coding.
-        if (ownSubmission) fail('TASK_FORBIDDEN');
+        if (ownSubmission) ownRefusal();
         if (task.claimed_by && task.claimed_by !== actor) {
             message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回修正，原因請看任務紀錄');
         }
     } else if (from === 'awaiting_acceptance' && to === 'coding' && maySupervise && note && coder) {
         // Acceptance found a fix: straight back to the writer instead of reopen → claimed → coding.
-        if (ownSubmission) fail('TASK_FORBIDDEN');
+        if (ownSubmission) ownRefusal();
         message = toCoder('驗收退回修正，原因請看任務紀錄');
     } else if (from === 'reviewing' && to === 'awaiting_acceptance' && evidence && mergeSha && (isReviewer || maySupervise)) {
         // Merged and already verified end to end in one go.
@@ -633,10 +662,10 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // The seat holder is asked to accept too (unless they submitted it themself).
         if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收')); // muse->muse mail cannot use 'done' (A)
     } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
-        if (ownSubmission) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
+        if (ownSubmission) ownRefusal(); // nobody accepts their own card, holder included
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');
     } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
-        if (ownSubmission) fail('TASK_FORBIDDEN');
+        if (ownSubmission) ownRefusal();
         next.status = 'claimed';
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
     } else {
@@ -703,8 +732,20 @@ function decideTransition(task, actor, input, holder = null, asDeputy = false) {
         // Record this round's submitter identity (the assignee/coder the guard checks), apart from
         // claimed_by/coder themselves: a later reassign must not let the submitter accept their own card.
         // Restoring from blocked keeps the original submission; it is not a new round.
-        next.submitted_by = task.claimed_by;
-        next.submitted_coder = coder;
+        if (submittedFor) {
+            next.submitted_by = submittedFor;
+            next.submitted_coder = coder;
+            // The seat was only dispatching this card; keeping it as claimed_by would still
+            // block the seat from accepting the checker's submission (看板卡 1539).
+            if (task.claimed_by === actor) next.claimed_by = null;
+        } else if (['ops', 'verify'].includes(task.kind) && isReviewer && actor !== task.claimed_by) {
+            next.submitted_by = actor;
+            next.submitted_coder = coder;
+            if (holder && task.claimed_by === holder) next.claimed_by = null;
+        } else {
+            next.submitted_by = task.claimed_by;
+            next.submitted_coder = coder;
+        }
     } else if ((next.status === 'blocked' && from === 'awaiting_acceptance') ||
         (next.status === 'awaiting_acceptance' && from === 'blocked' && task.blocked_from === 'awaiting_acceptance')) {
         // Legacy card with no stored submitter (#92 Dot 第2次必修): pin claimed_by/coder while they
@@ -1128,6 +1169,15 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     const moved = await transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
+        if (input.submittedFor) {
+            // 看板卡 1539: on-behalf submission needs the checker's own 未解釋 0 on the card first;
+            // naming someone with no check record is refused, whoever asks.
+            const checked = (await client.query(`SELECT 1 FROM ${EVENT_TABLE} WHERE task_id = $1 AND actor = $2 AND note ~ $3 LIMIT 1`,
+                [task.id, input.submittedFor, '未解釋[[:space:]]*(數|項)?[[:space:]]*([:：=]|為|是)?[[:space:]]*0([^0-9.]|$)'])).rows.length;
+            if (!checked) fail('TASK_TRANSITION', transitionDetail(task, input.to, 'submitted_for_no_check_record', holder,
+                { whoCanTransition: [task.reviewer].filter(Boolean),
+                  hint: '代交要替有核對紀錄的人交：' + input.submittedFor + ' 還沒有在卡上貼「未解釋 0」，請先請他貼，或由他自己轉等驗收' }));
+        }
         const action = deskAction(desk, actor, task, input.to), asDeputy = !!action && (deputy.isDeputy(desk, actor) || deputy.isCommunity(desk, actor));
         if (asDeputy) await deputy.assertOutsider(client, desk, actor, withNamedRoles(task));
         const step = action ? await deputy.begin(client, desk, actor, { taskId: Number(task.id), action, reason: input.note, reasonField: 'note', ...meta }) : null;
@@ -1141,6 +1191,12 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
                     hint: plainTransitionHint(task, actor, error.detail, options) + (error.detail.hint ? ' ' + error.detail.hint : '') };
             }
             if (deputy.isDeputy(desk, actor) && error.detail && error.detail.reason === 'transition_not_allowed') error.detail = { ...error.detail, hint: (error.detail.hint ? error.detail.hint + ' ' : '') + DEPUTY_HINT };
+            if (input.to === 'accepted' && error.detail && error.detail.whoCanAccept === '要 Mac' && desk) {
+                const own = [task.claimed_by, task.coder, task.reviewer, task.submitted_by, task.submitted_coder];
+                const deputies = (desk.deputies || []).filter(who => !own.includes(who));
+                if (deputies.length) error.detail = { ...error.detail, whoCanAccept: deputies,
+                    hint: '自己做、自己核對或自己交的卡不能自己結。現在誰可以結：' + deputies.join('、') };
+            }
             throw error;
         }
         const { next, messages, unchanged } = decided;

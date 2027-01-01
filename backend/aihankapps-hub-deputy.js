@@ -524,7 +524,12 @@ async function outsider(client, actor, task) {
 async function assertOutsider(client, desk, actor, task) {
     if (!isDeputy(desk, actor) && !isCommunity(desk, actor)) return;
     if (!await outsider(client, actor, task) || (isCommunity(desk, actor) && social.namedIn(task.title, actor))) {
-        stop('DESK_FORBIDDEN', { reason: 'own_card', hint: '這張卡你做過或核對過，驗收、退回、改派要由總指揮或另一位副指揮來做。' });
+        const own = [task.claimed_by, task.coder, task.reviewer, task.submitted_by, task.submitted_coder];
+        const can = [desk.holder, ...(desk.deputies || [])].filter(who => who && who !== actor && !own.includes(who));
+        const whoCanAccept = can.length ? can : '要 Mac';
+        stop('DESK_FORBIDDEN', { reason: 'own_card', whoCanAccept,
+            hint: '這張卡你做過或核對過，驗收、退回、改派要由總指揮或另一位副指揮來做。現在誰可以結：' +
+                (Array.isArray(whoCanAccept) ? whoCanAccept.join('、') : whoCanAccept) });
     }
 }
 
