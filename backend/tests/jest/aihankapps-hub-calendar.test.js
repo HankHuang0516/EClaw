@@ -390,3 +390,64 @@ describe('calendar front dot item 8 truncated totals', () => {
     dispose();
   });
 });
+
+describe('calendar front dot item 1 schedule loading and stale response', () => {
+  test('只篩排程、請求未返回：顯示讀取中，件數待定，不顯示共 0 件', async () => {
+    let resolveSched;
+    const schedPending = new Promise((r) => { resolveSched = r; });
+    const HC = frontWith(
+      () => jsonRes({ success: true, date: '2027-01-02', events: [],
+        total: 0, major: 0, listed: 0, truncated: false }),
+      { days: {}, sched: schedPending });
+    const S = HC._state;
+    S.date = '2027-01-02'; S.month = '2027-01'; S.type = '排程';
+    const host = makeHost();
+    const dispose = HC.mount(host);
+    await flush();
+    expect(host.innerHTML).toContain('讀取中');
+    expect(host.innerHTML).toContain('件數待定');
+    expect(host.innerHTML).not.toContain('共 0 件');
+    expect(host.innerHTML).not.toContain('篩選後沒有事件');
+    resolveSched({ ok: true, json: () => Promise.resolve({ muses: {} }) });
+    await flush();
+    expect(host.innerHTML).toContain('共 0 件');
+    dispose();
+  });
+  test('新請求成功顯示後，較早的排程失敗回應不得清掉新資料', async () => {
+    const calls = [];
+    const HC = loadFront((url) => {
+      const u = String(url);
+      if (u.includes('/calendar/day')) return jsonRes({ success: true,
+        date: '2027-01-02', events: [], total: 0, major: 0, listed: 0, truncated: false });
+      if (u.includes('/calendar?')) return jsonRes({ success: true, month: '2027-01',
+        days: {}, agents: [], total: 0 });
+      if (u.includes('muse-schedules')) {
+        return new Promise((resolve, reject) => calls.push({ resolve, reject }));
+      }
+      return jsonRes({});
+    });
+    const S = HC._state;
+    S.date = '2027-01-02'; S.month = '2027-01'; S.type = '排程';
+    const host = makeHost();
+    const dispose = HC.mount(host); // 第 1 次排程請求（較早、最後才失敗）
+    await flush();
+    HC._load(); // 第 2 次排程請求（較新、先成功）
+    await flush();
+    expect(calls.length).toBe(2);
+    const at = Date.UTC(2027, 0, 2, 2, 0); // 台北 10:00
+    calls[1].resolve({ ok: true, json: () => Promise.resolve({ muses: {
+      'muse-25': { items: [{ what: '新排程事件', on: true, lastAt: at,
+        last: '成功', rule: '每天 10:00' }] },
+    } }) });
+    await flush();
+    expect(host.innerHTML).toContain('新排程事件');
+    expect(host.innerHTML).toContain('共 1 件');
+    calls[0].reject(new Error('stale sched down')); // 過時失敗回應
+    await flush();
+    HC._paint(); // 下一次重畫（現在線每分鐘）也不准把新資料畫掉
+    expect(host.innerHTML).toContain('新排程事件');
+    expect(host.innerHTML).toContain('共 1 件');
+    expect(host.innerHTML).not.toContain('件數不完整');
+    dispose();
+  });
+});

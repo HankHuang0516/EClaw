@@ -162,6 +162,10 @@
     S.boardMonth = null; S.boardMonthKey = null;
     S.boardDay = null; S.boardDayKey = null;
     S.boardState = 'loading';
+    // 排程獨立讀取中狀態（Dot 剩第1項）：請求未返回前件數待定，
+    // 只篩排程時不可先顯示共 0 件；舊排程一併清掉不冒充新資料。
+    var needSched = !S.schedules || Date.now() - S.loadedAt > 5 * 60000;
+    if (needSched) { S.schedules = null; S.schedState = 'loading'; }
     paint();
     var jobs = [];
     if (boardIncluded()) {
@@ -175,17 +179,20 @@
       S.boardMonth = { days: {}, agents: [] }; S.boardMonthKey = mk;
       S.boardDay = { events: [], total: 0 }; S.boardDayKey = dk;
     }
-    if (!S.schedules || Date.now() - S.loadedAt > 5 * 60000) {
+    if (needSched) {
       jobs.push(getJson('/api/aihankapps/hub/ops/muse-schedules').then(function (j) {
+        if (my !== seq) return; // 過時回應不准蓋掉新請求的資料（Dot 剩第1項）
         S.schedules = j; S.schedState = 'ok';
       }).catch(function () {
+        if (my !== seq) return; // 較早的失敗回應不准清掉新資料
         // 排程查詢失敗：清掉舊排程並明確標不完整，不可把排程當 0 件（Dot 必修第1項）。
         S.schedules = null; S.schedState = 'fail';
       }));
       jobs.push(getJson('/api/version').then(function (j) {
+        if (my !== seq) return;
         var at = Date.parse(j.build_time || '');
         S.version = isFinite(at) ? { at: at } : null;
-      }).catch(function () { S.version = null; }));
+      }).catch(function () { if (my === seq) S.version = null; }));
     }
     Promise.all(jobs).then(function () {
       if (my !== seq) return;
@@ -215,10 +222,11 @@
     return ['stuck', 'awaiting', 'done', 'doing', 'created', 'note'].indexOf(S.status) < 0;
   }
   function schedIncomplete() { return S.schedState === 'fail' && schedRelevant(); }
+  function schedLoading() { return S.schedState === 'loading' && schedRelevant(); }
   function dayCounts() {
     // 月曆格：看板彙總（後端同篩選）＋前端來源事件（同篩選）
     var counts = {};
-    if (!boardReady()) return counts; // 未就緒／失敗不畫任何件數，不殘留舊數字
+    if (!boardReady() || schedLoading()) return counts; // 未就緒／失敗／排程讀取中不畫件數，不殘留舊數字、不冒充完整
     var days = (S.boardMonth && S.boardMonthKey === monthKey() && S.boardMonth.days) || {};
     Object.keys(days).forEach(function (k) {
       counts[k] = { total: days[k].total, major: days[k].major, planned: 0 };
@@ -410,6 +418,8 @@
     var stats;
     if (fail) stats = '資料暫時讀不到，正在重新讀取…';
     else if (loading) stats = '讀取中…';
+    else if (schedLoading()) stats = (S.date === today() ? '今天（台北）・' : '') +
+      '排程讀取中…件數待定';
     else if (incomplete) stats = (S.date === today() ? '今天（台北）・' : '') +
       '件數不完整（排程查不到，不當 0 件）：已列出 ' + events.length + ' 件＝實際 ' +
       (events.length - planned) + '（◆重大 ' + major + '）＋預定 ' + planned;
@@ -421,6 +431,11 @@
       body = '<p class="cal-state">資料暫時讀不到，正在重新讀取…（不會把讀不到顯示成 0 件）</p>';
     } else if (loading) {
       body = '<p class="cal-state">讀取中…</p>';
+    } else if (!events.length && schedLoading()) {
+      body = '<p class="cal-state">排程讀取中…件數待定（不會把還沒回來的排程顯示成 0 件）</p>' +
+        (S.date === today()
+          ? '<div class="cal-now" aria-label="現在時刻"><span>現在 ' + hm(Date.now()) + '</span><i></i></div>'
+          : '');
     } else if (!events.length) {
       var filtered = S.agent || S.type || S.status || S.q;
       body = '<p class="cal-state">' + (incomplete
@@ -436,7 +451,9 @@
       body = timelineHtml(events);
     }
     var srcNote = '來源：看板事件（建立／狀態／留言）' +
-      (S.schedState === 'fail' ? '・排程查不到，月曆格與時間軸件數不完整' : '・排程（最近一次實際＋未來預定，完整歷史查不到）') +
+      (S.schedState === 'fail' ? '・排程查不到，月曆格與時間軸件數不完整'
+        : S.schedState === 'loading' ? '・排程讀取中，件數待定'
+        : '・排程（最近一次實際＋未來預定，完整歷史查不到）') +
       '・警示（目前觸發中，歷史查不到）・換版（目前版本，歷史查不到）' +
       (truncated && ready ? '・當日看板事件共 ' + boardTotal + ' 件，目前列出前 ' + boardListed + ' 件（上限 5000）' : '');
     var active = document.activeElement;
