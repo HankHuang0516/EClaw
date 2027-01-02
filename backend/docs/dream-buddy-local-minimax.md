@@ -83,6 +83,9 @@ reused or supplied to a model. Temporary workspace files are removed after each 
 
 Start the worker before activating the backend routing flag. It advertises readiness
 only after a real text self-check, and stops (launchd retries each minute) when the CLI file disappears. Keep the Mac awake and connected for availability.
+Set `ProcessType` to `Interactive` in the launchd job. A `Background` job is throttled first when the
+Mac is busy: polls and heartbeats then run late, and 30 seconds without a heartbeat refuses new dreams.
+A failed poll is asked again after 0.25, 1, 2 and then 5 seconds.
 Review the worker installation and backend status together after updates; deployment
 of Railway alone does not change a local worker. Stop/disable this worker or set the
 provider explicitly to `official-bot` for a deliberate rollback. Never restart or

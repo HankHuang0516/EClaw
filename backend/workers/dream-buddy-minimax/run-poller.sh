@@ -14,6 +14,7 @@ unset worker_token
 export DREAM_BUDDY_MCODE_DATA_DIR="${HOME}/.minimax"
 export DREAM_BUDDY_MCODE_BIN="${HOME}/.cache/hank-internal/dream-buddy-minimax-cli/node_modules/.bin/mcode"
 export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export DREAM_BUDDY_TIMING_LOG="${HOME}/Library/Logs/dream-buddy-minimax-timing.jsonl"
 script_dir=${0:A:h}
 cd "$script_dir"
 exec /opt/homebrew/bin/node "$script_dir/poller.js"

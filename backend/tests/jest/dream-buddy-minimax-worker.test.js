@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { infer, invocation, parseReply, CONFIG } = require('../../workers/dream-buddy-minimax/runner');
-const { configuration, run } = require('../../workers/dream-buddy-minimax/poller');
+const { configuration, run, timingLine } = require('../../workers/dream-buddy-minimax/poller');
 
 test('untrusted mobile text has no coding tools or shared session; child never inherits callback/other secrets', () => {
     const call = invocation('/tmp/dream-job', '/tmp/dream-runtime', {
@@ -105,3 +105,60 @@ test('lost callback response resends the same result without another inference',
     expect(bodies[1]).toEqual(bodies[0]);
     expect(bodies[0].reply).toBe('a dream reply');
 });
+test('each step leaves only its time, its name and whether it worked', async () => {
+    const controller = new AbortController(), seen = [], secret = 'a private dream', jobId = '12b861c8-6fb3-4c98-a691-96e3bc36539a';
+    let calls = 0;
+    const inferReply = async (prompt, { mark } = {}) => { mark?.('tool', 5234); mark?.('model', 1418); return prompt ? 'a private reply' : ''; };
+    const fetchRequest = async url => {
+        if (url.endsWith('/next')) return { ok: true, status: 200, json: async () => ({ jobId, leaseToken: 'l'.repeat(48), prompt: secret }) };
+        if (url.endsWith('/result')) { if (++calls === 1) throw new Error('lost'); controller.abort(); }
+        return { ok: true, status: 200, json: async () => ({}) };
+    };
+    await run({ env: { DREAM_BUDDY_WORKER_TOKEN: 't'.repeat(48) }, fetchRequest, inferReply, signal: controller.signal,
+        timing: (...step) => seen.push(step) });
+    expect(seen.map(([step, , ok]) => [step, ok])).toEqual([['next', true], ['tool', true], ['model', true], ['deliver', false], ['deliver', true], ['total', true]]);
+    const line = timingLine('tool', 5234, true, new Date(0));
+    expect(JSON.parse(line)).toEqual({ at: '1970-01-01T00:00:00.000Z', step: 'tool', seconds: 5.2, ok: true });
+    expect(timingLine(secret, 1, true)).toBeNull();
+    expect(JSON.stringify(seen)).not.toMatch(/private|12b861c8/);
+});
+// 2027-01-02: the worker's machine was overloaded and one lost poll cost 20 seconds and more.
+const quiet = async work => { const log = jest.spyOn(console, 'error').mockImplementation(() => {}); try { return await work(); } finally { log.mockRestore(); } };
+const workerEnv = { DREAM_BUDDY_GATEWAY_URL: 'https://gateway.example', DREAM_BUDDY_WORKER_TOKEN: 'w'.repeat(43) };
+const empty = { ok: true, status: 204, json: async () => null };
+test('a failed poll is asked again within a second; repeated failures wait longer', async () => quiet(async () => {
+    const stop = new AbortController(); const polls = [];
+    const fetchRequest = async url => {
+        if (!url.endsWith('/worker/next')) return empty;
+        polls.push(Date.now());
+        if (polls.length === 4) { stop.abort(); return empty; }
+        throw new Error('timeout');
+    };
+    await run({ env: workerEnv, fetchRequest, inferReply: async () => 'ok', signal: stop.signal, timing: () => {}, cliReady: () => true }).catch(() => {});
+    const gaps = polls.slice(1).map((at, i) => at - polls[i]);
+    expect(gaps[0]).toBeLessThan(900); expect(gaps[1]).toBeGreaterThan(900); expect(gaps[2]).toBeGreaterThan(1900);
+}), 15000);
+test('one lost heartbeat is sent again before the server calls the worker offline', async () => quiet(async () => {
+    const stop = new AbortController(); const beats = [];
+    const fetchRequest = async (url, options) => {
+        if (!url.endsWith('/worker/heartbeat')) return empty;
+        beats.push(Date.now());
+        if (beats.length !== 2) { if (beats.length === 3) stop.abort(); return empty; }
+        return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('timeout'))));
+    };
+    await run({ env: workerEnv, fetchRequest, inferReply: async () => 'ok', signal: stop.signal, timing: () => {}, cliReady: () => true }).catch(() => {});
+    expect(beats).toHaveLength(3); expect(beats[2] - beats[0]).toBeLessThan(20000);
+}), 40000);
+test('a server that keeps sending bad jobs is asked less and less often', async () => {
+    const controller = new AbortController(), asked = [], inferReply = jest.fn(async () => 'ready');
+    const fetchRequest = async url => {
+        if (url.endsWith('/next') && asked.push(Date.now()) === 4) controller.abort();
+        return { ok: true, status: 200, json: async () => ({ jobId: 'not-a-job' }) };
+    };
+    await run({ env: { DREAM_BUDDY_WORKER_TOKEN: 't'.repeat(48) }, fetchRequest, inferReply, signal: controller.signal, timing: () => {} });
+    const gaps = asked.slice(1).map((at, index) => at - asked[index]);
+    expect(gaps[0]).toBeLessThan(900);
+    expect(gaps[1]).toBeGreaterThanOrEqual(950);
+    expect(gaps[2]).toBeGreaterThanOrEqual(1950);
+    expect(inferReply).toHaveBeenCalledTimes(1); // The self-check only; a bad job is never run.
+}, 15000);

@@ -37,7 +37,7 @@ function parseReply(stdout) {
 }
 
 async function infer(prompt, { executable = process.env.DREAM_BUDDY_MCODE_BIN,
-    dataDir = process.env.DREAM_BUDDY_MCODE_DATA_DIR, spawnProcess = spawn } = {}) {
+    dataDir = process.env.DREAM_BUDDY_MCODE_DATA_DIR, spawnProcess = spawn, mark = () => {} } = {}) {
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 12000 ||
         !executable || !path.isAbsolute(executable)) throw new Error('invalid_inference_configuration');
     const directory = await mkdtemp(path.join(tmpdir(), 'dream-buddy-minimax-'));
@@ -45,6 +45,7 @@ async function infer(prompt, { executable = process.env.DREAM_BUDDY_MCODE_BIN,
         await mkdir(dataDir, { recursive: true, mode: 0o700 });
         await writeFile(path.join(directory, 'config.json'), JSON.stringify(CONFIG), { mode: 0o600 });
         const { args, env } = invocation(directory, dataDir, process.env);
+        const started = Date.now();
         const stdout = await new Promise((resolve, reject) => {
             const child = spawnProcess(executable, args, { cwd: directory, env,
                 shell: false, stdio: ['pipe', 'pipe', 'ignore'] });
@@ -62,7 +63,9 @@ async function infer(prompt, { executable = process.env.DREAM_BUDDY_MCODE_BIN,
             });
             child.stdin.on('error', () => {});
             child.stdin.end(prompt);
-        });
+        }).finally(() => mark('tool', Date.now() - started));
+        // The tool's own count: the model alone, without starting and closing the tool.
+        try { mark('model', JSON.parse(stdout).durationMs); } catch { /* parseReply says what is wrong */ }
         return parseReply(stdout);
     } finally { await rm(directory, { recursive: true, force: true }); }
 }
