@@ -474,20 +474,29 @@
   // 看板卡 1534：Railway 還剩什麼。資料搭 /host 回應的 railway 欄（讀追蹤卡固定格式留言）。
   // 次數／日期查不到照寫，不變 0；超過 26 小時整塊標「資料停了」變淡。
   function railwayRowHtml(r, i) {
-    var stuck = r.firstHank
-      ? '<span class="pill crit host-railway-hank">卡在 Hank</span>'
-      : '<span class="pill info">卡在 ' + esc(r.stuckOn || '查不到') + '</span>' +
-        (r.laterHank ? ' <span class="host-railway-later">之後還要 Hank 同意</span>' : '');
+    // 看板卡 1600：已刪只寫「1/2 已刪」（日期讀不到只寫「已刪」），不寫卡在／最快，
+    // 明細不顯示刪除條件；next 開頭重複的「1/2 已刪，」拿掉。其他狀態不變。
+    var deleted = r.state === '已刪';
+    var dm = deleted && r.date ? /^0?(\d+)\/0?(\d+)$/.exec(String(r.date)) : null;
+    var stuck = deleted
+      ? '<span class="pill info">' + (dm ? dm[1] + '/' + dm[2] + ' 已刪' : '已刪') + '</span>'
+      : r.firstHank
+        ? '<span class="pill crit host-railway-hank">卡在 Hank</span>'
+        : '<span class="pill info">卡在 ' + esc(r.stuckOn || '查不到') + '</span>' +
+          (r.laterHank ? ' <span class="host-railway-later">之後還要 Hank 同意</span>' : '');
     var date = r.date ? esc(r.date) + (r.estimated ? ' 推估' : '') : '查不到';
+    var next = deleted
+      ? String(r.next || '').replace(/^\s*(?:\d+\/\d+\s*)?已刪(?:[，,、]\s*|\s*$)/, '')
+      : (r.next || '');
     return '<details class="host-railway-row" data-host-key="railway-' + i + '"' +
       (detailsOpen['railway-' + i] ? ' open' : '') + '>' +
       '<summary data-host-key="railway-' + i + '-summary"><b>' + esc(r.name) + '</b> ' + stuck +
-      ' <span class="host-railway-date">最快 ' + date + '</span>' +
-      '<span class="host-railway-next">' + esc(r.next || '') + '</span></summary>' +
+      (deleted ? '' : ' <span class="host-railway-date">最快 ' + date + '</span>') +
+      '<span class="host-railway-next">' + esc(next) + '</span></summary>' +
       '<div class="host-railway-detail">' +
       '<div>用途：' + esc(r.purpose || '查不到') + '</div>' +
       '<div>近 7 天使用：' + esc(r.usesText == null ? '查不到' : r.usesText) + ' 次</div>' +
-      '<div>刪除條件：' + esc(r.condition || '查不到') + '</div>' +
+      (deleted ? '' : '<div>刪除條件：' + esc(r.condition || '查不到') + '</div>') +
       '<div>狀態：' + esc(r.state || '') + '</div></div></details>';
   }
   function railwayHtml(r) {
