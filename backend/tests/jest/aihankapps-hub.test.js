@@ -2349,7 +2349,7 @@ describe('admin hub: Weesh 帳戶智慧數據庫 (hub-weesh.js)', () => {
         expect([{ name: '小明', login: 'ab***@gmail.com' }, { name: 'Quality', login: 'aq***@examples.com' }, { name: 'latest', login: 'te***@myexample.com' }, { name: '', login: '***123' }].map(W.autoQa)).toEqual([false, false, false, false]);
         const facts = {
             wlUsersMeta: { v: 1, asOf: Date.now(), users: 3, shown: 3, dropped: 0, notes: [] },
-            wlUseraaaaaaaaaa: fact('小明', { login: 'ab***@gmail.com', wish: { n: 10 } }),
+            wlUseraaaaaaaaaa: fact('小明', { login: 'ab***@gmail.com', wish: { n: 10 }, chat: { sell: 1, sent: 1, unread: 1, oldestUnreadAt: Date.now() - 90 * DAY } }),
             wlUserbbbbbbbbbb: fact('QA 測試買家', { wish: { n: 5 }, chat: { buy: 1, sent: 2, unread: 1, oldestUnreadAt: Date.now() - 5 * DAY } }),
             wlUsercccccccccc: fact('阿華', { login: 'cd***@gmail.com', wish: { n: 1 } }),
         };
@@ -2361,7 +2361,10 @@ describe('admin hub: Weesh 帳戶智慧數據庫 (hub-weesh.js)', () => {
         expect(el.innerHTML).toMatch(/<span>帳戶<\/span><b>3 個<\/b>/);
         expect(el.innerHTML).toMatch(/<span>願望<\/span><b>16 個<\/b>/);
         expect(el.innerHTML).toMatch(/data-ws="hideqa" data-v="1" aria-pressed="false"[^>]*>隱藏 QA 測試用 1</);
-        expect(el.innerHTML).toContain('QA 測試買家 有 1 個對話對方已回覆但還沒讀');
+        // QA 不算有人在等：洞察紅字與需要注意只算真人小明，QA 列保留但不標紅
+        expect(el.innerHTML).not.toContain('QA 測試買家 有 1 個對話對方已回覆但還沒讀');
+        expect(el.innerHTML).toContain('小明 有 1 個對話對方已回覆但還沒讀');
+        expect(el.innerHTML).toMatch(/data-ws="filter" data-v="attention" aria-pressed="false">需要注意 1</);
         click('hideqa', '1');                       // hidden: gone from the table, the numbers, the stage bar and the insights, and it says so
         expect(el.innerHTML).not.toContain('QA 測試買家');
         expect(el.innerHTML).toMatch(/<span>帳戶<\/span><b>2 個<\/b>/);
