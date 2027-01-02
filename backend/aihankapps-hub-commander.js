@@ -1618,6 +1618,9 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, ownerUserIds
         reviews: await listReviews(getPool(), req.commanderActor, req.query) })));
     api.get('/commander/agents', guard(async (req, res) => res.json({ success: true,
         ...await readAgents(getPool(), req.commanderActor) })));
+    // 看板卡 1636: 輕量版本檢查（任何已登入身分可讀，只回頁面指紋）——開著的舊頁面
+    // 不在看板頁時也要能發現新版並自己重新整理，不用從作品集入口重進。
+    api.get('/commander/app-version', guard(async (req, res) => res.json({ success: true, appVersion: APP_VERSION })));
     api.get('/commander/hourly', guard(async (req, res) => res.json({ success: true,
         ...await readHourly(getPool(), req.commanderActor, req.commanderReader) })));
     // #473 (Hank #321): the holder updates the hourly field directly; this never
