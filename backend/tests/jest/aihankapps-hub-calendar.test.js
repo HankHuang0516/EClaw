@@ -274,6 +274,8 @@ function frontWith(dayImpl, extra) {
       days: (extra && extra.days) || { '2027-01-02': { total: 1, major: 0 } },
       agents: ['muse-25'], total: 1 });
     if (u.includes('muse-schedules')) return (extra && extra.sched) || jsonRes({ success: true, schedules: { at: 0, muses: {} } });
+    if (u.includes('mac-queue')) return (extra && extra.mac) ||
+      jsonRes({ success: true, mac: { '組': [] } });
     return jsonRes({});
   });
 }
@@ -638,5 +640,112 @@ describe('calendar front mac item 4 and 5 cell short and alert major', () => {
     expect(host.innerHTML).toContain('Mac 最近完成');
     expect(host.innerHTML).toContain('排隊中 2 件沒有預定時刻');
     dispose();
+  });
+});
+
+// ---- Dot event 60167 三項（舊版會失敗）---------------------------------------
+describe('calendar front dot 60167 item 1 source shape incomplete', () => {
+  test('muses 為陣列不當成功；Mac 查詢失敗同樣標件數不完整', async () => {
+    const emptyDay = () => jsonRes({ success: true, date: '2027-01-02',
+      events: [], total: 0, major: 0, noteCount: 0, listed: 0, truncated: false });
+    const HC = frontWith(emptyDay, { days: {},
+      sched: jsonRes({ success: true, schedules: { at: 0, muses: [] } }) });
+    const S = HC._state;
+    S.date = '2027-01-02'; S.month = '2027-01';
+    const host = makeHost();
+    const dispose = HC.mount(host);
+    await flush();
+    expect(host.innerHTML).toContain('件數不完整（排程讀不到，不當 0 件）');
+    expect(host.innerHTML).not.toContain('共 0 件');
+    dispose();
+    const HC2 = frontWith(emptyDay, { days: {},
+      mac: Promise.reject(new Error('mac down')) });
+    const S2 = HC2._state;
+    S2.date = '2027-01-02'; S2.month = '2027-01';
+    const host2 = makeHost();
+    const dispose2 = HC2.mount(host2);
+    await flush();
+    expect(host2.innerHTML).toContain('件數不完整（Mac 讀不到，不當 0 件）');
+    expect(host2.innerHTML).not.toContain('共 0 件');
+    dispose2();
+    // Mac 形狀不對（組別缺陣列）同樣不完整，不顯示完整 0 件
+    const HC3 = frontWith(emptyDay, { days: {},
+      mac: jsonRes({ success: true, mac: { '組': [{ '名稱': '組一' }] } }) });
+    const S3 = HC3._state;
+    S3.date = '2027-01-02'; S3.month = '2027-01'; S3.type = 'Mac';
+    const host3 = makeHost();
+    const dispose3 = HC3.mount(host3);
+    await flush();
+    expect(host3.innerHTML).toContain('件數不完整（Mac 讀不到，不當 0 件）');
+    expect(host3.innerHTML).not.toContain('共 0 件');
+    dispose3();
+  });
+});
+
+describe('calendar front dot 60167 item 2 note aggregation', () => {
+  test('全天只有 3 則留言顯示聚合列；精簡篩選留言顯示伺服器回的那件', async () => {
+    const HC = frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+      mode: 'important', events: [], total: 3, major: 0, noteCount: 3,
+      listed: 0, truncated: false }),
+      { days: { '2027-01-02': { total: 3, major: 0 } } });
+    const S = HC._state;
+    S.date = '2027-01-02'; S.month = '2027-01'; S.density = 'important';
+    const host = makeHost();
+    const dispose = HC.mount(host);
+    await flush();
+    expect(host.innerHTML).toContain('共 3 件');
+    expect(host.innerHTML).toContain('留言 3 件已聚合（精簡模式）・點此看全部');
+    expect(host.innerHTML).not.toContain('這天沒有事件');
+    expect(host.innerHTML).not.toContain('目前列出 0 件');
+    dispose();
+    const note = Object.assign(evAt(9, '唯一留言事件', 10),
+      { kind: 'note', status: '留言' });
+    const HC2 = frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+      mode: 'all', events: [note], total: 1, major: 0, noteCount: 1,
+      listed: 1, truncated: false }),
+      { days: { '2027-01-02': { total: 1, major: 0 } } });
+    const S2 = HC2._state;
+    S2.date = '2027-01-02'; S2.month = '2027-01';
+    S2.density = 'important'; S2.status = 'note';
+    const host2 = makeHost();
+    const dispose2 = HC2.mount(host2);
+    await flush();
+    expect(host2.innerHTML).toContain('共 1 件');
+    expect(host2.innerHTML).toContain('唯一留言事件');
+    expect(host2.innerHTML).not.toContain('篩選後沒有事件');
+    dispose2();
+  });
+});
+
+describe('calendar front dot 60167 item 3 freq rule format and nextAt', () => {
+  test('每 15 分鐘空格格式展開彙總；nextAt 明天的每小時不倒推今天', async () => {
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(NOW18);
+    try {
+      const HC = frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+        events: [], total: 0, major: 0, noteCount: 0, listed: 0, truncated: false }),
+        { days: {} });
+      const S = HC._state;
+      S.date = '2027-01-02'; S.month = '2027-01';
+      expect(HC._ruleOf({ rule: '每 15 分鐘' })).toEqual({ kind: 'freq', everyMin: 15 });
+      expect(HC._ruleOf({ rule: '每 2 小時' })).toEqual({ kind: 'freq', everyMin: 120 });
+      S.schedules = { muses: { 'muse-25': { items: [
+        { what: '空格格式接力', on: true, rule: '每 15 分鐘', lastAt: null,
+          nextAt: Date.UTC(2027, 0, 2, 10, 15) }, // 台北 18:15
+        { what: '明天才開始每小時', on: true, rule: '每小時', lastAt: null,
+          nextAt: Date.UTC(2027, 0, 3, 4, 0) }, // 台北 2027-01-03 12:00
+      ] } } };
+      const evs = HC._scheduleEvents().filter(e => e.planned);
+      const relayToday = evs.filter(e => e.title === '空格格式接力' &&
+        HC._dateStr(e.at) === '2027-01-02');
+      expect(relayToday).toHaveLength(1);
+      expect(relayToday[0].detail).toContain('每 15 分鐘｜下次 18:15｜今天還有 23 次');
+      const tomorrowHourly = evs.filter(e => e.title === '明天才開始每小時');
+      expect(tomorrowHourly.filter(e => HC._dateStr(e.at) === '2027-01-02'))
+        .toHaveLength(0); // 不倒推今天還有 6 次
+      const jan3 = tomorrowHourly.filter(e => HC._dateStr(e.at) === '2027-01-03');
+      expect(jan3).toHaveLength(1);
+      expect(jan3[0].at).toBe(Date.UTC(2027, 0, 3, 4, 0)); // 以真正 nextAt 為最早
+      expect(jan3[0].detail).toContain('下次 12:00');
+    } finally { spy.mockRestore(); }
   });
 });

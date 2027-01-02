@@ -71,10 +71,10 @@
     var rule = String((item && item.rule) || '');
     var m;
     if (item && item.once) return { kind: 'once' };
-    if ((m = rule.match(/^每(\d+)分鐘$/))) return { kind: 'freq', everyMin: +m[1] };
-    if (/^每分鐘$/.test(rule)) return { kind: 'freq', everyMin: 1 };
-    if ((m = rule.match(/^每(\d+)小時$/))) return { kind: 'freq', everyMin: +m[1] * 60 };
-    if (/^每小時$/.test(rule)) return { kind: 'freq', everyMin: 60 };
+    // 沿用既有排程頁 everyMs 的正式格式：數字與單位之間可有空格
+    // （「每 15 分鐘」「每 2 小時」），不可只列一次（Dot event 60167 第3項）。
+    if ((m = rule.match(/^每\s*(\d+)?\s*(分鐘|小時)$/)))
+      return { kind: 'freq', everyMin: (m[1] ? +m[1] : 1) * (m[2] === '小時' ? 60 : 1) };
     if ((m = rule.match(/^每週星期([日一二三四五六])\s*(上午|下午|凌晨|中午|晚上)?\s*(\d{1,2}):(\d{2})$/)))
       return { kind: 'weekly', dow: WEEK.indexOf(m[1]), min: clockMin(m[2], m[3], m[4]) };
     if ((m = rule.match(/^每月\s*(\d{1,2})\s*日\s*(上午|下午|凌晨|中午|晚上)?\s*(\d{1,2}):(\d{2})$/)))
@@ -85,7 +85,7 @@
   }
   function scheduleEvents() {
     var out = [];
-    if (!S.schedules || !S.schedules.muses) return out;
+    if (!S.schedules || !S.schedules.muses || Array.isArray(S.schedules.muses)) return out;
     var now = Date.now();
     var monthFrom = dayStart(S.month + '-01');
     var monthTo = dayStart(addMonths(S.month, 1) + '-01');
@@ -124,7 +124,9 @@
           if (!i.nextAt) return;
           var step = r.everyMin * 60000;
           days.forEach(function (d0) {
-            var from = Math.max(d0, now + 1);
+            // 真正 nextAt 是最早預定時間：nextAt 在明天時不可倒推今天還有幾次，
+            // 不憑空補排程（Dot event 60167 第3項）。
+            var from = Math.max(d0, now + 1, i.nextAt);
             if (from >= d0 + DAY) return;
             var k = Math.ceil((from - i.nextAt) / step);
             var first = i.nextAt + k * step;
@@ -140,7 +142,7 @@
             if (r.kind === 'weekly' && d.getUTCDay() !== r.dow) return;
             if (r.kind === 'monthly' && d.getUTCDate() !== r.dom) return;
             var at = d0 + r.min * 60000;
-            if (at > now) plan(at, dateStr(at));
+            if (at > now && (!i.nextAt || at >= i.nextAt)) plan(at, dateStr(at));
           });
         } else if (i.nextAt && i.nextAt > now) {
           plan(i.nextAt, dateStr(i.nextAt));
@@ -237,6 +239,27 @@
       return r.json();
     });
   }
+  function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  // 正式資料形狀驗證（Dot event 60167 第1項）：muses 為陣列、某 muse 沒有
+  // items 陣列、Mac 組別缺三個陣列，都算來源未讀取，標件數不完整，
+  // 不可當成功顯示完整 0 件。
+  function validSchedules(j) {
+    if (!isObj(j) || j.success === false || !isObj(j.schedules) ||
+        !isObj(j.schedules.muses)) return false;
+    return Object.keys(j.schedules.muses).every(function (id) {
+      var m = j.schedules.muses[id];
+      return isObj(m) && Array.isArray(m.items) && m.items.every(isObj);
+    });
+  }
+  function validMac(j) {
+    if (!isObj(j) || j.success === false || !isObj(j.mac) ||
+        !Array.isArray(j.mac['組'])) return false;
+    return j.mac['組'].every(function (g) {
+      return isObj(g) && Array.isArray(g['排隊']) && Array.isArray(g['正在做']) &&
+        Array.isArray(g['最近']) &&
+        g['排隊'].every(isObj) && g['正在做'].every(isObj) && g['最近'].every(isObj);
+    });
+  }
   // 資料對應的條件鍵：換日／換月／換篩選後，舊條件的數字不准畫在新條件底下。
   function monthKey() { return [S.month, S.agent, S.type, S.status, S.q].join('|'); }
   function dayKey() { return [S.date, S.agent, S.type, S.status, S.q, S.density].join('|'); }
@@ -294,8 +317,7 @@
         if (my !== seq) return; // 過時回應不准蓋掉新請求的資料（Dot 剩第1項）
         // 正式形狀 { success, schedules: { at, muses } }（Mac event 60012 第1項）：
         // 形狀不對或沒有 muses 是「排程讀不到」，不可以當 0 件。
-        if (!j || !j.schedules || !j.schedules.muses ||
-            typeof j.schedules.muses !== 'object') throw new Error('schedules shape');
+        if (!validSchedules(j)) throw new Error('schedules shape');
         S.schedules = j.schedules; S.schedState = 'ok';
       }).catch(function () {
         if (my !== seq) return; // 較早的失敗回應不准清掉新資料
@@ -309,7 +331,7 @@
       }).catch(function () { if (my === seq) S.version = null; }));
       jobs.push(getJson('/api/aihankapps/hub/ops/mac-queue').then(function (j) {
         if (my !== seq) return;
-        if (!j || !j.mac || !Array.isArray(j.mac['組'])) throw new Error('mac shape');
+        if (!validMac(j)) throw new Error('mac shape');
         S.macQueue = j.mac; S.macState = 'ok';
         S.macQueued = j.mac['組'].reduce(function (n, g) {
           return n + ((g['排隊'] || []).length); }, 0);
@@ -347,10 +369,30 @@
   }
   function schedIncomplete() { return S.schedState === 'fail' && schedRelevant(); }
   function schedLoading() { return S.schedState === 'loading' && schedRelevant(); }
+  // Mac 來源同理：查詢失敗／形狀不對時，未讀取來源要標件數不完整，
+  // 不可顯示完整 0 件（Dot event 60167 第1項）。
+  function macRelevant() {
+    if (S.type && S.type !== 'Mac') return false;
+    return ['', 'major'].indexOf(S.status) >= 0;
+  }
+  function macIncomplete() { return S.macState === 'fail' && macRelevant(); }
+  function macLoading() { return S.macState === 'loading' && macRelevant(); }
+  function incompleteSources() {
+    var out = [];
+    if (schedIncomplete()) out.push('排程讀不到');
+    if (macIncomplete()) out.push('Mac 讀不到');
+    return out;
+  }
+  function loadingSources() {
+    var out = [];
+    if (schedLoading()) out.push('排程讀取中');
+    if (macLoading()) out.push('Mac 讀取中');
+    return out;
+  }
   function dayCounts() {
     // 月曆格：看板彙總（後端同篩選）＋前端來源事件（同篩選）
     var counts = {};
-    if (!boardReady() || schedLoading()) return counts; // 未就緒／失敗／排程讀取中不畫件數，不殘留舊數字、不冒充完整
+    if (!boardReady() || loadingSources().length) return counts; // 未就緒／失敗／來源讀取中不畫件數，不殘留舊數字、不冒充完整
     var days = (S.boardMonth && S.boardMonthKey === monthKey() && S.boardMonth.days) || {};
     Object.keys(days).forEach(function (k) {
       counts[k] = { total: days[k].total, major: days[k].major, planned: 0 };
@@ -469,15 +511,18 @@
       '<div><dt>來源</dt><dd>' + esc(src) + (ev.rule ? '・' + esc(ev.rule) : '') + '</dd></div></dl>' +
       '<div class="cal-jumps">' + jump + '</div></section>';
   }
+  function noteAggCount() {
+    // 精簡模式留言由伺服器聚合只回件數（noteCount）；篩選就是「留言」時
+    // 伺服器照全部回逐筆，不再聚合、也不准前端隱藏（Dot event 60167 第2項）。
+    if (S.density !== 'important' || S.status === 'note') return 0;
+    return (S.boardDay && S.boardDayKey === dayKey() && S.boardDay.noteCount) || 0;
+  }
   function timelineHtml(events) {
     var isToday = S.date === today();
     var now = Date.now();
-    var shown = events, noteAgg = 0;
-    if (S.density === 'important') {
-      // 精簡模式留言由伺服器聚合只回件數（noteCount），前端不再收到留言逐筆。
+    var shown = events, noteAgg = noteAggCount();
+    if (S.density === 'important' && S.status !== 'note') {
       shown = events.filter(function (ev) { return ev.kind !== 'note' || ev.major; });
-      noteAgg = (S.boardDay && S.boardDayKey === dayKey() && S.boardDay.noteCount) || 0;
-      if (S.status === 'note') noteAgg = 0;
     }
     var night = shown.filter(function (ev) { return tp(ev.at).getUTCHours() < 8; });
     var rest = shown.filter(function (ev) { return tp(ev.at).getUTCHours() >= 8; });
@@ -532,7 +577,11 @@
     var boardTotal = boardIncluded() && S.boardDay && S.boardDayKey === dayKey() &&
       typeof S.boardDay.total === 'number' ? S.boardDay.total : boardListed;
     var completeTotal = boardTotal + clientListed;
-    var truncated = completeTotal > events.length;
+    var noteAgg = noteAggCount();
+    // 已聚合的留言也算已呈現：全天只有 3 則留言時共 3 件、聚合列 3 件，
+    // 不可寫目前列出 0 件或這天沒有事件（Dot event 60167 第2項）。
+    var represented = events.length + noteAgg;
+    var truncated = completeTotal > represented;
     var planned = events.filter(function (e) { return e.planned; }).length;
     var clientMajor = events.filter(function (e) { return e.source !== 'board' && e.major; }).length;
     var boardMajor = boardIncluded() && S.boardDay && S.boardDayKey === dayKey() &&
@@ -544,32 +593,34 @@
     var ready = boardReady();
     var fail = S.boardState === 'fail';
     var loading = !ready && !fail;
-    var incomplete = schedIncomplete();
+    var incomplete = incompleteSources();
+    var loadingSrc = loadingSources();
     var stats;
     if (fail) stats = '資料暫時讀不到，正在重新讀取…';
     else if (loading) stats = '讀取中…';
-    else if (schedLoading()) stats = (S.date === today() ? '今天（台北）・' : '') +
-      '排程讀取中…件數待定';
-    else if (incomplete) stats = (S.date === today() ? '今天（台北）・' : '') +
-      '件數不完整（排程讀不到，不當 0 件）：已列出 ' + events.length + ' 件＝實際 ' +
-      (events.length - planned) + '（◆重大 ' + major + '）＋預定 ' + planned;
+    else if (loadingSrc.length) stats = (S.date === today() ? '今天（台北）・' : '') +
+      loadingSrc.join('、') + '…件數待定';
+    else if (incomplete.length) stats = (S.date === today() ? '今天（台北）・' : '') +
+      '件數不完整（' + incomplete.join('、') + '，不當 0 件）：已列出 ' + represented + ' 件＝實際 ' +
+      (represented - planned) + '（◆重大 ' + major + '）＋預定 ' + planned;
     else stats = (S.date === today() ? '今天（台北）・' : '') + '共 ' + completeTotal + ' 件' +
-      (truncated ? '，目前列出 ' + events.length + ' 件' : '') + '＝實際 ' +
+      (truncated ? '，目前列出 ' + represented + ' 件' : '') + '＝實際 ' +
       actual + '（◆重大 ' + major + '）＋預定 ' + planned;
     var body;
     if (fail) {
       body = '<p class="cal-state">資料暫時讀不到，正在重新讀取…（不會把讀不到顯示成 0 件）</p>';
     } else if (loading) {
       body = '<p class="cal-state">讀取中…</p>';
-    } else if (!events.length && schedLoading()) {
-      body = '<p class="cal-state">排程讀取中…件數待定（不會把還沒回來的排程顯示成 0 件）</p>' +
+    } else if (!events.length && !noteAgg && loadingSrc.length) {
+      body = '<p class="cal-state">' + loadingSrc.join('、') +
+        '…件數待定（不會把還沒回來的來源顯示成 0 件）</p>' +
         (S.date === today()
           ? '<div class="cal-now" aria-label="現在時刻"><span>現在 ' + hm(Date.now()) + '</span><i></i></div>'
           : '');
-    } else if (!events.length) {
+    } else if (!events.length && !noteAgg) {
       var filtered = S.agent || S.type || S.status || S.q;
-      body = '<p class="cal-state">' + (incomplete
-        ? '排程讀不到，件數不完整（不當 0 件）；目前列出的來源沒有事件。'
+      body = '<p class="cal-state">' + (incomplete.length
+        ? incomplete.join('、') + '，件數不完整（不當 0 件）；目前列出的來源沒有事件。'
         : filtered
           ? '篩選後沒有事件（共 0 件）。<button type="button" class="cal-clear" data-cal-clear>清除篩選</button>'
           : '這天沒有事件。') + '</p>' +
@@ -581,11 +632,11 @@
       body = timelineHtml(events);
     }
     var srcNote = '來源：看板事件（建立／狀態／留言）' +
-      (S.schedState === 'fail' ? '・排程讀不到，月曆格與時間軸件數不完整'
-        : S.schedState === 'loading' ? '・排程讀取中，件數待定'
+      (S.schedState === 'fail' ? '・排程讀不到' + (schedRelevant() ? '，月曆格與時間軸件數不完整' : '')
+        : S.schedState === 'loading' ? '・排程讀取中' + (schedRelevant() ? '，件數待定' : '')
         : '・排程（最近一次實際＋未來預定，高頻一行彙總，完整歷史查不到）') +
-      (S.macState === 'fail' ? '・Mac 排隊讀不到'
-        : S.macState === 'loading' ? '・Mac 排隊讀取中'
+      (S.macState === 'fail' ? '・Mac 排隊讀不到' + (macRelevant() ? '，月曆格與時間軸件數不完整' : '')
+        : S.macState === 'loading' ? '・Mac 排隊讀取中' + (macRelevant() ? '，件數待定' : '')
         : '・Mac 排隊（正在做／最近已接；排隊中 ' + S.macQueued + ' 件沒有預定時刻，不放時間軸）') +
       '・Mac 叫醒的工作還沒接・警示（目前觸發中，歷史查不到）・換版（目前版本，歷史查不到）' +
       (truncated && ready ? '・當日看板事件共 ' + boardTotal + ' 件，目前列出 ' + boardListed + ' 件' : '') +
