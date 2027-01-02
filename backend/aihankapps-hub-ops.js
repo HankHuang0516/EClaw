@@ -13,6 +13,9 @@
 //   schedules    { schedules: [{ muse, name, enabled, lastRunAt }] }
 //   muse-schedules (#1151) { at, muses: { 'muse-N': { readAt, why, items: [{ name, what, platforms, social, kind,
 //                  card, rule, once, on, nextAt, lastAt, last }] } } }   (≤128KB; only the latest row is kept)
+//                  macWakes (看板卡 1628, optional, beside muses): [{ muse, name, platforms, card, rule,
+//                  once, on, nextAt, lastAt, last }] — Mac wake-ups, at most 60 kept; a missing/non-array
+//                  group or a bad row never rejects muses (the bad row is dropped, the group omitted).
 //                  items may carry fail: { id, at, why, doneAt, doneBy: 'card'|'next'|null, result, closed } (#1205),
 //                  plus { alert, closedAt, waitAt, prevClosedAt } (#1322):
 //                  why that last run failed and whether it was made up for.
@@ -334,7 +337,32 @@ function cleanMuseSchedules(body) {
     }
     const at = cleanTime(body.at);
     if (at === null || !Object.keys(muses).length) fail('OPS_SHAPE');
-    return { at, muses };
+    // 看板卡 1628：Mac 叫醒與 muses 並排，不併進 muse 排程（排程頁／每人幾支／
+    // 社群總表數字不變）。這一組還沒送、不是陣列：照舊只收 muses，不整份退掉；
+    // 單筆壞掉只丟那一筆。欄位長度照 items 的規則，最多留 60 筆。
+    let macWakes;
+    if (Array.isArray(body.macWakes)) {
+        macWakes = [];
+        for (const row of body.macWakes.slice(0, 60)) {
+            try {
+                plainObject(row);
+                if (!mailbox.MUSE_IDS.includes(row.muse)) fail('OPS_SHAPE');
+                if (row.card !== null && row.card !== undefined &&
+                    !(Number.isSafeInteger(row.card) && row.card > 0)) fail('OPS_SHAPE');
+                if (row.last !== null && row.last !== undefined &&
+                    !['做成', '做了但 0 則', '沒做成', '讀不到'].includes(row.last)) fail('OPS_SHAPE');
+                macWakes.push({
+                    muse: row.muse, name: cleanString(row.name, 120),
+                    platforms: cleanList(row.platforms, 8, name => cleanString(name, 20)),
+                    card: row.card ?? null, rule: optional(row.rule, 80),
+                    once: row.once === undefined ? false : bool(row.once), on: bool(row.on),
+                    nextAt: cleanTime(row.nextAt), lastAt: cleanTime(row.lastAt),
+                    last: row.last ?? null,
+                });
+            } catch (_) { /* 壞的那筆丟掉，muses 與其他叫醒照收 */ }
+        }
+    }
+    return { at, muses, ...(macWakes === undefined ? {} : { macWakes }) };
 }
 
 // ---- storage ----------------------------------------------------------------------------------------------------

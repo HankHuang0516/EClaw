@@ -817,3 +817,147 @@ describe('calendar front dot 60296 item 1 unread muse and mac groups', () => {
     dispose3();
   });
 });
+
+// ---- 看板卡 1628 Mac 叫醒（舊版會失敗）---------------------------------------
+// 假卡號／假名稱，形狀照卡面樣本（at/muses/macWakes 並排，時間毫秒）。
+describe('mac wakes ingest (board 1628)', () => {
+  const ops = require('../../aihankapps-hub-ops');
+  const AT = Date.UTC(2027, 0, 2, 10, 0); // 台北 18:00
+  const muses = { 'muse-7': { readAt: AT, why: null, items: [
+    { name: '假排程', what: '假工作', platforms: ['假平台'], social: true,
+      kind: null, card: 1234, rule: '每天下午8:10', once: false, on: true,
+      nextAt: AT + 3600000, lastAt: null, last: null }] } };
+  const wake = (over) => Object.assign({ muse: 'muse-1', name: '假平台｜假叫醒工作',
+    platforms: ['假平台'], card: 1234, rule: '每天下午8:10', once: false, on: true,
+    nextAt: AT + 3600000, lastAt: null, last: null }, over);
+  test('樣本形狀收得下，原樣帶出；muses 數字不變、不併進排程', () => {
+    const without = ops.cleanMuseSchedules({ at: AT, muses });
+    const withWakes = ops.cleanMuseSchedules({ at: AT, muses, macWakes: [
+      wake({}), wake({ name: '假平台｜已做工作', rule: '每天下午2:50',
+        nextAt: AT + 86400000, lastAt: AT - 3600000, last: '做成' }),
+      wake({ muse: 'muse-30', name: '假一次工作', platforms: [], card: 1235,
+        rule: '只跑一次', once: true, on: false, nextAt: null,
+        lastAt: AT - 7200000, last: '做了但 0 則' }),
+    ] });
+    expect(withWakes.macWakes).toHaveLength(3);
+    expect(withWakes.macWakes[0]).toEqual(wake({}));
+    expect(withWakes.macWakes[1].last).toBe('做成');
+    // 排程頁／每人幾支／社群總表看的是 muses：改前改後完全一樣
+    expect(withWakes.muses).toEqual(without.muses);
+    expect(withWakes.muses['muse-7'].items).toHaveLength(1);
+    expect(without.macWakes).toBeUndefined();
+  });
+  test('沒有這一組／整組壞掉／單筆壞掉：muses 照收，壞筆丟掉', () => {
+    expect(ops.cleanMuseSchedules({ at: AT, muses }).muses).toEqual(
+      ops.cleanMuseSchedules({ at: AT, muses, macWakes: '壞掉' }).muses);
+    expect(ops.cleanMuseSchedules({ at: AT, muses, macWakes: '壞掉' }).macWakes)
+      .toBeUndefined();
+    expect(ops.cleanMuseSchedules({ at: AT, muses, macWakes: { x: 1 } }).macWakes)
+      .toBeUndefined();
+    const out = ops.cleanMuseSchedules({ at: AT, muses, macWakes: [
+      wake({}), null, '壞', wake({ muse: '不是席位' }),
+      wake({ last: '奇怪結果', lastAt: AT }), wake({ card: -1 }),
+      wake({ name: '假平台｜第二筆好的' }),
+    ] });
+    expect(out.macWakes.map(w => w.name)).toEqual(
+      ['假平台｜假叫醒工作', '假平台｜第二筆好的']);
+    expect(out.muses['muse-7'].items).toHaveLength(1);
+    // 空陣列是「收到這一組」，原樣帶出（前端寫更新時間，不寫還沒接）
+    expect(ops.cleanMuseSchedules({ at: AT, muses, macWakes: [] }).macWakes)
+      .toEqual([]);
+    // 最多 60 筆
+    const many = ops.cleanMuseSchedules({ at: AT, muses,
+      macWakes: Array.from({ length: 70 }, (_, i) => wake({ name: '假工作' + i })) });
+    expect(many.macWakes).toHaveLength(60);
+  });
+});
+
+describe('calendar front mac wakes (board 1628)', () => {
+  const wakeAt = (hour, over) => Object.assign({ muse: 'muse-1',
+    name: '假平台｜假叫醒工作', platforms: ['假平台'], card: 1234,
+    rule: '每天', once: false, on: true, nextAt: null, lastAt: null, last: null },
+    over, { });
+  const tp = (day, hour, min) => Date.UTC(2027, 0, day, hour - 8, min || 0);
+  function wakeFront(macWakes, at) {
+    return frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+      events: [], total: 0, major: 0, noteCount: 0, listed: 0, truncated: false }),
+      { days: {}, sched: jsonRes({ success: true, schedules: {
+        at: at === undefined ? NOW18 : at, muses: {}, macWakes } }) });
+  }
+  test('預定／已做結果／沒做成標◆、做了但0則不標；來源寫更新時間', async () => {
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(NOW18);
+    try {
+      const HC = wakeFront([
+        wakeAt(20, { name: '假平台｜晚間預定工作', nextAt: tp(2, 20, 10) }),
+        wakeAt(14, { name: '假平台｜下午做成工作', lastAt: tp(2, 14, 50),
+          last: '做成', nextAt: tp(3, 14, 50) }),
+        wakeAt(12, { name: '假平台｜中午零則工作', lastAt: tp(2, 12, 50),
+          last: '做了但 0 則', nextAt: tp(3, 12, 50) }),
+        wakeAt(10, { name: '假平台｜上午沒做成工作', lastAt: tp(2, 10, 50),
+          last: '沒做成', nextAt: tp(3, 10, 50) }),
+      ]);
+      const S = HC._state;
+      S.date = '2027-01-02'; S.month = '2027-01';
+      const host = makeHost();
+      const dispose = HC.mount(host);
+      await flush();
+      const evs = HC._macWakeEvents()
+        .filter(e => HC._dateStr(e.at) === '2027-01-02');
+      expect(evs).toHaveLength(4); // 今天不多畫明天的預定
+      expect(evs.map(e => [e.status, e.major, e.planned])).toEqual([
+        ['預定', false, true], ['做成', false, false],
+        ['做了但 0 則', false, false], ['沒做成', true, false]]);
+      expect(host.innerHTML).toContain('Mac 叫醒 → muse-1｜假平台｜晚間預定工作');
+      expect(host.innerHTML).toContain('◆');
+      expect(host.innerHTML).toContain('Mac 叫醒：2027-01-02 18:00 更新');
+      expect(host.innerHTML).not.toContain('Mac 叫醒的工作還沒接');
+      // 明天那三筆預定在明天，不在今天重複
+      expect(HC._macWakeEvents()
+        .filter(e => HC._dateStr(e.at) === '2027-01-03' && e.planned))
+        .toHaveLength(3);
+      // 明細跳對的卡
+      S.openId = evs[0].id; HC._paint();
+      expect(host.innerHTML).toContain('href="#tasks-1234"');
+      expect(host.innerHTML).toContain('Mac 叫醒');
+      dispose();
+    } finally { spy.mockRestore(); }
+  });
+  test('同日已有上一次不多畫預定；沒有 macWakes 寫還沒接不寫 0 件', async () => {
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(NOW18);
+    try {
+      const HC = wakeFront([
+        wakeAt(9, { name: '假平台｜同日工作', lastAt: tp(2, 9, 10),
+          last: '做成', nextAt: tp(2, 21, 10) }),
+      ]);
+      const S = HC._state;
+      S.date = '2027-01-02'; S.month = '2027-01';
+      const host = makeHost();
+      const dispose = HC.mount(host);
+      await flush();
+      expect(HC._macWakeEvents()).toHaveLength(1);
+      expect(HC._macWakeEvents()[0].planned).toBe(false);
+      dispose();
+      const HC2 = frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+        events: [], total: 0, major: 0, noteCount: 0, listed: 0, truncated: false }),
+        { days: {}, sched: schedRes({}) });
+      const S2 = HC2._state;
+      S2.date = '2027-01-02'; S2.month = '2027-01';
+      const host2 = makeHost();
+      const dispose2 = HC2.mount(host2);
+      await flush();
+      expect(host2.innerHTML).toContain('Mac 叫醒的工作還沒接');
+      expect(host2.innerHTML).not.toContain('Mac 叫醒：0');
+      dispose2();
+      // macWakes 形狀壞掉：muses 照列、來源寫還沒接，不整份讀不到
+      const HC3 = wakeFront('壞掉');
+      const S3 = HC3._state;
+      S3.date = '2027-01-02'; S3.month = '2027-01';
+      const host3 = makeHost();
+      const dispose3 = HC3.mount(host3);
+      await flush();
+      expect(host3.innerHTML).toContain('Mac 叫醒的工作還沒接');
+      expect(host3.innerHTML).not.toContain('排程讀不到');
+      dispose3();
+    } finally { spy.mockRestore(); }
+  });
+});

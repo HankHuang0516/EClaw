@@ -11,6 +11,10 @@
       排程完整歷史查不到，只列最近一次實際執行。
    3. Mac 排隊：GET /api/aihankapps/hub/ops/mac-queue 的正在做／最近（實際）；
       排隊中沒有預定時刻，不放時間軸，件數寫在來源註記。
+      Mac 叫醒（看板卡 1628）：同一份 muse-schedules 的 macWakes（與 muses 並排，
+      不併進 muse 排程）；已做的照 lastAt 寫結果、還沒到的照 nextAt 寫預定，
+      同一天已有上一次就不多畫預定；沒做成標重大，其餘結果標一般。
+      資料還沒送到（沒有 macWakes）來源寫還沒接，不寫 0 件。
    4. 警示：HubData.ALERTS（目前觸發中，含起始時間）；已結束警示歷史查不到。
       只有真的要 Hank 處理的警示標重大，Mac 處理中不標。
    5. 合併換版：GET /api/version 的 build_time（目前版本上線時刻）；歷史換版時刻查不到。
@@ -151,6 +155,33 @@
     });
     return out;
   }
+  function macWakeEvents() {
+    var out = [];
+    var wakes = S.schedules && S.schedules.macWakes;
+    if (!Array.isArray(wakes)) return out;
+    wakes.forEach(function (w, idx) {
+      if (!isObj(w) || typeof w.muse !== 'string' || !w.muse ||
+          typeof w.name !== 'string' || !w.name) return;
+      var base = { source: 'macwake', type: 'Mac叫醒', agent: w.muse,
+        title: 'Mac 叫醒 → ' + w.muse + '｜' + w.name,
+        card: typeof w.card === 'number' && w.card > 0 ? w.card : null,
+        rule: w.rule || '',
+        detail: Array.isArray(w.platforms) ? w.platforms.join('、') : '' };
+      if (typeof w.lastAt === 'number' && isFinite(w.lastAt)) {
+        out.push(Object.assign({}, base, { id: 'macwake-last-' + idx, at: w.lastAt,
+          kind: 'run', planned: false, major: w.last === '沒做成',
+          status: w.last || '已叫醒' }));
+      }
+      // 還沒到的照 nextAt 寫預定；同一天已經有上一次時間，就不要再多畫
+      // 一筆預定（看板卡 1628）。關掉的叫醒不畫預定。
+      if (w.on !== false && typeof w.nextAt === 'number' && isFinite(w.nextAt) &&
+          !(typeof w.lastAt === 'number' && dateStr(w.lastAt) === dateStr(w.nextAt))) {
+        out.push(Object.assign({}, base, { id: 'macwake-plan-' + idx, at: w.nextAt,
+          kind: 'plan', planned: true, major: false, status: '預定' }));
+      }
+    });
+    return out;
+  }
   function macEvents() {
     var out = [];
     var groups = (S.macQueue && S.macQueue['組']) || [];
@@ -199,7 +230,7 @@
       title: '正式站目前版本上線', status: '換版', go: '#live' }];
   }
   function clientEvents() {
-    return scheduleEvents().concat(macEvents(), alertEvents(), versionEvents());
+    return scheduleEvents().concat(macWakeEvents(), macEvents(), alertEvents(), versionEvents());
   }
   // 篩選（前端來源）：與後端看板篩選同一組條件
   function matchClient(ev) {
@@ -210,7 +241,8 @@
         major: ev.major, stuck: ev.status === '卡住', awaiting: ev.status === '等驗收',
         done: ev.status === '已結案', doing: ['已接手', '寫程式中', '審查中', '驗證中'].indexOf(ev.status) >= 0,
         created: ev.kind === 'created', note: ev.kind === 'note',
-        success: ev.status === '排程成功', fail: ev.status === '排程失敗', planned: ev.planned,
+        success: ev.status === '排程成功' || ev.status === '做成',
+        fail: ev.status === '排程失敗' || ev.status === '沒做成', planned: ev.planned,
       }[S.status];
       if (!ok) return false;
     }
@@ -376,13 +408,13 @@
   function markOf(ev) {
     if (ev.planned) return '○';
     if (ev.major) return '◆';
-    if (ev.status === '已結案' || ev.status === '排程成功') return '✓';
+    if (ev.status === '已結案' || ev.status === '排程成功' || ev.status === '做成') return '✓';
     if (ev.status === '卡住') return '■';
     return '●';
   }
   // 目前篩選下排程事件本來會不會出現；會出現卻查不到，件數就是不完整。
   function schedRelevant() {
-    if (S.type && S.type !== '排程') return false;
+    if (S.type && S.type !== '排程' && S.type !== 'Mac叫醒') return false;
     return ['stuck', 'awaiting', 'done', 'doing', 'created', 'note'].indexOf(S.status) < 0;
   }
   function schedIncomplete() {
@@ -462,7 +494,7 @@
       '<button type="button" class="cal-today" data-cal-today>回今天</button></div>' +
       '<div class="cal-week">' + WEEK.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
       '<div class="cal-grid">' + cells + '</div>' +
-      '<p class="cal-legend">◆ 重大（卡住／結案／Hank 交代／警示／排程失敗／換版）　■ 卡住　● 一般　✓ 結案／成功　○ 預定</p>' +
+      '<p class="cal-legend">◆ 重大（卡住／結案／Hank 交代／警示／排程失敗／Mac叫醒沒做成／換版）　■ 卡住　● 一般　✓ 結案／成功　○ 預定</p>' +
       '</section>';
   }
   function agentsList() {
@@ -481,7 +513,7 @@
       '<label>agent<select data-cal-filter="agent">' + opt('', '全部 agent', S.agent) +
         agentsList().map(function (a) { return opt(a, a, S.agent); }).join('') + '</select></label>' +
       '<label>類型<select data-cal-filter="type">' + opt('', '全部類型', S.type) +
-        ['看板', '排程', 'Mac', '警示', '換版'].map(function (t) { return opt(t, t, S.type); }).join('') + '</select></label>' +
+        ['看板', '排程', 'Mac叫醒', 'Mac', '警示', '換版'].map(function (t) { return opt(t, t, S.type); }).join('') + '</select></label>' +
       '<label>狀態<select data-cal-filter="status">' + opt('', '全部狀態', S.status) +
         [['major', '◆ 重大'], ['stuck', '卡住'], ['awaiting', '等驗收'], ['done', '結案'],
          ['doing', '進行中'], ['created', '建立'], ['note', '留言'], ['success', '排程成功'],
@@ -516,12 +548,15 @@
     else if (ev.source === 'schedule') jump = (ev.card
       ? '<a class="cal-jump" href="#tasks-' + esc(ev.card) + '">跳看板卡 ' + esc(ev.card) + '</a>' : '') +
       '<a class="cal-jump" href="#agents-sched">跳排程</a>';
+    else if (ev.source === 'macwake') jump = (ev.card
+      ? '<a class="cal-jump" href="#tasks-' + esc(ev.card) + '">跳看板卡 ' + esc(ev.card) + '</a>' : '') +
+      '<a class="cal-jump" href="#agents-sched">跳排程</a>';
     else if (ev.source === 'mac') jump = (ev.card
       ? '<a class="cal-jump" href="#tasks-' + ev.card + '">跳看板卡 ' + ev.card + '</a>' : '') +
       '<a class="cal-jump" href="#agents-mac">跳 Mac 排隊</a>';
     else if (ev.source === 'alert') jump = '<a class="cal-jump" href="' + esc(ev.go || '#alerts') + '">跳警示</a>';
     else if (ev.source === 'version') jump = '<a class="cal-jump" href="#live">跳即時監控</a>';
-    var src = { board: '看板事件', schedule: '排程（muse 排定任務）', mac: 'Mac 排隊（正在做／最近）', alert: '警示（目前觸發中）', version: '正式站版本' }[ev.source];
+    var src = { board: '看板事件', schedule: '排程（muse 排定任務）', macwake: 'Mac 叫醒', mac: 'Mac 排隊（正在做／最近）', alert: '警示（目前觸發中）', version: '正式站版本' }[ev.source];
     return '<section class="card cal-detail" aria-label="事件明細">' +
       '<div class="cal-detail-h"><h3>事件明細</h3>' +
       '<button type="button" class="cal-close" data-cal-close>關閉</button></div>' +
@@ -661,7 +696,13 @@
       (S.macState === 'fail' ? '・Mac 排隊讀不到' + (macRelevant() ? '，月曆格與時間軸件數不完整' : '')
         : S.macState === 'loading' ? '・Mac 排隊讀取中' + (macRelevant() ? '，件數待定' : '')
         : '・Mac 排隊（正在做／最近已接；排隊中 ' + S.macQueued + ' 件沒有預定時刻，不放時間軸）') +
-      '・Mac 叫醒的工作還沒接・警示（目前觸發中，歷史查不到）・換版（目前版本，歷史查不到）' +
+      (S.schedules && Array.isArray(S.schedules.macWakes)
+        ? '・Mac 叫醒：' + (S.schedules.at
+            ? dateStr(S.schedules.at) + ' ' + hm(S.schedules.at) + ' 更新' : '已接')
+        : S.schedState === 'loading' ? '・Mac 叫醒讀取中'
+        : S.schedState === 'fail' ? '・Mac 叫醒讀不到'
+        : '・Mac 叫醒的工作還沒接') +
+      '・警示（目前觸發中，歷史查不到）・換版（目前版本，歷史查不到）' +
       (truncated && ready ? '・當日看板事件共 ' + boardTotal + ' 件，目前列出 ' + boardListed + ' 件' : '') +
       (S.density === 'important' && ready && S.boardDay && S.boardDay.noteCount
         ? '・留言 ' + S.boardDay.noteCount + ' 件精簡模式只計件數，點「全部」分段讀完' : '');
@@ -810,5 +851,5 @@
   }
 
   window.HubCalendar = { mount: mount, _state: S, _clientEvents: clientEvents,
-    _clockOf: clockOf, _ruleOf: ruleOf, _scheduleEvents: scheduleEvents, _alertEvents: alertEvents, _macEvents: macEvents, _dateStr: dateStr, _load: load, _paint: paint };
+    _clockOf: clockOf, _ruleOf: ruleOf, _scheduleEvents: scheduleEvents, _alertEvents: alertEvents, _macEvents: macEvents, _macWakeEvents: macWakeEvents, _dateStr: dateStr, _load: load, _paint: paint };
 })();
