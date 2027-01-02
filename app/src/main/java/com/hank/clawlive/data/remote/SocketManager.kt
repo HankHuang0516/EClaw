@@ -157,6 +157,16 @@ object SocketManager {
         }, SECRET_RETRY_MS)
     }
 
+    /** Connect again with the stored login after it changed. Does nothing while no screen has connected yet. */
+    fun reconnect(context: Context) {
+        val appContext = context.applicationContext
+        Handler(Looper.getMainLooper()).post {
+            if (!isInitialized) return@post
+            disconnect()
+            connect(appContext)
+        }
+    }
+
     fun disconnect() {
         socket?.disconnect()
         socket?.off()

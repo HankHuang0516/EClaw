@@ -319,6 +319,9 @@
     "active_users": "Utenti attivi"
   },
   "errors": {
+    "session_ended": "L'accesso non è più valido. Accedi di nuovo.",
+    "no_password_yet": "Ti sei registrato con Google o Facebook? Imposta una password via email per accedere qui.",
+    "no_email_on_account": "Il tuo account non ha un'email? Apri eclawbot.com nel browser, accedi, copia Device ID e Device Secret da “Impostazioni” e incollali in “Device Login (Advanced)” nella pagina di accesso.",
     "network": "Errore di rete. Controlla la tua connessione.",
     "server": "Errore del server. Riprova più tardi.",
     "unauthorized": "Autenticazione fallita. Accedi di nuovo.",

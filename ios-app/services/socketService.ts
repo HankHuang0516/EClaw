@@ -1,6 +1,6 @@
 import { io, Socket } from 'socket.io-client';
 import * as SecureStore from 'expo-secure-store';
-import { STORAGE_KEYS } from './api';
+import { STORAGE_KEYS, actionRequestApi } from './api';
 
 const SOCKET_URL = 'https://eclawbot.com';
 
@@ -40,11 +40,13 @@ class SocketService {
   private socket: Socket | null = null;
   private listeners: Map<string, Set<EventCallback>> = new Map();
   private reconnectAttempts = 0;
+  private connection = 0; // a connect() overtaken by disconnect() must not open a socket
   private readonly MAX_RECONNECT = 5;
   private readonly SECRET_RETRY_MS = 5000;
 
   async connect(): Promise<void> {
     if (this.socket?.connected) return;
+    const connection = ++this.connection;
 
     const deviceId = await SecureStore.getItemAsync(STORAGE_KEYS.DEVICE_ID);
     const deviceSecret = await SecureStore.getItemAsync(STORAGE_KEYS.DEVICE_SECRET);
@@ -53,6 +55,8 @@ class SocketService {
       console.warn('[SOCKET] Cannot connect: missing credentials');
       return;
     }
+
+    if (connection !== this.connection) return;
 
     // Read at every (re)connect: the device secret can change while the app runs.
     let sentSecret: string | null = null;
@@ -87,6 +91,8 @@ class SocketService {
       this.reconnectAttempts++;
       // Refused, so socket.io does not retry by itself. Try again once the secret has changed.
       if (error.message !== 'Authentication failed') return;
+      // Same login over HTTP: a marked answer there renews or ends it (loginKeeper).
+      actionRequestApi.getPendingCount().catch(() => {});
       setTimeout(async () => {
         if (this.socket !== socket || socket.connected) return;
         const secret = await storedSecret().catch(() => null);
@@ -110,6 +116,7 @@ class SocketService {
   }
 
   disconnect(): void {
+    this.connection++;
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;

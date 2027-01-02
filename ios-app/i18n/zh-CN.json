@@ -407,6 +407,9 @@
     "active_users": "使用中人数"
   },
   "errors": {
+    "session_ended": "登录已失效，请重新登录",
+    "no_password_yet": "用 Google 或 Facebook 注册的吗？收邮件设置密码，就能在这里登录。",
+    "no_email_on_account": "账号没有邮箱吗？用浏览器打开 eclawbot.com 登录，到「设置」复制 Device ID 和 Device Secret，再回登录页点「设备登录（高级）」粘贴。",
     "network": "网络错误，请检查您的连接。",
     "server": "服务器错误，请稍后再试。",
     "unauthorized": "认证失败，请重新登录。",

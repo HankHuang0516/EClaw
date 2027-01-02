@@ -381,6 +381,9 @@
     "active_users": "Aktive Benutzer"
   },
   "errors": {
+    "session_ended": "Deine Anmeldung ist nicht mehr gültig. Bitte melde dich erneut an.",
+    "no_password_yet": "Mit Google oder Facebook registriert? Lege per E-Mail ein Passwort fest, um dich hier anzumelden.",
+    "no_email_on_account": "Keine E-Mail-Adresse im Konto? Öffne eclawbot.com im Browser, melde dich an, kopiere Device ID und Device Secret aus „Einstellungen“ und füge sie auf der Anmeldeseite unter „Geräte-Anmeldung (Erweitert)“ ein.",
     "network": "Netzwerkfehler. Bitte überprüfen Sie Ihre Verbindung.",
     "server": "Serverfehler. Bitte versuchen Sie es später erneut.",
     "unauthorized": "Authentifizierung fehlgeschlagen. Bitte melden Sie sich erneut an.",

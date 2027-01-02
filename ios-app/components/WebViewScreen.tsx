@@ -4,6 +4,8 @@ import { WebView } from 'react-native-webview';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useAuthStore } from '../store/authStore';
+import { followWebSignIns } from '../services/loginKeeper';
+import { createWebPage, isPortalLoginUrl, isPortalUrl, registerWebPage } from '../services/webSession';
 
 export type TabId = 'home' | 'chat' | 'mission' | 'cards' | 'settings';
 
@@ -58,15 +60,23 @@ function buildInjectedJs(tabId?: string) {
     const did = params.get('deviceId');
     const ds  = params.get('deviceSecret');
     const tok = params.get('authToken');
-    if (did && !localStorage.getItem('deviceId')) {
-      localStorage.setItem('deviceId', did);
-    }
-    if (ds && !localStorage.getItem('deviceSecret')) {
-      localStorage.setItem('deviceSecret', ds);
+    if (did && ds) {
+      [['deviceId', 'deviceSecret'], ['eclaw_device_id', 'eclaw_device_secret']].forEach(function (keys) {
+        if (localStorage.getItem(keys[0]) === did && localStorage.getItem(keys[1])) return;
+        localStorage.setItem(keys[0], did);
+        localStorage.setItem(keys[1], ds);
+      });
     }
     if (tok) {
       try { localStorage.setItem('authToken', tok); } catch (_) {}
       try { document.cookie = 'eclaw_session=' + tok + '; path=/; SameSite=Lax; Secure'; } catch (_) {}
+    }
+    // The page has read its login. Left in the address, going back or reloading
+    // later would sign in with it again, even after someone else signed in.
+    if (did || ds || tok) {
+      const address = new URL(window.location.href);
+      ['deviceId', 'deviceSecret', 'authToken'].forEach(function (key) { address.searchParams.delete(key); });
+      history.replaceState(history.state, '', address.toString());
     }
     // Chrome-hide — tag root + inject CSS so portal pages visually align
     // with the native deep-purple container. Tracked in #1770.
@@ -109,7 +119,7 @@ function buildInjectedJs(tabId?: string) {
       }
     };
     if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'eclaw:webview-ready', tabId: ${JSON.stringify(tabId || null)}, href: String(window.location.href || '') }));
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'eclaw:webview-ready', tabId: ${JSON.stringify(tabId || null)} }));
     }
   } catch (_) {}
 })();
@@ -198,9 +208,18 @@ function handleNativeNavigate(intent: NativeNavIntent) {
 }
 
 export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
-  const { deviceId, deviceSecret, authToken } = useAuthStore();
   const webViewRef = useRef<WebView>(null);
+  const currentUrl = useRef<string | undefined>(undefined);
+  const wasOnLoginPage = useRef(false);
   const [loading, setLoading] = useState(true);
+  const [web] = useState(() => createWebPage(
+    (script) => webViewRef.current?.injectJavaScript(script),
+    () => currentUrl.current,
+    () => signIns.signedIn(),
+  ));
+  const [signIns] = useState(() => followWebSignIns(web.page));
+  useEffect(() => registerWebPage(web.page), [web]);
+  useEffect(() => () => signIns.stop(), [signIns]);
 
   useEffect(() => {
     if (!tabId) return;
@@ -210,11 +229,16 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
     };
   }, [tabId]);
 
-  const qs: string[] = ['embed=1', 'hideChrome=1'];
-  if (deviceId) qs.push(`deviceId=${encodeURIComponent(deviceId)}`);
-  if (deviceSecret) qs.push(`deviceSecret=${encodeURIComponent(deviceSecret)}`);
-  if (authToken) qs.push(`authToken=${encodeURIComponent(authToken)}`);
-  const fullUrl = appendWebViewParams(url, qs);
+  // Built once: a later change of the login reaches the open page through
+  // loginKeeper. A new address here would throw the person back to the first page.
+  const [fullUrl] = useState(() => {
+    const { deviceId, deviceSecret, authToken } = useAuthStore.getState();
+    const qs: string[] = ['embed=1', 'hideChrome=1'];
+    if (deviceId) qs.push(`deviceId=${encodeURIComponent(deviceId)}`);
+    if (deviceSecret) qs.push(`deviceSecret=${encodeURIComponent(deviceSecret)}`);
+    if (authToken) qs.push(`authToken=${encodeURIComponent(authToken)}`);
+    return appendWebViewParams(url, qs);
+  });
 
   return (
     <View style={styles.container}>
@@ -228,8 +252,15 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
         startInLoadingState
         allowsBackForwardNavigationGestures
         webviewDebuggingEnabled={__DEV__}
-        onLoadEnd={() => {
+        onNavigationStateChange={({ url: pageUrl }) => { currentUrl.current = pageUrl; }}
+        onLoadEnd={({ nativeEvent }) => {
           setLoading(false);
+          currentUrl.current = nativeEvent.url;
+          // Left the web login page for another portal page: signed in there.
+          const onLoginPage = isPortalLoginUrl(nativeEvent.url);
+          if (wasOnLoginPage.current && !onLoginPage && isPortalUrl(nativeEvent.url)) signIns.signedIn();
+          wasOnLoginPage.current = onLoginPage;
+          if (!('code' in nativeEvent)) signIns.pageLoaded();
           if (tabId && registeredWebViews[tabId]) {
             registeredWebViews[tabId]!.ready = true;
             setTimeout(() => consumePendingIntent(tabId), 30);
@@ -239,7 +270,8 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
           // Bridge console.log from WebView to RN logs (visible via Expo Go / Metro)
           try {
             const data = JSON.parse(event.nativeEvent.data);
-            console.log('[WebView]', data);
+            if (web.receive(data, event.nativeEvent.url)) return;
+            console.log('[WebView]', data?.type); // never the message: it can hold a login
             if (data && data.type === 'eclaw:webview-ready' && tabId && registeredWebViews[tabId]) {
               // Handshake observed. The intent is consumed after onLoadEnd so
               // portal handlers (e.g. eclawHandleNativeNavigateIntent) are installed.

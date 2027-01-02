@@ -58,6 +58,9 @@
   "jest": {
     "preset": "ts-jest",
     "testEnvironment": "node",
+    "setupFiles": [
+      "./services/__tests__/setup.ts"
+    ],
     "testMatch": [
       "**/services/__tests__/**/*.test.ts"
     ]

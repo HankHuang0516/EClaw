@@ -381,6 +381,9 @@
     "active_users": "사용 중인 사용자"
   },
   "errors": {
+    "session_ended": "로그인이 만료되었습니다. 다시 로그인해 주세요.",
+    "no_password_yet": "Google 또는 Facebook으로 가입하셨나요? 이메일로 비밀번호를 설정하면 여기서 로그인할 수 있습니다.",
+    "no_email_on_account": "계정에 이메일이 없나요? 브라우저에서 eclawbot.com에 로그인하고 '설정'에서 Device ID와 Device Secret을 복사한 뒤, 로그인 화면의 '기기 로그인 (고급)'에 붙여넣으세요.",
     "network": "네트워크 오류. 연결을 확인하세요.",
     "server": "서버 오류. 나중에 다시 시도하세요.",
     "unauthorized": "인증 실패. 다시 로그인하세요.",

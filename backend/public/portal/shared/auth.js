@@ -82,6 +82,26 @@ function _refreshDeviceSecret() {
 }
 window._refreshDeviceSecret = _refreshDeviceSecret;
 
+// Going back can bring a page back from memory exactly as it was left. When someone
+// else signed in meanwhile, it still shows the previous person: load it again, without
+// the login the app may have put in the address. Signed out meanwhile: login page.
+if (typeof window.addEventListener === 'function') {
+    window.addEventListener('pageshow', (event) => {
+        if (!event.persisted || !currentUser) return;
+        apiCall('GET', '/api/auth/me', null, { skip401Redirect: true })
+            .then((data) => {
+                if (!data || !data.user || data.user.deviceId === currentUser.deviceId) return;
+                const address = new URL(window.location.href);
+                ['deviceId', 'deviceSecret', 'authToken'].forEach((key) => address.searchParams.delete(key));
+                window.history.replaceState(window.history.state, '', address.toString());
+                window.location.reload();
+            })
+            .catch((err) => { // offline: the page stays
+                if (err && err.status === 401) window.location.replace(loginPageUrl(err.reason || 'no_token'));
+            });
+    });
+}
+
 async function checkAuth() {
     // If WebView host passed an authToken in the URL (iOS shell), stash it as a cookie
     // so apiCall's default credentials include it on /me. Also mirror to localStorage
@@ -196,13 +216,9 @@ async function checkAuth() {
         // fall back to localStorage (native shell may also stash them via injected JS).
         // Once we device-login, the server sets the session cookie on the WebView.
         try {
-            let deviceId = null;
-            let deviceSecret = null;
-            try {
-                const params = new URLSearchParams(window.location.search);
-                deviceId = params.get('deviceId');
-                deviceSecret = params.get('deviceSecret');
-            } catch (_) { /* ignore */ }
+            // Read when the page opened: the app takes them out of the address once it has loaded.
+            let deviceId = urlDeviceId;
+            let deviceSecret = urlDeviceSecret;
             if (!deviceId) deviceId = localStorage.getItem('deviceId');
             if (!deviceSecret) deviceSecret = localStorage.getItem('deviceSecret');
             console.log('[Auth] iOS WebView fallback: deviceId=', deviceId ? 'present' : 'missing',

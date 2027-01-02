@@ -27,12 +27,14 @@ interface AuthState {
 
   // Meta
   isInitialized: boolean;
+  loginEnded: boolean; // the server ended this login; the login page says so
   language: string;
 
   // Actions
   initialize: () => Promise<void>;
-  setDeviceCredentials: (deviceId: string, deviceSecret: string) => Promise<void>;
   setUserSession: (authToken: string, user: AuthUser) => Promise<void>;
+  signIn: (login: { deviceId: string; deviceSecret: string; authToken?: string | null; user?: AuthUser | null }) => Promise<void>;
+  endLogin: () => Promise<void>;
   clearUserSession: () => Promise<void>;
   clearAll: () => Promise<void>;
   setLanguage: (lang: string) => void;
@@ -47,6 +49,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   authToken: null,
   user: null,
   isInitialized: false,
+  loginEnded: false,
   language: 'system',
 
   initialize: async () => {
@@ -75,16 +78,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     });
   },
 
-  setDeviceCredentials: async (deviceId, deviceSecret) => {
-    await SecureStore.setItemAsync(STORAGE_KEYS.DEVICE_ID, deviceId);
-    await SecureStore.setItemAsync(STORAGE_KEYS.DEVICE_SECRET, deviceSecret);
-    set({ deviceId, deviceSecret });
-  },
-
   setUserSession: async (authToken, user) => {
     await SecureStore.setItemAsync(STORAGE_KEYS.AUTH_TOKEN, authToken);
     await SecureStore.setItemAsync(STORAGE_KEYS.USER_PROFILE, JSON.stringify(user));
     set({ authToken, user });
+  },
+
+  // Everything in one state change, so screens never see half of a login.
+  signIn: async ({ deviceId, deviceSecret, authToken = null, user = null }) => {
+    const put = (key: string, value: string | null) =>
+      value ? SecureStore.setItemAsync(key, value) : SecureStore.deleteItemAsync(key);
+    await put(STORAGE_KEYS.DEVICE_ID, deviceId);
+    await put(STORAGE_KEYS.DEVICE_SECRET, deviceSecret);
+    await put(STORAGE_KEYS.AUTH_TOKEN, authToken);
+    await put(STORAGE_KEYS.USER_PROFILE, user && JSON.stringify(user));
+    set({ deviceId, deviceSecret, authToken, user, loginEnded: false });
+  },
+
+  // Only the refused login goes. Device id, drafts and settings stay on the phone.
+  endLogin: async () => {
+    await SecureStore.deleteItemAsync(STORAGE_KEYS.DEVICE_SECRET);
+    await SecureStore.deleteItemAsync(STORAGE_KEYS.AUTH_TOKEN);
+    await SecureStore.deleteItemAsync(STORAGE_KEYS.USER_PROFILE);
+    set({ deviceSecret: null, authToken: null, user: null, loginEnded: true });
   },
 
   clearUserSession: async () => {

@@ -407,6 +407,9 @@
     "active_users": "Active users"
   },
   "errors": {
+    "session_ended": "Your login is no longer valid. Please sign in again.",
+    "no_password_yet": "Signed up with Google or Facebook? Set a password by email to sign in here.",
+    "no_email_on_account": "No email on your account? Open eclawbot.com in a browser, sign in, copy your Device ID and Device Secret from Settings, then paste them into “Device Login (Advanced)” on the login page.",
     "network": "Network error. Please check your connection.",
     "server": "Server error. Please try again later.",
     "unauthorized": "Authentication failed. Please sign in again.",
