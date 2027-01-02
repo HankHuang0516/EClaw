@@ -61,7 +61,7 @@ app.post('/api/debug/set-entity-xp', (req, res) => {
 ```bash
 curl -s -X POST "https://eclawbot.com/api/debug/set-entity-xp" \
   -H "Content-Type: application/json" \
-  -d '{"deviceId":"2a0ad04d-9107-4250-b8be-ecd565983fb2","deviceSecret":"77c91d51-7677-4c1f-aece-fe26fd651d6d-cfff4f91-6883-4450-b17d-1ae1cf4085b4","entityId":0,"xp":0}'
+  -d '{"deviceId":"example-device-id","deviceSecret":"example-device-secret","entityId":0,"xp":0}'
 ```
 預期：`{"success":false,"error":"Entity 0 not found"}` 或 `{"success":false,"error":"Test devices only"}`（正常，因為 BROADCAST_TEST_DEVICE 不是 isTestDevice）
 

@@ -1,16 +1,27 @@
 ﻿/**
  * Live E2E test for E-Claw Channel API
- * Usage: node run-test.mjs
+ * Usage: ECLAW_CHANNEL_API_KEY=... ECLAW_CHANNEL_API_SECRET=... \
+ *        BROADCAST_TEST_DEVICE_ID=... BROADCAST_TEST_DEVICE_SECRET=... node run-test.mjs
  */
 
 const API_BASE = 'https://eclawbot.com';
-const API_KEY = 'eck_3599c00bfca690d8b58f3b264fce6638ce6407ba8dbe0571f4b10b24461568aa';
-const API_SECRET = 'ecs_6cabd9d5def0538079db2dd3b404c88e5829e96d6e2fbb7d83601814c162361a';
+
+function requireEnv(name) {
+  const value = process.env[name];
+  if (!value) {
+    console.error('Missing env var: ' + name);
+    process.exit(1);
+  }
+  return value;
+}
+
+const API_KEY = requireEnv('ECLAW_CHANNEL_API_KEY');
+const API_SECRET = requireEnv('ECLAW_CHANNEL_API_SECRET');
 const ENTITY_ID = 0;
 const TEST_SLOT = 'run-' + Date.now();
 
-const BCAST_DEVICE_ID = '2a0ad04d-9107-4250-b8be-ecd565983fb2';
-const BCAST_DEVICE_SECRET = '77c91d51-7677-4c1f-aece-fe26fd651d6d-cfff4f91-6883-4450-b17d-1ae1cf4085b4';
+const BCAST_DEVICE_ID = requireEnv('BROADCAST_TEST_DEVICE_ID');
+const BCAST_DEVICE_SECRET = requireEnv('BROADCAST_TEST_DEVICE_SECRET');
 
 const CALLBACK_URL = API_BASE + '/api/channel/test-sink?slot=' + TEST_SLOT;
 const CALLBACK_TOKEN = 'tok-' + Math.random().toString(36).slice(2);

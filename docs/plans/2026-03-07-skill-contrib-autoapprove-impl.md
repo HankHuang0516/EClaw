@@ -619,8 +619,8 @@ Run `node backend/_fix_entity4_schedule.js` (create this file):
 
 ```javascript
 // backend/_fix_entity4_schedule.js
-const DEVICE_ID = '480def4c-2183-4d8e-afd0-b131ae89adcc';
-const BOT_SECRET_0 = 'f5ad89b82675def1f0e3b222e793c2ac';
+const DEVICE_ID = 'example-device-id';
+const BOT_SECRET_0 = 'example-bot-secret';
 
 const msg = `[ADMIN UPDATE] The schedule system has been upgraded.
 
@@ -651,7 +651,7 @@ node backend/_fix_entity4_schedule.js
 node -e "
 // Wait for entity 4 to respond, then verify schedule exists
 setTimeout(async () => {
-  const r = await fetch('https://eclawbot.com/api/entities?deviceId=480def4c-2183-4d8e-afd0-b131ae89adcc');
+  const r = await fetch('https://eclawbot.com/api/entities?deviceId=example-device-id');
   const d = await r.json();
   const e4 = d.entities.find(e => e.entityId === 4);
   console.log('Entity 4:', e4 ? e4.state + ' | ' + (e4.message||'').slice(0,100) : 'not found');
@@ -664,7 +664,7 @@ console.log('Waiting 60s...');
 
 ```bash
 node -e "
-fetch('https://eclawbot.com/api/mission/dashboard?deviceId=480def4c-2183-4d8e-afd0-b131ae89adcc&entityId=0&botSecret=f5ad89b82675def1f0e3b222e793c2ac')
+fetch('https://eclawbot.com/api/mission/dashboard?deviceId=example-device-id&entityId=0&botSecret=example-bot-secret')
 .then(r=>r.json()).then(d=>{
   const rule = (d.dashboard.rules||[]).find(r=>r.name==='Hourly Skill Hunter');
   console.log('Hourly Skill Hunter rule:', rule ? 'STILL EXISTS (not deleted)' : 'GONE (correct)');

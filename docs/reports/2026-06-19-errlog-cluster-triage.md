@@ -39,7 +39,7 @@ The exact `4 cards per cluster` pattern means the cron runs every ~6h, takes a 6
 
 **Sample card IDs**: `card_9c7c23afd282502923f8743d`, `card_3f73bacd1cd8f5778a08817c`, `card_edccbe5b3424a7c8f79a1011`, `card_fe004d07d91f3d4ac49fa1e5`, `card_13dc98ba99ed011c6e856ec4`.
 
-**Diagnosis**: All 32 cards trace to **one** event class — `pushToBot()` against an offline/unresponsive webhook for device `2a0ad04d-9107-4250-b8be-ecd565983fb2`. The stack frames at `:18967`, `:12008`, `:12061`, `:13510` (undici), `Promise.allSettled`, and `processTicksAndRejections` are all from the same call tree (verified at `backend/index.js:19084-19105`).
+**Diagnosis**: All 32 cards trace to **one** event class — `pushToBot()` against an offline/unresponsive webhook for device `example-device-id`. The stack frames at `:18967`, `:12008`, `:12061`, `:13510` (undici), `Promise.allSettled`, and `processTicksAndRejections` are all from the same call tree (verified at `backend/index.js:19084-19105`).
 
 The team has already partially landed the right fix on the worktree code (`index.js:19099-19105`):
 ```js
