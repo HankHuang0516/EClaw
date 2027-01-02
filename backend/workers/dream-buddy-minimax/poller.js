@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('node:fs');
+const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { infer } = require('./runner');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,9 +40,9 @@ async function run({ env = process.env, fetchRequest = fetch, inferReply = infer
     timing = timingFile(env.DREAM_BUDDY_TIMING_LOG),
     cliReady = () => cliPresent(env) } = {}) {
     const config = configuration(env);
-    const api = async (route, body, limit = 15000) => {
+    const api = async (route, body, limit = 15000, extraHeaders) => {
         const response = await fetchRequest(config.base + route, { method: body ? 'POST' : 'GET',
-            headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+            headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json', ...(extraHeaders || {}) },
             ...(body ? { body: JSON.stringify(body) } : {}),
             redirect: 'error', signal: AbortSignal.timeout(limit) });
         if (!response.ok) throw new Error('gateway_unavailable');
@@ -61,18 +62,19 @@ async function run({ env = process.env, fetchRequest = fetch, inferReply = infer
         finally { heartbeatFlight = false; }
     }, 10000);
     let failures = 0;
+    let claimAttempt = randomUUID();
     try {
         while (!signal?.aborted) {
             if (!cliReady()) throw new Error('cli_missing');
             const asked = Date.now();
             try {
-                const job = await api('/worker/next');
-                if (!job) { failures = 0; await delay(3000, undefined, { signal }); continue; }
+                const job = await api('/worker/next', undefined, 15000, { 'X-Claim-Attempt': claimAttempt });
+                if (!job) { claimAttempt = randomUUID(); failures = 0; await delay(3000, undefined, { signal }); continue; }
                 if (!UUID.test(job.jobId) || typeof job.leaseToken !== 'string' || job.leaseToken.length < 32 ||
                     typeof job.prompt !== 'string' || !job.prompt || job.prompt.length > 12000) {
-                    throw new Error('invalid_job');
+                    claimAttempt = randomUUID(); throw new Error('invalid_job');
                 }
-                failures = 0; // Only after the check: a server that keeps sending bad jobs must be asked less often.
+                claimAttempt = randomUUID(); failures = 0; // Only after the check: a server that keeps sending bad jobs must be asked less often.
                 const claimed = Date.now();
                 timing('next', claimed - asked, true);
                 let result, delivered = false;

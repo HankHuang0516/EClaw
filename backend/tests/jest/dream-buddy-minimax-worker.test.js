@@ -162,3 +162,29 @@ test('a server that keeps sending bad jobs is asked less and less often', async 
     expect(gaps[2]).toBeGreaterThanOrEqual(1950);
     expect(inferReply).toHaveBeenCalledTimes(1); // The self-check only; a bad job is never run.
 }, 15000);
+
+test('lost claim response retries with same X-Claim-Attempt, not a second job', async () => {
+    const controller = new AbortController(); const attempts = []; let calls = 0;
+    const fetchRequest = async (url, options) => {
+        if (url.endsWith('/next')) { attempts.push(options.headers['X-Claim-Attempt']);
+            if (++calls === 1) throw new Error('lost');
+            return { ok: true, status: 200, json: async () => ({ jobId: '12b861c8-6fb3-4c98-a691-96e3bc36539a', leaseToken: 'l'.repeat(48), prompt: 'synthetic' }) }; }
+        if (url.endsWith('/result')) controller.abort();
+        return { ok: true, status: 200, json: async () => ({ success: true }) };
+    };
+    await run({ env: { DREAM_BUDDY_WORKER_TOKEN: 't'.repeat(48) }, fetchRequest, inferReply: async () => 'ready', signal: controller.signal });
+    expect(attempts).toHaveLength(2); expect(attempts[0]).toBeTruthy(); expect(attempts[1]).toBe(attempts[0]);
+});
+
+test('invalid_job rotates X-Claim-Attempt for the next claim', async () => {
+    const controller = new AbortController(); const attempts = []; let calls = 0;
+    const fetchRequest = async (url, options) => {
+        if (url.endsWith('/next')) { attempts.push(options.headers['X-Claim-Attempt']);
+            if (++calls === 1) return { ok: true, status: 200, json: async () => ({ jobId: 'bad', leaseToken: 'x', prompt: '' }) };
+            return { ok: true, status: 200, json: async () => ({ jobId: '12b861c8-6fb3-4c98-a691-96e3bc36539a', leaseToken: 'l'.repeat(48), prompt: 'synthetic' }) }; }
+        if (url.endsWith('/result')) controller.abort();
+        return { ok: true, status: 200, json: async () => ({ success: true }) };
+    };
+    await run({ env: { DREAM_BUDDY_WORKER_TOKEN: 't'.repeat(48) }, fetchRequest, inferReply: async () => 'ready', signal: controller.signal });
+    expect(attempts).toHaveLength(2); expect(attempts[1]).not.toBe(attempts[0]);
+});
