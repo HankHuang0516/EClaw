@@ -36,6 +36,8 @@
     boardState: 'idle', schedState: 'idle', loadedAt: 0,
   };
   var host = null, timer = null, retryTimer = null, seq = 0;
+  // 注音組字中：paint 不准換掉正在組字的輸入框，先擱置，組字完成才重畫。
+  var composing = false, pendingPaint = false;
 
   function today() { return dateStr(Date.now()); }
   function ensureInit() {
@@ -156,9 +158,10 @@
   function load() {
     var my = ++seq;
     var mk = monthKey(), dk = dayKey();
-    if (S.boardMonthKey !== mk) { S.boardMonth = null; S.boardMonthKey = null; }
-    if (S.boardDayKey !== dk) { S.boardDay = null; S.boardDayKey = null; }
-    S.boardState = boardReady() ? 'refresh' : 'loading';
+    // 同條件重新讀取也先清舊資料：重讀失敗不可還顯示舊事件與舊件數（Dot 必修第1項）。
+    S.boardMonth = null; S.boardMonthKey = null;
+    S.boardDay = null; S.boardDayKey = null;
+    S.boardState = 'loading';
     paint();
     var jobs = [];
     if (boardIncluded()) {
@@ -175,7 +178,10 @@
     if (!S.schedules || Date.now() - S.loadedAt > 5 * 60000) {
       jobs.push(getJson('/api/aihankapps/hub/ops/muse-schedules').then(function (j) {
         S.schedules = j; S.schedState = 'ok';
-      }).catch(function () { S.schedState = 'fail'; }));
+      }).catch(function () {
+        // 排程查詢失敗：清掉舊排程並明確標不完整，不可把排程當 0 件（Dot 必修第1項）。
+        S.schedules = null; S.schedState = 'fail';
+      }));
       jobs.push(getJson('/api/version').then(function (j) {
         var at = Date.parse(j.build_time || '');
         S.version = isFinite(at) ? { at: at } : null;
@@ -203,14 +209,20 @@
     if (ev.status === '卡住') return '■';
     return '●';
   }
+  // 目前篩選下排程事件本來會不會出現；會出現卻查不到，件數就是不完整。
+  function schedRelevant() {
+    if (S.type && S.type !== '排程') return false;
+    return ['stuck', 'awaiting', 'done', 'doing', 'created', 'note'].indexOf(S.status) < 0;
+  }
+  function schedIncomplete() { return S.schedState === 'fail' && schedRelevant(); }
   function dayCounts() {
     // 月曆格：看板彙總（後端同篩選）＋前端來源事件（同篩選）
     var counts = {};
+    if (!boardReady()) return counts; // 未就緒／失敗不畫任何件數，不殘留舊數字
     var days = (S.boardMonth && S.boardMonthKey === monthKey() && S.boardMonth.days) || {};
     Object.keys(days).forEach(function (k) {
       counts[k] = { total: days[k].total, major: days[k].major, planned: 0 };
     });
-    if (!boardReady()) return counts;
     clientEvents().filter(matchClient).forEach(function (ev) {
       var k = dateStr(ev.at);
       if (k.slice(0, 7) !== S.month && k !== S.date) return;
@@ -280,7 +292,7 @@
          ['doing', '進行中'], ['created', '建立'], ['note', '留言'], ['success', '排程成功'],
          ['fail', '排程失敗'], ['planned', '預定']].map(function (s) { return opt(s[0], s[1], S.status); }).join('') +
         '</select></label>' +
-      '<label class="cal-search">搜尋<input type="search" data-cal-q placeholder="標題／agent／卡號" value="' + esc(S.q) + '"></label>' +
+      '<label class="cal-search">搜尋<input type="text" inputmode="search" data-cal-q placeholder="標題／agent／卡號" value="' + esc(S.q) + '"></label>' +
       '<div class="cal-density" role="group" aria-label="密度">' +
         '<button type="button" data-cal-density="important" aria-pressed="' + (S.density === 'important') + '">精簡</button>' +
         '<button type="button" data-cal-density="all" aria-pressed="' + (S.density === 'all') + '">全部</button></div>' +
@@ -332,16 +344,29 @@
     var night = shown.filter(function (ev) { return tp(ev.at).getUTCHours() < 8; });
     var rest = shown.filter(function (ev) { return tp(ev.at).getUTCHours() >= 8; });
     var html = '';
+    var nowRow = '<div class="cal-now" aria-label="現在時刻"><span>現在 ' + hm(now) + '</span><i></i></div>';
+    // 凌晨現在線要在夜間正確時間位置（Dot 必修第4項）：展開時插在夜間事件之間，
+    // 收合時放在夜間框內（不跑到 05:00 之後的日間區）。
+    var nowInNight = isToday && tp(now).getUTCHours() < 8;
+    var nowInserted = false;
     if (night.length) {
+      var nightRows = '';
+      if (S.nightOpen) {
+        night.forEach(function (ev) {
+          if (nowInNight && !nowInserted && ev.at > now) { nightRows += nowRow; nowInserted = true; }
+          nightRows += eventRow(ev);
+        });
+        if (nowInNight && !nowInserted) { nightRows += nowRow; nowInserted = true; }
+      } else if (nowInNight) {
+        nightRows = nowRow; nowInserted = true;
+      }
       html += '<div class="cal-night"><button type="button" class="cal-night-h" data-cal-night aria-expanded="' + S.nightOpen + '">' +
         '夜間 00:00–07:59 ' + (S.nightOpen ? '已展開' : '已收合') + '（' + night.length + ' 件）' +
         '<span>' + (S.nightOpen ? '收合' : '展開') + '</span></button>' +
         '<p class="cal-night-sub">' + night.slice(0, 6).map(function (ev) { return hm(ev.at); }).join('、') +
         (night.length > 6 ? ' 等' : '') + '・當日事件子集，不重複計數</p>' +
-        (S.nightOpen ? night.map(eventRow).join('') : '') + '</div>';
+        nightRows + '</div>';
     }
-    var nowInserted = false;
-    var nowRow = '<div class="cal-now" aria-label="現在時刻"><span>現在 ' + hm(now) + '</span><i></i></div>';
     rest.forEach(function (ev) {
       if (isToday && !nowInserted && ev.at > now) { html += nowRow; nowInserted = true; }
       html += eventRow(ev);
@@ -356,21 +381,40 @@
   }
   function paint() {
     if (!host) return;
+    if (composing) { pendingPaint = true; return; } // 組字中不換輸入框（Dot 必修第2項）
     ensureInit();
     var y = window.scrollY;
     var counts = dayCounts();
     var events = dayEvents();
+    // 完整總數 vs 目前列出（Dot 必修第8項）：看板當日上限 5000 時，
+    // 標題用後端完整總數（與月曆格同口徑），並明寫目前列出幾件。
+    var boardListed = boardIncluded() && S.boardDay && S.boardDayKey === dayKey()
+      ? (S.boardDay.events || []).length : 0;
+    var clientListed = events.length - boardListed;
+    var boardTotal = boardIncluded() && S.boardDay && S.boardDayKey === dayKey() &&
+      typeof S.boardDay.total === 'number' ? S.boardDay.total : boardListed;
+    var completeTotal = boardTotal + clientListed;
+    var truncated = completeTotal > events.length;
     var planned = events.filter(function (e) { return e.planned; }).length;
-    var major = events.filter(function (e) { return e.major; }).length;
-    var actual = events.length - planned;
+    var clientMajor = events.filter(function (e) { return e.source !== 'board' && e.major; }).length;
+    var boardMajor = boardIncluded() && S.boardDay && S.boardDayKey === dayKey() &&
+      typeof S.boardDay.major === 'number' ? S.boardDay.major
+      : events.filter(function (e) { return e.source === 'board' && e.major; }).length;
+    var major = boardMajor + clientMajor;
+    var actual = completeTotal - planned;
     var p = S.date.split('-'), dow = WEEK[tp(dayStart(S.date)).getUTCDay()];
     var ready = boardReady();
-    var fail = S.boardState === 'fail' && !ready;
+    var fail = S.boardState === 'fail';
     var loading = !ready && !fail;
+    var incomplete = schedIncomplete();
     var stats;
     if (fail) stats = '資料暫時讀不到，正在重新讀取…';
     else if (loading) stats = '讀取中…';
-    else stats = (S.date === today() ? '今天（台北）・' : '') + '共 ' + events.length + ' 件＝實際 ' +
+    else if (incomplete) stats = (S.date === today() ? '今天（台北）・' : '') +
+      '件數不完整（排程查不到，不當 0 件）：已列出 ' + events.length + ' 件＝實際 ' +
+      (events.length - planned) + '（◆重大 ' + major + '）＋預定 ' + planned;
+    else stats = (S.date === today() ? '今天（台北）・' : '') + '共 ' + completeTotal + ' 件' +
+      (truncated ? '，目前列出 ' + events.length + ' 件' : '') + '＝實際 ' +
       actual + '（◆重大 ' + major + '）＋預定 ' + planned;
     var body;
     if (fail) {
@@ -379,17 +423,22 @@
       body = '<p class="cal-state">讀取中…</p>';
     } else if (!events.length) {
       var filtered = S.agent || S.type || S.status || S.q;
-      body = '<p class="cal-state">' + (filtered
-        ? '篩選後沒有事件（共 0 件）。<button type="button" class="cal-clear" data-cal-clear>清除篩選</button>'
-        : '這天沒有事件。') + '</p>';
+      body = '<p class="cal-state">' + (incomplete
+        ? '排程查不到，件數不完整（不當 0 件）；目前列出的來源沒有事件。'
+        : filtered
+          ? '篩選後沒有事件（共 0 件）。<button type="button" class="cal-clear" data-cal-clear>清除篩選</button>'
+          : '這天沒有事件。') + '</p>' +
+        // 空日也要畫現在線（Dot 必修第4項），回今天可定位到它。
+        (S.date === today()
+          ? '<div class="cal-now" aria-label="現在時刻"><span>現在 ' + hm(Date.now()) + '</span><i></i></div>'
+          : '');
     } else {
       body = timelineHtml(events);
     }
     var srcNote = '來源：看板事件（建立／狀態／留言）' +
-      (S.schedState === 'fail' ? '・排程查不到' : '・排程（最近一次實際＋未來預定，完整歷史查不到）') +
+      (S.schedState === 'fail' ? '・排程查不到，月曆格與時間軸件數不完整' : '・排程（最近一次實際＋未來預定，完整歷史查不到）') +
       '・警示（目前觸發中，歷史查不到）・換版（目前版本，歷史查不到）' +
-      (S.boardDay && S.boardDay.truncated ? '・當日看板事件超過上限，只列前 ' + S.boardDay.total + ' 件' : '') +
-      (S.boardState === 'fail' && ready ? '・資料暫時讀不到，正在重新讀取…，先顯示上一份' : '');
+      (truncated && ready ? '・當日看板事件共 ' + boardTotal + ' 件，目前列出前 ' + boardListed + ' 件（上限 5000）' : '');
     var active = document.activeElement;
     var qFocus = active && active.hasAttribute && active.hasAttribute('data-cal-q')
       ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
@@ -460,7 +509,7 @@
     });
     var q = host.querySelector('[data-cal-q]');
     if (q) {
-      var qt = null, composing = false;
+      var qt = null;
       var submitQ = function () {
         clearTimeout(qt);
         qt = setTimeout(function () {
@@ -471,9 +520,14 @@
         }, 350);
       };
       q.addEventListener('compositionstart', function () { composing = true; clearTimeout(qt); });
-      q.addEventListener('compositionend', function () { composing = false; submitQ(); });
+      q.addEventListener('compositionend', function () {
+        composing = false;
+        if (pendingPaint) { pendingPaint = false; paint(); }
+        submitQ();
+      });
       q.addEventListener('input', function (e) {
-        if (composing || (e && e.isComposing)) return;
+        if (e && e.isComposing) composing = true;
+        if (composing) return;
         submitQ();
       });
     }

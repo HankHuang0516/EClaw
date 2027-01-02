@@ -98,11 +98,16 @@ describe('calendar queries', () => {
     expect(capture[0].params).toContain('%月曆\\%%');
     expect(capture[0].sql).toContain('e.actor = $');
   });
-  test('當日截斷旗標', async () => {
+  test('當日截斷：完整總數與列出筆數分開（必修第8項）', async () => {
     const many = Array.from({ length: cal.DAY_LIMIT + 1 }, (_, i) => row({ id: i + 1 }));
-    const out = await cal.dayEvents(fakePool(many), '2027-01-02', {});
+    const pool = { query: async (sql) => (sql.includes('COUNT(*)')
+      ? { rows: [{ total: 6123, major: 45 }] } : { rows: many }) };
+    const out = await cal.dayEvents(pool, '2027-01-02', {});
     expect(out.truncated).toBe(true);
     expect(out.events).toHaveLength(cal.DAY_LIMIT);
+    expect(out.total).toBe(6123);
+    expect(out.listed).toBe(cal.DAY_LIMIT);
+    expect(out.major).toBe(45);
   });
   test('壞月份／日期回 null', async () => {
     expect(await cal.monthSummary(fakePool([]), 'bad', {})).toBeNull();
@@ -235,5 +240,153 @@ describe('calendar front search composition (item 2)', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+// ---- Dot 必修第1、2、4、8項連續情境（舊版會失敗）-----------------------------
+const evAt = (id, title, hour) => Object.assign(evRow(id, title),
+  { at: Date.UTC(2027, 0, 2, hour - 8, 0) });
+function frontWith(dayImpl, extra) {
+  return loadFront((url) => {
+    const u = String(url);
+    if (u.includes('/calendar/day')) return dayImpl();
+    if (u.includes('/calendar?')) return jsonRes({ success: true, month: '2027-01',
+      days: (extra && extra.days) || { '2027-01-02': { total: 1, major: 0 } },
+      agents: ['muse-25'], total: 1 });
+    if (u.includes('muse-schedules')) return (extra && extra.sched) || jsonRes({ muses: {} });
+    return jsonRes({});
+  });
+}
+
+describe('calendar front dot item 1 reload failure', () => {
+  test('同條件先成功再重讀失敗：舊事件與舊件數不殘留', async () => {
+    let impl = () => jsonRes({ success: true, date: '2027-01-02',
+      events: [evRow(1, '先成功事件')], total: 1, major: 0, listed: 1, truncated: false });
+    const HC = frontWith(() => impl());
+    const S = HC._state;
+    S.date = '2027-01-02'; S.month = '2027-01';
+    const host = makeHost();
+    const dispose = HC.mount(host);
+    await flush();
+    expect(host.innerHTML).toContain('先成功事件');
+    expect(host.innerHTML).toContain('共 1 件');
+    impl = () => Promise.reject(new Error('down'));
+    HC._load(); // 同條件重新讀取
+    await flush();
+    expect(host.innerHTML).not.toContain('先成功事件');
+    expect(host.innerHTML).not.toContain('共 1 件');
+    expect(host.innerHTML).toContain('資料暫時讀不到');
+    dispose();
+  });
+  test('排程查詢失敗標件數不完整，不當 0 件', async () => {
+    const HC = frontWith(
+      () => jsonRes({ success: true, date: '2027-01-02', events: [],
+        total: 0, major: 0, listed: 0, truncated: false }),
+      { days: {}, sched: Promise.reject(new Error('sched down')) });
+    const S = HC._state;
+    S.date = '2027-01-02'; S.month = '2027-01';
+    const host = makeHost();
+    const dispose = HC.mount(host);
+    await flush();
+    expect(host.innerHTML).toContain('件數不完整（排程查不到，不當 0 件）');
+    expect(host.innerHTML).not.toContain('共 0 件');
+    dispose();
+  });
+});
+
+describe('calendar front dot item 2 composition async', () => {
+  test('組字中非同步返回不換輸入框；text 型別可定位游標', async () => {
+    jest.useFakeTimers();
+    try {
+      const HC = frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+        events: [], total: 0, major: 0, listed: 0, truncated: false }), { days: {} });
+      const S = HC._state;
+      S.date = '2027-01-02'; S.month = '2027-01';
+      const host = makeHost();
+      const dispose = HC.mount(host);
+      await flush();
+      expect(host.innerHTML).toContain('type="text"');
+      expect(host.innerHTML).toContain('data-cal-q');
+      const q = host.q;
+      q.focus();
+      q.value = 'ㄩㄝ';
+      q.selectionStart = 2; q.selectionEnd = 2;
+      q.handlers.compositionstart();
+      HC._load(); // 先前的非同步請求此時返回
+      await flush();
+      expect(host.q).toBe(q); // 輸入框沒被換掉
+      q.value = '月曆';
+      q.selectionStart = 2; q.selectionEnd = 2;
+      q.handlers.compositionend();
+      jest.advanceTimersByTime(400);
+      await flush();
+      expect(S.q).toBe('月曆');
+      expect(global.document.activeElement).toBe(host.q);
+      expect(host.q.value).toBe('月曆');
+      expect(host.q.selectionStart).toBe(2);
+      dispose();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('calendar front dot item 4 now line at night', () => {
+  const NOW3 = Date.UTC(2027, 0, 1, 19, 0); // 台北 2027-01-02 03:00
+  test('凌晨展開：現在線在 01:00 與 05:00 之間；收合在夜間框內；空日也有', async () => {
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(NOW3);
+    try {
+      const HC = frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+        events: [evAt(1, '一點事件', 1), evAt(2, '五點事件', 5), evAt(3, '九點事件', 9)],
+        total: 3, major: 0, listed: 3, truncated: false }),
+        { days: { '2027-01-02': { total: 3, major: 0 } } });
+      const S = HC._state;
+      S.date = '2027-01-02'; S.month = '2027-01'; S.density = 'all'; S.nightOpen = true;
+      const host = makeHost();
+      const dispose = HC.mount(host);
+      await flush();
+      const html = host.innerHTML;
+      expect(html.indexOf('現在 03:00')).toBeGreaterThan(html.indexOf('一點事件'));
+      expect(html.indexOf('現在 03:00')).toBeLessThan(html.indexOf('五點事件'));
+      // 收合：現在線仍在夜間框內、九點事件之前
+      S.nightOpen = false;
+      HC._paint();
+      const html2 = host.innerHTML;
+      expect(html2).toContain('現在 03:00');
+      expect(html2.indexOf('現在 03:00')).toBeLessThan(html2.indexOf('九點事件'));
+      expect(html2.indexOf('現在 03:00')).toBeGreaterThan(html2.indexOf('夜間 00:00'));
+      dispose();
+      // 空日：現在線照畫
+      const HC2 = frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+        events: [], total: 0, major: 0, listed: 0, truncated: false }), { days: {} });
+      const S2 = HC2._state;
+      S2.date = '2027-01-02'; S2.month = '2027-01';
+      const host2 = makeHost();
+      const dispose2 = HC2.mount(host2);
+      await flush();
+      expect(host2.innerHTML).toContain('這天沒有事件');
+      expect(host2.innerHTML).toContain('現在 03:00');
+      dispose2();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('calendar front dot item 8 truncated totals', () => {
+  test('標題顯示完整總數與目前列出，與月曆格一致', async () => {
+    const HC = frontWith(() => jsonRes({ success: true, date: '2027-01-02',
+      events: [evRow(1, '列出事件')], total: 6123, major: 45, listed: 1, truncated: true }),
+      { days: { '2027-01-02': { total: 6123, major: 45 } } });
+    const S = HC._state;
+    S.date = '2027-01-02'; S.month = '2027-01';
+    const host = makeHost();
+    const dispose = HC.mount(host);
+    await flush();
+    expect(host.innerHTML).toContain('共 6123 件，目前列出 1 件');
+    expect(host.innerHTML).toContain('6123件'); // 月曆格完整總數
+    expect(host.innerHTML).toContain('◆重大 45');
+    expect(host.innerHTML).toContain('當日看板事件共 6123 件，目前列出前 1 件（上限 5000）');
+    dispose();
   });
 });

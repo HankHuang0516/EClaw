@@ -153,13 +153,21 @@ async function dayEvents(pool, dateStr, query = {}) {
   if (!range) return null;
   const params = [new Date(range.from), new Date(range.to)];
   const where = filterSql(query, params);
+  const countParams = params.slice();
   params.push(DAY_LIMIT + 1);
   const rows = (await pool.query(
     `${SELECT_EVENT} ${JOIN} WHERE e.at >= $1 AND e.at < $2${where} ORDER BY e.at, e.id LIMIT $${params.length}`,
     params)).rows;
-  const truncated = rows.length > DAY_LIMIT;
+  // 完整總數與重大數另外在資料庫算（Dot 必修第8項）：截斷後筆數不冒充總數，
+  // total／major 與月彙總同一篩選口徑，listed 才是目前列出的筆數。
+  const agg = (await pool.query(
+    `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${MAJOR_SQL})::int AS major
+     ${JOIN} WHERE e.at >= $1 AND e.at < $2${where}`,
+    countParams)).rows[0] || {};
   const events = rows.slice(0, DAY_LIMIT).map(presentEvent);
-  return { date: dateStr, events, total: events.length, truncated };
+  const total = Number(agg.total != null ? agg.total : events.length);
+  return { date: dateStr, events, total, major: Number(agg.major || 0),
+    listed: events.length, truncated: total > events.length };
 }
 
 function mount(api, options = {}) {
