@@ -3,8 +3,10 @@
 // GET /api/aihankapps/hub/calendar?month=YYYY-MM[&agent=&status=&q=]
 //   回該月（台北時間）逐日彙總：總件數、重大件數、實際／預定分開、
 //   各狀態件數，以及該月出現過的 agent 清單（給篩選選單）。
-// GET /api/aihankapps/hub/calendar/day?date=YYYY-MM-DD[&agent=&status=&q=]
+// GET /api/aihankapps/hub/calendar/day?date=YYYY-MM-DD[&agent=&status=&q=&mode=&offset=]
 //   回該日（台北時間 00:00–24:00）看板事件逐筆，時間由早到晚。
+//   mode=important（精簡）：伺服器不回留言，只回 noteCount 件數（忙的日子晚上不被截掉）；
+//   mode=all（看全部）：含留言，依時間分段（offset／nextOffset）讀到完。
 // 只讀看板事件表與卡片表，不寫任何東西；留言內文不送（明細跳回看板卡看）。
 // 排程／警示／換版由前端接既有來源合併（hub-calendar.js），這裡不重複造。
 // 掛在管理者登入之後（aihankapps-hub.js 的 adminOnly 閘門後），沒登入讀不到。
@@ -148,26 +150,37 @@ async function monthSummary(pool, monthStr, query = {}) {
   const agents = agentRows.rows.map(r => r.actor).filter(Boolean).sort();
   return { month: monthStr, days, agents, total };
 }
+const NOTE_SQL = '(e.from_status IS NOT NULL AND e.from_status = e.to_status)';
 async function dayEvents(pool, dateStr, query = {}) {
   const range = dayRange(dateStr);
   if (!range) return null;
+  // 精簡模式伺服器直接不回留言、只回件數（Mac event 60012 第2項）；
+  // 篩選就是「留言」時精簡不成立，照全部回。
+  const mode = query.mode === 'important' && query.status !== 'note' ? 'important' : 'all';
+  const offset = Math.max(0, Math.min(1000000, Math.floor(Number(query.offset) || 0)));
   const params = [new Date(range.from), new Date(range.to)];
   const where = filterSql(query, params);
   const countParams = params.slice();
-  params.push(DAY_LIMIT + 1);
+  const rowWhere = where + (mode === 'important' ? ` AND NOT ${NOTE_SQL}` : '');
+  params.push(DAY_LIMIT, offset);
   const rows = (await pool.query(
-    `${SELECT_EVENT} ${JOIN} WHERE e.at >= $1 AND e.at < $2${where} ORDER BY e.at, e.id LIMIT $${params.length}`,
+    `${SELECT_EVENT} ${JOIN} WHERE e.at >= $1 AND e.at < $2${rowWhere} ORDER BY e.at, e.id LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params)).rows;
-  // 完整總數與重大數另外在資料庫算（Dot 必修第8項）：截斷後筆數不冒充總數，
-  // total／major 與月彙總同一篩選口徑，listed 才是目前列出的筆數。
+  // 完整總數、重大數、留言件數另外在資料庫算：截斷後筆數不冒充總數，
+  // total／major 與月彙總同一篩選口徑，listed 才是本段列出的筆數。
   const agg = (await pool.query(
-    `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${MAJOR_SQL})::int AS major
+    `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${MAJOR_SQL})::int AS major,
+       COUNT(*) FILTER (WHERE ${NOTE_SQL})::int AS notes
      ${JOIN} WHERE e.at >= $1 AND e.at < $2${where}`,
     countParams)).rows[0] || {};
-  const events = rows.slice(0, DAY_LIMIT).map(presentEvent);
+  const events = rows.map(presentEvent);
   const total = Number(agg.total != null ? agg.total : events.length);
-  return { date: dateStr, events, total, major: Number(agg.major || 0),
-    listed: events.length, truncated: total > events.length };
+  const noteCount = Number(agg.notes || 0);
+  const rowTotal = mode === 'important' ? total - noteCount : total;
+  const nextOffset = offset + events.length < rowTotal ? offset + events.length : null;
+  return { date: dateStr, mode, events, total, major: Number(agg.major || 0),
+    noteCount, listed: events.length, offset, nextOffset,
+    truncated: nextOffset != null };
 }
 
 function mount(api, options = {}) {
