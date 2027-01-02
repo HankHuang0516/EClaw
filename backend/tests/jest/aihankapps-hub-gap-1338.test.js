@@ -217,6 +217,27 @@ describe('看板卡 1347 數字核對一行', () => {
         expect(inv.textContent).not.toContain('diff=');
         expect(read('hub-gap.css')).toMatch(/\.gap-invariant>summary\{min-height:56px/);
     });
+    test('看板卡 1613：open＝0 寫對得上原因、open 大於 0 寫還差幾支', async () => {
+        const video = check(2, 0, [
+            { id: 'I1', name: '影片產出 2026-12-28', written: 12, computed: 40, diff: 0, open: 0, why: '截稿後晚交 3 支，沒有少交',
+              owner: 'muse-30', ok: true, detail: '對得上：截稿後晚交 3 支，沒有少交' },
+            { id: 'I1', name: '影片產出 2026-12-29', written: 8, computed: 10, diff: 2, open: 2, why: '附件 111、222 沒解釋',
+              owner: 'muse-30', ok: false, detail: '還差 2 支：附件 111、222 沒解釋' },
+            { id: 'summary', name: '數字核對', written: 2, computed: 1, diff: 1, owner: 'muse-17', ok: false, detail: '查了 2 項、差 1 項' }]);
+        const tab = openTab({ ids: ['view'], now: () => NOW,
+            fetch: async url => ({ ok: true, status: 200, json: async () => (
+                String(url).includes('video-line') ? { success: true, videoLine: { invariantCheck: video } }
+                : { success: true, gap: { ...BAD, summary: ops.gapSummary(BAD, NOW) } }) }),
+            globals: { MutationObserver: class { observe() {} } } }).load(read('hub-gap.js'));
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        const box = tab.document.querySelector('.gap-report');
+        await tab.window.HubGap.load(box);
+        for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
+        const inv = box.querySelector('.gap-invariant');
+        expect(inv.textContent).toContain('對得上：截稿後晚交 3 支，沒有少交');
+        expect(inv.textContent).toContain('還差 2 支（附件 111、222 沒解釋）');
+        expect(inv.textContent).not.toContain('差 28 支');
+    });
     test('三份都沒有 invariantCheck 時不畫假的一行', async () => {
         const tab = openTab({ ids: ['view'], now: () => NOW,
             fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, gap: { ...BAD, summary: ops.gapSummary(BAD, NOW) } }) }),

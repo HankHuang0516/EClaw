@@ -92,8 +92,15 @@
     if (r.unchecked || r.written === null || r.written === undefined || r.computed === null || r.computed === undefined) {
       return '沒核對：沒有第二份資料可比' + owner;
     }
-    if (r.ok) return '對：' + r.written + ' ' + unit;
     const why = String(r.why || '').trim();
+    // 看板卡 1613：影片對帳看 open。open＝0 寫「對得上：原因」，open 大於 0 寫還差幾支、是哪幾支（why）。
+    if (r.ok && r.open === 0) return '對得上：' + (why || '沒有沒解釋的支數') + owner;
+    if (!r.ok && typeof r.open === 'number' && r.open > 0) {
+      const d0 = String(r.name || '').match(/(\d{4})-(\d{2})-(\d{2})/);
+      return (d0 ? Number(d0[2]) + '/' + Number(d0[3]) + ' ' + src.label + '：' : '')
+        + '還差 ' + r.open + ' ' + unit + (why ? '（' + why + '）' : '') + owner;
+    }
+    if (r.ok) return '對：' + r.written + ' ' + unit;
     const detail = String(r.detail || '');
     const zh = detail.replace(/[A-Za-z]+=[-\d.]+/g, '').trim();
     const date = String(r.name || '').match(/(\d{4})-(\d{2})-(\d{2})/);
@@ -116,8 +123,9 @@
       if (!src.check) { box.append(h('p', 'gap-warn', src.label + '的數字核對還沒有資料或讀不到')); continue; }
       for (const r of (src.check.rows || []).filter(r => r.id !== 'summary')) {
         const state = r.unchecked ? '沒核對' : (r.ok ? '對' : '差');
+        const tag = r.ok && r.open === 0 ? '對得上' : state;
         box.append(h('div', 'gap-invariant-row is-' + state,
-          h('span', 'gap-tag', state), h('b', '', r.name || r.id),
+          h('span', 'gap-tag', tag), h('b', '', r.name || r.id),
           h('div', 'gap-meta', invariantRowText(src, r))));
       }
     }

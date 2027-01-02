@@ -780,6 +780,14 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.hasData('installs', D.APP.alpha)).toBe(true);
         expect(D.hasData('installs', D.APP.gamma)).toBe(false);
         expect(D.metricsFor(D.APP.alpha)).toEqual(['installs', 'revenue', 'intro', 'clicks', 'ctr', 'active']);
+        // 看板卡 1613：商店點擊含不經介紹頁的點擊、可以超過 100，不是百分比；
+        // 寫成每 100 次介紹瀏覽點幾次，兩期分母都太小時變化寫次數太少、不標紅（dir 0）
+        expect(D.METRICS.ctr.name).toContain('每100次介紹瀏覽');
+        expect(D.METRICS.ctr.fmt).not.toBe('pct1');
+        expect(D.METRICS.ctr.pct).toBeFalsy();
+        expect(D.delta('ctr', 233.3, 50, 3, 2)).toEqual({ v: 0, dir: 0, text: '次數太少' });
+        expect(D.delta('ctr', 30, 50, 100, 100)).toEqual({ v: -20, dir: -1, text: '20.0 次' });
+        expect(D.delta('ctr', 30, 50, 100, 3).text).toBe('20.0 次');
         expect(D.anyData('crashes')).toBe(false);
     });
 

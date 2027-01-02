@@ -106,6 +106,15 @@ describe('#1325 olderTotals 選填欄位', () => {
         expect(() => line.cleanVideoLine(body({ olderTotals: { uploaded: -1, waiting: 0, dropped: 0 } }))).toThrow('OPS_SHAPE');
         expect(() => line.cleanVideoLine(body({ olderTotals: { uploaded: 1.5, waiting: 0, dropped: 0 } }))).toThrow('OPS_SHAPE');
     });
+    test('看板卡 1613：reconcile 每日的 open 要留下來，沒帶是 null、錯型整批擋', () => {
+        const withOpen = body({ reconcile: { at: EPOCH, days: [{ date: '2026-12-25', recorded: 21, onCard: null,
+            reported: 18, uploaded: 5, reportedUploaded: 5, diff: 3, open: 0, why: '晚交 3 支' }] } });
+        expect(line.cleanVideoLine(withOpen).reconcile.days[0].open).toBe(0);
+        expect(line.cleanVideoLine(body()).reconcile.days[0].open).toBe(null);
+        const badOpen = body({ reconcile: { at: EPOCH, days: [{ date: '2026-12-25', recorded: 21, onCard: null,
+            reported: 18, uploaded: 5, reportedUploaded: 5, diff: 3, open: -1, why: null }] } });
+        expect(() => line.cleanVideoLine(badOpen)).toThrow('OPS_SHAPE');
+    });
     test('GET /ops/video-line 回傳帶 accounting 欄位', async () => {
         const { client } = await setup();
         await client.post(API + '/ops/ingest/video-line').set(auth('console'))

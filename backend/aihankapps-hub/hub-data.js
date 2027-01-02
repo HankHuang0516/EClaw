@@ -39,8 +39,11 @@
     clicks: { name: '商店點擊', group: '作品集', type: 'count', fmt: 'full', good: 1, src: 'traffic',
       parts: ['googleClicks', 'appleClicks'], plat: { android: 'googleClicks', ios: 'appleClicks' },
       note: '從作品集點去 Google Play 或 App Store 的次數' },
-    ctr: { name: '商店點擊率', group: '作品集', type: 'ratio', fmt: 'pct1', pct: true, good: 1, src: 'traffic',
-      num: 'clicks', den: 'intro', note: '商店點擊次數除以介紹頁瀏覽次數' },
+    // 看板卡 1613：分子分母對不齊——商店點擊包含直接在作品集卡片點去商店（不經介紹頁）
+    // 與介紹頁內的點擊，分母只有點介紹連結的次數，所以比值可以超過 100、不是百分比。
+    // 寫成「每 100 次介紹瀏覽點幾次」；兩期分母都小於 smallDen 時變化寫「次數太少」、不標紅。
+    ctr: { name: '商店點擊（每100次介紹瀏覽）', group: '作品集', type: 'ratio', fmt: 'fix1', per100: true, smallDen: 20, good: 1, src: 'traffic',
+      num: 'clicks', den: 'intro', note: '每 100 次介紹瀏覽點去商店幾次。商店點擊包含不經介紹頁、直接在作品集卡片點去商店的，所以可以超過 100 次，不是百分比' },
     active: { name: '活躍用戶', group: '使用', type: 'level', fmt: 'num', good: 1, src: 'usage',
       parts: ['eclawActiveDevices', 'dreamActiveDevices', 'x.activeUsers'],
       note: '當天有實際使用的人數：EClawbot 與夢話夥伴算有對話的裝置，遊戲算有玩的玩家，Wishlist 算有傳訊息或刊登的帳號' },
@@ -336,6 +339,25 @@
     const def = METRICS[key];
     if (def.type === 'ratio') { const den = D.total(def.den, apps, from, to); return den ? (D.total(def.num, apps, from, to) || 0) / den * 100 : null; }
     return to > from ? partsSeries(def, apps, from, to - from, 1)[0] : null;
+  };
+  // 和前一期的變化。per100 指標（商店點擊）以「次」計；兩期分母都小於 smallDen 時
+  // 一次點擊就跳很多，寫「次數太少」、dir 0（畫面不標紅也不標綠）。
+  D.delta = function (key, cur, prev, denCur, denPrev) {
+    if (cur == null || prev == null) return null;
+    const def = METRICS[key];
+    if (def.per100) {
+      if (def.smallDen && denCur != null && denPrev != null && denCur < def.smallDen && denPrev < def.smallDen)
+        return { v: 0, dir: 0, text: '次數太少' };
+      const d = cur - prev;
+      return { v: d, dir: Math.abs(d) < 0.05 ? 0 : d > 0 ? 1 : -1, text: Math.abs(d).toFixed(1) + ' 次' };
+    }
+    if (def.pct) {
+      const d = cur - prev;
+      return { v: d, dir: Math.abs(d) < 0.05 ? 0 : d > 0 ? 1 : -1, text: Math.abs(d).toFixed(1) + ' 百分點' };
+    }
+    if (!prev) return cur ? { v: Infinity, dir: 1, text: '前期是 0' } : { v: 0, dir: 0, text: '0%' };
+    const p = (cur - prev) / Math.abs(prev) * 100;
+    return { v: p, dir: Math.abs(p) < 0.05 ? 0 : p > 0 ? 1 : -1, text: Math.abs(p).toFixed(1) + '%' };
   };
   // 這段期間有幾天是已知的
   D.coverage = function (key, apps, from, to) {
