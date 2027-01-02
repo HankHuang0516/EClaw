@@ -308,11 +308,14 @@ function read(events, now) {
                     if (same) key = same.key;
                 }
                 const old = people.get(key);
-                const talk = [...((old || {}).talk || []), ...(w.talk || [])]
-                    // 看板卡 1621：同一人同平台同原文重複貼只記一筆（去重鍵 side+text，留最早）
-                    .filter((t, i, all) => all.findIndex(x => x.side === t.side && x.text === t.text) === i)
-                    .filter((t, i, all) => !t.approx || !all.some((x, j) => x.side === 'us' && x.text === t.text && (!x.approx || j < i))) // 補了時間就用補的
-                    .sort((a, z) => a.at - z.at);
+                // 看板卡 1621：同一人同平台同原文重複貼只記一筆（去重鍵 side+text）；
+                // #1205：同一句先標「約」後補了時間，留補時間那筆、不重複。
+                const talkByText = new Map();
+                for (const t of [...((old || {}).talk || []), ...(w.talk || [])]) {
+                    const key = t.side + '\0' + t.text, prev = talkByText.get(key);
+                    if (!prev || (prev.approx && !t.approx)) talkByText.set(key, t);
+                }
+                const talk = [...talkByText.values()].sort((a, z) => a.at - z.at);
                 // 之後已回（時間不早於提問）就全部結掉；新的提問比已回晚，又重新在等
                 const doneAt = Math.max((old || {}).doneAt || 0, w.doneAt || 0) || null;
                 const since = w.done ? Math.min(w.since, (old || w).since) : w.since;
