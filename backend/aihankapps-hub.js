@@ -76,6 +76,7 @@ const hubSupportMail = require('./aihankapps-hub-support-mail');
 const hubSecrets = require('./aihankapps-hub-secrets');
 const hubHost = require('./aihankapps-hub-host');
 const hubFinance = require('./aihankapps-hub-finance');
+const hubCalendar = require('./aihankapps-hub-calendar'); // 看板卡 1619
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const hubApp1420 = require('./aihankapps-hub-app1420');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
@@ -1266,6 +1267,7 @@ function createRouters(options) {
     api.get('/services', (_req, res) => res.json({ success: true, checkedAt: (options.now || Date.now)(), services: probes.latest() }));
     // 看板卡 1398: 主機（VPS）全部數值，讀 vps-monitor 寫的 now/history 兩檔；頁面打開才讀，不加定時抓取。
     hubHost.mount(api, { dir: options.hostMonitorDir, now: options.now, getPool }); // 看板卡 1534
+    hubCalendar.mount(api, { getPool }); // 看板卡 1619 月曆（唯讀，登入後）
     api.get('/data', async (req, res) => {
         try {
             // 看板 #23: task cards ride the agents share of this answer (no extra request, no new polling).

@@ -31,7 +31,7 @@
     sources: ['more', '資料來源', 'sources'], 'coop-admin': ['apps-zone', '社群總表', 'kpi'],
     kids: ['apps-zone', '兒童產品資料', 'report'], videos: ['apps-zone', '影片資料', 'report'],
     accounts: ['apps-zone', '帳號註冊人數', 'report'], gap: ['monitor', '每日回歸／缺口掃描', 'report'],
-    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac'], finance: ['apps-zone', '收支總覽', 'report'],
+    inbox: ['work', '收件匣', 'mail'], mac: ['work', 'Mac 排隊', 'mac'], calendar: ['work', '月曆', 'cal'], finance: ['apps-zone', '收支總覽', 'report'],
     devices: ['more', '我的裝置', 'lock']
   };
   // 總覽「卡住／待驗收」的任務清單快取（/api/aihankapps/hub/tasks，5 分鐘內不重讀）。
@@ -92,7 +92,7 @@
   if (!LIVE_WIN[S.win]) S.win = '24h';
   const CH = {};          // 有名字的圖表（複製 CSV 用）
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
-  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {}, disposeFinance = () => {};
+  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {}, disposeFinance = () => {}, disposeCalendar = () => {};
   const openFolds = new Set(['al-fyi']);   // 「讓你知道」預設展開：收起來就等於沒告訴他
   document.addEventListener('hub-host-rerender', () => paintHost());
   document.addEventListener('toggle', event => {
@@ -1038,7 +1038,8 @@
         ['指揮官對話', '進入既有獨立聊天室', 'chat', '#commander', null],
         ['任務看板', '任務狀態、閒置測試、排程卡', 'tasks', '#board', null],
         ['Agent 任務流', '任務進度與執行歷程', 'work', '#agents-flow', null],
-        ['收件匣', '問題回饋', 'mail', '#inbox', 'inbox']
+        ['收件匣', '問題回饋', 'mail', '#inbox', 'inbox'],
+        ['月曆', '智慧月曆＋當日 24 小時時間軸', 'cal', '#calendar', null]
       ]],
       ['排程與執行', [
         ['排程／接力', '排程與 Agent 交接', 'clock', '#agents-relay', null],
@@ -2163,7 +2164,7 @@
     location.href = '/AiHankApps/hub/login';
   }
 
-  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices, finance: el => { if (window.HubFinance) { const k = viewKey(); disposeFinance = window.HubFinance.mount(el, { month:S.financeMonth, app:S.financeApp, restore:() => { if (viewKey()===k && pendingViewScroll!==null) settleViewScroll(viewScroll[k]||0); } }); } } };
+  const VIEW = { overview: viewOverview, work: viewZone('work'), monitor: viewZone('monitor'), 'apps-zone': viewZone('apps-zone'), more: viewZone('more'), live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) disposeAgents = window.HubCoopAdmin.mountView(el) || (() => {}); }, kids: viewKids, videos: viewVideos, accounts: viewAccounts, gap: viewGap, inbox: viewInbox, mac: () => {}, devices: viewDevices, calendar: el => { if (window.HubCalendar) disposeCalendar = window.HubCalendar.mount(el) || (() => {}); }, finance: el => { if (window.HubFinance) { const k = viewKey(); disposeFinance = window.HubFinance.mount(el, { month:S.financeMonth, app:S.financeApp, restore:() => { if (viewKey()===k && pendingViewScroll!==null) settleViewScroll(viewScroll[k]||0); } }); } } };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
@@ -2196,6 +2197,7 @@
       disposeTasks();
       disposeTasks = () => {};
       disposeFinance(); disposeFinance = () => {};
+      disposeCalendar(); disposeCalendar = () => {};
       disposeStrayReview();
       disposeStrayReview = () => {};
       V.destroyAll();
@@ -2417,7 +2419,7 @@
     const subs = [
       ['指揮官對話', '工作', 'chat', 'commander'], ['任務看板', '工作', 'tasks', 'board'],
       ['Agent 任務流', '工作', 'work', 'agents-flow'], ['收件匣', '工作', 'mail', 'inbox'],
-      ['排程／接力', '工作', 'clock', 'agents-relay'], ['Mac 排隊', '工作', 'mac', 'mac'],
+      ['排程／接力', '工作', 'clock', 'agents-relay'], ['Mac 排隊', '工作', 'mac', 'mac'], ['月曆', '工作', 'cal', 'calendar'],
       ['即時監控', '監控', 'live', 'live'], ['Agent 星圖與總覽', '監控', 'agents', 'agents'],
       ['每日回歸／缺口掃描', '監控', 'report', 'gap'], ['警示詳細', '監控', 'alerts', 'alerts'],
       ['APP 清單', '應用', 'apps', 'apps'], ['績效指標', '應用', 'kpi', 'kpi'], ['收支總覽', '應用', 'report', 'finance'],
