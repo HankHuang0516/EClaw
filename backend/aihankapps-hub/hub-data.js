@@ -342,6 +342,8 @@
   };
   // 和前一期的變化。per100 指標（商店點擊）以「次」計；兩期分母都小於 smallDen 時
   // 一次點擊就跳很多，寫「次數太少」、dir 0（畫面不標紅也不標綠）。
+  // 非 per100 指標（看板卡 1626）：前後原始數值絕對值都不到 30 時百分比跳動沒有意義，
+  // 寫「數字太小」、dir 0 灰字；任一邊達 30 照舊。金額、日均一併適用，0→0 也寫數字太小。
   D.delta = function (key, cur, prev, denCur, denPrev) {
     if (cur == null || prev == null) return null;
     const def = METRICS[key];
@@ -355,6 +357,7 @@
       const d = cur - prev;
       return { v: d, dir: Math.abs(d) < 0.05 ? 0 : d > 0 ? 1 : -1, text: Math.abs(d).toFixed(1) + ' 百分點' };
     }
+    if (Math.abs(cur) < 30 && Math.abs(prev) < 30) return { v: 0, dir: 0, text: '數字太小' };
     if (!prev) return cur ? { v: Infinity, dir: 1, text: '前期是 0' } : { v: 0, dir: 0, text: '0%' };
     const p = (cur - prev) / Math.abs(prev) * 100;
     return { v: p, dir: Math.abs(p) < 0.05 ? 0 : p > 0 ? 1 : -1, text: Math.abs(p).toFixed(1) + '%' };
