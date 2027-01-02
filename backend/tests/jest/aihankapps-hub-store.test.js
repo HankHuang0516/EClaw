@@ -275,6 +275,31 @@ describe('admin hub store: service probes', () => {
         expect([a.uptime7d, a.uptime30d, a.uptime90d]).toEqual([96.88, 96.88, 91.18]);
         expect(b).toMatchObject({ id: 'b', uptime24h: null, uptime7d: null, uptime30d: null, uptime90d: null });
         expect(b.recent.up.every(v => v === null) && b.daily.up.every(v => v === null)).toBe(true);
+        // 看板卡 1624：daily 多送測次與錯次，原欄位不變；沒紀錄的日子是 null
+        expect([a.daily.checks[89], a.daily.failures[89], a.daily.checks[83], a.daily.failures[83], a.daily.checks[49], a.daily.failures[49], a.daily.checks[0], a.daily.failures[0]])
+            .toEqual([100, 5, 60, 0, 10, 10, null, null]);
+        expect(b.daily.checks.every(v => v === null) && b.daily.failures.every(v => v === null)).toBe(true);
+    });
+
+    test('daily cell: fewer than 60 checks is grey with counts, all-failed exception stays red (看板卡 1624)', () => {
+        const src = fs.readFileSync(path.join(backendDir, 'aihankapps-hub/hub-app.js'), 'utf8');
+        const match = src.match(/\/\* daily-cell:start \*\/([\s\S]*?)\/\* daily-cell:end \*\//);
+        expect(match).not.toBeNull();
+        const dailyCell = vm.runInNewContext(match[1] + '\n;dailyCell;');
+        const cell = (checks, failures) => dailyCell(checks == null ? null : (checks - failures) / checks * 100, checks, failures);
+        expect(cell(10, 1)).toEqual({ cls: 'up-few', tip: '只測 10 次，錯 1 次，次數太少不評分' });
+        expect(cell(41, 6)).toEqual({ cls: 'up-few', tip: '只測 41 次，錯 6 次，次數太少不評分' });
+        expect(cell(59, 1)).toEqual({ cls: 'up-few', tip: '只測 59 次，錯 1 次，次數太少不評分' });
+        expect(cell(60, 4).cls).toBe('up-crit');
+        expect(cell(60, 4).tip).toContain('測 60 次，錯 4 次');
+        expect(cell(3, 3).cls).toBe('up-crit');
+        expect(cell(3, 3).tip).toContain('測 3 次，錯 3 次');
+        expect(cell(2, 2)).toEqual({ cls: 'up-few', tip: '只測 2 次，錯 2 次，次數太少不評分' });
+        expect(cell(1440, 0).cls).toBe('up-ok');
+        expect(cell(1440, 0).tip).toContain('測 1440 次，錯 0 次');
+        expect(cell(1473, 131).cls).toBe('up-crit');
+        expect(cell(1473, 131).tip).toContain('測 1473 次，錯 131 次');
+        expect(dailyCell(null, null, null)).toEqual({ cls: 'up-na', tip: '那天沒有檢查紀錄' });
     });
 });
 

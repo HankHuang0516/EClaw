@@ -1157,11 +1157,24 @@
 
   // ---- 後台服務：有沒有回應、多快、可用率 --------------------------------------
   const pct = v => (v == null ? '—' : (v >= 99.995 || v === 0 ? v.toFixed(0) : v.toFixed(2)) + '%');
+  /* daily-cell:start */
+  // 一天測不到 60 次不評分（灰格加外框）；但 3 次以上全錯照舊紅色，真的壞掉不被蓋掉（看板卡 1624）
+  function dailyCell(v, checks, failures) {
+    if (v == null) return { cls: 'up-na', tip: '那天沒有檢查紀錄' };
+    if (checks == null) return { cls: v >= 99.5 ? 'up-ok' : v >= 95 ? 'up-warn' : 'up-crit', tip: '' };   // 舊資料沒有測次，照舊門檻
+    if (checks < 60 && !(checks >= 3 && failures === checks)) return { cls: 'up-few', tip: '只測 ' + checks + ' 次，錯 ' + failures + ' 次，次數太少不評分' };
+    return { cls: v >= 99.5 ? 'up-ok' : v >= 95 ? 'up-warn' : 'up-crit', tip: '測 ' + checks + ' 次，錯 ' + failures + ' 次' };
+  }
+  /* daily-cell:end */
   function serviceRowsHtml(list) {
     return list.map(x => {
       const st = svcState(x), apps = x.apps.map(k => D.BYKEY[k]).filter(Boolean), n = Math.min(30, x.daily.up.length), off = x.daily.up.length - n, first = D.idxOfIso(x.daily.start) + off;
-      const strip = x.daily.up.slice(off).map((v, i) => '<i class="' + (v == null ? 'up-na' : v >= 99.5 ? 'up-ok' : v >= 95 ? 'up-warn' : 'up-crit') + '" data-tip="' +
-        esc(V.fDateDow(D.dayT(first + i)) + '\n' + (v == null ? '那天沒有檢查紀錄' : '可用率 ' + pct(v) + (x.daily.ms[off + i] != null ? '\n平均回應 ' + x.daily.ms[off + i] + ' ms' : ''))) + '"></i>').join('');
+      const strip = x.daily.up.slice(off).map((v, i) => {
+        const cell = dailyCell(v, x.daily.checks && x.daily.checks[off + i], x.daily.failures && x.daily.failures[off + i]);
+        const detail = cell.cls === 'up-na' || cell.cls === 'up-few' ? cell.tip
+          : '可用率 ' + pct(v) + (cell.tip ? '\n' + cell.tip : '') + (x.daily.ms[off + i] != null ? '\n平均回應 ' + x.daily.ms[off + i] + ' ms' : '');
+        return '<i class="' + cell.cls + '" data-tip="' + esc(V.fDateDow(D.dayT(first + i)) + '\n' + detail) + '"></i>';
+      }).join('');
       // 版本放在服務名稱下面那一行，表格才放得進 1024 寬的畫面
       const version = x.now && x.now.info ? '<span class="muted"> · ' + esc(x.now.info) + '</span>' : '';
       // 會睡眠的後台（2026-12-04）：每幾小時才問一次，近 24 小時那條大多是空的，是睡眠中，不是壞掉
@@ -1173,7 +1186,7 @@
   }
   function serviceTableHtml(list, title, sub) {
     return '<section class="card">' + cardHead(title, sub) + (list.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">回應時間</th><th>近 24 小時回應</th><th class="num">24 小時可用率</th><th>近 30 天可用率</th></tr></thead><tbody data-services="' + esc(list.map(x => x.id).join(',')) + '">' + serviceRowsHtml(list) + '</tbody></table></div>' +
-      '<p class="hint">' + ico('info') + '<span>近 30 天那一排每一格是一天，灰色是那天還沒有檢查紀錄。可用率從開始檢查那天算起，不是從服務上線那天。</span></p>' : '<p class="empty">還沒有服務檢查的紀錄；伺服器啟動後一分鐘內會有第一筆。</p>') + '</section>';
+      '<p class="hint">' + ico('info') + '<span>近 30 天那一排每一格是一天，灰色是那天還沒有檢查紀錄；有外框的灰格是那天測不到 60 次、次數太少不評分。可用率從開始檢查那天算起，不是從服務上線那天。</span></p>' : '<p class="empty">還沒有服務檢查的紀錄；伺服器啟動後一分鐘內會有第一筆。</p>') + '</section>';
   }
   // ---- 後台資源（新主機、Railway 分開列）：每個服務的上傳／下載、CPU、記憶體、空間、部署 ----------------
   const DEPLOY = { SUCCESS: ['ok', '運作中'], SLEEPING: ['info', '休眠中'], FAILED: ['crit', '部署失敗'], CRASHED: ['crit', '當掉了'], EXITED: ['crit', '停了'], MISSING: ['crit', '不見了'], REMOVED: ['info', '已移除'] };
