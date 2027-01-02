@@ -587,7 +587,7 @@
       (S.macState === 'fail' ? '・Mac 排隊讀不到'
         : S.macState === 'loading' ? '・Mac 排隊讀取中'
         : '・Mac 排隊（正在做／最近已接；排隊中 ' + S.macQueued + ' 件沒有預定時刻，不放時間軸）') +
-      '・警示（目前觸發中，歷史查不到）・換版（目前版本，歷史查不到）' +
+      '・Mac 叫醒的工作還沒接・警示（目前觸發中，歷史查不到）・換版（目前版本，歷史查不到）' +
       (truncated && ready ? '・當日看板事件共 ' + boardTotal + ' 件，目前列出 ' + boardListed + ' 件' : '') +
       (S.density === 'important' && ready && S.boardDay && S.boardDay.noteCount
         ? '・留言 ' + S.boardDay.noteCount + ' 件精簡模式只計件數，點「全部」分段讀完' : '');
