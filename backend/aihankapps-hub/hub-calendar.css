@@ -4,7 +4,7 @@
 .cal-card,.cal-day{padding:14px}
 .cal-head{display:flex;align-items:center;gap:8px}
 .cal-head h2{margin:0;font-size:18px;flex:1;text-align:center}
-.cal-nav{min-width:44px;min-height:44px;font-size:20px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer}
+.cal-nav{min-width:44px;min-height:44px;font-size:20px;display:flex;align-items:center;justify-content:center;padding:0;text-align:center;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer}
 .cal-today{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--accent-soft);color:var(--ink);cursor:pointer;font:inherit}
 .cal-week{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;color:var(--ink-3);font-size:12px;margin:10px 0 4px}
 .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
@@ -13,10 +13,10 @@
 .cal-cell.is-out{opacity:.42}
 .cal-cell.is-today{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .cal-cell.is-sel{background:var(--accent-soft);border-color:var(--accent)}
-.cal-d{font-weight:700;font-size:14px}
+.cal-d{font-weight:700;font-size:14px;white-space:nowrap;max-width:100%}
 .cal-d em{font-style:normal;font-size:11px;color:var(--accent);margin-left:4px}
-.cal-major{font-size:11px;color:var(--crit-ink);font-weight:700;white-space:nowrap}
-.cal-n{font-size:11px;color:var(--ink-2);white-space:nowrap}
+.cal-major{font-size:11px;color:var(--crit-ink);font-weight:700;white-space:nowrap;max-width:100%;overflow:hidden}
+.cal-n{font-size:11px;color:var(--ink-2);white-space:nowrap;max-width:100%;overflow:hidden}
 .cal-bar{display:block;width:100%;height:4px;border-radius:99px;background:var(--grid);overflow:hidden}
 .cal-bar i{display:block;height:100%;background:var(--accent)}
 .cal-legend{font-size:12px;color:var(--ink-2);line-height:1.7;margin:10px 0 0}
@@ -49,12 +49,14 @@
 .cal-night-sub{margin:0;font-size:12px;color:var(--ink-3)}
 .cal-now{display:flex;align-items:center;gap:8px;color:var(--crit-ink);font-weight:700;font-size:13px;padding:4px 2px}
 .cal-now i{flex:1;height:2px;background:var(--crit);border-radius:99px}
-.cal-agg{min-height:44px;border:1px dashed var(--line-2);border-radius:10px;background:var(--panel-2);color:var(--ink-2);cursor:pointer;font:inherit}
+.cal-agg{min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px 10px;border:1px dashed var(--line-2);border-radius:10px;background:var(--panel-2);color:var(--ink-2);cursor:pointer;font:inherit}
 .cal-end{text-align:right;color:var(--ink-3);font-size:12px;padding:2px}
 .cal-state{padding:22px 10px;text-align:center;color:var(--ink-2)}
 .cal-clear{min-height:44px;margin-left:8px;padding:0 14px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit}
 .cal-src{font-size:12px;color:var(--ink-3);line-height:1.7;margin:12px 0 0}
-.cal-detail{margin-top:14px;padding:14px}
+.cal-detail{margin:0;padding:14px}
+.cal-detail-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cal-close{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit}
 .cal-detail h3{margin:0 0 6px;font-size:15px}
 .cal-detail-t{font-weight:700;margin:0 0 10px;overflow-wrap:anywhere}
 .cal-detail dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0}
@@ -64,7 +66,10 @@
 .cal-jump{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:700}
 @media (max-width:900px){
   .cal-layout{grid-template-columns:minmax(0,1fr)}
-  .cal-cell{min-height:54px;padding:4px}
+  .cal-cell{min-height:54px;padding:4px 3px;overflow:hidden}
+  .cal-d{font-size:13px}
+  .cal-d em{font-size:10px;margin-left:2px}
   .cal-major,.cal-n{font-size:10px}
+  .cal-major-w,.cal-n-w{display:none}
   .cal-filters select{max-width:150px}
 }

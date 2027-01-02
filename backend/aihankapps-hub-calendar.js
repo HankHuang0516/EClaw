@@ -32,9 +32,11 @@ function kindOf(row) {
   if (!row.from_status) return 'created';
   return row.from_status === row.to_status ? 'note' : 'status';
 }
-// 重大 ◆：卡住、結案、Hank 交代的新卡、P0。進行中不一律重大（Dot 目標圖審查）。
+// 重大 ◆：變成卡住／結案那一刻（留言 from＝to 不算，避免灌水）、
+// Hank 交代的新卡、P0。進行中不一律重大（Dot 目標圖審查）。
 function isMajor(row) {
-  if (row.to_status === 'blocked' || row.to_status === 'accepted') return true;
+  if ((row.to_status === 'blocked' || row.to_status === 'accepted') &&
+      row.from_status !== row.to_status) return true;
   if (kindOf(row) === 'created' && (row.from_hank || row.priority === 'P0')) return true;
   return false;
 }
@@ -76,6 +78,15 @@ function taipeiDate(ms) {
   return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
 }
 
+// 重大判定 SQL（與 isMajor 同口徑）：變成卡住／結案那一刻，或 Hank／P0 新卡。
+const MAJOR_SQL = "((e.to_status IN ('blocked','accepted') AND (e.from_status IS NULL OR e.from_status <> e.to_status))" +
+  " OR (e.from_status IS NULL AND ((t.title ~ 'Hank' AND t.title !~ 'HankHuang') OR t.priority = 'P0')))";
+// 狀態白話 SQL（與 presentEvent 同口徑），給月彙總分組用。
+const STATUS_SQL = "CASE WHEN e.from_status IS NULL THEN '建立'" +
+  " WHEN e.from_status = e.to_status THEN '留言' ELSE CASE e.to_status" +
+  Object.entries(STATUS_LABEL).map(([k, v]) => ` WHEN '${k}' THEN '${v}'`).join('') +
+  " ELSE e.to_status END END";
+
 // 篩選條件 → SQL 片段。agent／status／q 全部參數化，不拼使用者輸入進 SQL 字串。
 function filterSql(query, params) {
   const parts = [];
@@ -83,7 +94,7 @@ function filterSql(query, params) {
   if (agent) { params.push(agent); parts.push('e.actor = $' + params.length); }
   const status = String(query.status || '').trim();
   if (status === 'major') {
-    parts.push("(e.to_status IN ('blocked','accepted') OR (e.from_status IS NULL AND ((t.title ~ 'Hank' AND t.title !~ 'HankHuang') OR t.priority = 'P0')))");
+    parts.push(MAJOR_SQL);
   } else if (status === 'created') {
     parts.push('e.from_status IS NULL');
   } else if (status === 'note') {
@@ -110,24 +121,33 @@ const SELECT_EVENT = `SELECT e.id, e.task_id, e.actor, e.from_status, e.to_statu
 async function monthSummary(pool, monthStr, query = {}) {
   const range = monthRange(monthStr);
   if (!range) return null;
+  // 月彙總在資料庫分日加總，只回數字（一個月好幾萬筆不整批讀回程式）。
   const params = [new Date(range.from), new Date(range.to)];
   const where = filterSql(query, params);
-  const rows = (await pool.query(
-    `${SELECT_EVENT} ${JOIN} WHERE e.at >= $1 AND e.at < $2${where} ORDER BY e.at, e.id`, params)).rows;
+  const base = `${JOIN} WHERE e.at >= $1 AND e.at < $2${where}`;
+  const dayExpr = "(e.at AT TIME ZONE 'Asia/Taipei')::date::text";
+  const [byDay, byStatus, agentRows] = await Promise.all([
+    pool.query(`SELECT ${dayExpr} AS day, COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE ${MAJOR_SQL})::int AS major ${base} GROUP BY 1`, params),
+    pool.query(`SELECT ${dayExpr} AS day, ${STATUS_SQL} AS status, COUNT(*)::int AS n
+      ${base} GROUP BY 1, 2`, params),
+    pool.query(`SELECT DISTINCT e.actor AS actor ${base}`, params),
+  ]);
   const days = {};
-  const agents = new Set();
-  for (const row of rows) {
-    const ev = presentEvent(row);
-    agents.add(ev.agent);
-    const key = taipeiDate(ev.at);
-    const d = days[key] || (days[key] = { total: 0, major: 0, actual: 0, planned: 0, byStatus: {} });
-    d.total += 1; d.actual += 1;
-    if (ev.major) d.major += 1;
-    d.byStatus[ev.status] = (d.byStatus[ev.status] || 0) + 1;
+  let total = 0;
+  for (const row of byDay.rows) {
+    days[row.day] = { total: Number(row.total), major: Number(row.major),
+      actual: Number(row.total), planned: 0, byStatus: {} };
+    total += Number(row.total);
   }
-  return { month: monthStr, days, agents: [...agents].filter(Boolean).sort(), total: rows.length };
+  for (const row of byStatus.rows) {
+    const d = days[row.day] || (days[row.day] =
+      { total: 0, major: 0, actual: 0, planned: 0, byStatus: {} });
+    d.byStatus[row.status] = Number(row.n);
+  }
+  const agents = agentRows.rows.map(r => r.actor).filter(Boolean).sort();
+  return { month: monthStr, days, agents, total };
 }
-
 async function dayEvents(pool, dateStr, query = {}) {
   const range = dayRange(dateStr);
   if (!range) return null;
@@ -167,4 +187,4 @@ function mount(api, options = {}) {
 }
 
 module.exports = { mount, monthSummary, dayEvents, monthRange, dayRange, taipeiDate,
-  kindOf, isMajor, presentEvent, STATUS_LABEL, DAY_LIMIT };
+  kindOf, isMajor, presentEvent, STATUS_LABEL, DAY_LIMIT, MAJOR_SQL };

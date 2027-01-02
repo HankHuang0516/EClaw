@@ -31,7 +31,8 @@
   var S = {
     month: null, date: null, agent: '', type: '', status: '', q: '',
     density: 'important', nightOpen: false, openId: null, scrollY: 0, restore: false,
-    boardMonth: null, boardDay: null, schedules: null, version: null,
+    boardMonth: null, boardDay: null, boardMonthKey: null, boardDayKey: null,
+    schedules: null, version: null, wantNow: false, returnToId: null,
     boardState: 'idle', schedState: 'idle', loadedAt: 0,
   };
   var host = null, timer = null, retryTimer = null, seq = 0;
@@ -144,19 +145,33 @@
       return r.json();
     });
   }
+  // 資料對應的條件鍵：換日／換月／換篩選後，舊條件的數字不准畫在新條件底下。
+  function monthKey() { return [S.month, S.agent, S.type, S.status, S.q].join('|'); }
+  function dayKey() { return [S.date, S.agent, S.type, S.status, S.q].join('|'); }
+  function boardReady() {
+    return !boardIncluded() ||
+      (S.boardMonth && S.boardMonthKey === monthKey() &&
+       S.boardDay && S.boardDayKey === dayKey());
+  }
   function load() {
     var my = ++seq;
-    S.boardState = S.boardMonth ? 'refresh' : 'loading';
+    var mk = monthKey(), dk = dayKey();
+    if (S.boardMonthKey !== mk) { S.boardMonth = null; S.boardMonthKey = null; }
+    if (S.boardDayKey !== dk) { S.boardDay = null; S.boardDayKey = null; }
+    S.boardState = boardReady() ? 'refresh' : 'loading';
     paint();
     var jobs = [];
     if (boardIncluded()) {
       jobs.push(getJson('/api/aihankapps/hub/calendar?' + qs({ month: S.month })).then(function (j) {
-        if (my === seq) S.boardMonth = j;
+        if (my === seq) { S.boardMonth = j; S.boardMonthKey = mk; }
       }));
       jobs.push(getJson('/api/aihankapps/hub/calendar/day?' + qs({ date: S.date })).then(function (j) {
-        if (my === seq) S.boardDay = j;
+        if (my === seq) { S.boardDay = j; S.boardDayKey = dk; }
       }));
-    } else { S.boardMonth = { days: {}, agents: [] }; S.boardDay = { events: [], total: 0 }; }
+    } else {
+      S.boardMonth = { days: {}, agents: [] }; S.boardMonthKey = mk;
+      S.boardDay = { events: [], total: 0 }; S.boardDayKey = dk;
+    }
     if (!S.schedules || Date.now() - S.loadedAt > 5 * 60000) {
       jobs.push(getJson('/api/aihankapps/hub/ops/muse-schedules').then(function (j) {
         S.schedules = j; S.schedState = 'ok';
@@ -191,10 +206,11 @@
   function dayCounts() {
     // 月曆格：看板彙總（後端同篩選）＋前端來源事件（同篩選）
     var counts = {};
-    var days = (S.boardMonth && S.boardMonth.days) || {};
+    var days = (S.boardMonth && S.boardMonthKey === monthKey() && S.boardMonth.days) || {};
     Object.keys(days).forEach(function (k) {
       counts[k] = { total: days[k].total, major: days[k].major, planned: 0 };
     });
+    if (!boardReady()) return counts;
     clientEvents().filter(matchClient).forEach(function (ev) {
       var k = dateStr(ev.at);
       if (k.slice(0, 7) !== S.month && k !== S.date) return;
@@ -206,7 +222,8 @@
     return counts;
   }
   function dayEvents() {
-    var board = boardIncluded() && S.boardDay ? (S.boardDay.events || []) : [];
+    var board = boardIncluded() && S.boardDay && S.boardDayKey === dayKey()
+      ? (S.boardDay.events || []) : [];
     var client = clientEvents().filter(matchClient)
       .filter(function (ev) { return dateStr(ev.at) === S.date; });
     return board.concat(client).sort(function (a, b) { return a.at - b.at || String(a.id).localeCompare(String(b.id)); });
@@ -226,8 +243,8 @@
         '" data-cal-day="' + ds + '" aria-label="' + ds + (c ? '，共 ' + c.total + ' 件' +
           (c.major ? '，重大 ' + c.major + ' 件' : '') : '，沒有事件') + '">' +
         '<span class="cal-d">' + d.getUTCDate() + (ds === today() ? '<em>今天</em>' : '') + '</span>' +
-        (c && c.major ? '<span class="cal-major">◆' + c.major + '重大</span>' : '') +
-        (c ? '<span class="cal-n">共' + c.total + '件</span><span class="cal-bar"><i style="width:' + busy + '%"></i></span>' : '') +
+        (c && c.major ? '<span class="cal-major">◆' + c.major + '<span class="cal-major-w">重大</span></span>' : '') +
+        (c ? '<span class="cal-n"><span class="cal-n-w">共</span>' + c.total + '件</span><span class="cal-bar"><i style="width:' + busy + '%"></i></span>' : '') +
         '</button>';
     }
     var p = S.month.split('-');
@@ -243,7 +260,8 @@
   }
   function agentsList() {
     var set = {};
-    ((S.boardMonth && S.boardMonth.agents) || []).forEach(function (a) { set[a] = 1; });
+    ((S.boardMonth && S.boardMonthKey === monthKey() && S.boardMonth.agents) || [])
+      .forEach(function (a) { set[a] = 1; });
     clientEvents().forEach(function (ev) { set[ev.agent] = 1; });
     if (S.agent) set[S.agent] = 1;
     return Object.keys(set).sort();
@@ -280,7 +298,8 @@
       '<span class="cal-ev-m" aria-hidden="true">' + markOf(ev) + '</span>' +
       '<span class="cal-ev-b"><b>' + esc(title) + '</b>' +
       '<small>' + esc(ev.agent) + '・' + esc(ev.type) + '・' + esc(ev.status) +
-      (ev.planned ? '・預定（還沒發生）' : '') + (doing ? '・進行中' : '') + '</small></span></button>';
+      (ev.planned ? '・預定（還沒發生）' : '') + (doing ? '・進行中' : '') + '</small></span></button>' +
+      (String(S.openId) === String(ev.id) ? detailHtml(ev) : '');
   }
   function detailHtml(ev) {
     if (!ev) return '';
@@ -292,10 +311,12 @@
     else if (ev.source === 'alert') jump = '<a class="cal-jump" href="' + esc(ev.go || '#alerts') + '">跳警示</a>';
     else if (ev.source === 'version') jump = '<a class="cal-jump" href="#live">跳即時監控</a>';
     var src = { board: '看板事件', schedule: '排程（muse 排定任務）', alert: '警示（目前觸發中）', version: '正式站版本' }[ev.source];
-    return '<section class="card cal-detail" aria-label="事件明細"><h3>事件明細</h3>' +
+    return '<section class="card cal-detail" aria-label="事件明細">' +
+      '<div class="cal-detail-h"><h3>事件明細</h3>' +
+      '<button type="button" class="cal-close" data-cal-close>關閉</button></div>' +
       '<p class="cal-detail-t">' + markOf(ev) + ' ' + esc(ev.major ? '重大：' : '') + esc(ev.title) + '</p>' +
       '<dl><div><dt>agent</dt><dd>' + esc(ev.agent) + '</dd></div>' +
-      '<div><dt>時間</dt><dd>' + S.date + ' ' + hm(ev.at) + '（台北）' + (ev.planned ? '・預定' : '') + '</dd></div>' +
+      '<div><dt>時間</dt><dd>' + dateStr(ev.at) + ' ' + hm(ev.at) + '（台北）' + (ev.planned ? '・預定' : '') + '</dd></div>' +
       '<div><dt>狀態</dt><dd>' + esc(ev.status) + (ev.detail ? '（' + esc(ev.detail) + '）' : '') + '</dd></div>' +
       '<div><dt>來源</dt><dd>' + esc(src) + (ev.rule ? '・' + esc(ev.rule) : '') + '</dd></div></dl>' +
       '<div class="cal-jumps">' + jump + '</div></section>';
@@ -325,7 +346,7 @@
       if (isToday && !nowInserted && ev.at > now) { html += nowRow; nowInserted = true; }
       html += eventRow(ev);
     });
-    if (isToday && !nowInserted && tp(now).getUTCHours() >= 8) html += nowRow;
+    if (isToday && !nowInserted) html += nowRow;
     if (noteAgg) {
       html += '<button type="button" class="cal-agg" data-cal-density="all">留言 ' + noteAgg +
         ' 件已聚合（精簡模式）・點此看全部</button>';
@@ -343,15 +364,16 @@
     var major = events.filter(function (e) { return e.major; }).length;
     var actual = events.length - planned;
     var p = S.date.split('-'), dow = WEEK[tp(dayStart(S.date)).getUTCDay()];
-    var fail = S.boardState === 'fail';
-    var loading = S.boardState === 'loading';
+    var ready = boardReady();
+    var fail = S.boardState === 'fail' && !ready;
+    var loading = !ready && !fail;
     var stats;
-    if (fail && !S.boardMonth) stats = '資料暫時讀不到，正在重新讀取…';
+    if (fail) stats = '資料暫時讀不到，正在重新讀取…';
     else if (loading) stats = '讀取中…';
     else stats = (S.date === today() ? '今天（台北）・' : '') + '共 ' + events.length + ' 件＝實際 ' +
       actual + '（◆重大 ' + major + '）＋預定 ' + planned;
     var body;
-    if (fail && !S.boardMonth) {
+    if (fail) {
       body = '<p class="cal-state">資料暫時讀不到，正在重新讀取…（不會把讀不到顯示成 0 件）</p>';
     } else if (loading) {
       body = '<p class="cal-state">讀取中…</p>';
@@ -363,12 +385,14 @@
     } else {
       body = timelineHtml(events);
     }
-    var openEv = events.filter(function (e) { return String(e.id) === String(S.openId); })[0] || null;
     var srcNote = '來源：看板事件（建立／狀態／留言）' +
       (S.schedState === 'fail' ? '・排程查不到' : '・排程（最近一次實際＋未來預定，完整歷史查不到）') +
       '・警示（目前觸發中，歷史查不到）・換版（目前版本，歷史查不到）' +
       (S.boardDay && S.boardDay.truncated ? '・當日看板事件超過上限，只列前 ' + S.boardDay.total + ' 件' : '') +
-      (fail && S.boardMonth ? '・資料暫時讀不到，正在重新讀取…，先顯示上一份' : '');
+      (S.boardState === 'fail' && ready ? '・資料暫時讀不到，正在重新讀取…，先顯示上一份' : '');
+    var active = document.activeElement;
+    var qFocus = active && active.hasAttribute && active.hasAttribute('data-cal-q')
+      ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     host.innerHTML =
       '<header class="vh"><div><h1>月曆</h1><p>智慧月曆＋當日 24 小時時間軸・台北時間・點任一天看該日</p></div></header>' +
       '<div class="cal-layout">' + calendarHtml(counts) +
@@ -379,9 +403,29 @@
       filtersHtml() +
       '<div class="cal-timeline">' + body + '</div>' +
       '<p class="cal-src">' + esc(srcNote) + '</p>' +
-      '</section></div>' + detailHtml(openEv);
+      '</section></div>';
     bind();
-    if (S.restore) { window.scrollTo(0, S.scrollY); S.restore = false; }
+    if (qFocus) {
+      var q2 = host.querySelector('[data-cal-q]');
+      if (q2) {
+        q2.value = qFocus.value;
+        if (q2.focus) q2.focus();
+        if (q2.setSelectionRange && qFocus.start != null) {
+          try { q2.setSelectionRange(qFocus.start, qFocus.end); } catch (e) { /* search 型別不支援時略過 */ }
+        }
+      }
+    }
+    if (S.restore) { window.scrollTo(0, S.scrollY); S.restore = false; S.wantNow = false; }
+    else if (S.wantNow && ready) {
+      S.wantNow = false;
+      var nowEl = host.querySelector('.cal-now') || host.querySelector('.cal-timeline');
+      if (nowEl && nowEl.scrollIntoView) nowEl.scrollIntoView({ block: 'center' });
+    } else if (S.returnToId != null) {
+      var backId = S.returnToId; S.returnToId = null;
+      var rowEl = host.querySelector('[data-cal-ev="' + backId + '"]');
+      if (rowEl && rowEl.scrollIntoView) rowEl.scrollIntoView({ block: 'nearest' });
+      else if (Math.abs(window.scrollY - y) > 1 && y > 0) window.scrollTo(0, y);
+    }
     else if (Math.abs(window.scrollY - y) > 1 && y > 0) window.scrollTo(0, y);
   }
   function bind() {
@@ -390,6 +434,7 @@
         S.date = b.getAttribute('data-cal-day');
         S.month = S.date.slice(0, 7);
         S.openId = null; S.nightOpen = false;
+        S.wantNow = S.date === today();
         load();
       });
     });
@@ -402,6 +447,7 @@
     host.querySelectorAll('[data-cal-today]').forEach(function (b) {
       b.addEventListener('click', function () {
         S.date = today(); S.month = S.date.slice(0, 7); S.openId = null;
+        S.wantNow = true;
         load();
       });
     });
@@ -414,10 +460,21 @@
     });
     var q = host.querySelector('[data-cal-q]');
     if (q) {
-      var qt = null;
-      q.addEventListener('input', function () {
+      var qt = null, composing = false;
+      var submitQ = function () {
         clearTimeout(qt);
-        qt = setTimeout(function () { S.q = q.value.trim(); S.openId = null; load(); }, 350);
+        qt = setTimeout(function () {
+          if (composing) return;
+          var v = q.value.trim();
+          if (v === S.q) return;
+          S.q = v; S.openId = null; load();
+        }, 350);
+      };
+      q.addEventListener('compositionstart', function () { composing = true; clearTimeout(qt); });
+      q.addEventListener('compositionend', function () { composing = false; submitQ(); });
+      q.addEventListener('input', function (e) {
+        if (composing || (e && e.isComposing)) return;
+        submitQ();
       });
     }
     host.querySelectorAll('[data-cal-density]').forEach(function (b) {
@@ -432,10 +489,14 @@
     host.querySelectorAll('[data-cal-ev]').forEach(function (b) {
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-cal-ev');
-        S.openId = String(S.openId) === id ? null : id;
+        if (String(S.openId) === id) { S.openId = null; S.returnToId = id; }
+        else S.openId = id;
         paint();
-        var d = host.querySelector('.cal-detail');
-        if (d && S.openId) d.scrollIntoView({ block: 'nearest' });
+      });
+    });
+    host.querySelectorAll('[data-cal-close]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        S.returnToId = S.openId; S.openId = null; paint();
       });
     });
     host.querySelectorAll('.cal-jump').forEach(function (a) {
@@ -446,6 +507,7 @@
   function mount(el) {
     ensureInit();
     host = el;
+    if (!S.restore && S.date === today()) S.wantNow = true;
     paint();
     load();
     clearInterval(timer);
@@ -464,5 +526,5 @@
   }
 
   window.HubCalendar = { mount: mount, _state: S, _clientEvents: clientEvents,
-    _clockOf: clockOf, _dateStr: dateStr };
+    _clockOf: clockOf, _dateStr: dateStr, _load: load, _paint: paint };
 })();
