@@ -243,7 +243,8 @@ async function readProbes(query, nowMs, services = SERVICES) {
     return services.map(service => {
         const out = { id: service.id, name: service.name, apps: service.apps,
             recent: { from: recentFrom, step: BUCKET_MS, up: new Array(RECENT_BUCKETS).fill(null), ms: new Array(RECENT_BUCKETS).fill(null) },
-            daily: { start: isoDay(firstDay), up: new Array(DAILY_DAYS).fill(null), ms: new Array(DAILY_DAYS).fill(null) } };
+            daily: { start: isoDay(firstDay), up: new Array(DAILY_DAYS).fill(null), ms: new Array(DAILY_DAYS).fill(null),
+                checks: new Array(DAILY_DAYS).fill(null), failures: new Array(DAILY_DAYS).fill(null) } };
         const sum = { checks: 0, failures: 0 };
         for (const row of recent) {
             if (row.service !== service.id) continue;
@@ -259,6 +260,7 @@ async function readProbes(query, nowMs, services = SERVICES) {
             const i = dayIndex(row.day) - firstDay;
             if (i < 0 || i >= DAILY_DAYS) continue;
             out.daily.up[i] = up(row); out.daily.ms[i] = ms(row);
+            out.daily.checks[i] = row.checks; out.daily.failures[i] = row.failures;
             for (const span of [7, 30, 90]) if (i >= DAILY_DAYS - span) { windows[span].checks += row.checks; windows[span].failures += row.failures; }
         }
         out.uptime7d = up(windows[7]); out.uptime30d = up(windows[30]); out.uptime90d = up(windows[90]);

@@ -649,8 +649,9 @@ td.att em{font-variant-numeric:tabular-nums}
 th[data-tip]{cursor:help}
 /* 表格裡的說明小字可以換行，整張表才不會比卡片寬 */
 .tbl td .sub-link{white-space:normal}
-/* 可用率那一排：沒有檢查紀錄的日子是灰色 */
+/* 可用率那一排：沒有檢查紀錄的日子是灰色；測太少也是灰色但加外框，跟沒紀錄分得出來（看板卡 1624） */
 .up i.up-na{background:var(--line-2)}
+.up i.up-few{background:var(--line-2);box-shadow:inset 0 0 0 1.5px var(--ink-3)}
 /* 後台資源表：上傳／下載兩行不折斷 */
 .nowrap{white-space:nowrap}
 
