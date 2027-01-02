@@ -788,6 +788,17 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.delta('ctr', 233.3, 50, 3, 2)).toEqual({ v: 0, dir: 0, text: '次數太少' });
         expect(D.delta('ctr', 30, 50, 100, 100)).toEqual({ v: -20, dir: -1, text: '20.0 次' });
         expect(D.delta('ctr', 30, 50, 100, 3).text).toBe('20.0 次');
+        // 看板卡 1626：非 per100 指標前後原始數值絕對值都不到 30 時寫灰字「數字太小」
+        // （dir 0，不標紅也不標綠）；任一邊達 30 照舊百分比。金額、日均一併適用。
+        expect(D.delta('installs', 1, 29)).toEqual({ v: 0, dir: 0, text: '數字太小' });
+        expect(D.delta('installs', 29, 1)).toEqual({ v: 0, dir: 0, text: '數字太小' });
+        expect(D.delta('installs', 0, 0)).toEqual({ v: 0, dir: 0, text: '數字太小' });
+        expect(D.delta('revenue', 1, 29)).toEqual({ v: 0, dir: 0, text: '數字太小' });
+        expect(D.delta('active', 1, 29)).toEqual({ v: 0, dir: 0, text: '數字太小' });
+        expect(D.delta('installs', 1, 30)).toEqual({ v: -96.66666666666667, dir: -1, text: '96.7%' });
+        expect(D.delta('installs', 30, 1)).toEqual({ v: 2900, dir: 1, text: '2900.0%' });
+        expect(D.delta('installs', 29, 30).dir).toBe(-1);
+        expect(D.delta('installs', 29, 30).text).toBe('3.3%');
         expect(D.anyData('crashes')).toBe(false);
     });
 
