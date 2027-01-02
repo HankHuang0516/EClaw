@@ -39,7 +39,8 @@
     const stage = stageOf(u), act30 = (u.days || []).reduce((a, d) => a + d[1] + d[2] + d[3], 0);
     const unreadAge = u.chat.unread && u.chat.oldestUnreadAt ? Date.now() - u.chat.oldestUnreadAt : 0;
     const seenAt = Math.max(u.lastAt || 0, u.talkAt || 0) || null;
-    const attention = unreadAge > DAY || u.wish.aiFailed > 0;
+    // QA 測試帳戶不算有人在等：不標紅、不進需要注意（列與底層資料保留，標籤照顯示）
+    const attention = !u.qa && (unreadAge > DAY || u.wish.aiFailed > 0);
     return Object.assign({}, u, { shown: u.name || '（未命名）', stage, act30, unreadAge, seenAt, attention, talks: u.chat.buy + u.chat.sell, devices: u.dev.ios + u.dev.android + u.dev.other });
   }
   function totalsOf(users, meta) {
@@ -54,10 +55,10 @@
     const out = [], t = totalsOf(users, meta), n = t.users;
     if (!n) return [{ sev: 'info', text: '目前還沒有任何帳戶。' }];
     out.push({ sev: 'ok', text: `共 ${int(n)} 個帳戶：${int(t.withWish)} 個建立過願望（${pct(t.withWish, n)}%）、${int(t.withListing)} 個刊登過商品（${pct(t.withListing, n)}%）、${int(t.withChat)} 個傳過訊息、${int(t.withMeetDone)} 個完成過面交。` });
-    users.filter(u => u.unreadAge > DAY).sort((a, b) => b.unreadAge - a.unreadAge).slice(0, 4).forEach(u => {
+    users.filter(u => !u.qa && u.unreadAge > DAY).sort((a, b) => b.unreadAge - a.unreadAge).slice(0, 4).forEach(u => {
       out.push({ sev: u.unreadAge > 3 * DAY ? 'crit' : 'warn', user: u.ref, text: `${u.shown} 有 ${int(u.chat.unread)} 個對話對方已回覆但還沒讀，最久的已經 ${span(u.chat.oldestUnreadAt)}。` });
     });
-    users.filter(u => u.wish.aiFailed > 0).forEach(u => out.push({ sev: 'warn', user: u.ref, text: `${u.shown} 有 ${int(u.wish.aiFailed)} 個願望的 AI 整理失敗。` }));
+    users.filter(u => !u.qa && u.wish.aiFailed > 0).forEach(u => out.push({ sev: 'warn', user: u.ref, text: `${u.shown} 有 ${int(u.wish.aiFailed)} 個願望的 AI 整理失敗。` }));
     const idle = users.filter(u => u.stage === 'idle' && u.createdAt && Date.now() - u.createdAt > 7 * DAY);
     if (idle.length) out.push({ sev: 'info', filter: 'idle', text: `有 ${int(idle.length)} 個帳戶註冊超過 7 天，還沒有任何願望、刊登或對話。` });
     users.filter(u => u.sell.draft >= 3 && u.sell.active === 0).slice(0, 3).forEach(u => out.push({ sev: 'info', user: u.ref, text: `${u.shown} 有 ${int(u.sell.draft)} 件刊登停在草稿，沒有任何一件刊出。` }));
@@ -147,7 +148,7 @@
     if (!marks || typeof marks !== 'object' || Array.isArray(marks)) marks = {};
     // 每次重畫前算一次：誰是 QA、現在要不要把它們拿掉（拿掉後上面的數字、階段長條、洞察也都不含它們）
     const recompute = () => {
-      all.forEach(u => { u.qa = typeof marks[u.ref] === 'boolean' ? marks[u.ref] : autoQa(u); });
+      all.forEach(u => { u.qa = typeof marks[u.ref] === 'boolean' ? marks[u.ref] : autoQa(u); u.attention = !u.qa && (u.unreadAge > DAY || u.wish.aiFailed > 0); });
       qaCount = all.filter(u => u.qa).length;
       users = S.hideQa ? all.filter(u => !u.qa) : all;
       if (S.open && !users.some(u => u.ref === S.open)) S.open = null;
@@ -182,8 +183,8 @@
         return '<tr class="is-click' + (open ? ' is-sel' : '') + '" tabindex="0" data-ws="open" data-v="' + u.ref + '" aria-expanded="' + open + '">' +
           '<td><div class="th-who"><b>' + esc(u.shown) + '</b>' + tags(u) + (u.attention ? '<i class="sd sd-warn" data-tip="需要注意"></i>' : '') + '<span class="muted">' + esc(u.login || '沒有登入信箱') + (u.createdAt ? '・註冊 ' + ago(u.createdAt) : '') + '</span></div></td>' +
           '<td><i class="th-dot" style="background:' + st[2] + '"></i>' + esc(st[1]) + '</td>' +
-          cell(int(u.wish.n), u.wish.aiFailed > 0) + cell(int(u.sell.active)) + cell(int(u.sell.n)) + cell(int(u.talks)) + cell(int(u.chat.sent)) +
-          cell(int(u.chat.unread) + (u.unreadAge > DAY ? '<small class="th-age"> 最久 ' + span(u.chat.oldestUnreadAt) + '</small>' : ''), u.unreadAge > DAY) +
+          cell(int(u.wish.n), !u.qa && u.wish.aiFailed > 0) + cell(int(u.sell.active)) + cell(int(u.sell.n)) + cell(int(u.talks)) + cell(int(u.chat.sent)) +
+          cell(int(u.chat.unread) + (u.unreadAge > DAY ? '<small class="th-age"> 最久 ' + span(u.chat.oldestUnreadAt) + '</small>' : ''), !u.qa && u.unreadAge > DAY) +
           cell(int(u.meet.n)) + cell(int(u.social.followers)) + '<td>' + spark(u.days) + '</td>' + cell(u.seenAt ? ago(u.seenAt) : '<span class="muted" data-tip="註冊後沒有任何動作">—</span>') + '</tr>';
       }).join('');
     };
@@ -256,10 +257,10 @@
     return '<div class="th-drill">' +
       '<div class="th-d th-d-fn"><h3>使用歷程</h3>' + journey + '<p class="hint">目前走到「' + esc(STAGE[u.stage][1]) + '」。</p></div>' +
       '<div class="th-d"><h3>願望</h3><div class="dm th-dm">' + cellK('願望', int(u.wish.n)) + cellK('清單（公開）', int(u.wish.lists) + '（' + int(u.wish.pub) + '）') + cellK('近 30 天新增', int(u.wish.d30)) + cellK('已買到', int(u.wish.bought)) +
-        cellK('已隱藏', int(u.wish.hidden)) + cellK('AI 整理失敗', int(u.wish.aiFailed), u.wish.aiFailed) + cellK('從探索加入', int(u.wish.linked)) + cellK('關注別人的願望', int(u.wish.watches)) + '</div></div>' +
+        cellK('已隱藏', int(u.wish.hidden)) + cellK('AI 整理失敗', int(u.wish.aiFailed), !u.qa && u.wish.aiFailed) + cellK('從探索加入', int(u.wish.linked)) + cellK('關注別人的願望', int(u.wish.watches)) + '</div></div>' +
       '<div class="th-d"><h3>刊登（' + int(u.sell.n) + ' 件）</h3>' + (listing ? '<table class="tbl th-mini"><tbody>' + listing + '</tbody></table><p class="hint">近 30 天新增 ' + int(u.sell.d30) + ' 件。</p>' : '<p class="empty">沒有刊登過商品。</p>') + '</div>' +
       '<div class="th-d"><h3>對話與訊息</h3><div class="dm th-dm">' + cellK('當買家的對話', int(u.chat.buy)) + cellK('當賣家的對話', int(u.chat.sell)) + cellK('傳出訊息', int(u.chat.sent)) + cellK('近 30 天', int(u.chat.d30)) +
-        cellK('對方回了還沒讀', int(u.chat.unread), u.unreadAge > DAY) + cellK('詢問來源賣家', int(u.chat.inquiries)) + '</div>' + (u.talkAt ? '<p class="hint">對話裡最後一則訊息 ' + ago(u.talkAt) + '。</p>' : '') + '</div>' +
+        cellK('對方回了還沒讀', int(u.chat.unread), !u.qa && u.unreadAge > DAY) + cellK('詢問來源賣家', int(u.chat.inquiries)) + '</div>' + (u.talkAt ? '<p class="hint">對話裡最後一則訊息 ' + ago(u.talkAt) + '。</p>' : '') + '</div>' +
       '<div class="th-d"><h3>面交與社群</h3><div class="dm th-dm">' + cellK('面交', int(u.meet.n)) + cellK('進行中', int(u.meet.open)) + cellK('已完成', int(u.meet.done)) + cellK('追蹤中', int(u.social.following)) + cellK('被追蹤', int(u.social.followers)) + cellK('意見回饋', int(u.feedback)) + '</div></div>' +
       '<div class="th-d"><h3>帳戶</h3><div class="dm th-dm">' + cellK('信箱驗證', u.ev ? '已驗證' : '還沒') + cellK('手機驗證', u.pv ? '已驗證' : '還沒') + cellK('付費', u.pay.n ? int(u.pay.n) + ' 筆・NT$ ' + int(u.pay.twd) : '沒有') + cellK('訂閱', sub) +
         cellK('開啟通知的裝置', dev) + cellK('AI 使用次數', int(u.ai)) + '</div></div>' +
