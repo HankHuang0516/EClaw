@@ -484,7 +484,9 @@
         ? '<span class="pill crit host-railway-hank">卡在 Hank</span>'
         : '<span class="pill info">卡在 ' + esc(r.stuckOn || '查不到') + '</span>' +
           (r.laterHank ? ' <span class="host-railway-later">之後還要 Hank 同意</span>' : '');
-    var date = r.date ? esc(r.date) + (r.estimated ? ' 推估' : '') : '查不到';
+    // 看板卡 1607：不是日期但表上有字就直接顯示那段字，空白/查不到才寫查不到。
+    var date = r.date ? esc(r.date) + (r.estimated ? ' 推估' : '')
+      : r.dateText ? esc(r.dateText) : '查不到';
     var next = deleted
       ? String(r.next || '').replace(/^\s*(?:\d+\/\d+\s*)?已刪(?:[，,、]\s*|\s*$)/, '')
       : (r.next || '');
@@ -507,10 +509,21 @@
         '<p class="empty">追蹤留言還沒貼上來，這裡先不猜數字。</p></section>';
     }
     var stale = r.stale || (r.updatedAt && Date.now() - r.updatedAt > 26 * 3600000);
+    // 看板卡 1607：沒有日期不確定、但有項目寫的是字時，大字用那段字；
+    // 好幾種不同的字寫「看下面各項」，不只拿其他項目的日期。
+    var dateTexts = r.dateTexts || [];
+    if (!dateTexts.length) {
+      var seenText = {};
+      (r.remaining || []).concat(r.disks || []).forEach(function (x) {
+        if (x.dateText && !seenText[x.dateText]) { seenText[x.dateText] = 1; dateTexts.push(x.dateText); }
+      });
+    }
     var big = r.unknownDates
       ? '還剩 ' + r.remainingCount + ' 個，還有 ' + r.unknownDates + ' 個日期不確定'
       : '還剩 ' + r.remainingCount + ' 個，最快全部刪完：' +
-        (r.allDoneDate ? esc(r.allDoneDate) + (r.allDoneEstimated ? ' 推估' : '') : '查不到');
+        (dateTexts.length === 1 ? esc(dateTexts[0])
+          : dateTexts.length > 1 ? '看下面各項'
+          : r.allDoneDate ? esc(r.allDoneDate) + (r.allDoneEstimated ? ' 推估' : '') : '查不到');
     return '<section class="card host-card host-railway' + (stale ? ' is-stale' : '') + '">' + head +
       '<p class="sub">上次更新 ' + esc(stamp(r.updatedAt)) +
       (stale ? '・<span class="pill warn">資料停了</span>' : '') + '</p></div></header>' +

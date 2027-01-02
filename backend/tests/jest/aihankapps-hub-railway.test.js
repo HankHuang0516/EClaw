@@ -89,3 +89,76 @@ describe('看板卡 1534 Railway 追蹤解析', () => {
     expect(sql).toContain("actor = 'commander'");
   });
 });
+
+describe('看板卡 1607 最快那格顯示表上的字、版號不遮', () => {
+  const mk = rows => ['【Railway 追蹤】01/01 09:30', ...rows].join('\n');
+  const row = (name, date, stuck = 'Mac') =>
+    `${name}｜用途｜1｜${stuck}｜下一步｜${date}｜條件｜還在跑`;
+
+  test('日期與日期加推估照舊', () => {
+    const r = railway.parse(mk([row('甲', '01/20'), row('乙', '01/08推估')]), at, at);
+    expect(r.rows[0].date).toBe('01/20');
+    expect(r.rows[0].dateText).toBeNull();
+    expect(r.rows[1].date).toBe('01/08');
+    expect(r.rows[1].estimated).toBe(true);
+    expect(r.unknownDates).toBe(0);
+    expect(r.allDoneDate).toBe('01/20');
+    expect(r.allDoneText).toBeNull();
+  });
+  test('一段字：dateText 照顯示（含版號），不算日期不確定，大字用那段字', () => {
+    const r = railway.parse(mk([row('甲', '01/20'), row('乙', '等 1.0.28 上架後')]), at, at);
+    const b = r.rows.find(x => x.name === '乙');
+    expect(b.date).toBeNull();
+    expect(b.dateText).toBe('等 1.0.28 上架後');
+    expect(r.unknownDates).toBe(0);
+    expect(r.allDoneText).toBe('等 1.0.28 上架後');
+    expect(r.allDoneDate).toBeNull(); // 有寫字的項目，不只拿其他項目的日期
+  });
+  test('空白與查不到：dateText 是 null，算日期不確定', () => {
+    const r = railway.parse(mk([row('甲', ''), row('乙', '查不到'), row('丙', '01/20')]), at, at);
+    expect(r.rows[0].dateText).toBeNull();
+    expect(r.rows[1].dateText).toBeNull();
+    expect(r.unknownDates).toBe(2);
+    expect(r.allDoneDate).toBeNull();
+    expect(r.allDoneText).toBeNull();
+  });
+  test('好幾種不同的字：allDoneText 是 null、標 multiple', () => {
+    const r = railway.parse(mk([row('甲', '等 1.0.28 上架後'), row('乙', '等審核通過')]), at, at);
+    expect(r.unknownDates).toBe(0);
+    expect(r.allDoneText).toBeNull();
+    expect(r.allDoneTextMultiple).toBe(true);
+    expect([...r.dateTexts].sort()).toEqual(['等 1.0.28 上架後', '等審核通過'].sort());
+  });
+  test('三種混在一起：不確定只算空白/查不到，排序 Hank 最上、日期、寫字、查不到', () => {
+    const r = railway.parse(mk([
+      row('查不到的', '查不到'),
+      row('寫字的', '等 1.0.28 上架後'),
+      row('有日期的', '01/20'),
+      row('空白的', ''),
+      row('卡Hank的', '查不到', 'Hank'),
+    ]), at, at);
+    expect(r.unknownDates).toBe(3);
+    expect(r.remaining.map(x => x.name))
+      .toEqual(['卡Hank的', '有日期的', '寫字的', '查不到的', '空白的']);
+  });
+  test('遮蔽：版號留著', () => {
+    expect(railway.clean('1.0.28')).toBe('1.0.28');
+    expect(railway.clean('v1.0.28')).toBe('v1.0.28');
+    expect(railway.clean('等 1.0.28 上架後')).toBe('等 1.0.28 上架後');
+  });
+  test('遮蔽：主機位址、埠號、網址、三段網域、版號接網域、金鑰都遮', () => {
+    expect(railway.clean('看 192.0.2.1 這台')).not.toContain('192.0.2.1');
+    expect(railway.clean('看 192.0.2.1:8080 這台')).not.toContain('192.0.2.1');
+    expect(railway.clean('看 192.0.2.1:8080 這台')).not.toContain('8080');
+    expect(railway.clean('看 https://example.invalid/x')).not.toContain('example.invalid');
+    expect(railway.clean('看 foo.bar.example')).not.toContain('foo.bar.example');
+    expect(railway.clean('看 1.0.28.example.invalid')).not.toContain('1.0.28');
+    expect(railway.clean('token=abc123')).not.toContain('abc123');
+    expect(railway.clean('api_key=abc123')).not.toContain('abc123');
+  });
+  test('最快那段字也要過遮蔽', () => {
+    const r = railway.parse(mk([row('甲', '等 https://example.invalid 上架')]), at, at);
+    expect(r.rows[0].dateText).toContain('（已遮）');
+    expect(r.rows[0].dateText).not.toContain('example.invalid');
+  });
+});
