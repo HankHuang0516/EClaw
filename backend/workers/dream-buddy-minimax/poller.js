@@ -67,12 +67,12 @@ async function run({ env = process.env, fetchRequest = fetch, inferReply = infer
             const asked = Date.now();
             try {
                 const job = await api('/worker/next');
-                failures = 0;
-                if (!job) { await delay(3000, undefined, { signal }); continue; }
+                if (!job) { failures = 0; await delay(3000, undefined, { signal }); continue; }
                 if (!UUID.test(job.jobId) || typeof job.leaseToken !== 'string' || job.leaseToken.length < 32 ||
                     typeof job.prompt !== 'string' || !job.prompt || job.prompt.length > 12000) {
                     throw new Error('invalid_job');
                 }
+                failures = 0; // Only after the check: a server that keeps sending bad jobs must be asked less often.
                 const claimed = Date.now();
                 timing('next', claimed - asked, true);
                 let result, delivered = false;

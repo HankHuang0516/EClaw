@@ -149,3 +149,16 @@ test('one lost heartbeat is sent again before the server calls the worker offlin
     await run({ env: workerEnv, fetchRequest, inferReply: async () => 'ok', signal: stop.signal, timing: () => {}, cliReady: () => true }).catch(() => {});
     expect(beats).toHaveLength(3); expect(beats[2] - beats[0]).toBeLessThan(20000);
 }), 40000);
+test('a server that keeps sending bad jobs is asked less and less often', async () => {
+    const controller = new AbortController(), asked = [], inferReply = jest.fn(async () => 'ready');
+    const fetchRequest = async url => {
+        if (url.endsWith('/next') && asked.push(Date.now()) === 4) controller.abort();
+        return { ok: true, status: 200, json: async () => ({ jobId: 'not-a-job' }) };
+    };
+    await run({ env: { DREAM_BUDDY_WORKER_TOKEN: 't'.repeat(48) }, fetchRequest, inferReply, signal: controller.signal, timing: () => {} });
+    const gaps = asked.slice(1).map((at, index) => at - asked[index]);
+    expect(gaps[0]).toBeLessThan(900);
+    expect(gaps[1]).toBeGreaterThanOrEqual(950);
+    expect(gaps[2]).toBeGreaterThanOrEqual(1950);
+    expect(inferReply).toHaveBeenCalledTimes(1); // The self-check only; a bad job is never run.
+}, 15000);
