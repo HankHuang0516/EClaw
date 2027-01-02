@@ -39,7 +39,7 @@
     boardMonth: null, boardDay: null, boardMonthKey: null, boardDayKey: null,
     schedules: null, version: null, wantNow: false, returnToId: null,
     macQueue: null, macQueued: 0, macState: 'idle',
-    boardState: 'idle', schedState: 'idle', loadedAt: 0,
+    boardState: 'idle', schedState: 'idle', schedUnread: 0, loadedAt: 0,
   };
   var host = null, timer = null, retryTimer = null, seq = 0;
   // 注音組字中：paint 不准換掉正在組字的輸入框，先擱置，組字完成才重畫。
@@ -254,11 +254,27 @@
   function validMac(j) {
     if (!isObj(j) || j.success === false || !isObj(j.mac) ||
         !Array.isArray(j.mac['組'])) return false;
-    return j.mac['組'].every(function (g) {
-      return isObj(g) && Array.isArray(g['排隊']) && Array.isArray(g['正在做']) &&
+    // 正式 Mac 契約須三個不同組別（Dot event 60296）：空組陣列、
+    // 組數不對、名稱缺漏或重複都算未讀取，不可判成功 0 件。
+    var groups = j.mac['組'];
+    if (groups.length !== 3) return false;
+    var names = {};
+    return groups.every(function (g) {
+      if (!isObj(g) || typeof g['名稱'] !== 'string' || !g['名稱'] ||
+          names[g['名稱']]) return false;
+      names[g['名稱']] = true;
+      return Array.isArray(g['排隊']) && Array.isArray(g['正在做']) &&
         Array.isArray(g['最近']) &&
         g['排隊'].every(isObj) && g['正在做'].every(isObj) && g['最近'].every(isObj);
     });
+  }
+  // 未讀取的 muse（正式契約 readAt=null、why=未讀取、items=[]，Dot event
+  // 60296）：已讀資料保留照列，但來源不完整，不可顯示完整 0 件。
+  function unreadMuseCount(schedules) {
+    if (!schedules || !isObj(schedules.muses)) return 0;
+    return Object.keys(schedules.muses).filter(function (id) {
+      return !schedules.muses[id].readAt;
+    }).length;
   }
   // 資料對應的條件鍵：換日／換月／換篩選後，舊條件的數字不准畫在新條件底下。
   function monthKey() { return [S.month, S.agent, S.type, S.status, S.q].join('|'); }
@@ -279,7 +295,7 @@
     // 只篩排程時不可先顯示共 0 件；舊排程一併清掉不冒充新資料。
     var needSched = !S.schedules || Date.now() - S.loadedAt > 5 * 60000;
     if (needSched) {
-      S.schedules = null; S.schedState = 'loading';
+      S.schedules = null; S.schedState = 'loading'; S.schedUnread = 0;
       S.macQueue = null; S.macQueued = 0; S.macState = 'loading';
     }
     paint();
@@ -318,11 +334,13 @@
         // 正式形狀 { success, schedules: { at, muses } }（Mac event 60012 第1項）：
         // 形狀不對或沒有 muses 是「排程讀不到」，不可以當 0 件。
         if (!validSchedules(j)) throw new Error('schedules shape');
-        S.schedules = j.schedules; S.schedState = 'ok';
+        S.schedules = j.schedules;
+        S.schedUnread = unreadMuseCount(j.schedules);
+        S.schedState = S.schedUnread ? 'partial' : 'ok';
       }).catch(function () {
         if (my !== seq) return; // 較早的失敗回應不准清掉新資料
         // 排程查詢失敗：清掉舊排程並明確標不完整，不可把排程當 0 件（Dot 必修第1項）。
-        S.schedules = null; S.schedState = 'fail';
+        S.schedules = null; S.schedState = 'fail'; S.schedUnread = 0;
       }));
       jobs.push(getJson('/api/version').then(function (j) {
         if (my !== seq) return;
@@ -367,7 +385,9 @@
     if (S.type && S.type !== '排程') return false;
     return ['stuck', 'awaiting', 'done', 'doing', 'created', 'note'].indexOf(S.status) < 0;
   }
-  function schedIncomplete() { return S.schedState === 'fail' && schedRelevant(); }
+  function schedIncomplete() {
+    return (S.schedState === 'fail' || S.schedState === 'partial') && schedRelevant();
+  }
   function schedLoading() { return S.schedState === 'loading' && schedRelevant(); }
   // Mac 來源同理：查詢失敗／形狀不對時，未讀取來源要標件數不完整，
   // 不可顯示完整 0 件（Dot event 60167 第1項）。
@@ -379,7 +399,8 @@
   function macLoading() { return S.macState === 'loading' && macRelevant(); }
   function incompleteSources() {
     var out = [];
-    if (schedIncomplete()) out.push('排程讀不到');
+    if (schedIncomplete()) out.push(S.schedState === 'partial'
+      ? '排程有 ' + S.schedUnread + ' 個 muse 未讀取' : '排程讀不到');
     if (macIncomplete()) out.push('Mac 讀不到');
     return out;
   }
@@ -633,6 +654,8 @@
     }
     var srcNote = '來源：看板事件（建立／狀態／留言）' +
       (S.schedState === 'fail' ? '・排程讀不到' + (schedRelevant() ? '，月曆格與時間軸件數不完整' : '')
+        : S.schedState === 'partial' ? '・排程（已讀部分照列；有 ' + S.schedUnread +
+          ' 個 muse 未讀取' + (schedRelevant() ? '，月曆格與時間軸件數不完整' : '') + '）'
         : S.schedState === 'loading' ? '・排程讀取中' + (schedRelevant() ? '，件數待定' : '')
         : '・排程（最近一次實際＋未來預定，高頻一行彙總，完整歷史查不到）') +
       (S.macState === 'fail' ? '・Mac 排隊讀不到' + (macRelevant() ? '，月曆格與時間軸件數不完整' : '')

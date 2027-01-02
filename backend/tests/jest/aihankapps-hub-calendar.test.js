@@ -275,7 +275,11 @@ function frontWith(dayImpl, extra) {
       agents: ['muse-25'], total: 1 });
     if (u.includes('muse-schedules')) return (extra && extra.sched) || jsonRes({ success: true, schedules: { at: 0, muses: {} } });
     if (u.includes('mac-queue')) return (extra && extra.mac) ||
-      jsonRes({ success: true, mac: { '組': [] } });
+      jsonRes({ success: true, mac: { '組': [
+        { '名稱': '組一', '排隊': [], '正在做': [], '最近': [] },
+        { '名稱': '組二', '排隊': [], '正在做': [], '最近': [] },
+        { '名稱': '組三', '排隊': [], '正在做': [], '最近': [] },
+      ] } });
     return jsonRes({});
   });
 }
@@ -459,7 +463,7 @@ describe('calendar front dot item 1 schedule loading and stale response', () => 
     const at = Date.UTC(2027, 0, 2, 2, 0); // 台北 10:00
     calls[1].resolve({ ok: true, json: () => Promise.resolve({ success: true,
       schedules: { at: 0, muses: {
-      'muse-25': { items: [{ what: '新排程事件', on: true, lastAt: at,
+      'muse-25': { readAt: at, items: [{ what: '新排程事件', on: true, lastAt: at,
         last: '成功', rule: '每天 10:00' }] },
     } } }) });
     await flush();
@@ -483,7 +487,7 @@ describe('calendar front mac item 1 schedule shape', () => {
   test('正式形狀 j.schedules：今晚預定看得到；舊形狀寫排程讀不到不當 0', async () => {
     const spy = jest.spyOn(Date, 'now').mockReturnValue(NOW18);
     try {
-      const muses = { 'muse-7': { items: [
+      const muses = { 'muse-7': { readAt: NOW18, items: [
         { what: '晚間發文', on: true, rule: '每天下午8:10', lastAt: null, nextAt: Date.UTC(2027, 0, 2, 12, 10) },
         { what: '晚間巡檢', on: true, rule: '每天下午8:50', lastAt: null, nextAt: Date.UTC(2027, 0, 2, 12, 50) },
       ] } };
@@ -628,6 +632,8 @@ describe('calendar front mac item 4 and 5 cell short and alert major', () => {
         { '名稱': '組一', '排隊': [{}, {}],
           '正在做': [{ '名稱': 'Mac 正在做的工作', '開始': '2027-01-02T12:00:00+08:00', '卡號': 1619 }],
           '最近': [{ '名稱': 'Mac 最近完成', '時間': '2027-01-02T11:00:00+08:00', '結果': '做了' }] },
+        { '名稱': '組二', '排隊': [], '正在做': [], '最近': [] },
+        { '名稱': '組三', '排隊': [], '正在做': [], '最近': [] },
       ] } });
       return jsonRes({});
     });
@@ -747,5 +753,67 @@ describe('calendar front dot 60167 item 3 freq rule format and nextAt', () => {
       expect(jan3[0].at).toBe(Date.UTC(2027, 0, 3, 4, 0)); // 以真正 nextAt 為最早
       expect(jan3[0].detail).toContain('下次 12:00');
     } finally { spy.mockRestore(); }
+  });
+});
+
+// ---- Dot event 60296 剩第1項兩負控（舊版會失敗）-----------------------------
+describe('calendar front dot 60296 item 1 unread muse and mac groups', () => {
+  test('未讀取 muse 保留已讀資料但標不完整；Mac 空組陣列不判成功 0 件', async () => {
+    const emptyDay = () => jsonRes({ success: true, date: '2027-01-02',
+      events: [], total: 0, major: 0, noteCount: 0, listed: 0, truncated: false });
+    // (1) 一個已讀 muse（今晚預定照列）＋一個未讀取 muse
+    //     （正式契約 readAt=null、why=未讀取、items=[]）：不可顯示完整件數。
+    const HC = frontWith(emptyDay, { days: {}, sched: schedRes({
+      'muse-7': { readAt: NOW18, items: [
+        { what: '已讀排程事件', on: true, rule: '每天下午8:10',
+          lastAt: null, nextAt: Date.UTC(2027, 0, 2, 12, 10) },
+      ] },
+      'muse-9': { readAt: null, why: '未讀取', items: [] },
+    }) });
+    const S = HC._state;
+    S.date = '2027-01-02'; S.month = '2027-01';
+    const host = makeHost();
+    const dispose = HC.mount(host);
+    await flush();
+    expect(host.innerHTML).toContain('已讀排程事件'); // 已讀資料保留
+    expect(host.innerHTML).toContain('件數不完整（排程有 1 個 muse 未讀取，不當 0 件）');
+    expect(host.innerHTML).not.toContain('共 1 件＝實際'); // 統計列不冒充完整總數（月曆格 aria 件數除外）
+    dispose();
+    // 全部未讀取、當日無其他事件：也不可顯示完整 0 件
+    const HC0 = frontWith(emptyDay, { days: {}, sched: schedRes({
+      'muse-9': { readAt: null, why: '未讀取', items: [] },
+    }) });
+    const S0 = HC0._state;
+    S0.date = '2027-01-02'; S0.month = '2027-01';
+    const host0 = makeHost();
+    const dispose0 = HC0.mount(host0);
+    await flush();
+    expect(host0.innerHTML).toContain('件數不完整（排程有 1 個 muse 未讀取，不當 0 件）');
+    expect(host0.innerHTML).not.toContain('共 0 件');
+    dispose0();
+    // (2) Mac 空組陣列：正式契約須三個不同組別，不可判成功 0 件
+    const HC2 = frontWith(emptyDay, { days: {},
+      mac: jsonRes({ success: true, mac: { '組': [] } }) });
+    const S2 = HC2._state;
+    S2.date = '2027-01-02'; S2.month = '2027-01';
+    const host2 = makeHost();
+    const dispose2 = HC2.mount(host2);
+    await flush();
+    expect(host2.innerHTML).toContain('件數不完整（Mac 讀不到，不當 0 件）');
+    expect(host2.innerHTML).not.toContain('共 0 件');
+    dispose2();
+    // Mac 三組但名稱重複（非三個不同組別）同樣不完整
+    const dup = { '名稱': '組一', '排隊': [], '正在做': [], '最近': [] };
+    const HC3 = frontWith(emptyDay, { days: {},
+      mac: jsonRes({ success: true, mac: { '組': [dup, dup,
+        { '名稱': '組三', '排隊': [], '正在做': [], '最近': [] }] } }) });
+    const S3 = HC3._state;
+    S3.date = '2027-01-02'; S3.month = '2027-01';
+    const host3 = makeHost();
+    const dispose3 = HC3.mount(host3);
+    await flush();
+    expect(host3.innerHTML).toContain('件數不完整（Mac 讀不到，不當 0 件）');
+    expect(host3.innerHTML).not.toContain('共 0 件');
+    dispose3();
   });
 });
