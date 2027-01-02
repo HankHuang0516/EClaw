@@ -161,6 +161,14 @@ function theirTime(text, at) {
     const ago = /(\d+)\s*個?(分|小時|天)鐘?前/.exec(String(text || ''));
     return ago ? at - ago[1] * AGO[ago[2]] : clockOf(text, at);
 }
+// 看板卡 1621：對方只寫日期（「12/31 回「…」」）沒有時分，取那天開始；跨年取上一年。
+function dateOf(text, at) {
+    const m = /(\d{1,2})\/(\d{1,2})(?!\s*\d{1,2}:\d{2})/.exec(String(text || ''));
+    if (!m || +m[1] < 1 || +m[1] > 12 || +m[2] < 1 || +m[2] > 31) return null;
+    const year = new Date(at + TZ).getUTCFullYear();
+    const t = Date.UTC(year, +m[1] - 1, +m[2]) - TZ;
+    return t > at + DAY ? Date.UTC(year - 1, +m[1] - 1, +m[2]) - TZ : t;
+}
 function repliedWithoutTime(theirs, rest, event) {
     const ours = /已回\s*「\s*([^」]*[^」\s])\s*」/.exec(rest), sent = theirTime(theirs.replace(/「[^」]*」/g, ''), event.at); // 對方句子裡的時間不算
     return ours && sent !== null && event.at > sent && !quotesOf(theirs).includes(ours[1].trim()) ? ours[1].trim() : null;
@@ -207,13 +215,17 @@ function waitingLine(line, event) {
             done: /已處理|已回|已批准|可以回/.test(restAll) || NO_WAIT.test(restAll), doneAt: /已回/.test(restAll) ? clockOf(restAll, event.at) : null,
             working: false, next: null, needsHank: true, why: '他問是不是本人，照規定先停，等你決定。', talk: talkOf(body, event, since, null) };
     }
-    const rest = fields.slice(3).join('｜'), since = clockOf(fields[2], event.at) || event.at;
+    const rest = fields.slice(3).join('｜');
     const exact = /已回\s*\d{1,2}:\d{2}/.test(rest) ? clockOf(rest.slice(rest.search(/已回/)), event.at) : null;
     const loose = exact === null ? repliedWithoutTime(fields[2], rest, event) : null;
     const doneAt = loose ? event.at : exact;
+    // 看板卡 1621：對方時間用行內日期／時分；都沒有才用貼卡時間，且不得晚於已回時間。
+    // 同一行寫了「已回 HH:MM」即結案，不因貼卡時間較晚被判成對方最後說話。
+    const stated = clockOf(fields[2], event.at) || dateOf(fields[2], event.at);
+    const since = stated !== null ? stated : (doneAt !== null ? Math.min(event.at, doneAt) : event.at);
     // #1231：同一件用「平台＋人」認，不用幾點——15:59 寫有人回、16:01 寫已回是同一件
     return { kind: 'reply', key: 'reply:' + platform + ':' + who, who, platform, since,
-        done: NO_WAIT.test(rest) || (doneAt !== null && doneAt >= since), doneAt, working: false,
+        done: NO_WAIT.test(rest) || (doneAt !== null && (stated === null || doneAt >= since)), doneAt, working: false,
         next: (/下一步\s*(\d{1,2}:\d{2})/.exec(rest) || [])[1] || null, talk: talkOf(body, event, since, doneAt, loose) };
 }
 
@@ -297,7 +309,8 @@ function read(events, now) {
                 }
                 const old = people.get(key);
                 const talk = [...((old || {}).talk || []), ...(w.talk || [])]
-                    .filter((t, i, all) => all.findIndex(x => x.side === t.side && x.at === t.at && x.text === t.text) === i)
+                    // 看板卡 1621：同一人同平台同原文重複貼只記一筆（去重鍵 side+text，留最早）
+                    .filter((t, i, all) => all.findIndex(x => x.side === t.side && x.text === t.text) === i)
                     .filter((t, i, all) => !t.approx || !all.some((x, j) => x.side === 'us' && x.text === t.text && (!x.approx || j < i))) // 補了時間就用補的
                     .sort((a, z) => a.at - z.at);
                 // 之後已回（時間不早於提問）就全部結掉；新的提問比已回晚，又重新在等
@@ -478,4 +491,12 @@ async function load(pool, now, listing = async () => null) {
     return { body, tag: '"' + crypto.createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22) + '"' };
 }
 
-module.exports = { CARDS, PLATFORMS, RELAY, ROWS_PER_CARD, rowsMaxFor, read, load, relayLine, groupLine, waitingLine, clockOf, overdueOf, overdueNotices, relayNotices, dayNotices, registrationOf };
+// 看板卡 1621：社群總表與缺口頁共用同一 waiting 計算與去重鍵，兩邊人數必須一致。
+// 缺口端只讀這個結果（count／oldestSince／overdue），不另寫一套篩選。
+function waitingSummary(events, now) {
+    const facts = read(events, now);
+    return { count: facts.waiting.length, waiting: facts.waiting, overdueNotices: facts.overdueNotices,
+        oldestSince: facts.waiting.length ? Math.min(...facts.waiting.map(p => p.since)) : null };
+}
+
+module.exports = { CARDS, PLATFORMS, RELAY, ROWS_PER_CARD, rowsMaxFor, read, load, relayLine, groupLine, waitingLine, waitingSummary, clockOf, dateOf, overdueOf, overdueNotices, relayNotices, dayNotices, registrationOf };
