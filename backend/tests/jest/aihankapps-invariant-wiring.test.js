@@ -120,6 +120,37 @@ describe('invariant wiring (board card 1347)', () => {
     expect(out.unchecked).toBe(1);
   });
 
+  // 看板卡 1613：有 open 看 open，不看總表與紀錄相減
+  test('video: open＝0 不紅、寫對得上原因（總表截稿後晚交已解釋）', () => {
+    const out = videoCheck({ deliveries: [delivery(1, 'uploaded')], olderTotals: { uploaded: 0, waiting: 0, dropped: 0 },
+      reconcile: { at: NOW, days: [{ date: '2026-12-28', recorded: 40, onCard: 40, reported: 12, uploaded: 5,
+        reportedUploaded: 5, diff: 3, open: 0, why: '截稿後晚交 3 支，沒有少交' }] } }, NOW);
+    expect(out.ok).toBe(true);
+    const r = out.rows.find(x => x.name === '影片產出 2026-12-28');
+    expect(r).toMatchObject({ ok: true, open: 0, diff: 0 });
+    expect(r.detail).toBe('對得上：截稿後晚交 3 支，沒有少交');
+    expect(out.rows.at(-1).detail).toMatch(/都對/);
+  });
+
+  test('video: open 大於 0 仍紅、寫還差幾支是哪幾支', () => {
+    const out = videoCheck({ deliveries: [delivery(1, 'uploaded')], olderTotals: { uploaded: 0, waiting: 0, dropped: 0 },
+      reconcile: { at: NOW, days: [{ date: '2026-12-28', recorded: 10, onCard: 10, reported: 8, uploaded: 5,
+        reportedUploaded: 5, diff: 2, open: 2, why: '附件 111、222 沒解釋' }] } }, NOW);
+    expect(out.ok).toBe(false);
+    const bad = out.rows.filter(r => !r.ok && r.id !== 'summary');
+    expect(bad).toHaveLength(1);
+    expect(bad[0]).toMatchObject({ open: 2, diff: 2 });
+    expect(bad[0].detail).toContain('還差 2 支');
+    expect(bad[0].detail).toContain('附件 111、222');
+  });
+
+  test('video: 沒有 open 的舊資料照原本算', () => {
+    const out = videoCheck({ deliveries: [delivery(1, 'uploaded')], olderTotals: { uploaded: 0, waiting: 0, dropped: 0 },
+      reconcile: { at: NOW, days: [{ date: '2026-12-28', recorded: 40, onCard: 40, reported: 12, uploaded: 5,
+        reportedUploaded: 5, diff: 3, why: '截稿後晚交 3 支' }] } }, NOW);
+    expect(out.ok).toBe(false);
+  });
+
   test('group: 12/29 會員人數錯法（分項加不起來）被寫成一列', () => {
     const out = groupCheck({ total: 10, points: 4, fill: 2, admin: 1, own: 1, unknown: 0, seenTotal: 10 }, 'muse-1', NOW);
     expect(out.ok).toBe(false);

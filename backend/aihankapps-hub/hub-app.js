@@ -71,7 +71,7 @@
     { k: 'state', t: '狀態', sort: true, fixed: true }, { k: 'name', t: 'APP', sort: true, fixed: true }, { k: 'plat', t: '平台' },
     { k: 'allInstalls', t: '累計安裝', x: true, tip: 'Google Play 安裝加 App Store 首次下載，資料裡全部日子的合計\n預設照這一欄由多到少排，和側欄的順序一樣；一樣多的看新用戶' },
     { k: 'installs', t: '新安裝', m: true }, { k: 'revenue', t: '廣告收入', m: true }, { k: 'intro', t: '介紹頁瀏覽', m: true }, { k: 'clicks', t: '商店點擊', m: true },
-    { k: 'ctr', t: '點擊率', m: true, off: true }, { k: 'active', t: '活躍裝置', m: true, off: true }, { k: 'crashes', t: '當機', m: true, off: true },
+    { k: 'ctr', t: '每100次點擊', m: true, off: true }, { k: 'active', t: '活躍裝置', m: true, off: true }, { k: 'crashes', t: '當機', m: true, off: true },
     { k: 'rating', t: '評分', x: true }, { k: 'likes', t: '按讚', x: true, off: true }, { k: 'trend', t: '新安裝走勢' }
   ];
 
@@ -139,17 +139,10 @@
     return '資料到 ' + V.fDate(D.dayT(end)) + (!brief && M[key].src === 'store' ? '・商店報表每天更新' : '');
   }
 
-  function delta(key, cur, prev) {
-    if (cur == null || prev == null) return null;
-    const def = M[key];
-    if (def.pct) {
-      const d = cur - prev;
-      return { v: d, dir: Math.abs(d) < 0.05 ? 0 : d > 0 ? 1 : -1, text: Math.abs(d).toFixed(1) + ' 百分點' };
-    }
-    if (!prev) return cur ? { v: Infinity, dir: 1, text: '前期是 0' } : { v: 0, dir: 0, text: '0%' };
-    const p = (cur - prev) / Math.abs(prev) * 100;
-    return { v: p, dir: Math.abs(p) < 0.05 ? 0 : p > 0 ? 1 : -1, text: Math.abs(p).toFixed(1) + '%' };
-  }
+  // 變化算法在資料層（D.delta）：per100 指標兩期分母都太小時寫「次數太少」、不標紅（看板卡 1613）。
+  const delta = (key, cur, prev, denCur, denPrev) => D.delta(key, cur, prev, denCur, denPrev);
+  const denOf = (key, apps, R, P) => M[key].type === 'ratio'
+    ? [D.total(M[key].den, apps, R.from, R.to), prevTotal(M[key].den, apps, P)] : [null, null];
   function deltaHtml(key, d) {
     if (!d) return '<span class="dl is-flat" title="前一期沒有資料可以比">—</span>';
     const good = M[key].good, tone = d.dir === 0 || good === 0 ? 'flat' : d.dir * good > 0 ? 'good' : 'bad';
@@ -409,7 +402,8 @@
   function kpiCalc(key, apps) {
     const R = win(key), P = prevOf(R);
     const cur = D.total(key, apps, R.from, R.to), prev = prevTotal(key, apps, P), tgt = D.target(key, apps, R.from, R.to);
-    return { key: key, R: R, P: P, cur: cur, prev: prev, tgt: tgt, d: delta(key, cur, prev), a: attain(cur, tgt), cov: D.coverage(key, apps, R.from, R.to) };
+    const den = denOf(key, apps, R, P);
+    return { key: key, R: R, P: P, cur: cur, prev: prev, tgt: tgt, d: delta(key, cur, prev, den[0], den[1]), a: attain(cur, tgt), cov: D.coverage(key, apps, R.from, R.to) };
   }
   function tilesHtml(keys, apps) {
     return '<section class="tiles" aria-label="績效指標">' + keys.map(k => {
@@ -463,11 +457,13 @@
       if (S.compare && canCompare(key, P)) series.push({ key: 'prev', name: '前一期', color: 'var(--deemph)', style: 'dash', values: D.series(key, apps, P.from, R.step, R.n) });
     }
     const total = S.breakdown === 'total', tgt = total ? D.target(key, apps, R.from, R.from + R.step) : null;
+    const denCur = def.type === 'ratio' ? D.series(def.den, apps, R.from, R.step, R.n) : null;
+    const denPrev = def.type === 'ratio' ? D.series(def.den, apps, P.from, R.step, R.n) : null;
     return {
       x: xs(R), step: R.step * DAY, series: series, stacked: stacked, fmt: fmtOf(def), axisFmt: V.axisFmt(def.fmt), zero: def.type !== 'ratio', integer: def.type === 'count' && !def.frac,
       group: 'main', label: def.name + '，' + R.label + '，' + stepName(R) + '一格。用左右方向鍵逐格讀數值。',
       threshold: tgt == null ? null : { value: tgt, kind: 'target', label: '目標 ' + fv(key, tgt) + (R.step >= 7 ? '／週' : '／天') },
-      tipExtra: total && series.length > 1 ? i => { const d = delta(key, series[0].values[i], series[1].values[i]); return d ? '對比前一期 ' + deltaText(d) : ''; } : null,
+      tipExtra: total && series.length > 1 ? i => { const d = delta(key, series[0].values[i], series[1].values[i], denCur && denCur[i], denPrev && denPrev[i]); return d ? '對比前一期 ' + deltaText(d) : ''; } : null,
       onBrush: setCustom
     };
   }
@@ -491,7 +487,7 @@
   }
   function rankHtml(key, cls) {
     const def = M[key], R = win(key), P = prevOf(R);
-    const rows = D.APPS.filter(a => D.hasData(key, a)).map(a => { const cur = D.total(key, [a], R.from, R.to); return { a: a, cur: cur, d: delta(key, cur, prevTotal(key, [a], P)) }; }).filter(r => r.cur != null).sort((x, y) => y.cur - x.cur);
+    const rows = D.APPS.filter(a => D.hasData(key, a)).map(a => { const cur = D.total(key, [a], R.from, R.to), den = denOf(key, [a], R, P); return { a: a, cur: cur, d: delta(key, cur, prevTotal(key, [a], P), den[0], den[1]) }; }).filter(r => r.cur != null).sort((x, y) => y.cur - x.cur);
     const max = rows.length ? rows[0].cur : 0, sum = def.type === 'count' ? rows.reduce((s, r) => s + r.cur, 0) : 0;
     const list = S.rankAll ? rows : rows.slice(0, 9);
     return '<section class="card ' + cls + '" id="rank">' + cardHead('各 APP 排行', esc(def.name) + '・' + spanText(R) + '・點一列，整頁只看那一款') + (rows.length ? '<div class="rank">' + list.map(r => {
@@ -784,7 +780,7 @@
       '<p class="vv-missing">每天每隻都要叫到。額度未知：先生 1 支試，被拒只留紀錄。只有 3 天內因額度被拒過、又還沒到推估恢復時間的才免叫；值班、在跑上架或社群的當天也免叫。</p>' +
       (vqStale ? '<p class="vv-missing">影片額度資料沒更新（未收到 videoQuota 或超過 24 小時）。</p>' : '') +
       '<p class="vv-missing">對帳：' + (v.reconcile && Array.isArray(v.reconcile.days) && v.reconcile.days.length
-        ? v.reconcile.days.map(d => esc(String(d.date).slice(5).replace('-', '/')) + ' 差異 ' + V.fmtInt(d.diff || 0) + (d.why ? '（' + esc(d.why) + '）' : '')).join('・')
+        ? v.reconcile.days.map(d => esc(String(d.date).slice(5).replace('-', '/')) + ' ' + (d.open === 0 ? '對得上' : typeof d.open === 'number' ? '還差 ' + V.fmtInt(d.open) + ' 支' : '差異 ' + V.fmtInt(d.diff || 0)) + (d.why ? '（' + esc(d.why) + '）' : '')).join('・')
         : '未對帳') + '</p>' +
       '<table class="tbl vv-roster"><thead><tr><th>誰</th><th>今天</th><th>影片額度</th><th>最近交片</th></tr></thead><tbody>' +
       '<tr><td>muse-1</td><td>不生片</td><td>—</td><td>—</td></tr>' +
@@ -1403,12 +1399,12 @@
     if (all) steps.push({ name: '打開作品集', value: D.siteViews(R.from, R.to) });
     steps.push({ name: '打開 APP 介紹', value: D.total('intro', apps, R.from, R.to) }, { name: '點去商店', value: D.total('clicks', apps, R.from, R.to) });
     const f = steps.filter(s => s.value != null), top = f.length ? Math.max.apply(null, f.map(s => s.value)) : 0;
-    const body = f.length >= 2 && top > 0 ? '<div class="fn">' + f.map((s, i) => (i ? '<div class="fn-step">' + ico('down') + '<span>' + (f[i - 1].value ? (s.value / f[i - 1].value * 100).toFixed(1) + '% 走到下一步' : '—') + '</span></div>' : '') + '<div class="fn-r" tabindex="0" data-tip="' + esc(s.name + '\n' + V.fmtInt(s.value) + ' 次') + '"><span class="fn-n">' + esc(s.name) + '</span><span class="fn-b"><i class="ord-' + (i + 1) + '" style="width:' + Math.max(s.value ? 1.5 : 0, s.value / top * 100).toFixed(1) + '%"></i></span><b class="fn-v">' + V.fmtInt(s.value) + '</b></div>').join('') + '</div><p class="hint">' + ico('info') + '<span>這是「次數」不是「人數」：同一個人看兩次算兩次。安裝數來自商店報表，更新時間不同，所以不放在同一張圖。</span></p>' : '<p class="empty">這段期間沒有作品集的流量紀錄。</p>';
+    const body = f.length >= 2 && top > 0 ? '<div class="fn">' + f.map((s, i) => (i ? '<div class="fn-step">' + ico('down') + '<span>' + (f[i - 1].value ? (s.name === '點去商店' ? '每 100 次介紹瀏覽點 ' + (s.value / f[i - 1].value * 100).toFixed(1) + ' 次（含直接在卡片點去商店的）' : (s.value / f[i - 1].value * 100).toFixed(1) + '% 走到下一步') : '—') + '</span></div>' : '') + '<div class="fn-r" tabindex="0" data-tip="' + esc(s.name + '\n' + V.fmtInt(s.value) + ' 次') + '"><span class="fn-n">' + esc(s.name) + '</span><span class="fn-b"><i class="ord-' + (i + 1) + '" style="width:' + Math.max(s.value ? 1.5 : 0, s.value / top * 100).toFixed(1) + '%"></i></span><b class="fn-v">' + V.fmtInt(s.value) + '</b></div>').join('') + '</div><p class="hint">' + ico('info') + '<span>這是「次數」不是「人數」：同一個人看兩次算兩次。安裝數來自商店報表，更新時間不同，所以不放在同一張圖。</span></p>' : '<p class="empty">這段期間沒有作品集的流量紀錄。</p>';
     return '<section class="card c-5">' + cardHead('作品集漏斗', spanText(R) + '・從打開作品集，到點去商店' + (all ? '' : '・只看選取的 APP')) + body + '</section>';
   }
   function moversHtml(apps) {
     const key = S.kpi, def = M[key], R = win(key), P = prevOf(R);
-    const rows = apps.filter(a => D.hasData(key, a)).map(a => ({ a: a, d: delta(key, D.total(key, [a], R.from, R.to), prevTotal(key, [a], P)) })).filter(r => r.d && isFinite(r.d.v) && r.d.dir !== 0).sort((x, y) => y.d.v - x.d.v);
+    const rows = apps.filter(a => D.hasData(key, a)).map(a => { const den = denOf(key, [a], R, P); return { a: a, d: delta(key, D.total(key, [a], R.from, R.to), prevTotal(key, [a], P), den[0], den[1]) }; }).filter(r => r.d && isFinite(r.d.v) && r.d.dir !== 0).sort((x, y) => y.d.v - x.d.v);
     const pick = rows.length > 8 ? rows.slice(0, 4).concat(rows.slice(-4)) : rows, max = pick.reduce((m, r) => Math.max(m, Math.abs(r.d.v)), 0) || 1;
     return '<section class="card c-5">' + cardHead('成長與下滑', esc(def.name) + '・' + cmpLabel(R) + (rows.length > 8 ? '・前 4 名與後 4 名' : '')) + (pick.length ? '<div class="dv">' + pick.map(r => '<a class="dv-r" href="#app-' + r.a.id + '" data-tip="' + esc(r.a.name + '\n' + def.name + ' ' + deltaText(r.d)) + '"><span class="dv-n">' + esc(r.a.short) + '</span><span class="dv-b"><i class="' + (r.d.v >= 0 ? 'is-pos' : 'is-neg') + '" style="width:' + (Math.abs(r.d.v) / max * 50).toFixed(1) + '%"></i></span><span class="dv-v">' + deltaHtml(key, r.d) + '</span></a>').join('') + '</div><p class="hint">' + ico('info') + '<span>長條往右是增加、往左是減少；是好是壞看右邊箭頭的顏色。</span></p>' : '<p class="empty">沒有哪一款的「' + esc(def.name) + '」和前一期不同。</p>') + '</section>';
   }
@@ -1447,7 +1443,9 @@
         x: xs(R), step: R.step * DAY, series: series, fmt: fmtOf(def), axisFmt: V.axisFmt(def.fmt), zero: def.type !== 'ratio', integer: cnt && !def.frac, group: 'kpi',
         threshold: per == null ? null : { value: per, kind: 'target', label: '目標 ' + fv(key, per) + (R.step >= 7 ? '／週' : '／天') },
         label: def.name + '，' + R.label, onBrush: setCustom,
-        tipExtra: series.length > 1 ? i => { const d = delta(key, series[0].values[i], series[1].values[i]); return d ? '對比前一期 ' + deltaText(d) : ''; } : null
+        tipExtra: series.length > 1 ? i => { const d = delta(key, series[0].values[i], series[1].values[i],
+          def.type === 'ratio' ? D.series(def.den, apps, R.from, R.step, R.n)[i] : null,
+          def.type === 'ratio' ? D.series(def.den, apps, P.from, R.step, R.n)[i] : null); return d ? '對比前一期 ' + deltaText(d) : ''; } : null
       });
       const refresh = () => { if (S.kpiView === 'table') tableEl.replaceChildren(V.dataTable(chart.cfg, chart.hidden)); };
       V.legend($('#kpi-legend', el), chart, refresh);

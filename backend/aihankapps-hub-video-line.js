@@ -95,7 +95,8 @@ function cleanVideoLine(body) {
         reconcile: maybe(body.reconcile, r => ({ at: time(object(r).at), days: list(r.days, 31, day => {
             object(day);
             return { date: match(day.date, DAY_RE), recorded: count(day.recorded), onCard: maybe(day.onCard, count), reported: maybe(day.reported, count),
-                uploaded: count(day.uploaded), reportedUploaded: maybe(day.reportedUploaded, count), diff: count(day.diff), why: maybe(day.why, v => text(v, 300)) };
+                uploaded: count(day.uploaded), reportedUploaded: maybe(day.reportedUploaded, count), diff: count(day.diff),
+                open: maybe(day.open, count), why: maybe(day.why, v => text(v, 300)) };
         }) })),
     };
 }

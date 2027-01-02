@@ -46,13 +46,17 @@ function videoCheck(payload, nowMs = Date.now()) {
         rows.push(row('I1', '影片對帳 reconcile', null, null, 'muse-30', false, '沒查到 reconcile.days'));
     } else {
         // diff 是工作總站用晚交支數算的，後端沒有晚交數、算不回去，不重算（Mac 2026-12-29）：
-        // 逐日比 onCard＝recorded、reportedUploaded＝uploaded；總表 reported 大於 recorded 直接不合，
-        // 小於 recorded 是總表之後才交的，diff 大於 0 才算不合（說明用 why）。
+        // 逐日比 onCard＝recorded、reportedUploaded＝uploaded。
+        // 看板卡 1613：總站每天另送 open（真的沒解釋的支數）與 why（原因）。有 open 就看 open：
+        // open＝0 不紅、寫「對得上：原因」（總表截稿後晚交、單段素材不算交片這類差異已解釋）；
+        // open 大於 0 才紅，寫還差幾支、是哪幾支（why）。沒有 open 的舊資料照原本算：
+        // 總表 reported 大於 recorded 直接不合，小於 recorded 且 diff 大於 0 才算不合。
         // 總表支數是空的：過了那天 19:30 就列成沒核對，不可以跳過（跳過會看起來像都對）；還沒到 19:30 不列。
         let badDays = 0, compared = 0;
         for (const d of days) {
             const noReport = d.reported === null || d.reported === undefined;
-            if (!noReport) compared++;
+            const hasOpen = typeof d.open === 'number';
+            if (!noReport || hasOpen) compared++;
             else if (nowMs >= Date.parse(`${d.date}T19:30:00+08:00`)) {
                 rows.push({ ...row('I1', `影片產出 ${d.date}`, null, d.recorded, 'muse-30', true,
                     `沒有 19:30 總表的支數，這天沒核對 recorded=${d.recorded}` + (d.why ? ` ${d.why}` : '')), unchecked: true });
@@ -67,7 +71,14 @@ function videoCheck(payload, nowMs = Date.now()) {
                 rows.push(row('I1', `影片已上架 ${d.date}`, d.reportedUploaded, d.uploaded, 'muse-30', false,
                     `reportedUploaded=${d.reportedUploaded} uploaded=${d.uploaded} diff=${d.reportedUploaded - d.uploaded}`));
             }
-            if (!noReport && (d.reported > d.recorded || (d.reported < d.recorded && d.diff > 0))) {
+            if (hasOpen) {
+                const r = row('I1', `影片產出 ${d.date}`, d.reported, d.recorded, 'muse-30', d.open === 0,
+                    d.open === 0 ? `對得上：${d.why || '沒有沒解釋的支數'}`
+                        : `還差 ${d.open} 支` + (d.why ? `：${d.why}` : ''));
+                r.open = d.open; r.why = d.why || null; r.diff = d.open;
+                if (d.open > 0) badDays++;
+                rows.push(r);
+            } else if (!noReport && (d.reported > d.recorded || (d.reported < d.recorded && d.diff > 0))) {
                 badDays++;
                 rows.push(row('I1', `影片產出 ${d.date}`, d.reported, d.recorded, 'muse-30', false,
                     `reported=${d.reported} recorded=${d.recorded} diff=${d.diff}` + (d.why ? ` ${d.why}` : '')));
