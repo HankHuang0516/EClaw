@@ -85,6 +85,55 @@ const count = (s, sub) => s.split(sub).length - 1;
   eq(vanishing.includes('最快 01/15'), true, '1600 等消失照寫最快日期');
   eq(vanishing.includes('刪除條件：刪完才算'), true, '1600 等消失明細有刪除條件');
 }
+// 看板卡 1607：最快那格顯示表上的字；大字有寫字項目用那段字、多種寫看下面各項。
+{
+  const { railwayHtml } = require('./hub-host.js');
+  const base = { state: 'ok', updatedAt: Date.now(), stale: false, skipped: 0,
+    remaining: [], deleted: [], disks: [], remainingCount: 0, deletedCount: 0,
+    diskCount: 0, diskVanishing: 0, unknownDates: 0, allDoneDate: null, allDoneEstimated: false,
+    allDoneText: null, allDoneTextMultiple: false, dateTexts: [] };
+  const mk = (over) => Object.assign({ name: 'svc', purpose: '舊站', usesText: '0',
+    stuckOn: 'Mac', firstHank: false, laterHank: false, estimated: false,
+    condition: '刪完才算', next: '下一步', state: '還在跑', date: null, dateText: null }, over);
+  const bigOf = (html) => (html.match(/host-railway-big">([^<]*)</) || [])[1];
+
+  // 1) 寫字的列：最快直接顯示那段字（含版號），不寫查不到、沒有（已遮）
+  const textRow = railwayHtml(Object.assign({}, base, { remainingCount: 1,
+    allDoneText: '等 1.0.28 上架後', dateTexts: ['等 1.0.28 上架後'],
+    remaining: [mk({ name: 'live-text', dateText: '等 1.0.28 上架後' })] }));
+  eq(textRow.includes('最快 等 1.0.28 上架後'), true, '1607 最快顯示表上的字含版號');
+  eq(textRow.includes('（已遮）'), false, '1607 版號不被遮');
+  eq(bigOf(textRow), '還剩 1 個，最快全部刪完：等 1.0.28 上架後', '1607 大字用那段字');
+
+  // 2) 日期＋寫字混：大字不用其他項目的日期
+  const mixed = railwayHtml(Object.assign({}, base, { remainingCount: 2,
+    allDoneText: '等 1.0.28 上架後', dateTexts: ['等 1.0.28 上架後'],
+    remaining: [mk({ name: 'live-date', date: '01/20' }),
+      mk({ name: 'live-text', dateText: '等 1.0.28 上架後' })] }));
+  eq(bigOf(mixed), '還剩 2 個，最快全部刪完：等 1.0.28 上架後', '1607 混日期大字仍用字');
+  eq(mixed.includes('最快 01/20'), true, '1607 日期列照舊');
+
+  // 3) 好幾種不同的字：大字寫看下面各項
+  const multi = railwayHtml(Object.assign({}, base, { remainingCount: 2,
+    allDoneTextMultiple: true, dateTexts: ['等 1.0.28 上架後', '等審核通過'],
+    remaining: [mk({ name: 'a', dateText: '等 1.0.28 上架後' }),
+      mk({ name: 'b', dateText: '等審核通過' })] }));
+  eq(bigOf(multi), '還剩 2 個，最快全部刪完：看下面各項', '1607 多種字大字看下面各項');
+
+  // 4) 空白/查不到：列寫查不到，大字數不確定（寫字的不算，由 unknownDates 帶入）
+  const unknown = railwayHtml(Object.assign({}, base, { remainingCount: 2, unknownDates: 1,
+    dateTexts: ['等 1.0.28 上架後'],
+    remaining: [mk({ name: 'a', dateText: '等 1.0.28 上架後' }), mk({ name: 'b' })] }));
+  eq(bigOf(unknown), '還剩 2 個，還有 1 個日期不確定', '1607 大字不確定只算查不到');
+  eq(unknown.includes('最快 查不到'), true, '1607 查不到列照寫查不到');
+
+  // 5) 日期加推估照舊
+  const est = railwayHtml(Object.assign({}, base, { remainingCount: 1,
+    allDoneDate: '01/08', allDoneEstimated: true,
+    remaining: [mk({ name: 'a', date: '01/08', estimated: true })] }));
+  eq(est.includes('最快 01/08 推估'), true, '1607 推估照舊');
+  eq(bigOf(est), '還剩 1 個，最快全部刪完：01/08 推估', '1607 全日期大字照舊');
+}
 let mp = fresh(); mp.now.host.memUsedBytes = 80; mp.now.host.memAvailableBytes = 20;
 eq(healthOf(mp).lv, '', '2 可用20%健康不警示');
 eq(count(cardHtml(mp,'24h'),'is-warn') + count(cardHtml(mp,'24h'),'is-crit'), 0, '2 可用20%量表與文字不警示');
