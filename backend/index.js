@@ -346,14 +346,16 @@ app.use('/scam-records', cookieParser(), require('./scam-records').createRouter(
     isAdmin: async req => (await require('./aihankapps-hub').decide(authModule.authMiddleware, req)).pass &&
         (await require('./aihankapps-hub').decide(authModule.adminMiddleware, req)).pass
 }));
-app.use(express.json({
+// Routes with their own JSON limit over the 100 KB default are skipped here
+// and parse in their router after authenticating (large-json-body.js, 看板卡 1617).
+app.use(require('./large-json-body').skipLargeJsonBodies(express.json({
     verify: (req, _res, buf) => {
         // Capture raw body for Discord signature verification
         if (req.url && req.url.startsWith('/api/discord/interactions')) {
             req.rawBody = buf;
         }
     }
-}));
+})));
 app.use(cookieParser());
 app.use(systemAccounts.rejectSystemIdentity);
 

@@ -1526,7 +1526,6 @@ async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
 // ---- routes -----------------------------------------------------------------------------------------------------
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, ownerUserIds, verifiedOwnerUserId, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
-    const parseChatJson = express.json({ limit: '5mb' });
     const parseChatRaw = express.raw({ type: 'application/octet-stream', limit: '3211264' });
     const parseJson = express.json({ limit: '32kb' });
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
