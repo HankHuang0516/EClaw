@@ -38,10 +38,15 @@ function isLargeJsonBodyPath(pathname) {
         base => pathname === base || pathname.startsWith(base + '/'));
 }
 
-// Wrap the global JSON parser so the paths above reach their own parser
-// untouched. Everything else keeps the 100 KB default exactly as before.
-function skipLargeJsonBodies(parser) {
-    return (req, res, next) => (isLargeJsonBodyPath(req.path) ? next() : parser(req, res, next));
+// The global JSON parser's type check: the paths above reach their own
+// parser untouched; everything else keeps the 100 KB default and the
+// usual JSON media types (application/json and any +json suffix) exactly
+// as before.
+function globalJsonType(req) {
+    if (isLargeJsonBodyPath(req.path)) return false;
+    const mediaType = String((req.headers && req.headers['content-type']) || '')
+        .split(';')[0].trim().toLowerCase();
+    return mediaType === 'application/json' || mediaType.endsWith('+json');
 }
 
-module.exports = { LARGE_JSON_BODY_PATHS, isLargeJsonBodyPath, skipLargeJsonBodies };
+module.exports = { LARGE_JSON_BODY_PATHS, isLargeJsonBodyPath, globalJsonType };

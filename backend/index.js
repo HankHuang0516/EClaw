@@ -348,14 +348,15 @@ app.use('/scam-records', cookieParser(), require('./scam-records').createRouter(
 }));
 // Routes with their own JSON limit over the 100 KB default are skipped here
 // and parse in their router after authenticating (large-json-body.js, 看板卡 1617).
-app.use(require('./large-json-body').skipLargeJsonBodies(express.json({
+app.use(express.json({
+    type: require('./large-json-body').globalJsonType,
     verify: (req, _res, buf) => {
         // Capture raw body for Discord signature verification
         if (req.url && req.url.startsWith('/api/discord/interactions')) {
             req.rawBody = buf;
         }
     }
-})));
+}));
 app.use(cookieParser());
 app.use(systemAccounts.rejectSystemIdentity);
 

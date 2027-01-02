@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const request = require('supertest');
-const { LARGE_JSON_BODY_PATHS, isLargeJsonBodyPath, skipLargeJsonBodies } = require('../../large-json-body');
+const { LARGE_JSON_BODY_PATHS, isLargeJsonBodyPath, globalJsonType } = require('../../large-json-body');
 
 const INGEST = [
     ['video-line', '768kb', [120, 700], 800],
@@ -25,7 +25,7 @@ const INGEST = [
 // the hub routes with auth before their own parser.
 function app() {
     const a = express();
-    a.use(skipLargeJsonBodies(express.json()));
+    a.use(express.json({ type: globalJsonType }));
     const auth = (req, res, next) => (req.get('authorization') === 'Bearer test'
         ? next() : res.status(401).json({ success: false, error: 'OPS_UNAUTHORIZED' }));
     for (const [kind, limit] of INGEST) {
@@ -71,7 +71,7 @@ test('path matching is exact or a real sub-path, never a look-alike prefix', () 
 
 test('index.js wraps the global parser with the skip', () => {
     const source = fs.readFileSync(path.join(__dirname, '../../index.js'), 'utf8');
-    expect(source).toContain("app.use(require('./large-json-body').skipLargeJsonBodies(express.json({");
+    expect(source).toContain("app.use(express.json({\n    type: require('./large-json-body').globalJsonType,");
 });
 
 // Guard: every express.json limit over 100 KB in the backend must be
