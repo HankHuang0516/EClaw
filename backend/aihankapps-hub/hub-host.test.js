@@ -41,6 +41,50 @@ eq(stripHtml(fourteen).includes('服務 14/14'), true, 'Mac2 頂部條服務 14/
 const fresh = () => { const p = JSON.parse(JSON.stringify(base));
   p.now.services.updatedAt = Date.now()/1000; p.now.checks = {missingCount:0,statusAt:Date.now()/1000,blackboxAt:Date.now()/1000}; return p; };
 const count = (s, sub) => s.split(sub).length - 1;
+// 看板卡 1600：Railway 已刪列只寫「1/2 已刪」，不寫卡在／最快；還在跑、等消失不變。
+{
+  const { railwayHtml } = require('./hub-host.js');
+  const rowOf = (html) => html.slice(html.indexOf('<details class="host-railway-row"'));
+  const base = { state: 'ok', updatedAt: Date.now(), stale: false, skipped: 0,
+    remaining: [], deleted: [], disks: [], remainingCount: 0, deletedCount: 0,
+    diskCount: 0, diskVanishing: 0, unknownDates: 0, allDoneDate: '02/01', allDoneEstimated: false };
+  const mk = (over) => Object.assign({ name: 'svc', purpose: '舊站', usesText: '0',
+    stuckOn: '不用人做', firstHank: false, laterHank: false, estimated: false,
+    condition: '刪完才算', next: '' }, over);
+
+  // 1) 已刪有日期：01/02 → 1/2 已刪；無卡在／最快／刪除條件；next 開頭重複拿掉
+  const delDate = rowOf(railwayHtml(Object.assign({}, base, { deletedCount: 1, deleted: [
+    mk({ name: 'gone-a', state: '已刪', date: '01/02', next: '1/2 已刪，讀回過，新網址照常' }) ] })));
+  eq(delDate.includes('>1/2 已刪</span>'), true, '1600 已刪有日期標籤寫 1/2 已刪');
+  eq(count(delDate, '1/2 已刪'), 1, '1600 已刪標籤與 next 不重複');
+  eq(delDate.includes('讀回過，新網址照常'), true, '1600 已刪 next 保留後半句');
+  eq(delDate.includes('卡在'), false, '1600 已刪不寫卡在');
+  eq(delDate.includes('最快'), false, '1600 已刪不寫最快');
+  eq(delDate.includes('刪除條件'), false, '1600 已刪明細不顯示刪除條件');
+  eq(delDate.includes('用途：舊站') && delDate.includes('狀態：已刪'), true, '1600 已刪用途狀態照舊');
+
+  // 2) 已刪沒日期：只寫已刪，不寫查不到、不猜日期
+  const delNoDate = rowOf(railwayHtml(Object.assign({}, base, { deletedCount: 1, deleted: [
+    mk({ name: 'gone-b', state: '已刪', date: null, next: '讀回過，新網址照常' }) ] })));
+  eq(delNoDate.includes('>已刪</span>'), true, '1600 已刪沒日期只寫已刪');
+  eq(delNoDate.includes('查不到'), false, '1600 已刪沒日期不寫查不到');
+  eq(delNoDate.includes('卡在') || delNoDate.includes('最快') || delNoDate.includes('刪除條件'),
+    false, '1600 已刪沒日期無卡在最快刪除條件');
+
+  // 3) 還在跑：顯示不變
+  const running = rowOf(railwayHtml(Object.assign({}, base, { remainingCount: 1, remaining: [
+    mk({ name: 'live-a', state: '還在跑', date: '01/10', stuckOn: 'muse-9', next: '等切換' }) ] })));
+  eq(running.includes('卡在 muse-9'), true, '1600 還在跑照寫卡在');
+  eq(running.includes('最快 01/10'), true, '1600 還在跑照寫最快日期');
+  eq(running.includes('刪除條件：刪完才算'), true, '1600 還在跑明細有刪除條件');
+
+  // 4) 等消失（磁碟）：顯示不變
+  const vanishing = rowOf(railwayHtml(Object.assign({}, base, { diskCount: 1, diskVanishing: 1, disks: [
+    mk({ name: 'disk-a', state: '等消失', date: '01/15', next: '自己消失' }) ] })));
+  eq(vanishing.includes('卡在 不用人做'), true, '1600 等消失照寫卡在');
+  eq(vanishing.includes('最快 01/15'), true, '1600 等消失照寫最快日期');
+  eq(vanishing.includes('刪除條件：刪完才算'), true, '1600 等消失明細有刪除條件');
+}
 let mp = fresh(); mp.now.host.memUsedBytes = 80; mp.now.host.memAvailableBytes = 20;
 eq(healthOf(mp).lv, '', '2 可用20%健康不警示');
 eq(count(cardHtml(mp,'24h'),'is-warn') + count(cardHtml(mp,'24h'),'is-crit'), 0, '2 可用20%量表與文字不警示');
