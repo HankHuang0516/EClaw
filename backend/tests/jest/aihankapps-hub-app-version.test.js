@@ -254,3 +254,22 @@ describe('中樞頁面的版本只跟頁面自己的檔案有關', () => {
         expect(withoutCommit).toMatch(/^boot-[0-9a-z]+$/);
     });
 });
+
+describe('看板卡 1636 輕量版本端點', () => {
+    test('已登入回頁面指紋（與對話輪詢同一版）；未登入 401', async () => {
+        const commander = startServer();
+        const pool = { query: async () => ({ rows: [] }) };
+        const router = express.Router();
+        commander.mount(router, {
+            getPool: () => pool, secret: 'fake-only-secret-for-app-version-tests', version: '1', disabled: new Set(),
+            isAdmin: async req => req.get('x-test-admin') === '1', log: { error: jest.fn(), log: jest.fn() },
+        });
+        const app = express();
+        app.use(API, router);
+        const client = await request(app);
+        const answer = await client.get(API + '/commander/app-version').set('x-test-admin', '1').expect(200);
+        expect(answer.body).toEqual({ success: true, appVersion: await pollVersion(commander) });
+        expect(answer.body.appVersion).toMatch(FINGERPRINT);
+        await client.get(API + '/commander/app-version').expect(401);
+    });
+});

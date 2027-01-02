@@ -218,6 +218,39 @@
     const pane = document.querySelector('#hub-split-pane');
     try { return !!pane && pane.contentWindow.HubCommander.busy(); } catch (_) { return false; } // 右頁還沒載入好
   }
+  // 看板卡 1636：版本檢查不能只掛在看板頁的對話輪詢——App 停在總覽/其他分區、
+  // 或從背景回前景時，舊頁面活著就不會更新（Hank 看不到月曆、要從作品集重進）。
+  // 全域檢查：啟動、回前景、pageshow、focus、online 與每 60 秒（可見時）各問一次
+  // 輕量端點；有新版且 busy() 為假才重載（未送出輸入/對話/照片/對話框先等下一輪），
+  // claimReload 防同目標 10 分鐘內重複重載；檢查失敗照常可用、不重載、不白屏。
+  let versionChecking = false;
+  let versionCheckedAt = 0;
+  async function checkAppVersion(force) {
+    if (versionChecking) return;
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (!force && now - versionCheckedAt < 15000) return;
+    versionCheckedAt = now;
+    versionChecking = true;
+    try {
+      const response = await fetch(endpoint + '/commander/app-version', {
+        credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => null);
+      if (data && data.appVersion && data.appVersion !== ownVersion(data.appVersion)
+          && !busy() && claimReload(data.appVersion)) window.location.reload();
+    } catch (_) { /* 查不到就照常用舊版，下一輪再問 */ }
+    finally { versionChecking = false; }
+  }
+  document.addEventListener('visibilitychange', () => checkAppVersion(true));
+  if (window.addEventListener) {
+    window.addEventListener('pageshow', () => checkAppVersion(true));
+    window.addEventListener('focus', () => checkAppVersion(false));
+    window.addEventListener('online', () => checkAppVersion(true));
+  }
+  setInterval(() => checkAppVersion(false), 60000);
+  checkAppVersion(true);
+
   async function api(path, body, method) {
     const response = await fetch(endpoint + path, {
       method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin', cache: 'no-store',
@@ -2261,5 +2294,5 @@
     };
   }
 
-  window.HubCommander = { mount, taskRefs, repoRefs, hourlyReport, busy, holding };
+  window.HubCommander = { mount, taskRefs, repoRefs, hourlyReport, busy, holding, checkAppVersion };
 })();

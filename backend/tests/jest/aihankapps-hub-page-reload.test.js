@@ -59,6 +59,7 @@ function browserTab() {
             const ok = body => ({ ok: true, status: 200, json: async () => ({ success: true, ...body }) });
             if (url.includes('/commander/chat') && init && init.method === 'POST') return page.sendChat();
             if (url.includes('/commander/chat')) return ok({ holder: 'muse-5', me: 'hank', seq: 1, messages: [quoted], appVersion: tab.server });
+            if (url.includes('/commander/app-version')) { if (tab.versionFail) throw new Error('offline'); return ok({ appVersion: tab.server }); }
             if (url.includes('/commander/hourly')) return ok({ holder: 'muse-5', me: 'hank', report: null });
             if (url.endsWith('/seat')) return ok({ seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null, commandsEnabled: false, history: [], staleQueued: 0 } });
             return ok({ commands: [] });
@@ -69,7 +70,7 @@ function browserTab() {
                 get activeElement() { return page.active; },
                 querySelector: selector => (selector === 'meta[name="hub-page-version"]' ? meta
                     : selector === 'dialog[open]' ? page.dialog : selector === '#hub-split-pane' ? page.frame : null) },
-            window: { innerWidth: 390, confirm: () => true, location: { search: options.search || '', reload: () => { tab.reloads++; } },
+            window: { addEventListener: (type, fn) => { (page.winListeners ||= {})[type] = [...((page.winListeners || {})[type] || []), fn]; }, innerWidth: 390, confirm: () => true, location: { search: options.search || '', reload: () => { tab.reloads++; } },
                 setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {},
                 // 照片一直停在「處理中」，除非測試給了解圖的結果
                 createImageBitmap: () => options.photo === 'broken' ? Promise.reject(new Error('bad')) : new Promise(() => {}),
@@ -332,5 +333,44 @@ describe('沒改版的時候，背景重畫也不可以弄丟照片', () => {
         await page.root.find('commander-chat-quote-cancel').click();
         page.input().value = '打到一半';
         expect(mayRedraw(page)).toBe(true);
+    });
+});
+
+describe('看板卡 1636：不在看板頁也會自己更新', () => {
+    test('停在總覽（對話沒掛上）改版：回前景 pageshow 就重新整理，不用點看板', async () => {
+        const tab = browserTab();
+        const page = tab.load('v1');
+        await page.flush();
+        expect(tab.reloads).toBe(0);
+        tab.server = 'v2';
+        (page.winListeners.pageshow || []).forEach(fn => fn({}));
+        await page.flush();
+        expect(tab.reloads).toBe(1);
+    });
+    test('同版號不重載；檢查失敗不重載、照常可用', async () => {
+        const tab = browserTab();
+        const page = tab.load('v1');
+        await page.flush();
+        (page.winListeners.pageshow || []).forEach(fn => fn({}));
+        await page.flush();
+        expect(tab.reloads).toBe(0);
+        tab.server = 'v2'; tab.versionFail = true;
+        (page.winListeners.pageshow || []).forEach(fn => fn({}));
+        await page.flush();
+        expect(tab.reloads).toBe(0);
+    });
+    test('有未送出輸入（游標在有字的框）先不重載，好了下一輪再重載', async () => {
+        const tab = browserTab();
+        const page = tab.load('v1');
+        await page.flush();
+        tab.server = 'v2';
+        page.active = { tagName: 'TEXTAREA', value: '打到一半', isContentEditable: false };
+        (page.winListeners.pageshow || []).forEach(fn => fn({}));
+        await page.flush();
+        expect(tab.reloads).toBe(0);
+        page.active = null;
+        (page.winListeners.pageshow || []).forEach(fn => fn({}));
+        await page.flush();
+        expect(tab.reloads).toBe(1);
     });
 });
